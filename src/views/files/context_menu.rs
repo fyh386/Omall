@@ -86,17 +86,13 @@ impl OneSoft {
                         let e = entry.clone();
                         rows.push(
                             item("files-ctx-onesoft-open", label.into(), false)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     this.files.context_menu = None;
-                                    match crate::files::spawn_viewer_window(&e.path) {
-                                        Ok(pid) => {
-                                            this.files.notice = Some(format!(
-                                                "已使用 OneSoft 打开：{}（进程 {pid}）",
-                                                e.name
-                                            ))
-                                        }
-                                        Err(err) => this.files.notice = Some(err),
-                                    }
+                                    this.route_path(e.path.clone(), window, cx);
+                                    this.files.notice = Some(format!(
+                                        "已在标签页打开：{}",
+                                        e.name
+                                    ));
                                     cx.notify();
                                 }))
                                 .into_any_element(),

@@ -578,6 +578,22 @@ impl ImageView {
         self.open_file_internal(path, true);
     }
 
+    /// 切换到该路径对应的已有条目；不存在时再打开。
+    pub fn show_path(&mut self, path: PathBuf) {
+        if let Some(index) = self
+            .items
+            .iter()
+            .position(|it| it.source_path.as_deref() == Some(path.as_path()))
+        {
+            self.active = index;
+            self.path = Some(path);
+            self.zoom = 1.0;
+            self.notice = None;
+            return;
+        }
+        self.open_path(path);
+    }
+
     fn open_file_internal(&mut self, path: PathBuf, rescan_gallery: bool) -> bool {
         self.notice = None;
         let file_name = path

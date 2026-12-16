@@ -1983,12 +1983,8 @@ impl OneSoft {
             return;
         }
         if self.is_onesoft_managed(&entry.path, cx) {
-            match files::spawn_viewer_window(&entry.path) {
-                Ok(pid) => {
-                    self.files.notice = Some(format!("已在新窗口打开：{}（进程 {pid}）", entry.name))
-                }
-                Err(e) => self.files.notice = Some(e),
-            }
+            self.route_path(entry.path.clone(), window, cx);
+            self.files.notice = Some(format!("已在标签页打开：{}", entry.name));
         } else {
             match files::open_with_system(&entry.path) {
                 Ok(()) => self.files.notice = Some(format!("已用系统默认程序打开：{}", entry.name)),

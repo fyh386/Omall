@@ -692,16 +692,6 @@ pub fn open_with_system(path: &Path) -> Result<(), String> {
     }
 }
 
-/// 为 OneSoft 管理的格式启动一个新的 OneSoft 进程窗口（多进程）。
-pub fn spawn_viewer_window(path: &Path) -> Result<u32, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径：{e}"))?;
-    let child = std::process::Command::new(exe)
-        .arg(path)
-        .spawn()
-        .map_err(|e| format!("启动新窗口失败：{e}"))?;
-    Ok(child.id())
-}
-
 pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
         FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,

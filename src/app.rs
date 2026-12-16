@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{Theme, ThemeMode};
@@ -19,7 +19,6 @@ use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
 use crate::views::office::OfficeState;
 use crate::views::text::TextState;
-use crate::window_tabs::{self, OpenWindowTab};
 
 const HISTORY_PANEL_WIDTH: f32 = 260.0;
 const HISTORY_PANEL_GAP: f32 = 8.0;
@@ -38,6 +37,41 @@ pub enum Tab {
     Files,
 }
 
+#[derive(Clone)]
+struct AppTab {
+    id: u64,
+    kind: Tab,
+    path: Option<std::path::PathBuf>,
+    label: String,
+    cached_text: Option<String>,
+    cached_md_mode: Option<MdMode>,
+}
+
+#[derive(Clone)]
+struct AppTabDrag {
+    id: u64,
+    label: String,
+}
+
+struct AppTabDragGhost {
+    label: String,
+}
+
+impl Render for AppTabDragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(10.))
+            .py(px(4.))
+            .rounded(px(7.))
+            .bg(theme::panel_bg())
+            .border_1()
+            .border_color(theme::accent())
+            .text_size(px(12.))
+            .text_color(theme::ink())
+            .child(self.label.clone())
+    }
+}
+
 pub struct OneSoft {
     pub manifests: BuiltinManifests,
     pub active: Tab,
@@ -53,9 +87,10 @@ pub struct OneSoft {
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
     pub menu_open: bool,
-    window_tabs: Vec<OpenWindowTab>,
+    tabs: Vec<AppTab>,
+    active_tab_id: u64,
+    next_tab_id: u64,
     native_title: String,
-    window_tabs_refreshed: Instant,
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     _subs: Vec<Subscription>,
@@ -250,14 +285,6 @@ impl OneSoft {
                 let alive = this.update(cx, |this: &mut OneSoft, cx| {
                     let prefs_now = cx.global::<Prefs>().clone();
                     let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
-                    if this.window_tabs_refreshed.elapsed() >= Duration::from_millis(500) {
-                        this.window_tabs_refreshed = Instant::now();
-                        let tabs = window_tabs::list();
-                        if tabs != this.window_tabs {
-                            this.window_tabs = tabs;
-                            changed = true;
-                        }
-                    }
                     if !prefs_now.layout.media.enabled {
                         this.media.stop_if_playing();
                     }
@@ -320,9 +347,17 @@ impl OneSoft {
             history_hovered: false,
             image_focus,
             menu_open: false,
-            window_tabs: Vec::new(),
+            tabs: vec![AppTab {
+                id: 0,
+                kind: Tab::Files,
+                path: None,
+                label: String::new(),
+                cached_text: None,
+                cached_md_mode: None,
+            }],
+            active_tab_id: 0,
+            next_tab_id: 1,
             native_title: String::new(),
-            window_tabs_refreshed: Instant::now(),
             pending_cli_extract: None,
             cli_extract_delay: 0,
             _subs: subs,
@@ -344,8 +379,6 @@ impl OneSoft {
         }
         this.native_title = format!("OneSoft | {}", this.current_file_name());
         window.set_window_title(&this.native_title);
-        this.window_tabs = window_tabs::list();
-        this.window_tabs_refreshed = Instant::now();
         this
     }
 
@@ -402,6 +435,16 @@ impl OneSoft {
         let tab = custom_tab
             .or_else(|| best.map(|(_, tab)| tab))
             .unwrap_or(Tab::Text);
+        if let Some(existing) = self
+            .tabs
+            .iter()
+            .find(|t| t.kind == tab && t.path.as_deref() == Some(path.as_path()))
+            .cloned()
+        {
+            self.activate_app_tab(existing.id, window, cx);
+            self.history.record(&path, match tab { Tab::Image => "image", Tab::Text => "text", Tab::Markdown => "markdown", Tab::Office => "office", Tab::Archive => "archive", Tab::Media => "media", Tab::Download => "download", Tab::Files => "files" });
+            return;
+        }
         let kind = match tab {
             Tab::Image => "image",
             Tab::Text => "text",
@@ -412,6 +455,7 @@ impl OneSoft {
             Tab::Download => "download",
             Tab::Files => "files",
         };
+        self.stash_active_tab_state(cx);
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
             Tab::Office => self.office.open(path.clone()),
@@ -422,11 +466,229 @@ impl OneSoft {
             Tab::Download => self.download.open_torrent(&path),
             Tab::Files => {}
         }
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| kind.to_string());
+        let id = self.ensure_app_tab(tab, Some(path.clone()), label);
+        self.active_tab_id = id;
         self.active = tab;
         if tab == Tab::Image {
             self.image_focus.focus(window, cx);
         }
         self.history.record(&path, kind);
+    }
+
+    fn ensure_app_tab(&mut self, kind: Tab, path: Option<std::path::PathBuf>, label: String) -> u64 {
+        if let Some(tab) = self.tabs.iter().find(|t| {
+            t.kind == kind
+                && (matches!(kind, Tab::Files | Tab::Download) || t.path == path)
+        }) {
+            return tab.id;
+        }
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        self.tabs.push(AppTab {
+            id,
+            kind,
+            path,
+            label,
+            cached_text: None,
+            cached_md_mode: None,
+        });
+        id
+    }
+
+    fn stash_active_tab_state(&mut self, cx: &mut Context<Self>) {
+        let Some(kind) = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active_tab_id)
+            .map(|t| t.kind)
+        else {
+            return;
+        };
+        let (text, mode) = match kind {
+            Tab::Text => (Some(self.text.editor.read(cx).value().to_string()), None),
+            Tab::Markdown => (
+                Some(self.md.editor.read(cx).value().to_string()),
+                Some(self.md.mode),
+            ),
+            _ => return,
+        };
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active_tab_id) {
+            tab.cached_text = text;
+            tab.cached_md_mode = mode;
+        }
+    }
+
+    fn load_view_for(
+        &mut self,
+        kind: Tab,
+        path: &std::path::Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match kind {
+            Tab::Image => self.image.show_path(path.to_path_buf()),
+            Tab::Text => {
+                if self.text.path.as_deref() != Some(path) {
+                    self.text.open(path.to_path_buf(), window, cx);
+                }
+            }
+            Tab::Markdown => {
+                if self.md.path.as_deref() != Some(path) {
+                    self.md.open(path.to_path_buf(), window, cx);
+                }
+            }
+            Tab::Office => {
+                if self.office.path.as_deref() != Some(path) {
+                    self.office.open(path.to_path_buf());
+                }
+            }
+            Tab::Archive => {
+                if self.archive.path.as_deref() != Some(path) {
+                    self.archive.open(path.to_path_buf());
+                }
+            }
+            Tab::Media => {
+                if self.media.path.as_deref() != Some(path) {
+                    self.media.open(path.to_path_buf(), window);
+                }
+            }
+            Tab::Download | Tab::Files => {}
+        }
+    }
+
+    fn restore_text_tab(
+        &mut self,
+        path: &std::path::Path,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.text.large.take();
+        self.text.path = Some(path.to_path_buf());
+        self.text.file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "文本".into());
+        self.text.notice = None;
+        self.text
+            .editor
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+    }
+
+    fn restore_markdown_tab(
+        &mut self,
+        path: &std::path::Path,
+        text: String,
+        mode: MdMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.md.path = Some(path.to_path_buf());
+        self.md.file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Markdown".into());
+        self.md.mode = mode;
+        self.md.notice = None;
+        self.md
+            .editor
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+    }
+
+    fn activate_app_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == id).cloned() else {
+            return;
+        };
+        if self.active_tab_id == id {
+            self.active = tab.kind;
+            if tab.kind == Tab::Image {
+                self.image_focus.focus(window, cx);
+            }
+            cx.notify();
+            return;
+        }
+        self.stash_active_tab_state(cx);
+        self.active_tab_id = id;
+        match tab.kind {
+            Tab::Files => {
+                self.files.ensure_started();
+                self.active = Tab::Files;
+            }
+            Tab::Download => {
+                self.download.refresh();
+                self.active = Tab::Download;
+            }
+            _ => {
+                let Some(path) = tab.path.clone() else {
+                    return;
+                };
+                match tab.kind {
+                    Tab::Text if tab.cached_text.is_some() => {
+                        self.restore_text_tab(&path, tab.cached_text.clone().unwrap(), window, cx)
+                    }
+                    Tab::Markdown if tab.cached_text.is_some() => self.restore_markdown_tab(
+                        &path,
+                        tab.cached_text.clone().unwrap(),
+                        tab.cached_md_mode.unwrap_or(MdMode::Read),
+                        window,
+                        cx,
+                    ),
+                    _ => self.load_view_for(tab.kind, &path, window, cx),
+                }
+                self.active = tab.kind;
+                if tab.kind == Tab::Image {
+                    self.image_focus.focus(window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn reorder_app_tab(&mut self, from_id: u64, to_id: u64) {
+        if from_id == to_id {
+            return;
+        }
+        let Some(from) = self.tabs.iter().position(|t| t.id == from_id) else {
+            return;
+        };
+        let Some(to) = self.tabs.iter().position(|t| t.id == to_id) else {
+            return;
+        };
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to.min(self.tabs.len()), tab);
+    }
+
+    fn close_app_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tabs.iter().position(|t| t.id == id) else {
+            return;
+        };
+        let was_active = id == self.active_tab_id;
+        self.tabs.remove(index);
+        if was_active {
+            self.active_tab_id = u64::MAX;
+            if let Some(next) = self
+                .tabs
+                .get(index.min(self.tabs.len().saturating_sub(1)))
+                .map(|t| t.id)
+            {
+                self.activate_app_tab(next, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn show_files_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Files, None, "文件管理".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
+    pub(crate) fn show_download_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Download, None, "文件下载".into());
+        self.activate_app_tab(id, window, cx);
     }
 
     fn current_file_name(&self) -> String {
@@ -470,7 +732,7 @@ impl OneSoft {
         let history_pinned = cx.global::<Prefs>().history_pinned;
         let gallery_pinned = cx.global::<Prefs>().image_gallery_pinned;
         let content_top = 32.0
-            + if self.window_tabs.len() > 1 { 34.0 } else { 0.0 }
+            + if self.tabs.len() > 1 { 34.0 } else { 0.0 }
             + 44.0;
         let in_content = y >= content_top;
         let mut changed = false;
@@ -754,50 +1016,110 @@ impl OneSoft {
             .child(assets::icon(icon, 14., fg))
     }
 
-    fn render_window_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.window_tabs.len() <= 1 {
+    fn tab_label(&self, tab: &AppTab) -> String {
+        if tab.kind == Tab::Files {
+            if self.files.file_name.trim().is_empty() {
+                "文件管理".to_string()
+            } else {
+                self.files.file_name.clone()
+            }
+        } else {
+            tab.label.clone()
+        }
+    }
+
+    fn tab_icon(kind: Tab) -> Icon {
+        match kind {
+            Tab::Image => Icon::Image,
+            Tab::Text => Icon::Text,
+            Tab::Markdown => Icon::Markdown,
+            Tab::Office => Icon::Office,
+            Tab::Archive => Icon::Archive,
+            Tab::Media => Icon::Media,
+            Tab::Download => Icon::Download,
+            Tab::Files => Icon::Files,
+        }
+    }
+
+    fn render_app_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.tabs.len() <= 1 {
             return None;
         }
-        let current_pid = std::process::id();
         let mut tabs: Vec<AnyElement> = Vec::new();
-        for tab in &self.window_tabs {
-            let hwnd = tab.hwnd;
-            let is_current = tab.pid == current_pid;
-            let label = tab.label.clone();
-            tabs.push(
-                div()
-                    .id(SharedString::from(format!("window-tab-{hwnd}")))
-                    .max_w(px(190.))
-                    .h(px(26.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(7.))
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .when(is_current, |d| {
-                        d.bg(theme::accent().opacity(0.14))
-                            .text_color(theme::accent())
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .when(!is_current, |d| d.text_color(theme::ink2()))
-                    .hover(|s| s.bg(theme::hover_strong()))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(label),
-                    )
-                    .on_click(cx.listener(move |_this, _: &ClickEvent, _window, cx| {
-                        if !is_current {
-                            window_tabs::activate(hwnd);
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+        for tab in &self.tabs {
+            let id = tab.id;
+            let active = id == self.active_tab_id;
+            let label = self.tab_label(tab);
+            let icon = Self::tab_icon(tab.kind);
+            let closable = true;
+            let mut row = div()
+                .id(SharedString::from(format!("app-tab-{id}")))
+                .max_w(px(200.))
+                .h(px(26.))
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.))
+                .when(active, |d| {
+                    d.bg(theme::accent().opacity(0.14))
+                        .text_color(theme::accent())
+                        .font_weight(FontWeight::MEDIUM)
+                })
+                .when(!active, |d| d.text_color(theme::ink2()))
+                .hover(|s| s.bg(theme::hover_strong()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.activate_app_tab(id, window, cx);
+                }))
+                .on_drag(
+                    AppTabDrag {
+                        id,
+                        label: label.clone(),
+                    },
+                    |drag, _, _, cx| {
+                        cx.new(|_| AppTabDragGhost {
+                            label: drag.label.clone(),
+                        })
+                    },
+                )
+                .on_drop(cx.listener(move |this, drag: &AppTabDrag, _window, cx| {
+                    this.reorder_app_tab(drag.id, id);
+                    cx.notify();
+                }))
+                .child(assets::icon(icon, 12., if active { theme::accent() } else { theme::ink2() }))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(label),
+                );
+            if closable {
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("app-tab-close-{id}")))
+                        .w(px(16.))
+                        .h(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .text_color(theme::ink2())
+                        .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.close_app_tab(id, window, cx);
+                        }))
+                        .child("×"),
+                );
+            }
+            tabs.push(row.into_any_element());
         }
         Some(
             div()
@@ -1020,11 +1342,9 @@ impl OneSoft {
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(Icon::Files, 15., theme::ink2()))
                 .child("文件管理")
-                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.menu_open = false;
-                    this.files.ensure_started();
-                    this.active = Tab::Files;
-                    cx.notify();
+                    this.show_files_tab(window, cx);
                 }))
                 .into_any_element(),
         );
@@ -1043,11 +1363,9 @@ impl OneSoft {
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(Icon::Download, 15., theme::ink2()))
                 .child("文件下载")
-                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.menu_open = false;
-                    this.active = Tab::Download;
-                    this.download.refresh();
-                    cx.notify();
+                    this.show_download_tab(window, cx);
                 }))
                 .into_any_element(),
         );
@@ -1427,11 +1745,9 @@ impl Render for OneSoft {
         if self.native_title != native_title {
             self.native_title = native_title;
             window.set_window_title(&self.native_title);
-            self.window_tabs = window_tabs::list();
-            self.window_tabs_refreshed = Instant::now();
         }
         let title = self.render_title_bar(window, cx);
-        let window_tabs = self.render_window_tabs(cx);
+        let app_tabs = self.render_app_tabs(cx);
         let layout = cx.global::<Prefs>().layout;
         let history_cfg = layout.history;
         let is_files = matches!(self.active, Tab::Files);
@@ -1476,7 +1792,7 @@ impl Render for OneSoft {
                 .text_size(px(13.))
                 .text_color(theme::ink())
                 .child(title)
-                .when_some(window_tabs, |d, t| d.child(t))
+                .when_some(app_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
             return root.when(self.menu_open, |d| d.child(self.render_menu(cx)));
         }
@@ -1562,7 +1878,7 @@ impl Render for OneSoft {
                 this.clear_side_hover(cx);
             }))
             .child(title)
-            .when_some(window_tabs, |d, t| d.child(t))
+            .when_some(app_tabs, |d, t| d.child(t))
             .child(toolbar)
             .child(content);
 

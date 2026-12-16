@@ -7,7 +7,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::{OneSoft, Tab};
+use crate::app::OneSoft;
 use crate::assets::{self, Icon};
 use crate::download::{DownloadManager, TaskInfo, TaskKind, TaskStatus};
 use crate::large_text;
@@ -631,7 +631,7 @@ impl OneSoft {
                                     this.menu_open = false;
                                     this.files.ensure_started();
                                     if this.files.reveal_path(&target_click, window, cx) {
-                                        this.active = Tab::Files;
+                                        this.show_files_tab(window, cx);
                                         this.download.notice = Some(format!(
                                             "已在文件管理中定位：{}",
                                             target_click.display()
