@@ -238,6 +238,8 @@ pub struct Prefs {
     pub download_dir: Option<String>,
     #[serde(default)]
     pub files_last_dir: Option<String>,
+    #[serde(default)]
+    pub files_shelf: Vec<String>,
 }
 
 impl Global for Prefs {}
@@ -339,6 +341,7 @@ impl Default for Prefs {
             layout: LayoutPrefs::default(),
             download_dir: None,
             files_last_dir: None,
+            files_shelf: Vec::new(),
         }
     }
 }

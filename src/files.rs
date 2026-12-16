@@ -1,14 +1,25 @@
-//! 文件管理后端：目录枚举、自然排序与筛选、磁盘/路径操作、调用系统默认程序或在新的 OneSoft 进程中打开文件。
-//! 参考 Arke（Koimsurai/Arke）的思路：枚举/排序/筛选放在后台线程，UI 线程只渲染可见行；此处为独立实现。
+//! 文件管理后端：目录枚举、自然排序与筛选、磁盘容量/卷标、文件复制/移动/回收站、
+//! 回收站枚举与还原、调用系统默认程序或在新的 OneSoft 进程中打开文件。
+//! 参考 Arke（Koimsurai/Arke）的交互与数据结构思路，代码为独立实现。
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, GetDiskFreeSpaceExW, GetDriveTypeW,
+    GetLogicalDrives, GetVolumeInformationW,
+};
+use windows_sys::Win32::UI::Shell::{
+    SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SortKey {
@@ -37,12 +48,17 @@ pub struct FileEntry {
     pub is_drive: bool,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    pub created: Option<SystemTime>,
     pub ext: String,
     pub hidden: bool,
+    pub kind: String,
 }
 
 impl FileEntry {
     pub fn kind_text(&self) -> String {
+        if !self.kind.is_empty() {
+            return self.kind.clone();
+        }
         if self.is_drive {
             return "磁盘".into();
         }
@@ -53,6 +69,78 @@ impl FileEntry {
             return "文件".into();
         }
         format!("{} 文件", self.ext.to_ascii_uppercase())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DriveKind {
+    Local,
+    Removable,
+    Network,
+    Optical,
+    Other,
+}
+
+impl DriveKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            DriveKind::Local => "本地磁盘",
+            DriveKind::Removable => "可移动磁盘",
+            DriveKind::Network => "网络驱动器",
+            DriveKind::Optical => "光驱",
+            DriveKind::Other => "磁盘",
+        }
+    }
+
+    pub fn is_network(self) -> bool {
+        self == DriveKind::Network
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DriveInfo {
+    pub root: PathBuf,
+    pub letter: char,
+    pub label: String,
+    pub unc: Option<String>,
+    pub kind: DriveKind,
+    pub free: u64,
+    pub total: u64,
+}
+
+impl DriveInfo {
+    pub fn display_name(&self) -> String {
+        if self.kind.is_network() && self.label.is_empty() {
+            if let Some(unc) = &self.unc {
+                return unc.trim_start_matches('\\').to_string();
+            }
+        }
+        format!("{} ({}:)", self.label, self.letter)
+    }
+
+    pub fn free_label(&self) -> String {
+        format_capacity(self.free)
+    }
+
+    pub fn used_ratio(&self) -> f32 {
+        if self.total == 0 {
+            0.0
+        } else {
+            ((self.total - self.free) as f64 / self.total as f64).clamp(0.0, 1.0) as f32
+        }
+    }
+}
+
+pub fn format_capacity(bytes: u64) -> String {
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    let gb = bytes as f64 / GIB;
+    if gb >= 10.0 || (gb >= 1.0 && (gb - gb.round()).abs() < 0.05) {
+        format!("{gb:.0} GB")
+    } else if gb >= 1.0 {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{:.0} MB", bytes as f64 / MIB)
     }
 }
 
@@ -93,6 +181,51 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
     a.len().cmp(&b.len())
 }
 
+fn wide_null(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn wide_os_null(s: &OsStr) -> Vec<u16> {
+    s.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn wide_to_string(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+/// 通过 Shell 查询扩展名对应的类型描述（如 "DOCX 文档" / "360压缩 ZIP 文件"）。
+fn shell_type_name(ext: &str) -> Option<String> {
+    if ext.is_empty() {
+        return Some("文件".into());
+    }
+    let sample = wide_null(&format!("file.{ext}"));
+    let mut info: SHFILEINFOW = unsafe { std::mem::zeroed() };
+    let res = unsafe {
+        SHGetFileInfoW(
+            sample.as_ptr(),
+            FILE_ATTRIBUTE_NORMAL,
+            &mut info,
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES,
+        )
+    };
+    if res == 0 {
+        return None;
+    }
+    let s = wide_to_string(&info.szTypeName);
+    let s = s.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+fn fallback_kind(ext: &str) -> String {
+    if ext.is_empty() {
+        "文件".into()
+    } else {
+        format!("{} 文件", ext.to_ascii_uppercase())
+    }
+}
+
 fn make_entry(
     name: String,
     path: PathBuf,
@@ -100,7 +233,9 @@ fn make_entry(
     is_drive: bool,
     size: u64,
     modified: Option<SystemTime>,
+    created: Option<SystemTime>,
     hidden: bool,
+    kind: String,
 ) -> FileEntry {
     let ext = if is_dir {
         String::new()
@@ -117,8 +252,10 @@ fn make_entry(
         is_drive,
         size,
         modified,
+        created,
         ext,
         hidden,
+        kind,
     }
 }
 
@@ -126,6 +263,7 @@ fn make_entry(
 pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
     let read = fs::read_dir(path).map_err(|e| format!("无法读取目录：{e}"))?;
     let mut out = Vec::new();
+    let mut kind_cache: HashMap<String, String> = HashMap::new();
     for ent in read.flatten() {
         let name = ent.file_name().to_string_lossy().to_string();
         let p = ent.path();
@@ -142,7 +280,7 @@ pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String
         let hidden = name.starts_with('.')
             || meta
                 .as_ref()
-                .map(|m| (m.file_attributes() & 0x2) != 0)
+                .map(|m| (m.file_attributes() & FILE_ATTRIBUTE_HIDDEN) != 0)
                 .unwrap_or(false);
         if hidden && !show_hidden {
             continue;
@@ -153,7 +291,27 @@ pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String
             meta.as_ref().map(|m| m.len()).unwrap_or(0)
         };
         let modified = meta.as_ref().and_then(|m| m.modified().ok());
-        out.push(make_entry(name, p, is_dir, false, size, modified, hidden));
+        let created = meta.as_ref().and_then(|m| m.created().ok());
+        let ext = if is_dir {
+            String::new()
+        } else {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        };
+        let kind = if is_dir {
+            "文件夹".to_string()
+        } else if let Some(k) = kind_cache.get(&ext) {
+            k.clone()
+        } else {
+            let k = shell_type_name(&ext).unwrap_or_else(|| fallback_kind(&ext));
+            kind_cache.insert(ext, k.clone());
+            k
+        };
+        out.push(make_entry(
+            name, p, is_dir, false, size, modified, created, hidden, kind,
+        ));
     }
     Ok(out)
 }
@@ -182,8 +340,8 @@ pub fn filter_sort(
             SortKey::Modified => a.modified.cmp(&b.modified),
             SortKey::Size => a.size.cmp(&b.size),
             SortKey::Kind => a
-                .ext
-                .cmp(&b.ext)
+                .kind
+                .cmp(&b.kind)
                 .then_with(|| natural_cmp(&a.name, &b.name)),
         };
         if asc { ord } else { ord.reverse() }
@@ -191,9 +349,69 @@ pub fn filter_sort(
     v
 }
 
-/// 枚举逻辑磁盘（此电脑）。
-pub fn list_drives() -> Vec<FileEntry> {
-    let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+fn drive_space(root: &str) -> (u64, u64) {
+    let wide = wide_null(root);
+    let mut free = 0u64;
+    let mut total = 0u64;
+    let mut total_free = 0u64;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            &mut total,
+            &mut total_free,
+        )
+    };
+    if ok != 0 && total > 0 {
+        (free, total)
+    } else {
+        (0, 0)
+    }
+}
+
+fn volume_label(root: &str) -> String {
+    let wide = wide_null(root);
+    let mut buf = [0u16; 261];
+    let ok = unsafe {
+        GetVolumeInformationW(
+            wide.as_ptr(),
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if ok != 0 {
+        wide_to_string(&buf)
+    } else {
+        String::new()
+    }
+}
+
+fn network_unc(letter: char) -> Option<String> {
+    let local = wide_null(&format!("{letter}:"));
+    let mut buf = vec![0u16; 512];
+    let mut len = buf.len() as u32;
+    let mut rc = unsafe { WNetGetConnectionW(local.as_ptr(), buf.as_mut_ptr(), &mut len) };
+    if rc == 234 && len as usize > buf.len() {
+        buf.resize(len as usize + 1, 0);
+        len = buf.len() as u32;
+        rc = unsafe { WNetGetConnectionW(local.as_ptr(), buf.as_mut_ptr(), &mut len) };
+    }
+    if rc == 0 {
+        let s = wide_to_string(&buf);
+        (!s.is_empty()).then_some(s)
+    } else {
+        None
+    }
+}
+
+/// 带容量、卷标与类型的磁盘列表（此电脑 / 网络）。
+pub fn list_drives_detailed() -> Vec<DriveInfo> {
+    let mask = unsafe { GetLogicalDrives() };
     let mut out = Vec::new();
     if mask == 0 {
         return out;
@@ -204,31 +422,63 @@ pub fn list_drives() -> Vec<FileEntry> {
         }
         let letter = (b'A' + i as u8) as char;
         let root = format!("{letter}:\\");
-        let wide: Vec<u16> = OsStr::new(&root)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let typ = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(wide.as_ptr()) };
-        let label = match typ {
-            2 => "可移动磁盘",
-            3 => "本地磁盘",
-            4 => "网络驱动器",
-            5 => "光驱",
-            6 => "RAM 磁盘",
-            _ => "磁盘",
+        let wide = wide_null(&root);
+        let typ = unsafe { GetDriveTypeW(wide.as_ptr()) };
+        let kind = match typ {
+            2 => DriveKind::Removable,
+            3 => DriveKind::Local,
+            4 => DriveKind::Network,
+            5 => DriveKind::Optical,
+            _ => DriveKind::Other,
         };
-        let name = format!("{label} ({letter}:)");
-        out.push(make_entry(
-            name,
-            PathBuf::from(root),
-            true,
-            true,
-            0,
-            None,
-            false,
-        ));
+        let (free, total) = drive_space(&root);
+        let unc = if kind.is_network() {
+            network_unc(letter)
+        } else {
+            None
+        };
+        let mut label = volume_label(&root);
+        if label.trim().is_empty() {
+            label = if kind.is_network() {
+                unc.clone()
+                    .map(|u| u.trim_start_matches('\\').to_string())
+                    .unwrap_or_else(|| kind.label().to_string())
+            } else {
+                kind.label().to_string()
+            };
+        }
+        out.push(DriveInfo {
+            root: PathBuf::from(root),
+            letter,
+            label,
+            unc,
+            kind,
+            free,
+            total,
+        });
     }
     out
+}
+
+/// 枚举逻辑磁盘（此电脑）。
+#[cfg(test)]
+pub fn list_drives() -> Vec<FileEntry> {
+    list_drives_detailed()
+        .into_iter()
+        .map(|d| {
+            make_entry(
+                d.display_name(),
+                d.root,
+                true,
+                true,
+                d.total,
+                None,
+                None,
+                false,
+                "磁盘".into(),
+            )
+        })
+        .collect()
 }
 
 /// 规范化路径为绝对路径（不解析符号链接，尽量保留用户看到的路径）。
@@ -296,16 +546,135 @@ pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+fn unique_target(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = Path::new(name);
+    let (stem, ext) = if is_dir {
+        (name.to_string(), None)
+    } else {
+        (
+            p.file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| name.to_string()),
+            p.extension().map(|e| format!(".{}", e.to_string_lossy())),
+        )
+    };
+    for i in 2..10_000u32 {
+        let cand_name = match &ext {
+            Some(ext) => format!("{stem} ({i}){ext}"),
+            None => format!("{stem} ({i})"),
+        };
+        let cand = dir.join(cand_name);
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    first
+}
+
+fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
+    if meta.is_dir() {
+        fs::create_dir_all(dst).map_err(|e| format!("创建目录 {} 失败：{e}", dst.display()))?;
+        for ent in fs::read_dir(src).map_err(|e| format!("读取目录 {} 失败：{e}", src.display()))? {
+            let ent = ent.map_err(|e| format!("读取目录项失败：{e}"))?;
+            copy_recursive(&ent.path(), &dst.join(ent.file_name()))?;
+        }
+        Ok(())
+    } else {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+        }
+        fs::copy(src, dst).map_err(|e| format!("复制 {} 失败：{e}", src.display()))?;
+        Ok(())
+    }
+}
+
+fn copy_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+    if !src.exists() {
+        return Err(format!("源路径不存在：{}", src.display()));
+    }
+    if !dest_dir.is_dir() {
+        return Err("目标不是文件夹".into());
+    }
+    if src.is_dir() {
+        let s = fs::canonicalize(src).map_err(|e| e.to_string())?;
+        let d = fs::canonicalize(dest_dir).map_err(|e| e.to_string())?;
+        if d.starts_with(&s) {
+            return Err("不能把文件夹复制到它自身或子文件夹中".into());
+        }
+    }
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| "无法复制磁盘根目录".to_string())?;
+    let dest = unique_target(dest_dir, &name, src.is_dir());
+    copy_recursive(src, &dest)?;
+    Ok(dest)
+}
+
+fn move_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+    if !src.exists() {
+        return Err(format!("源路径不存在：{}", src.display()));
+    }
+    if !dest_dir.is_dir() {
+        return Err("目标不是文件夹".into());
+    }
+    if src.is_dir() {
+        let s = fs::canonicalize(src).map_err(|e| e.to_string())?;
+        let d = fs::canonicalize(dest_dir).map_err(|e| e.to_string())?;
+        if d.starts_with(&s) {
+            return Err("不能把文件夹移动到它自身或子文件夹中".into());
+        }
+    }
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| "无法移动磁盘根目录".to_string())?;
+    let dest = unique_target(dest_dir, &name, src.is_dir());
+    if fs::rename(src, &dest).is_ok() {
+        return Ok(dest);
+    }
+    copy_recursive(src, &dest)?;
+    delete_path(src)?;
+    Ok(dest)
+}
+
+/// 复制文件/文件夹到目标文件夹；重名时自动追加 ` (2)` 等序号。
+#[cfg(test)]
+pub fn copy_entry(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+    copy_into_dir(src, dest_dir)
+}
+
+/// 移动文件/文件夹到目标文件夹；重名时自动追加序号，不覆盖已有文件。
+#[cfg(test)]
+pub fn move_entry(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
+    move_into_dir(src, dest_dir)
+}
+
+pub fn copy_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
+    for p in paths {
+        copy_into_dir(p, dest_dir)?;
+    }
+    Ok(paths.len())
+}
+
+pub fn move_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
+    for p in paths {
+        move_into_dir(p, dest_dir)?;
+    }
+    Ok(paths.len())
+}
+
 /// 调用 Windows 默认程序打开文件（资源管理器/ShellExecuteW）。
 pub fn open_with_system(path: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let verb: Vec<u16> = "open\0".encode_utf16().collect();
-    let file: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let file = wide_os_null(path.as_os_str());
     let res = unsafe {
         ShellExecuteW(
             ptr::null_mut(),
@@ -333,18 +702,23 @@ pub fn spawn_viewer_window(path: &Path) -> Result<u32, String> {
     Ok(child.id())
 }
 
-/// 将文件/文件夹移入回收站（可撤销；不弹系统确认框）。
-pub fn move_to_recycle_bin(path: &Path) -> Result<(), String> {
+pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
         FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
-        SHFileOperationW, SHFILEOPSTRUCTW,
+        SHFILEOPSTRUCTW, SHFileOperationW,
     };
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-    wide.push(0);
-    wide.push(0);
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut from: Vec<u16> = Vec::new();
+    for p in paths {
+        from.extend(p.as_os_str().encode_wide());
+        from.push(0);
+    }
+    from.push(0);
     let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
     op.wFunc = FO_DELETE;
-    op.pFrom = wide.as_ptr();
+    op.pFrom = from.as_ptr();
     op.pTo = ptr::null();
     op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
     let rc = unsafe { SHFileOperationW(&mut op) };
@@ -355,6 +729,247 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<(), String> {
         return Err("操作已取消".into());
     }
     Ok(())
+}
+
+pub fn delete_path(path: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("无法访问 {}：{e}", path.display()))?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(path).map_err(|e| format!("删除文件夹失败：{e}"))
+    } else {
+        fs::remove_file(path).map_err(|e| format!("删除文件失败：{e}"))
+    }
+}
+
+/// 写入系统剪贴板文本（用于预览面板“复制路径”）。
+pub fn set_clipboard_text(text: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let bytes = wide.len() * std::mem::size_of::<u16>();
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("无法打开系统剪贴板".into());
+        }
+        let _ = EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if hmem.is_null() {
+            CloseClipboard();
+            return Err("剪贴板内存分配失败".into());
+        }
+        let dst = GlobalLock(hmem) as *mut u16;
+        if dst.is_null() {
+            CloseClipboard();
+            return Err("剪贴板内存锁定失败".into());
+        }
+        ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+        let _ = GlobalUnlock(hmem);
+        if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+            CloseClipboard();
+            return Err("写入系统剪贴板失败".into());
+        }
+        CloseClipboard();
+    }
+    Ok(())
+}
+
+/// 回收站中的一个项目（解析 $Recycle.Bin 下的 $I / $R 文件对）。
+#[derive(Clone, Debug)]
+pub struct RecycleItem {
+    pub name: String,
+    pub original_path: PathBuf,
+    pub deleted: Option<SystemTime>,
+    pub size: u64,
+    pub is_dir: bool,
+    pub kind: String,
+    pub r_path: PathBuf,
+    pub i_path: PathBuf,
+}
+
+fn filetime_to_system_time(ft: u64) -> Option<SystemTime> {
+    const EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+    if ft <= EPOCH_DIFF_100NS {
+        return None;
+    }
+    let secs = (ft - EPOCH_DIFF_100NS) / 10_000_000;
+    let nanos = ((ft - EPOCH_DIFF_100NS) % 10_000_000) * 100;
+    Some(UNIX_EPOCH + Duration::new(secs, nanos as u32))
+}
+
+fn decode_utf16_bytes(bytes: &[u8], max_chars: usize) -> String {
+    let mut units = Vec::new();
+    for chunk in bytes.chunks_exact(2).take(max_chars) {
+        let u = u16::from_le_bytes([chunk[0], chunk[1]]);
+        if u == 0 {
+            break;
+        }
+        units.push(u);
+    }
+    String::from_utf16_lossy(&units)
+}
+
+fn parse_recycle_info(bytes: &[u8]) -> Option<(PathBuf, u64, Option<SystemTime>)> {
+    if bytes.len() < 28 {
+        return None;
+    }
+    let version = u64::from_le_bytes(bytes[0..8].try_into().ok()?);
+    let size = u64::from_le_bytes(bytes[8..16].try_into().ok()?);
+    let ft = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+    let deleted = filetime_to_system_time(ft);
+    let path_text = if version >= 2 {
+        let len = u32::from_le_bytes(bytes[24..28].try_into().ok()?) as usize;
+        let path_bytes = bytes.get(28..)?;
+        decode_utf16_bytes(path_bytes, len.min(32767))
+    } else {
+        let path_bytes = bytes.get(24..24 + 520).or_else(|| bytes.get(24..))?;
+        decode_utf16_bytes(path_bytes, 260)
+    };
+    let path_text = path_text.trim_end_matches('\0').to_string();
+    if path_text.is_empty() {
+        return None;
+    }
+    Some((PathBuf::from(path_text), size, deleted))
+}
+
+pub fn list_recycle_bin() -> Vec<RecycleItem> {
+    let mut out = Vec::new();
+    for drive in list_drives_detailed() {
+        if matches!(drive.kind, DriveKind::Network | DriveKind::Optical) {
+            continue;
+        }
+        let bin = drive.root.join("$Recycle.Bin");
+        let Ok(subs) = fs::read_dir(&bin) else {
+            continue;
+        };
+        for sub in subs.flatten() {
+            let sub_path = sub.path();
+            if !fs::metadata(&sub_path).map(|m| m.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let Ok(items) = fs::read_dir(&sub_path) else {
+                continue;
+            };
+            for ent in items.flatten() {
+                let fname = ent.file_name().to_string_lossy().to_string();
+                let Some(rest) = fname.strip_prefix("$I") else {
+                    continue;
+                };
+                if rest.is_empty() {
+                    continue;
+                }
+                let i_path = ent.path();
+                let r_path = sub_path.join(format!("$R{rest}"));
+                let Ok(bytes) = fs::read(&i_path) else {
+                    continue;
+                };
+                let Some((original_path, size, deleted)) = parse_recycle_info(&bytes) else {
+                    continue;
+                };
+                if !r_path.exists() {
+                    continue;
+                }
+                let meta = fs::symlink_metadata(&r_path).ok();
+                let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+                let mut actual_size = size;
+                if actual_size == 0
+                    && let Some(m) = &meta
+                    && !is_dir
+                {
+                    actual_size = m.len();
+                }
+                let ext = if is_dir {
+                    String::new()
+                } else {
+                    original_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                };
+                let kind = if is_dir {
+                    "文件夹".into()
+                } else {
+                    shell_type_name(&ext).unwrap_or_else(|| fallback_kind(&ext))
+                };
+                let name = original_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| fname.clone());
+                out.push(RecycleItem {
+                    name,
+                    original_path,
+                    deleted,
+                    size: actual_size,
+                    is_dir,
+                    kind,
+                    r_path,
+                    i_path,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+    out
+}
+
+fn move_path(src: &Path, dest: &Path) -> Result<(), String> {
+    if fs::rename(src, dest).is_ok() {
+        return Ok(());
+    }
+    copy_recursive(src, dest)?;
+    delete_path(src)
+}
+
+pub fn restore_recycle_item(item: &RecycleItem) -> Result<PathBuf, String> {
+    let parent = item
+        .original_path
+        .parent()
+        .ok_or_else(|| "无法还原到盘符根目录以外".to_string())?;
+    fs::create_dir_all(parent).map_err(|e| format!("创建原目录失败：{e}"))?;
+    let dest = if item.original_path.exists() {
+        let name = item
+            .original_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| item.name.clone());
+        unique_target(parent, &name, item.is_dir)
+    } else {
+        item.original_path.clone()
+    };
+    move_path(&item.r_path, &dest)?;
+    let _ = fs::remove_file(&item.i_path);
+    Ok(dest)
+}
+
+pub fn delete_recycle_item(item: &RecycleItem) -> Result<(), String> {
+    delete_path(&item.r_path)?;
+    let _ = fs::remove_file(&item.i_path);
+    Ok(())
+}
+
+/// 用系统资源管理器打开指定位置（如回收站或“在文件夹中显示”）。
+pub fn open_in_explorer(target: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let verb = wide_null("open");
+    let file = wide_os_null(OsStr::new(target));
+    let res = unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if res as isize <= 32 {
+        Err(format!("无法打开资源管理器（错误码 {}）", res as isize))
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -380,6 +995,9 @@ mod tests {
         assert!(sorted[0].is_dir);
         let names: Vec<&str> = sorted.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["b_sub", "file2.txt", "file10.txt", "pic.png"]);
+        let txt = sorted.iter().find(|e| e.name == "file2.txt").unwrap();
+        assert!(txt.created.is_some());
+        assert!(!txt.kind.is_empty());
 
         let q = filter_sort(&raw, "FILE", SortKey::Name, true, false);
         assert_eq!(q.len(), 2);
@@ -404,5 +1022,63 @@ mod tests {
         assert!(drives.iter().all(|d| d.is_drive && d.is_dir));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_move_auto_rename_and_delete() {
+        let root = std::env::temp_dir().join(format!("onesoft_files_ops_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dst = root.join("dst");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("a.txt"), b"hello").unwrap();
+        fs::write(src.join("sub/b.txt"), b"world").unwrap();
+
+        let copied = copy_entry(&src, &dst).unwrap();
+        assert!(copied.join("a.txt").exists());
+        assert!(copied.join("sub/b.txt").exists());
+        assert!(copy_entry(&src, &src).is_err());
+
+        let copied2 = copy_entry(&src, &dst).unwrap();
+        assert_ne!(copied, copied2);
+        assert!(copied2.file_name().unwrap().to_string_lossy().contains("(2)"));
+        assert_eq!(fs::read(copied.join("a.txt")).unwrap(), b"hello");
+
+        let moved = move_entry(&src.join("a.txt"), &dst).unwrap();
+        assert!(!src.join("a.txt").exists());
+        assert!(moved.exists());
+        assert_eq!(fs::read(&moved).unwrap(), b"hello");
+
+        delete_path(&dst).unwrap();
+        assert!(!dst.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shell_type_names_drive_capacity_and_recycle_probe() {
+        let kind = shell_type_name("docx").unwrap_or_default();
+        assert!(!kind.is_empty(), "DOCX type name should resolve via shell");
+        let drives = list_drives_detailed();
+        assert!(!drives.is_empty());
+        assert!(drives.iter().any(|d| d.total > 0));
+        let _ = list_recycle_bin();
+    }
+
+    #[test]
+    fn parses_recycle_info_v2() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&2u64.to_le_bytes());
+        bytes.extend_from_slice(&1234u64.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        let path: Vec<u16> = "C:\\temp\\demo.txt".encode_utf16().collect();
+        bytes.extend_from_slice(&(path.len() as u32).to_le_bytes());
+        for u in &path {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        let (p, size, _) = parse_recycle_info(&bytes).unwrap();
+        assert_eq!(p, PathBuf::from("C:\\temp\\demo.txt"));
+        assert_eq!(size, 1234);
+        assert_eq!(format_capacity(30 * 1024 * 1024 * 1024), "30 GB");
     }
 }

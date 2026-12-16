@@ -701,7 +701,7 @@ impl OneSoft {
             )
     }
 
-    fn open_settings(
+    pub(crate) fn open_settings(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
@@ -1112,9 +1112,9 @@ impl OneSoft {
 impl Render for OneSoft {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.render_title_bar(window, cx);
-        let toolbar = self.render_toolbar(cx);
         let layout = cx.global::<Prefs>().layout;
         let history_cfg = layout.history;
+        let is_files = matches!(self.active, Tab::Files);
 
         // 中间主区域：当前文件对应的功能视图；功能关闭时显示提示。
         let active_enabled = match self.active {
@@ -1139,6 +1139,25 @@ impl Render for OneSoft {
         } else {
             self.render_disabled_feature(cx)
         };
+
+        // 文件管理采用 Arke 风格整屏布局：标题栏下直接铺满文件管理器（含自有顶栏/侧栏/预览/状态栏），
+        // 不再叠加通用工具菜单栏与文件历史侧栏；其余查看器保留原有工具菜单栏与历史栏逻辑。
+        if is_files {
+            let root = div()
+                .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .bg(theme::window_bg())
+                .font_family(theme::FONT_UI)
+                .text_size(px(13.))
+                .text_color(theme::ink())
+                .child(title)
+                .child(div().flex_1().min_h_0().min_w_0().child(center));
+            return root.when(self.menu_open, |d| d.child(self.render_menu(cx)));
+        }
+
+        let toolbar = self.render_toolbar(cx);
 
         // 文件历史栏：可停靠在 上 / 下 / 左 / 右，或悬浮在对应方位。
         let history_docked = history_cfg.enabled && history_cfg.mode == PanelMode::Docked;

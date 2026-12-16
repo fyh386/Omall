@@ -3,6 +3,7 @@
 mod app;
 mod archive;
 mod assoc;
+mod docx;
 mod download;
 mod files;
 mod assets;

@@ -216,3 +216,22 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - 能力注册值名补上前导点，清理后重写 SupportedTypes，并为 `Applications\OneSoft.exe` 写入 `FriendlyAppName`。
   - 新增 `open_default_apps_settings()`：Win11（build ≥ 22000）打开 `ms-settings:defaultapps?registeredAppUser=OneSoft`，Win10 打开 `ms-settings:defaultapps`；设置页新增「打开系统「默认应用」设置」按钮，「全部设为默认」遇到受保护格式时提示原因并自动打开系统设置引导用户确认。
 - 测试：新增 `assoc::tests::packaged_user_choice_is_kept_and_reported`（AppX UserChoice 保留、返回未清除、移除规则不误删），`cargo test` 共 28 项通过；实测 `.jpg` 存在 AppX UserChoice 时被判定为系统保护，删除普通 UserChoice 时 RegDeleteKeyExW 返回 0。
+
+## 4.9 文件管理 Arke 对齐（v0.7.0）
+
+参考 `C:\Users\fyh\Desktop\_自测临时文件\ref\arke` 的交互与数据模型（独立实现，未复制源码），按截图补齐功能：
+
+- **后端 `src/files.rs`**：
+  - `DriveInfo` / `list_drives_detailed`：`GetLogicalDrives` + `GetDriveTypeW` + `GetVolumeInformationW`（卷标）+ `GetDiskFreeSpaceExW`（可用/总容量）+ `WNetGetConnectionW`（网络驱动器 UNC）；`format_capacity` 生成 `30 GB` 文本。
+  - `FileEntry` 新增 `created`、`kind`（按扩展名调用 `SHGetFileInfoW(SHGFI_TYPENAME|SHGFI_USEFILEATTRIBUTES)` 并缓存，得到“DOCX 文档”等系统类型名）；`list_dir` / `filter_sort` 保持后台线程与自然排序。
+  - `copy_many` / `move_many`（目录递归、同名自动 ` (2)`、禁止复制/移动到自身子目录、跨卷移动回退复制+删除）、`move_many_to_recycle_bin`（批量 `SHFileOperationW`）、`delete_path`、`set_clipboard_text`（Win32 剪贴板）。
+  - 回收站：`list_recycle_bin` 扫描各本机盘 `$Recycle.Bin` 下的 `$I`/`$R` 对，解析 v2/v1 元数据（原路径、大小、删除时间）；`restore_recycle_item`（还原并清理 `$I`，重名自动编号）、`delete_recycle_item`、`open_in_explorer`。
+- **DOCX 解析 `src/docx.rs`**：zip 读取 `word/document.xml` / `word/styles.xml`，自研流式 XML 分词与 WordprocessingML 状态机，提取标题（styleId → styles.xml 名称 / basedOn 继承 / HeadingN / Title）、段落、列表项（numPr/ilvl）、表格，以及 run 级粗体/斜体；忽略 `Fallback`/`del` 子树与字段代码。用截图中的真实 DOCX 验证：80 个块（9 标题、17 列表、3 表格、12 含粗体块）。
+- **文件管理视图 `src/views/files.rs` + `views.rs` + `preview.rs`**：
+  - 布局：Arke 风格整屏（app.rs 在 `Tab::Files` 时隐藏通用工具菜单栏与文件历史侧栏，标题栏下直接铺满）；左侧 224px 侧栏（顶栏导航/品牌 + 主页 + 收藏夹网格 + 回收站 + 暂存架 + 此电脑用户/驱动器树与容量条 + 网络 + 标签页列表 + 设置），右侧主区（顶栏 + 列表/分栏 + 预览面板 + 状态栏）。
+  - 状态重构：`FilesState { tabs: Vec<TabState>, active_tab }`，每个 `TabState` 支持 1~2 个 `PaneState`（拆分视图），每窗格独立位置/历史/选择/排序/隐藏/查询/滚动；`Location::{Home, RecycleBin, Dir}`；多选 `selected: HashSet<usize>` + cursor/anchor，支持 Ctrl/Shift/Ctrl+A 与键盘导航；标签页新建/复制/关闭/切换。
+  - 顶栏：上一级、面包屑（片段点击跳转、`>` 分隔、右侧下拉最近位置/收藏/磁盘）、可编辑路径（Ctrl+L/铅笔）、动态占位符搜索框（`搜索 "Desktop" (Ctrl+F)`）、选中项动作（打开/剪切/复制/重命名/删除）或文件夹动作（粘贴/新建文件夹）、排序方向与排序键切换、5 种视图分段控件、预览开关、拆分开关。
+  - 视图：详细信息（名称/修改时间/类型/大小，自适应窄宽隐藏列、列头排序、虚拟滚动、滚动条、状态栏隐藏项统计）、列表（纵向分栏 + 横向滚动偏移与滚动条）、图标（网格 + 大图标卡片）、分栏（祖先列缓存 + 当前列选择）、照片（图片/视频网格）；拆分模式下每个窗格有独立标题条并可点击激活。
+  - 文件操作：Ctrl+C/X/V 内部剪贴板（剪切项半透明语义由提示表达）、F2 重命名、Delete 回收站/永久删除确认条、Ctrl+Shift+N 新建文件夹、Ctrl+Shift+A 加入暂存架（持久化 `Prefs.files_shelf`）、Ctrl+Shift+C 复制路径、F5 刷新、Ctrl+H 隐藏文件、Space 预览开关、Esc 清理状态；操作完成后清空选择并后台重新加载。
+  - 预览面板：后台线程加载（token 防过期），DOCX 按块渲染（标题 19/15/13px 粗体、段落 StyledText 富文本、项目符号列表、网格表格），图片解码缩放为 PNG 走 `RenderImage` canvas 绘制，文本/代码按等宽或正文字体展示，文件夹显示图标；底部显示文件名、打开/复制路径/资源管理器定位按钮与“信息”五项（类型/大小/创建日期/修改日期/位置），日期采用 今天/昨天/M月D日/跨年 格式。
+- **验证**：`cargo check` 0 warning；`cargo test` 33 项通过（新增文件复制/移动/自动重命名、回收站 `$I` 解析、Shell 类型名/磁盘容量/回收站探测、DOCX 标题列表粗体表格解析与真实文档探针）；按静默约束未启动可见 GUI 窗口，界面交互需在发布包目视确认。

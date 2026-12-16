@@ -1,0 +1,1435 @@
+use std::path::PathBuf;
+use std::time::Instant;
+
+use super::*;
+use crate::assets::{self, Icon};
+
+fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
+    if entry.is_drive {
+        return (Icon::Drive, theme::accent());
+    }
+    if entry.is_dir {
+        return (Icon::Files, theme::hex(0xd4a72c));
+    }
+    match entry.ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" | "jfif" | "tif"
+        | "tiff" => (Icon::Image, theme::hex(0xd946ef)),
+        "md" | "markdown" | "mdown" | "mkd" => (Icon::Markdown, theme::hex(0x2563eb)),
+        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "txz" | "zst" | "zstd" | "tzst"
+        | "bz2" | "tbz2" | "iso" => (Icon::Archive, theme::hex(0xb45309)),
+        "mp4" | "m4v" | "mkv" | "mov" | "avi" | "wmv" | "flv" | "webm" | "ts" | "m2ts"
+        | "mp3" | "flac" | "wav" | "aac" | "m4a" | "ogg" | "opus" | "wma" => {
+            (Icon::Media, theme::hex(0x7c3aed))
+        }
+        "pdf" => (Icon::Read, theme::hex(0xdc2626)),
+        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "wps" => {
+            (Icon::Text, theme::hex(0x2563eb))
+        }
+        "exe" | "msi" | "bat" | "cmd" => (Icon::Chip, theme::hex(0x0284c7)),
+        "torrent" | "m3u8" | "crdownload" => (Icon::Download, theme::hex(0x16a34a)),
+        "js" | "tsx" | "jsx" | "json" | "html" | "css" => {
+            (Icon::File, theme::hex(0xca8a04))
+        }
+        "txt" | "log" | "xml" | "yaml" | "yml" | "toml" | "ini" | "csv" | "rs" | "py" | "c"
+        | "cpp" | "h" | "java" | "go" | "sql" => (Icon::Text, theme::hex(0x475569)),
+        _ => (Icon::File, theme::ink2()),
+    }
+}
+
+pub(super) fn file_icon(entry: &FileEntry, size: f32) -> AnyElement {
+    let (icon, color) = icon_and_color(entry);
+    div()
+        .w(px(size + 4.))
+        .h(px(size + 4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(assets::icon(icon, size, color))
+        .into_any_element()
+}
+
+pub(super) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
+    let (icon, color) = icon_and_color(entry);
+    div()
+        .w(px(size + 14.))
+        .h(px(size + 14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px((size + 14.) * 0.24))
+        .bg(color.opacity(0.12))
+        .child(assets::icon(icon, size, color))
+        .into_any_element()
+}
+
+fn is_video_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "mp4" | "m4v" | "mkv" | "mov" | "avi" | "wmv" | "flv" | "webm" | "ts" | "m2ts"
+    )
+}
+
+impl OneSoft {
+    fn files_row_click(
+        &mut self,
+        pane_idx: usize,
+        idx: usize,
+        entry: &FileEntry,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.button != MouseButton::Left {
+            return;
+        }
+        if self.files.active_pane_index() != pane_idx {
+            self.files.activate_pane(pane_idx, window, cx);
+        }
+        let now = Instant::now();
+        let is_double = ev.click_count >= 2
+            || self.files.last_click.is_some_and(|(i, t)| {
+                i == idx && now.duration_since(t).as_millis() < DOUBLE_CLICK_MS
+            });
+        if is_double {
+            self.files.double_click_select(idx);
+            self.open_files_entry(entry, window, cx);
+        } else {
+            self.files.last_click = Some((idx, now));
+            self.files
+                .click_select(idx, ev.modifiers.control, ev.modifiers.shift);
+            self.files.focus.focus(window, cx);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    pub(super) fn handle_files_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = ev.keystroke.key.as_str();
+        let ctrl = ev.keystroke.modifiers.control;
+        let shift = ev.keystroke.modifiers.shift;
+        let alt = ev.keystroke.modifiers.alt;
+        if ctrl && key == "f" {
+            self.files.query_input.update(cx, |st, cx| st.focus(window, cx));
+            return true;
+        }
+        if ctrl && key == "l" {
+            self.files.begin_path_edit(window, cx);
+            return true;
+        }
+        if ctrl && shift && key == "a" {
+            self.files.add_to_shelf(cx);
+            return true;
+        }
+        if ctrl && shift && (key == "n") {
+            self.files.new_folder();
+            return true;
+        }
+        if ctrl && shift && key == "c" {
+            self.files.copy_selected_path();
+            return true;
+        }
+        if ctrl && key == "c" {
+            self.files.copy_selection(false);
+            return true;
+        }
+        if ctrl && key == "x" {
+            self.files.copy_selection(true);
+            return true;
+        }
+        if ctrl && key == "v" {
+            self.files.paste();
+            return true;
+        }
+        if ctrl && key == "a" {
+            self.files.select_all();
+            return true;
+        }
+        if ctrl && key == "h" {
+            self.files.toggle_hidden();
+            return true;
+        }
+        if ctrl && key == "t" {
+            self.files.new_tab(window, cx);
+            return true;
+        }
+        if ctrl && key == "w" {
+            let idx = self.files.active_tab;
+            self.files.close_tab(idx, window, cx);
+            return true;
+        }
+        if ctrl && key == "tab" {
+            self.files.next_tab(if shift { -1 } else { 1 }, window, cx);
+            return true;
+        }
+        if ctrl && key == "pagedown" {
+            self.files.next_tab(1, window, cx);
+            return true;
+        }
+        if ctrl && key == "pageup" {
+            self.files.next_tab(-1, window, cx);
+            return true;
+        }
+        if alt && key == "left" {
+            self.files.go_back(window, cx);
+            return true;
+        }
+        if alt && key == "right" {
+            self.files.go_forward(window, cx);
+            return true;
+        }
+        if alt && key == "up" {
+            self.files.go_up(window, cx);
+            return true;
+        }
+        if ctrl {
+            return false;
+        }
+        let handled = match key {
+            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" => {
+                self.files.nav_key(key, shift, false)
+            }
+            "enter" => {
+                if matches!(self.files.active_pane().location, Location::RecycleBin) {
+                    if let Some(entry) = self.files.selected_entry() {
+                        self.files.restore_recycle_entry(&entry);
+                    }
+                } else if let Some(entry) = self.files.selected_entry() {
+                    self.open_files_entry(&entry, window, cx);
+                }
+                true
+            }
+            "backspace" => {
+                self.files.go_up(window, cx);
+                true
+            }
+            "delete" => {
+                self.files.begin_delete();
+                true
+            }
+            "f2" => {
+                self.files.begin_rename(window, cx);
+                true
+            }
+            "f5" => {
+                self.files.refresh();
+                true
+            }
+            "space" => {
+                self.files.toggle_preview();
+                true
+            }
+            "escape" => {
+                let had_overlay =
+                    self.files.path_menu_open || self.files.path_editing || self.files.rename_target.is_some() || !self.files.delete_targets.is_empty();
+                self.files.path_menu_open = false;
+                self.files.path_editing = false;
+                self.files.cancel_rename();
+                self.files.cancel_delete();
+                if !had_overlay {
+                    if !self.files.active_pane().query.is_empty() {
+                        self.files.set_query(String::new());
+                        self.files.query_input.update(cx, |st, cx| st.set_value("", window, cx));
+                    } else {
+                        self.files.clear_selection();
+                    }
+                }
+                true
+            }
+            _ => false,
+        };
+        if handled {
+            self.files.last_click = None;
+            cx.notify();
+        }
+        handled
+    }
+
+    pub(super) fn render_files_pane(
+        &mut self,
+        pane_idx: usize,
+        active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let card = theme::card();
+        let paper = theme::panel_bg();
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let accent = theme::accent();
+        let line = theme::stroke();
+        let soft = theme::hover_strong();
+        let view_mode = self.files.view_mode;
+        let split = self.files.has_split();
+        let is_active = active || !split;
+
+        let tab_i = self.files.active_tab;
+        let (loc, entries_len, loading, error, cursor, sort, asc, top_row, h_col, is_recycle) = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (
+                pane.location.clone(),
+                pane.entries.len(),
+                pane.loading,
+                pane.error.clone(),
+                pane.cursor,
+                pane.sort,
+                pane.asc,
+                pane.top_row,
+                pane.h_col,
+                matches!(pane.location, Location::RecycleBin),
+            )
+        };
+        let _ = (cursor, is_active);
+
+        let vp = self.files.viewport.get();
+        let (vp_w, vp_h) = self.files.viewport_size();
+
+        // 拆分视图下每个窗格自己的标题条
+        let pane_header = if split {
+            let title = loc.title();
+            let is_act = self.files.active_pane_index() == pane_idx;
+            Some(
+                div()
+                    .id(SharedString::from(format!("files-pane-header-{pane_idx}")))
+                    .h(px(28.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(10.))
+                    .bg(if is_act { card } else { theme::window_bg() })
+                    .border_b_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .child(assets::icon(if is_act { Icon::Files } else { Icon::Files }, 13., if is_act { accent } else { ink2 }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(11.5))
+                            .text_color(if is_act { ink } else { ink2 })
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(title),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.activate_pane(pane_idx, window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
+        let bounds_probe = {
+            let cell = self.files.viewport.clone();
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, _, _| {
+                    cell.set(Some((
+                        bounds.origin.x.as_f32(),
+                        bounds.origin.y.as_f32(),
+                        bounds.size.width.as_f32(),
+                        bounds.size.height.as_f32(),
+                    )));
+                },
+            )
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+        };
+
+        let scrolled = move |this: &mut OneSoft, delta_lines: f32| {
+            let mode = this.files.view_mode;
+            let (_, vp_h) = this.files.viewport_size();
+            let row_h = this.files.row_height_for(mode);
+            let page = super::rows_from_height(vp_h, row_h).max(1);
+            let pane = &mut this.files.tabs[tab_i].panes[pane_idx];
+            match mode {
+                ViewMode::Details | ViewMode::Icons | ViewMode::Photos | ViewMode::Columns => {
+                    let total = pane.scroll_accum + delta_lines;
+                    let whole = total.trunc() as i64;
+                    pane.scroll_accum = total - whole as f32;
+                    if whole != 0 {
+                        let new_top = (pane.top_row as i64 + whole).max(0) as usize;
+                        let len = if mode == ViewMode::Photos {
+                            pane.entries
+                                .iter()
+                                .filter(|e| super::is_image_ext(&e.ext) || is_video_ext(&e.ext))
+                                .count()
+                        } else {
+                            pane.entries.len()
+                        };
+                        let max_top = len.saturating_sub(page);
+                        pane.top_row = new_top.min(max_top);
+                    }
+                }
+                ViewMode::List => {
+                    let total = pane.scroll_accum + delta_lines * 0.6;
+                    let whole = total.trunc() as i64;
+                    pane.scroll_accum = total - whole as f32;
+                    if whole != 0 {
+                        let rows = page.max(1);
+                        let cols_total = pane.entries.len().div_ceil(rows);
+                        let max_col = cols_total.saturating_sub(1);
+                        pane.h_col = (pane.h_col as i64 + whole).clamp(0, max_col as i64) as usize;
+                    }
+                }
+            }
+        };
+
+        // ---- 列头（详细信息 / 回收站）----
+        let show_details = view_mode == ViewMode::Details || is_recycle;
+        let show_type = vp_w >= 520.0;
+        let show_mod = vp_w >= 430.0;
+        let modified_label = if is_recycle { "删除时间" } else { "修改时间" };
+        let header_row = if show_details {
+            let cols: Vec<(&str, Option<SortKey>, f32, bool)> = vec![
+                ("名称", Some(SortKey::Name), 0.0, false),
+                (modified_label, Some(SortKey::Modified), 112.0, true),
+                ("类型", Some(SortKey::Kind), 140.0, true),
+                ("大小", Some(SortKey::Size), 86.0, true),
+            ];
+            let mut cells: Vec<AnyElement> = Vec::new();
+            for (label, key_opt, width, is_num) in cols {
+                if width > 0.0 {
+                    if label == "类型" && !show_type {
+                        continue;
+                    }
+                    if label == modified_label && !show_mod {
+                        continue;
+                    }
+                }
+                let Some(key) = key_opt else {
+                    continue;
+                };
+                let is_active_sort = !is_recycle && sort == key;
+                let arrow = if is_active_sort {
+                    if asc { " ▲" } else { " ▼" }
+                } else {
+                    ""
+                };
+                let mut cell = div()
+                    .id(SharedString::from(format!("files-head-{pane_idx}-{label}")))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .font_weight(if is_active_sort {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(if is_active_sort { ink } else { ink2 })
+                    .hover(move |s| s.bg(soft))
+                    .child(format!("{label}{arrow}"));
+                if width > 0.0 {
+                    cell = cell
+                        .w(px(width))
+                        .flex_shrink_0()
+                        .when(is_num, |d| d.justify_end())
+                        .pr(px(10.));
+                } else {
+                    cell = cell.flex_1().min_w_0().pl(px(10.));
+                }
+                if !is_recycle || key == SortKey::Name || key == SortKey::Modified {
+                    cells.push(
+                        cell.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            if this.files.active_pane_index() != pane_idx {
+                                this.files.activate_pane(pane_idx, window, cx);
+                            }
+                            this.files.set_sort(key);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                    );
+                } else {
+                    cells.push(cell.into_any_element());
+                }
+            }
+            Some(
+                div()
+                    .h(px(28.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .bg(theme::window_bg())
+                    .border_b_1()
+                    .border_color(line)
+                    .children(cells)
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
+        // ---- 内容 ----
+        let empty_state = |msg: String, show_retry: bool, this_id: &'static str| -> AnyElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .text_color(ink2)
+                .child(assets::icon(Icon::Files, 32., ink2))
+                .child(div().text_size(px(13.)).child(msg))
+                .when(show_retry, |d| {
+                    d.child(
+                        div()
+                            .id(this_id)
+                            .h(px(30.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .bg(accent.opacity(0.14))
+                            .text_size(px(12.))
+                            .text_color(accent)
+                            .child("重试")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.files.refresh();
+                                cx.notify();
+                            })),
+                    )
+                })
+                .into_any_element()
+        };
+
+        let has_error = error.is_some();
+        let list_inner: AnyElement = if let Some(err) = error {
+            empty_state(err, true, "files-retry")
+        } else if entries_len == 0 {
+            let msg = if loading {
+                "正在加载文件夹…".to_string()
+            } else if is_recycle {
+                "回收站为空".to_string()
+            } else if !self.files.tabs[tab_i].panes[pane_idx].query.trim().is_empty() {
+                "没有匹配搜索条件的项目".to_string()
+            } else {
+                "此文件夹为空".to_string()
+            };
+            empty_state(msg, false, "files-empty")
+        } else {
+            match view_mode {
+                ViewMode::Details if !is_recycle => {
+                    self.render_files_details(tab_i, pane_idx, window, cx, vp_w, vp_h, show_type, show_mod)
+                }
+                ViewMode::List if !is_recycle => {
+                    self.render_files_list(tab_i, pane_idx, window, cx, vp_w, vp_h)
+                }
+                ViewMode::Icons if !is_recycle => {
+                    self.render_files_icons(tab_i, pane_idx, window, cx, vp_w, vp_h)
+                }
+                ViewMode::Columns if !is_recycle => {
+                    self.render_files_columns(tab_i, pane_idx, window, cx, vp_w, vp_h)
+                }
+                ViewMode::Photos if !is_recycle => {
+                    self.render_files_photos(tab_i, pane_idx, window, cx, vp_w, vp_h)
+                }
+                _ => self.render_files_details(tab_i, pane_idx, window, cx, vp_w, vp_h, show_type, show_mod),
+            }
+        };
+
+        let rows_page = super::rows_from_height(vp_h, self.files.row_height_for(if is_recycle {
+            ViewMode::Details
+        } else {
+            view_mode
+        }));
+        let total_rows = if show_details {
+            entries_len
+        } else {
+            match view_mode {
+                ViewMode::Icons => {
+                    let cols = ((vp_w - VP_PAD * 2.0) / ICON_CELL_W).floor().max(1.0) as usize;
+                    entries_len.div_ceil(cols)
+                }
+                ViewMode::Photos => {
+                    let cols = ((vp_w - VP_PAD * 2.0) / PHOTO_CELL_W).floor().max(1.0) as usize;
+                    let imgs = self.files.tabs[tab_i].panes[pane_idx]
+                        .entries
+                        .iter()
+                        .filter(|e| super::is_image_ext(&e.ext) || is_video_ext(&e.ext))
+                        .count();
+                    imgs.div_ceil(cols)
+                }
+                _ => entries_len,
+            }
+        };
+        let scrollbar = if matches!(view_mode, ViewMode::Details | ViewMode::Icons | ViewMode::Photos)
+            && total_rows > rows_page
+            && !has_error
+            && is_recycle == false
+        {
+            let view_h = vp.map(|b| b.3).unwrap_or(vp_h);
+            let track_h = (view_h - 8.0).max(0.0);
+            let frac = rows_page as f32 / total_rows.max(1) as f32;
+            let thumb_h = (track_h * frac).clamp(24.0, track_h.max(24.0)).min(track_h);
+            let max_top = total_rows.saturating_sub(rows_page);
+            let ratio = if max_top > 0 {
+                top_row.min(max_top) as f32 / max_top as f32
+            } else {
+                0.0
+            };
+            let thumb_top = ratio * (track_h - thumb_h).max(0.0);
+            Some(
+                div()
+                    .id(SharedString::from(format!("files-scroll-{pane_idx}")))
+                    .absolute()
+                    .right(px(0.))
+                    .top(px(0.))
+                    .w(px(12.))
+                    .h_full()
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            if let Some((_, y, _, h)) = this.files.viewport.get()
+                                && h > 1.0
+                            {
+                                let ratio = ((ev.position.y.as_f32() - y) / h).clamp(0.0, 1.0);
+                                let (_, vp_h) = this.files.viewport_size();
+                                let row_h = this.files.row_height_for(this.files.view_mode);
+                                let page = super::rows_from_height(vp_h, row_h).max(1);
+                                let pane = &mut this.files.tabs[tab_i].panes[pane_idx];
+                                let max_top = total_rows.saturating_sub(page);
+                                pane.top_row = ((ratio * max_top as f32).round() as usize).min(max_top);
+                                cx.notify();
+                            }
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .right(px(3.))
+                            .top(px(4.))
+                            .w(px(6.))
+                            .h(px(track_h))
+                            .rounded_full()
+                            .bg(line.opacity(0.6))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top(px(thumb_top))
+                                    .w_full()
+                                    .h(px(thumb_h))
+                                    .rounded_full()
+                                    .bg(accent.opacity(0.7)),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        } else if matches!(view_mode, ViewMode::List) && !is_recycle {
+            let rows = super::rows_from_height(vp_h, LIST_ROW_HEIGHT).max(1);
+            let cols_total = entries_len.div_ceil(rows);
+            let visible_cols = ((vp_w - VP_PAD * 2.0) / COLUMN_W).floor().max(1.0) as usize;
+            if cols_total > visible_cols {
+                let frac = visible_cols as f32 / cols_total.max(1) as f32;
+                let thumb_w = (vp_w * frac).clamp(24.0, vp_w);
+                let max_col = cols_total.saturating_sub(visible_cols);
+                let ratio = if max_col > 0 {
+                    h_col.min(max_col) as f32 / max_col as f32
+                } else {
+                    0.0
+                };
+                Some(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom(px(0.))
+                        .h(px(8.))
+                        .w_full()
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(ratio * (vp_w - thumb_w).max(0.0)))
+                                .top(px(2.))
+                                .w(px(thumb_w))
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(accent.opacity(0.5)),
+                        )
+                        .into_any_element(),
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let scroll_accum = Rc::new(Cell::new(0.0f32));
+        let list_inner_el = div()
+            .size_full()
+            .relative()
+            .child(bounds_probe)
+            .child(list_inner)
+            .when_some(scrollbar, |d, sb| d.child(sb))
+            .into_any_element();
+
+        let focus = self.files.focus.clone();
+        let viewport = div()
+            .id(SharedString::from(format!("files-viewport-{pane_idx}")))
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .bg(paper)
+            .overflow_hidden()
+            .track_focus(&focus)
+            .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _window, cx| {
+                if this.files.active_pane_index() != pane_idx {
+                    this.files.activate_pane(pane_idx, _window, cx);
+                }
+                let lines = match ev.delta {
+                    ScrollDelta::Lines(p) => -p.y,
+                    ScrollDelta::Pixels(p) => -p.y.as_f32() / 28.0,
+                };
+                scrolled(this, lines);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                if this.files.active_pane_index() != pane_idx {
+                    this.files.activate_pane(pane_idx, window, cx);
+                }
+                if this.handle_files_key(ev, window, cx) {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    this.files.focus.focus(window, cx);
+                    if !this.files.active_pane().selected.is_empty() {
+                        this.files.clear_selection();
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                }),
+            )
+            .child(list_inner_el);
+
+        let _ = scroll_accum;
+
+        div()
+            .id(SharedString::from(format!("files-pane-{pane_idx}")))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .when_some(pane_header, |d, h| d.child(h))
+            .when_some(header_row, |d, h| d.child(h))
+            .child(viewport)
+            .into_any_element()
+    }
+
+    fn render_files_details(
+        &mut self,
+        tab_i: usize,
+        pane_idx: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        vp_w: f32,
+        vp_h: f32,
+        show_type: bool,
+        show_mod: bool,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let accent = theme::accent();
+        let _ = vp_w;
+        let pane = &self.files.tabs[tab_i].panes[pane_idx];
+        let total = pane.entries.len();
+        let rows = super::rows_from_height(vp_h, ROW_HEIGHT);
+        let max_top = total.saturating_sub(rows);
+        let top = pane.top_row.min(max_top);
+        let end = (top + rows).min(total);
+        let mut row_els: Vec<AnyElement> = Vec::new();
+        for i in top..end {
+            let entry = pane.entries[i].clone();
+            let is_sel = pane.selected.contains(&i);
+            let modified = super::format_relative_time(entry.modified);
+            let size_text = if entry.is_dir {
+                String::new()
+            } else {
+                crate::large_text::format_size(entry.size)
+            };
+            let kind_text = entry.kind_text();
+            let entry_for_click = entry.clone();
+            row_els.push(
+                div()
+                    .id(SharedString::from(format!("files-row-{pane_idx}-{i}")))
+                    .h(px(ROW_HEIGHT))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .when(is_sel, |d| d.bg(accent.opacity(0.14)))
+                    .hover(move |s| s.bg(accent.opacity(0.08)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.files_row_click(pane_idx, i, &entry_for_click, ev, window, cx);
+                        }),
+                    )
+                    .child(
+                        div()
+                            .w(px(30.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(file_icon(&entry, 15.)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(entry.name.clone()),
+                    )
+                    .when(show_mod, |d| {
+                        d.child(
+                            div()
+                                .w(px(112.))
+                                .flex_shrink_0()
+                                .pr(px(10.))
+                                .text_size(px(11.5))
+                                .text_color(ink2)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(modified),
+                        )
+                    })
+                    .when(show_type, |d| {
+                        d.child(
+                            div()
+                                .w(px(140.))
+                                .flex_shrink_0()
+                                .pr(px(10.))
+                                .text_size(px(11.5))
+                                .text_color(ink2)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(kind_text),
+                        )
+                    })
+                    .child(
+                        div()
+                            .w(px(86.))
+                            .flex_shrink_0()
+                            .pr(px(10.))
+                            .flex()
+                            .justify_end()
+                            .text_size(px(11.5))
+                            .text_color(ink2)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(size_text),
+                    )
+                    .into_any_element(),
+            );
+        }
+        div()
+            .pt(px(VP_PAD))
+            .pb(px(VP_PAD))
+            .flex()
+            .flex_col()
+            .children(row_els)
+            .into_any_element()
+    }
+
+    fn render_files_list(
+        &mut self,
+        tab_i: usize,
+        pane_idx: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        _vp_w: f32,
+        vp_h: f32,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let accent = theme::accent();
+        let pane = &self.files.tabs[tab_i].panes[pane_idx];
+        let total = pane.entries.len();
+        let rows = super::rows_from_height(vp_h, LIST_ROW_HEIGHT);
+        let col_w = COLUMN_W;
+        let cols_total = total.div_ceil(rows).max(1);
+        let start_col = pane.h_col.min(cols_total - 1);
+        let mut cols: Vec<AnyElement> = Vec::new();
+        for col in start_col..cols_total {
+            let start = col * rows;
+            let end = ((col + 1) * rows).min(total);
+            if start >= end {
+                break;
+            }
+            let mut items: Vec<AnyElement> = Vec::new();
+            for i in start..end {
+                let entry = pane.entries[i].clone();
+                let is_sel = pane.selected.contains(&i);
+                let entry_click = entry.clone();
+                items.push(
+                    div()
+                        .id(SharedString::from(format!("files-list-{pane_idx}-{i}")))
+                        .h(px(LIST_ROW_HEIGHT))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(6.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
+                        .hover(move |s| s.bg(accent.opacity(0.08)))
+                        .child(file_icon(&entry, 13.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.))
+                                .text_color(ink)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(entry.name.clone()),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_click(pane_idx, i, &entry_click, ev, window, cx);
+                            }),
+                        )
+                        .into_any_element(),
+                );
+            }
+            cols.push(
+                div()
+                    .absolute()
+                    .top(px(VP_PAD))
+                    .left(px(VP_PAD + (col - start_col) as f32 * col_w))
+                    .w(px(col_w - 6.))
+                    .flex()
+                    .flex_col()
+                    .children(items)
+                    .into_any_element(),
+            );
+        }
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .children(cols)
+            .into_any_element()
+    }
+
+    fn render_files_icons(
+        &mut self,
+        tab_i: usize,
+        pane_idx: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        vp_w: f32,
+        vp_h: f32,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let accent = theme::accent();
+        let pane = &self.files.tabs[tab_i].panes[pane_idx];
+        let total = pane.entries.len();
+        let cols = ((vp_w - VP_PAD * 2.0) / ICON_CELL_W).floor().max(1.0) as usize;
+        let rows_page = super::rows_from_height(vp_h, ICON_CELL_H);
+        let total_rows = total.div_ceil(cols);
+        let max_top = total_rows.saturating_sub(rows_page);
+        let top = pane.top_row.min(max_top);
+        let start = top * cols;
+        let end = ((top + rows_page) * cols).min(total);
+        let mut row_els: Vec<AnyElement> = Vec::new();
+        let mut i = start;
+        while i < end {
+            let row_end = (i + cols).min(end);
+            let mut cells: Vec<AnyElement> = Vec::new();
+            for idx in i..row_end {
+                let entry = pane.entries[idx].clone();
+                let is_sel = pane.selected.contains(&idx);
+                let entry_click = entry.clone();
+                cells.push(
+                    div()
+                        .id(SharedString::from(format!("files-icon-{pane_idx}-{idx}")))
+                        .w(px(ICON_CELL_W))
+                        .h(px(ICON_CELL_H))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(5.))
+                        .rounded(px(8.))
+                        .cursor_pointer()
+                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
+                        .hover(move |s| s.bg(accent.opacity(0.08)))
+                        .child(large_file_icon(&entry, 36.))
+                        .child(
+                            div()
+                                .max_w(px(ICON_CELL_W - 12.))
+                                .text_size(px(11.5))
+                                .line_height(relative(1.25))
+                                .text_color(ink)
+                                .text_center()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(entry.name.clone()),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_click(pane_idx, idx, &entry_click, ev, window, cx);
+                            }),
+                        )
+                        .into_any_element(),
+                );
+            }
+            row_els.push(div().w_full().h(px(ICON_CELL_H)).flex().children(cells).into_any_element());
+            i = row_end;
+        }
+        let _ = ink2;
+        div()
+            .size_full()
+            .overflow_hidden()
+            .pt(px(VP_PAD))
+            .flex()
+            .flex_col()
+            .children(row_els)
+            .into_any_element()
+    }
+
+    fn render_files_photos(
+        &mut self,
+        tab_i: usize,
+        pane_idx: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        vp_w: f32,
+        vp_h: f32,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let accent = theme::accent();
+        let line = theme::stroke();
+        let card = theme::panel_bg();
+        let pane = &self.files.tabs[tab_i].panes[pane_idx];
+        let filtered: Vec<usize> = pane
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| super::is_image_ext(&e.ext) || is_video_ext(&e.ext))
+            .map(|(i, _)| i)
+            .collect();
+        if filtered.is_empty() {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .text_color(ink2)
+                .child(assets::icon(Icon::ViewPhotos, 32., ink2))
+                .child(div().text_size(px(13.)).child("此文件夹没有图片或视频"))
+                .into_any_element();
+        }
+        let cols = ((vp_w - VP_PAD * 2.0) / PHOTO_CELL_W).floor().max(1.0) as usize;
+        let rows_page = super::rows_from_height(vp_h, PHOTO_CELL_H);
+        let total_rows = filtered.len().div_ceil(cols);
+        let max_top = total_rows.saturating_sub(rows_page);
+        let top = pane.top_row.min(max_top);
+        let start_item = top * cols;
+        let end_item = ((top + rows_page) * cols).min(filtered.len());
+        let mut row_els: Vec<AnyElement> = Vec::new();
+        let mut p = start_item;
+        while p < end_item {
+            let row_end = (p + cols).min(end_item);
+            let mut cells: Vec<AnyElement> = Vec::new();
+            for fi in p..row_end {
+                let idx = filtered[fi];
+                let entry = pane.entries[idx].clone();
+                let is_sel = pane.selected.contains(&idx);
+                let entry_click = entry.clone();
+                cells.push(
+                    div()
+                        .id(SharedString::from(format!("files-photo-{pane_idx}-{idx}")))
+                        .w(px(PHOTO_CELL_W))
+                        .h(px(PHOTO_CELL_H))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(5.))
+                        .p(px(6.))
+                        .rounded(px(9.))
+                        .cursor_pointer()
+                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
+                        .hover(move |s| s.bg(accent.opacity(0.08)))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex_1()
+                                .min_h_0()
+                                .rounded(px(7.))
+                                .bg(card)
+                                .border_1()
+                                .border_color(line)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(large_file_icon(&entry, 42.)),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .text_size(px(11.))
+                                .text_color(ink)
+                                .text_center()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(entry.name.clone()),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_click(pane_idx, idx, &entry_click, ev, window, cx);
+                            }),
+                        )
+                        .into_any_element(),
+                );
+            }
+            row_els.push(div().w_full().h(px(PHOTO_CELL_H)).flex().children(cells).into_any_element());
+            p = row_end;
+        }
+        div()
+            .size_full()
+            .overflow_hidden()
+            .p(px(VP_PAD))
+            .flex()
+            .flex_col()
+            .children(row_els)
+            .into_any_element()
+    }
+
+    fn render_files_columns(
+        &mut self,
+        tab_i: usize,
+        pane_idx: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        vp_w: f32,
+        vp_h: f32,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let accent = theme::accent();
+        let line = theme::stroke();
+        let soft = theme::hover_strong();
+        let current_dir = match self.files.tabs[tab_i].panes[pane_idx].location.clone() {
+            Location::Dir(p) => p,
+            _ => return div().into_any_element(),
+        };
+        let show_hidden = self.files.tabs[tab_i].panes[pane_idx].show_hidden;
+        let mut chain: Vec<PathBuf> = current_dir.ancestors().map(|p| p.to_path_buf()).collect();
+        chain.reverse();
+        let col_w = COLUMN_W;
+        let visible_cols = ((vp_w - VP_PAD * 2.0) / col_w).floor().max(1.0) as usize;
+        let start_col = chain.len().saturating_sub(visible_cols);
+        let mut cols_el: Vec<AnyElement> = Vec::new();
+        for (ci, dir) in chain.iter().enumerate().skip(start_col) {
+            let is_current = dir == &current_dir;
+            let entries: Vec<FileEntry> = if is_current {
+                self.files.tabs[tab_i].panes[pane_idx].entries.clone()
+            } else {
+                if !self.files.column_cache.contains_key(dir) {
+                    let mut e = crate::files::list_dir(dir, show_hidden).unwrap_or_default();
+                    e.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+                    e.truncate(400);
+                    self.files.column_cache.insert(dir.clone(), e);
+                }
+                self.files.column_cache.get(dir).cloned().unwrap_or_default()
+            };
+            let limit = ((vp_h - VP_PAD * 2.0) / ROW_HEIGHT).ceil().max(1.0) as usize + 4;
+            let mut rows: Vec<AnyElement> = Vec::new();
+            for (ri, entry) in entries.into_iter().take(limit).enumerate() {
+                let is_child_in_chain = chain
+                    .get(ci + 1)
+                    .is_some_and(|next| next == &entry.path);
+                let is_sel = is_current
+                    && self.files.tabs[tab_i].panes[pane_idx].selected.contains(&ri);
+                let entry_click = entry.clone();
+                let dir_for_click = entry.path.clone();
+                let is_dir = entry.is_dir;
+                let current_col = is_current;
+                rows.push(
+                    div()
+                        .id(SharedString::from(format!("files-col-{pane_idx}-{ci}-{ri}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(ROW_HEIGHT))
+                        .px(px(6.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .when(is_sel || is_child_in_chain, |d| d.bg(accent.opacity(0.14)))
+                        .hover(move |s| s.bg(soft))
+                        .child(file_icon(&entry_click, 13.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.))
+                                .text_color(ink)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(entry_click.name.clone()),
+                        )
+                        .when(is_dir, |d| {
+                            d.child(assets::icon(Icon::ChevronRight, 10., ink2))
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                if !current_col {
+                                    if ev.button == MouseButton::Left && is_dir {
+                                        this.files.navigate_location(
+                                            Location::Dir(dir_for_click.clone()),
+                                            true,
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                } else {
+                                    this.files_row_click(pane_idx, ri, &entry_click, ev, window, cx);
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .into_any_element(),
+                );
+            }
+            cols_el.push(
+                div()
+                    .id(SharedString::from(format!("files-column-{pane_idx}-{ci}")))
+                    .w(px(col_w - 1.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .border_r_1()
+                    .border_color(line)
+                    .overflow_hidden()
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+        div()
+            .size_full()
+            .flex()
+            .overflow_hidden()
+            .children(cols_el)
+            .into_any_element()
+    }
+
+    pub(super) fn render_files_home(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let accent = theme::accent();
+        let line = theme::stroke();
+        let card = theme::card();
+        let soft = theme::hover_strong();
+        let favorites = self.files.favorites.clone();
+        let drives = self.files.drives.clone();
+        let shelf = self.files.shelf.clone();
+
+        let mut fav_cards: Vec<AnyElement> = Vec::new();
+        for fav in favorites {
+            let Some(loc) = fav.location.clone() else {
+                continue;
+            };
+            fav_cards.push(
+                div()
+                    .id(SharedString::from(format!("files-home-fav-{}", fav.label)))
+                    .w(px(150.))
+                    .h(px(96.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.))
+                    .rounded(px(10.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(fav.icon, 28., fav.color))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .child(fav.label.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(loc.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let mut drive_cards: Vec<AnyElement> = Vec::new();
+        for d in drives {
+            let ratio = d.used_ratio();
+            let name = d.display_name();
+            let free = d.free_label();
+            let total = crate::files::format_capacity(d.total);
+            let root = d.root.clone();
+            let color = if ratio >= 0.9 { theme::danger() } else { accent };
+            drive_cards.push(
+                div()
+                    .id(SharedString::from(format!("files-home-drive-{}", d.letter)))
+                    .w(px(230.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(7.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(assets::icon(Icon::Drive, 18., ink2))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.5))
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(name),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(line)
+                            .child(
+                                div()
+                                    .w(px((206.0 * ratio).max(2.0)))
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(color),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(ink2)
+                            .child(format!("可用 {free} / 共 {total}")),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(root.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        let mut content: Vec<AnyElement> = Vec::new();
+        content.push(
+            div()
+                .text_size(px(20.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(ink)
+                .child("主页")
+                .into_any_element(),
+        );
+        content.push(
+            div()
+                .pt(px(6.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child("收藏夹")
+                .into_any_element(),
+        );
+        content.push(div().flex().flex_wrap().gap(px(10.)).children(fav_cards).into_any_element());
+        content.push(
+            div()
+                .pt(px(10.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child("此电脑")
+                .into_any_element(),
+        );
+        content.push(div().flex().flex_wrap().gap(px(10.)).children(drive_cards).into_any_element());
+        if !shelf.is_empty() {
+            content.push(
+                div()
+                    .pt(px(10.))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ink)
+                    .child(format!("暂存架（{} 项）", shelf.len()))
+                    .into_any_element(),
+            );
+            content.push(
+                div()
+                    .text_size(px(12.))
+                    .text_color(ink2)
+                    .child("在文件列表按 Ctrl+Shift+A 可继续收集文件；展开左侧暂存架可复制或移动到当前文件夹")
+                    .into_any_element(),
+            );
+        }
+        div()
+            .id("files-home-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(26.))
+            .child(div().flex().flex_col().gap(px(12.)).children(content))
+            .into_any_element()
+    }
+}
+
