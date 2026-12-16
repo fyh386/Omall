@@ -249,7 +249,7 @@ omall 建立在许多优秀开源项目之上：
 
 - [Zed GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) / `gpui-pre` / `gpui-component` / `gpui-kit` —— 原生 GPU 界面框架
 - [Ray-lea/Argus](https://github.com/Ray-lea/Argus) —— 视觉 token 与 GPUI 实践参考
-- [Koimsurai/Arke](https://github.com/Koimsurai/Arke) —— 文件管理交互与界面组织思路参考（独立实现，未复制源码）
+- [Koimsurai/Arke](https://github.com/Koimsurai/Arke) —— 文件管理交互与界面组织的基础参考
 - [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) —— 大文本极速打开与跳转思路
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) —— 媒体内核与 Windows 构建
 - [librqbit](https://github.com/ikatson/rqbit) —— 纯 Rust BitTorrent 内核
