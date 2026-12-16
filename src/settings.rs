@@ -1029,14 +1029,12 @@ impl SettingsView {
                 true,
             ));
         }
-        let planned: [(Icon, &str, &str); 7] = [
+        let planned: [(Icon, &str, &str); 5] = [
             (Icon::Text, "Office 查看", "文字 / 表格 / 演示一站式预览"),
             (Icon::Image, "视频播放", "倍速、音量、全屏，原生播放"),
-            (Icon::Brand, "压缩解压", "先预览压缩包内容再解压"),
             (Icon::Store, "文件下载", "多任务下载，进度与暂停恢复"),
             (Icon::Image, "图片格式转换", "PNG / JPEG / WebP 互转，本地完成"),
             (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),
-            (Icon::Markdown, "PDF 阅读", "本地 PDF 即开即读"),
         ];
         for (icon, name, desc) in planned {
             cards.push(Self::market_card(icon, name, "", desc, "规划中", false));

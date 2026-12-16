@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn assoc_rules_reject_conflicts_and_duplicates() {
         let mut prefs = Prefs::default();
-        assert_eq!(prefs.rules_for("image").len(), 6);
+        assert_eq!(prefs.rules_for("image").len(), 7);
         assert!(prefs.rules_for("markdown").contains(&"md".to_string()));
         assert!(prefs.add_assoc_rule("PNG", "image").is_err());
         let err = prefs.add_assoc_rule(".md", "text").unwrap_err();

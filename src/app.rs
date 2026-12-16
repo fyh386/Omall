@@ -81,6 +81,7 @@ fn command_icon(id: &str) -> Icon {
         "image.zoom_in" => Icon::ZoomIn,
         "image.rotate" => Icon::Rotate,
         "image.fit" => Icon::Fit,
+        "image.set_wallpaper" => Icon::Wallpaper,
         "text.save" | "md.save" => Icon::Save,
         "md.toggle" => Icon::Edit,
         "archive.extract_all" => Icon::Extract,
@@ -228,6 +229,12 @@ impl OneSoft {
             "image.zoom_in" => self.image.zoom_in(),
             "image.rotate" => self.image.rotate_right(),
             "image.fit" => self.image.fit(),
+            "image.set_wallpaper" => {
+                match self.image.set_wallpaper() {
+                    Ok(()) => self.image.notice = Some("已设为桌面壁纸".into()),
+                    Err(e) => self.image.notice = Some(format!("设置壁纸失败：{e}")),
+                }
+            }
             "text.open" => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(

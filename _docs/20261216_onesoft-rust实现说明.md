@@ -54,13 +54,13 @@ src/
 - **动态布局与文件历史**：
   - 文件历史栏默认停靠在左侧，记录已打开文件的名称、路径、打开时间与类型；点击条目重新打开并置顶历史；「清空」清空历史；数据保存为程序同级目录 `history.json`（不可写回退 `%APPDATA%\OneSoft`）。
   - **文件历史栏**可在 设置 → 布局 中选择 上 / 下 / 左 / 右 四个方位，以及 停靠 / 悬浮 两种模式：停靠在左右时为 260×全高纵向栏，停靠在上下时为全宽 200 高横向栏；悬浮时为锚定对应方位的浮动面板（左右 300×380，上下 560×240）。
-  - **图像查看 / 文本编辑器 / Markdown** 作为三块功能各有 开启 / 关闭 开关：开启时按文件类型在中间主区域显示对应视图；关闭时打开该类文件会在中间显示「功能已关闭」提示并给出「打开布局设置」按钮。
+  - **图像查看 / 文本编辑器 / Markdown / 压缩包** 作为四块功能各有 开启 / 关闭 开关：开启时按文件类型在中间主区域显示对应视图；关闭时打开该类文件会在中间显示「功能已关闭」提示并给出「打开布局设置」按钮。
   - 旧版图像查看自带的底部缩略图条已移除，图像视图仅保留画布与状态栏。
 - **设置窗口**（点击菜单「设置」弹出独立新窗口，左侧导航切换五个页面，默认进入布局页）：
-  - **布局**：文件历史栏的开启、方位、停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown 三块功能的开启 / 关闭，修改立即刷新所有窗口。
+  - **布局**：文件历史栏的开启、方位、停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown / 压缩包四块功能的开启 / 关闭，修改立即刷新所有窗口。
   - **文件关联**：每个功能（图像查看 / 文本编辑器 / Markdown / 压缩包）维护自己的扩展名列表，可输入新扩展名「添加」或点击 × 移除；添加时校验格式并拒绝跨功能冲突（同一扩展名只能属于一个功能）。添加后立即写入 `HKCU\Software\Classes` 的 ProgID（`OneSoft.Image/Text/Markdown/Archive`）、图标、`shell\open\command`（`"exe" "%1"`）、扩展名默认值与 `OpenWithProgids`，尝试删除 `Explorer\FileExts\.ext\UserChoice`，写入默认应用能力注册（`HKCU\Software\OneSoft\Capabilities` + `RegisteredApplications` + `Applications\OneSoft.exe`），并调用 `SHChangeNotify(SHCNE_ASSOCCHANGED)` 通知资源管理器刷新；原默认值备份到 settings.json，移除扩展名时恢复。若 UserChoice 未被清除（被 Windows 保护），界面会提示用户到系统默认应用中确认。路由层优先使用自定义规则，其次才回退到 manifest.file_bindings。
   - **主题设置**：`白天`（全局浅色壳层 + 文本 / Markdown 使用 manifest 纸面色彩）与 `暗黑`（全局 Argus 暗色，文本查看与 Markdown 阅读 / 编辑保持一致暗色），切换立即应用到所有窗口并持久化。
-  - **功能插件市场**：列出内置启用的三个插件与规划中的插件（Office 查看、视频播放、压缩解压、文件下载、图片格式转换、哈希校验、PDF 阅读）。
+  - **功能插件市场**：列出内置启用的四个插件（图像查看 / 文本编辑器 / Markdown / 压缩包）与规划中的插件（Office 查看、视频播放、文件下载、图片格式转换、哈希校验）。
   - **关于**：版本 v0.1.0 与产品说明。
 - **下拉菜单**：左键点击外部自动收起；菜单项直接打开设置窗口的对应页面（设置 → 文件关联，功能插件市场 → 插件市场页，关于 → 关于页）。
 
@@ -68,7 +68,9 @@ src/
 
 配色由 manifest.style 与当前主题共同决定：暗黑主题下文本 / Markdown 切到暗色内容配色（纸面 #17191d、墨迹 #e7e9ef、强调 #4cc2ff），白天主题使用 manifest 声明的暖纸面配色（#faf7f0 / #26231d / #b45309）；图像查看保持 manifest 声明的深色沉浸画布。
 
-1. **图像查看（深色沉浸）**：顶部工具菜单栏（`image.open/prev/next/zoom_out/zoom_in/rotate/fit`）+ 居中画布（`canvas` + `window.paint_image` + `RenderImage`，按容器尺寸 fit × zoom，支持 25%–400%）+ 状态栏（尺寸、体积、缩放、序号）；自带缩略图条已移除。支持打开本地图片（rfd，最大边 2400 重采样）、旋转（重编码 PNG）、切换示例图。
+1. **图像查看（深色沉浸）**：顶部工具菜单栏（`image.open/prev/next/zoom_out/zoom_in/rotate/fit/set_wallpaper`）+ 居中画布（`canvas` + `window.paint_image` + `RenderImage`，按容器尺寸 fit × zoom，支持 25%–400%）+ 状态栏（尺寸、体积、缩放、序号，附带通知信息）；自带缩略图条已移除。支持打开本地图片（rfd，最大边 2400 重采样）、旋转（重编码 PNG）、切换示例图。
+   - **PDF 支持**：`.pdf` 绑定到图像查看；使用纯 Rust `hayro 0.10`（无 C 依赖 / 无 WebView2）把每页渲染为位图，长边约 1600px（缩放 1.0–2.5）；多页作为连续条目以「上一张 / 下一张」翻页，逐页懒加载、切页时释放其它 PDF 页位图控制内存；页数上限 2000。
+   - **设为桌面壁纸**：把当前图片或 PDF 当前页编码为 PNG 写入 `%APPDATA%\OneSoft\wallpapers\wallpaper.png`，调用 `SystemParametersInfoW(SPI_SETDESKWALLPAPER, ...)` 设置 Windows 桌面壁纸，结果显示在状态栏。
 2. **文本编辑器（paper/light）**：顶部工具菜单栏（打开文本、保存）+ 全高 mono 编辑区（gpui-component `Textarea` / `TextareaState`，可编辑、光标定位）+ 状态栏（行/列、行数、字符、词、UTF-8、纯文本），输入时通过 `InputEvent::Change` 订阅刷新状态。
 3. **Markdown（paper/衬线）**：左大纲（段落标题按级别缩进，点击 `ScrollHandle::scroll_to_item` 定位到对应块）+ 右上 `阅读/编辑` 分段切换 + 衬线阅读预览（pulldown-cmark 解析为 Heading/Paragraph/Quote/Code/List/Rule/Table；行内粗体/斜体/行内代码用 `StyledText + TextRun` 渲染并正确折行）+ 状态栏（行列、词数、UTF-8、模式）。
 
@@ -123,6 +125,11 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - tar 列表/解压、tar.gz 列表/解压往返。
 - 未启动任何 GUI 窗口（遵守静默测试要求）；界面部分由编译与状态逻辑保证，待用户运行 exe 目视确认。
 
+### PDF 与桌面壁纸（2026-12-16 追加验证，纯无窗口测试）
+
+- 新增 `views::image::tests::pdf_page_renders_to_bitmap`：构造最小 PDF（Helvetica 文本）→ hayro 渲染 → 校验输出位图尺寸 500×250，`cargo test` 10 项全部通过。
+- 未启动 GUI、未修改真实桌面壁纸；界面与系统壁纸设置请用户运行 exe 实测。
+
 ## 7. 已知限制 / 下一步
 
 - 工具栏上的快捷键（`Ctrl+O` / `R` / `Ctrl+E` 等）仅声明在 manifest，尚未接入 GPUI 动作键位绑定。
@@ -131,3 +138,4 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 插件市场目前为展示页（内置 3 个启用 + 规划中列表），安装 / 卸载第三方插件包待后续实现。
 - 悬浮文件历史栏使用固定尺寸与预设锚点位置，暂不支持拖拽移动 / 缩放。
 - 下一阶段：Office / 视频两个视图，以及插件包目录扫描 + 运行时加载。
+- PDF：纯页面渲染浏览（缩放 / 旋转 / 设为壁纸）；不支持文本选择、表单、批注与加密 PDF；设为桌面壁纸仅 Windows。

@@ -52,6 +52,7 @@ icons![
     Layout => "layout",
     Archive => "archive",
     Extract => "extract",
+    Wallpaper => "wallpaper",
 ];
 
 pub struct Assets;

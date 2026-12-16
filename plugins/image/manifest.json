@@ -3,12 +3,12 @@
   "id": "onesoft.viewer.image",
   "name": "图像查看",
   "version": "1.0.0",
-  "description": "打开即看，支持缩放、旋转与本地大图，深色沉浸式画布。",
+  "description": "打开即看，支持缩放、旋转、本地大图与 PDF 页面渲染，可设为桌面壁纸。",
   "icon": "icons/image.svg",
   "tab_icon": "icons/image.svg",
-  "capabilities": ["fs.read:image/*"],
+  "capabilities": ["fs.read:image/*", "fs.read:pdf"],
   "file_bindings": [
-    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp"], "view": "main", "priority": 100 }
+    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf"], "view": "main", "priority": 100 }
   ],
   "commands": [
     { "id": "image.open", "title": "打开图片", "shortcut": "Ctrl+O" },
@@ -17,12 +17,13 @@
     { "id": "image.zoom_out", "title": "缩小", "shortcut": "Ctrl+-" },
     { "id": "image.zoom_in", "title": "放大", "shortcut": "Ctrl+=" },
     { "id": "image.rotate", "title": "向右旋转", "shortcut": "R" },
-    { "id": "image.fit", "title": "适应窗口", "shortcut": "0" }
+    { "id": "image.fit", "title": "适应窗口", "shortcut": "0" },
+    { "id": "image.set_wallpaper", "title": "设为桌面壁纸", "shortcut": "Ctrl+Shift+B" }
   ],
   "menus": [
     {
       "slot": "viewer.toolbar",
-      "items": ["image.open", "image.prev", "image.next", "image.zoom_out", "image.zoom_in", "image.rotate", "image.fit"]
+      "items": ["image.open", "image.prev", "image.next", "image.zoom_out", "image.zoom_in", "image.rotate", "image.fit", "image.set_wallpaper"]
     }
   ],
   "settings": [
