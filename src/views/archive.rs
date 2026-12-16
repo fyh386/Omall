@@ -638,7 +638,11 @@ impl OneSoft {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .bg(theme::hex(0x0f1116))
+                        .bg(if theme::is_dark() {
+                            theme::hex(0x0f1116)
+                        } else {
+                            theme::window_bg()
+                        })
                         .flex()
                         .items_center()
                         .justify_center()

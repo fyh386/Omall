@@ -1050,7 +1050,7 @@ impl SettingsView {
                 (
                     theme::hex(0xfaf7f0),
                     theme::hex(0x26231d),
-                    theme::hex(0xc9c0b0),
+                    theme::hex(0x8c8475),
                     theme::hex(0xb45309),
                 )
             } else {

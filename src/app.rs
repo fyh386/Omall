@@ -75,7 +75,7 @@ pub fn apply_component_theme(window: &mut Window, cx: &mut App) {
         theme.colors.border = theme::hex(0xe6dfd1);
         theme.colors.muted = theme::hex(0xf3eee3);
         theme.colors.muted_foreground = theme::hex(0x8c8475);
-        theme.colors.input = theme::hex(0xffffff);
+        theme.colors.input = theme::hex(0xfffdf8);
         theme.colors.ring = theme::hex(0xb45309);
         theme.colors.secondary = theme::hex(0xf3eee3);
         theme.colors.secondary_foreground = theme::hex(0x26231d);

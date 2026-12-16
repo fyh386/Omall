@@ -1,8 +1,8 @@
 101 ICON "assets/onesoft.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,12,0,0
-PRODUCTVERSION 0,12,0,0
+FILEVERSION 0,12,1,0
+PRODUCTVERSION 0,12,1,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -15,11 +15,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "OneSoft"
       VALUE "FileDescription", "OneSoft - All-in-one desktop"
-      VALUE "FileVersion", "0.12.0"
+      VALUE "FileVersion", "0.12.1"
       VALUE "InternalName", "OneSoft"
       VALUE "OriginalFilename", "OneSoft.exe"
       VALUE "ProductName", "OneSoft"
-      VALUE "ProductVersion", "0.12.0"
+      VALUE "ProductVersion", "0.12.1"
     END
   END
   BLOCK "VarFileInfo"

@@ -289,13 +289,27 @@ impl OneSoft {
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
 
-        let canvas_bg = theme::parse_hex(&style.canvas, theme::hex(0x08090c));
-        let panel_bg = theme::parse_hex(&style.panel, theme::hex(0x14171e));
-        let ink = theme::parse_hex(&style.ink, theme::ink());
-        let muted = theme::parse_hex(&style.muted, theme::ink2());
-        let accent = theme::parse_hex(&style.accent, theme::accent());
-        let line = theme::parse_hex(&style.line, theme::hex(0x252a35));
-        let hover_bg = theme::white(1.0).opacity(0.10);
+        let (canvas_bg, panel_bg, ink, muted, accent, line, hover_bg) = if theme::is_dark() {
+            (
+                theme::parse_hex(&style.canvas, theme::hex(0x08090c)),
+                theme::parse_hex(&style.panel, theme::hex(0x14171e)),
+                theme::parse_hex(&style.ink, theme::ink()),
+                theme::parse_hex(&style.muted, theme::ink2()),
+                theme::parse_hex(&style.accent, theme::accent()),
+                theme::parse_hex(&style.line, theme::hex(0x252a35)),
+                theme::white(1.0).opacity(0.10),
+            )
+        } else {
+            (
+                theme::card(),
+                theme::window_bg(),
+                theme::ink(),
+                theme::ink2(),
+                theme::accent(),
+                theme::stroke(),
+                theme::black(0.06),
+            )
+        };
 
         let snap = self.media.snapshot();
         let error = self.media.error.clone().or_else(|| snap.error.clone());

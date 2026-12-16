@@ -49,38 +49,40 @@ pub fn parse_hex(s: &str, fallback: Hsla) -> Hsla {
 
 // ---- 全局壳层 token（随主题切换）----
 
+// 白天主题统一采用内联淡黄纸面配色（与 text / markdown / archive / download / files 的 manifest 色板一致）：
+// 背景 #f3eee3（暖米色）→ 纸张 #faf7f0（淡黄）→ 浮层 #fffdf8（暖白）→ 墨色 #26231d / #8c8475 / 强调 #b45309 / 线 #e6dfd1。
 pub fn window_bg() -> Hsla {
-    if is_dark() { hex(0x202020) } else { hex(0xf3f3f3) }
+    if is_dark() { hex(0x202020) } else { hex(0xf3eee3) }
 }
 pub fn card() -> Hsla {
-    if is_dark() { hex(0x27282c) } else { hex(0xffffff) }
+    if is_dark() { hex(0x27282c) } else { hex(0xfaf7f0) }
 }
 pub fn panel_bg() -> Hsla {
-    if is_dark() { hex(0x2b2c31) } else { hex(0xffffff) }
+    if is_dark() { hex(0x2b2c31) } else { hex(0xfaf7f0) }
 }
 pub fn layer() -> Hsla {
-    if is_dark() { white(0.035) } else { white(0.65) }
+    if is_dark() { white(0.035) } else { hex(0xfffdf8) }
 }
 pub fn ink() -> Hsla {
-    if is_dark() { hex(0xf1f2f6) } else { hex(0x1b1c22) }
+    if is_dark() { hex(0xf1f2f6) } else { hex(0x26231d) }
 }
 pub fn ink2() -> Hsla {
-    if is_dark() { hex(0xa9adbb) } else { hex(0x5b5f6d) }
+    if is_dark() { hex(0xa9adbb) } else { hex(0x8c8475) }
 }
 pub fn accent() -> Hsla {
-    if is_dark() { hex(0x4cc2ff) } else { hex(0x0067c0) }
+    if is_dark() { hex(0x4cc2ff) } else { hex(0xb45309) }
 }
 pub fn hover_strong() -> Hsla {
-    if is_dark() { white(0.08) } else { black(0.06) }
+    if is_dark() { white(0.08) } else { black(0.055) }
 }
 pub fn press() -> Hsla {
     if is_dark() { white(0.03) } else { black(0.07) }
 }
 pub fn stroke() -> Hsla {
-    if is_dark() { white(0.07) } else { black(0.075) }
+    if is_dark() { white(0.07) } else { hex(0xe6dfd1) }
 }
 pub fn stroke_strong() -> Hsla {
-    if is_dark() { white(0.12) } else { black(0.14) }
+    if is_dark() { white(0.12) } else { hex(0xd7ccb8) }
 }
 pub fn danger() -> Hsla { hex(0xc42b1c) }
 pub fn danger_press() -> Hsla { hex(0xa8251a) }
@@ -129,7 +131,7 @@ pub fn content_colors(style: &crate::manifest::ViewStyle) -> ContentColors {
             code_bg: black(0.055),
             soft: black(0.05),
             softer: black(0.035),
-            active_tab: hex(0xffffff),
+            active_tab: hex(0xfffdf8),
             hover_text: hex(0x4a4438),
         }
     }

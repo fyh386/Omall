@@ -671,8 +671,8 @@ impl OneSoft {
             )
         } else {
             (
-                theme::window_bg(),
                 theme::card(),
+                theme::window_bg(),
                 theme::ink(),
                 theme::ink2(),
                 theme::accent(),

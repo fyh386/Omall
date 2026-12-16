@@ -291,3 +291,19 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - `render_files_context_menu` 全屏 backdrop + 上下文面板：回收站显示「还原 / 永久删除」；普通目录根据选中项显示「打开文件夹」或按扩展名经 `onesoft_feature_for`（关联规则优先，其次 manifest.file_bindings）显示的 OneSoft 动作（压缩包额外「使用 OneSoft 解压…」调用 `extract_archive_selected`：rfd 选择目标目录 → `spawn_op` 背景线程 `archive::extract` → 完成后刷新目录并提示）、「用系统默认程序打开」，以及复制/剪切/重命名/删除到回收站/复制路径/加入暂存架等标准动作；多选时显示「复制所选 N 项 / 剪切所选 N 项」并保留删除等批量动作。
   - 详细信息 / 列表 / 图标 / 照片 / 分栏（当前列）视图行均接入右键；左键点击与右键互相 `stop_propagation`，避免互相误触。
 - 测试：新增 `assoc::tests::writes_shell_context_verbs_for_archive_and_other_types`（隔离注册表键验证 zip 的 Open/Extract 标签与命令、png 的「查看」标签且不生成 Extract）；`cargo test` 共 38 项通过；`cargo check` 无警告。
+
+## 4.16 白天主题统一内联淡黄纸面风格（v0.12.1）
+
+- 问题：白天主题下文本/Markdown/压缩包/下载等内容视图使用 manifest 的暖纸色（`#faf7f0` / `#f3eee3` / `#26231d` / `#8c8475` / `#b45309` / `#e6dfd1`），而壳层、设置、文件管理、历史栏、图像与媒体等仍使用中性灰/纯白（`#f3f3f3` / `#ffffff` / 蓝色强调），导致界面风格割裂。
+- 统一方案（`src/theme.rs` 全局浅色 token）：
+  - `window_bg = #f3eee3`（暖米色：标题栏、工具栏、侧栏、状态外壳）
+  - `card / panel_bg = #faf7f0`（淡黄纸张：内容区、设置卡片、文件管理主区与面板、预览）
+  - `layer = #fffdf8`（暖白浮层/控件/输入容器）
+  - `ink = #26231d`、`ink2 = #8c8475`、`accent = #b45309`（琥珀强调，与组件库 light 主题 primary 一致）
+  - `stroke = #e6dfd1`、`stroke_strong = #d7ccb8`；`hover_strong = black(0.055)`、`press = black(0.07)`
+  - `content_colors` 白天 `active_tab` 改为 `#fffdf8`；`app.rs` 组件主题 light `input` 改为 `#fffdf8`；设置页「白天」预览色板 muted 改为 `#8c8475`。
+- 视图适配：
+  - 图像查看白天分支改为 `canvas_bg = theme::card()`（淡黄画布）+ `panel_bg = theme::window_bg()`（暖米面板/状态栏/图库）。
+  - 媒体播放白天分支同样使用 `card` 画布 + `window_bg` 控制栏/状态栏 + 全局 ink/muted/accent/stroke，悬停高亮改为 `black(0.06)`；暗黑保持原 manifest 深色画布与白色叠层。
+  - 压缩包图片预览背景暗黑保持 `#0f1116`，白天改为 `theme::window_bg()`；文件管理、设置、下载、历史栏与文本/Markdown 自动继承统一 token。
+- 验证：`cargo check` 无警告；`cargo test` 38 项全部通过；按静默约束未启动可见 GUI，白天/暗黑配色请在发布包中目视确认。
