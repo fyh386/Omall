@@ -279,3 +279,15 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - 文件下载：开/关、默认保存目录（路径显示 + 更改目录 rfd 选择）——写入 `Prefs.download_dir`，主窗口 tick 调用 `DownloadState::sync_defaults` 实时同步到下载保存目录。
   - 文件管理：开/关、默认显示隐藏文件（显示/隐藏）——新增 `Prefs.files_show_hidden`；新窗格/新标签页按偏好初始化，主窗口 tick 调用 `FilesState::sync_show_hidden` 实时同步所有窗格并重新筛选；`Ctrl+H` 切换时同步写回偏好。
 - 验证：`cargo check` 无警告；`cargo test` 37 项全部通过；按静默约束未启动可见 GUI，设置窗口顶栏与各功能设置请在发布包中目视确认。
+
+## 4.15 分格式右键菜单与直接解压（v0.12.0）
+
+- Windows 资源管理器右键菜单（`src/assoc.rs`）：
+  - 常量 `SYSTEM_FILE_ASSOC = HKCU\Software\Classes\SystemFileAssociations`；`write_shell_verb` 写入动词键（默认值 + `MUIVerb` 标签、`Icon = "exe",0`、`command` 默认值）；`write_context_menu_in` 为扩展名写入 `OneSoftOpen`（标签按功能：图像=使用 OneSoft 查看、文本/Markdown=使用 OneSoft 编辑、媒体=使用 OneSoft 播放、下载=使用 OneSoft 下载、压缩包=使用 OneSoft 打开，命令 `"exe" "%1"`）与压缩包额外写入 `OneSoftExtract`「使用 OneSoft 解压」（命令 `"exe" --extract "%1"`），非压缩包会清理旧的 Extract 动词。
+  - `refresh_capabilities` 在写入能力注册后，先清理默认规则+当前规则涉及扩展名的旧 `OneSoftOpen`/`OneSoftExtract` 动词，再按当前规则写入并 `SHChangeNotify(SHCNE_ASSOCCHANGED)`；`main.rs` 启动时调用一次 `refresh_capabilities`，设置页改动关联时也会调用，保证右键菜单随机器/扩展名配置更新。
+  - 命令行 `--extract <path>`：`app.rs::OneSoft::new` 解析参数并路由到压缩包视图后设置 `pending_cli_extract`；16ms tick 延迟约 20 帧（等待主窗口可见）后调用共享的 `extract_archive_dialog(path, cx)`（`rfd` 选择目标文件夹 + `archive::extract` + 提示），与压缩包工具栏「解压全部」共用同一实现。
+- 内置文件管理器右键菜单（`src/views/files.rs` + `src/views/files/views.rs`）：
+  - 行添加 `on_mouse_down(Right)` 监听：激活所在窗格；若右键项未选中则单选，已选中则保留多选并更新 cursor；以 `root_bounds` 画布探针换算根内坐标并夹取弹出位置，`context_menu` 状态在导航时清空。
+  - `render_files_context_menu` 全屏 backdrop + 上下文面板：回收站显示「还原 / 永久删除」；普通目录根据选中项显示「打开文件夹」或按扩展名经 `onesoft_feature_for`（关联规则优先，其次 manifest.file_bindings）显示的 OneSoft 动作（压缩包额外「使用 OneSoft 解压…」调用 `extract_archive_selected`：rfd 选择目标目录 → `spawn_op` 背景线程 `archive::extract` → 完成后刷新目录并提示）、「用系统默认程序打开」，以及复制/剪切/重命名/删除到回收站/复制路径/加入暂存架等标准动作；多选时显示「复制所选 N 项 / 剪切所选 N 项」并保留删除等批量动作。
+  - 详细信息 / 列表 / 图标 / 照片 / 分栏（当前列）视图行均接入右键；左键点击与右键互相 `stop_propagation`，避免互相误触。
+- 测试：新增 `assoc::tests::writes_shell_context_verbs_for_archive_and_other_types`（隔离注册表键验证 zip 的 Open/Extract 标签与命令、png 的「查看」标签且不生成 Extract）；`cargo test` 共 38 项通过；`cargo check` 无警告。

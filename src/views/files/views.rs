@@ -103,6 +103,36 @@ impl OneSoft {
         cx.notify();
     }
 
+    fn files_row_right_click(
+        &mut self,
+        pane_idx: usize,
+        idx: usize,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.files.active_pane_index() != pane_idx {
+            self.files.activate_pane(pane_idx, window, cx);
+        }
+        if !self.files.active_pane().selected.contains(&idx) {
+            self.files.click_select(idx, false, false);
+        } else {
+            self.files.active_pane_mut().cursor = Some(idx);
+            self.files.refresh_preview();
+        }
+        let pos = match self.files.root_bounds.get() {
+            Some((ox, oy, w, h)) => (
+                (ev.position.x.as_f32() - ox).clamp(4.0, (w - 236.0).max(4.0)),
+                (ev.position.y.as_f32() - oy).clamp(4.0, (h - 430.0).max(4.0)),
+            ),
+            None => (16.0, 16.0),
+        };
+        self.files.context_menu = Some(pos);
+        self.files.focus.focus(window, cx);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     pub(super) fn handle_files_key(
         &mut self,
         ev: &KeyDownEvent,
@@ -719,6 +749,15 @@ impl OneSoft {
                     cx.stop_propagation();
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    if this.files.context_menu.is_some() {
+                        this.files.context_menu = None;
+                        cx.notify();
+                    }
+                }),
+            )
             .child(list_inner_el);
 
         let _ = scroll_accum;
@@ -769,7 +808,7 @@ impl OneSoft {
             };
             let kind_text = entry.kind_text();
             let entry_for_click = entry.clone();
-            row_els.push(
+                        row_els.push(
                 div()
                     .id(SharedString::from(format!("files-row-{pane_idx}-{i}")))
                     .h(px(ROW_HEIGHT))
@@ -784,6 +823,12 @@ impl OneSoft {
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                             this.files_row_click(pane_idx, i, &entry_for_click, ev, window, cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.files_row_right_click(pane_idx, i, ev, window, cx);
                         }),
                     )
                     .child(
@@ -888,7 +933,7 @@ impl OneSoft {
                 let entry = pane.entries[i].clone();
                 let is_sel = pane.selected.contains(&i);
                 let entry_click = entry.clone();
-                items.push(
+                                items.push(
                     div()
                         .id(SharedString::from(format!("files-list-{pane_idx}-{i}")))
                         .h(px(LIST_ROW_HEIGHT))
@@ -917,6 +962,12 @@ impl OneSoft {
                             MouseButton::Left,
                             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                 this.files_row_click(pane_idx, i, &entry_click, ev, window, cx);
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_right_click(pane_idx, i, ev, window, cx);
                             }),
                         )
                         .into_any_element(),
@@ -1003,6 +1054,12 @@ impl OneSoft {
                             MouseButton::Left,
                             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                 this.files_row_click(pane_idx, idx, &entry_click, ev, window, cx);
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_right_click(pane_idx, idx, ev, window, cx);
                             }),
                         )
                         .into_any_element(),
@@ -1119,6 +1176,12 @@ impl OneSoft {
                                 this.files_row_click(pane_idx, idx, &entry_click, ev, window, cx);
                             }),
                         )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_right_click(pane_idx, idx, ev, window, cx);
+                            }),
+                        )
                         .into_any_element(),
                 );
             }
@@ -1214,21 +1277,32 @@ impl OneSoft {
                         })
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                if !current_col {
-                                    if ev.button == MouseButton::Left && is_dir {
-                                        this.files.navigate_location(
-                                            Location::Dir(dir_for_click.clone()),
-                                            true,
-                                            window,
-                                            cx,
-                                        );
+                            cx.listener({
+                                let dir_for_click = dir_for_click.clone();
+                                move |this, ev: &MouseDownEvent, window, cx| {
+                                    if !current_col {
+                                        if ev.button == MouseButton::Left && is_dir {
+                                            this.files.navigate_location(
+                                                Location::Dir(dir_for_click.clone()),
+                                                true,
+                                                window,
+                                                cx,
+                                            );
+                                        }
+                                    } else {
+                                        this.files_row_click(pane_idx, ri, &entry_click, ev, window, cx);
                                     }
-                                } else {
-                                    this.files_row_click(pane_idx, ri, &entry_click, ev, window, cx);
+                                    cx.stop_propagation();
+                                    cx.notify();
                                 }
-                                cx.stop_propagation();
-                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                if current_col {
+                                    this.files_row_right_click(pane_idx, ri, ev, window, cx);
+                                }
                             }),
                         )
                         .into_any_element(),

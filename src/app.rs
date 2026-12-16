@@ -42,6 +42,8 @@ pub struct OneSoft {
     pub files: FilesState,
     pub history: History,
     pub menu_open: bool,
+    pending_cli_extract: Option<std::path::PathBuf>,
+    cli_extract_delay: u8,
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
 }
@@ -124,7 +126,14 @@ impl OneSoft {
         let archive = ArchiveState::new();
         let media = MediaState::new();
         let download = DownloadState::new(window, cx);
-        let arg_path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+        let mut raw_args = std::env::args_os().skip(1);
+        let mut extract_mode = false;
+        let mut first_arg = raw_args.next();
+        if first_arg.as_ref().and_then(|s| s.to_str()) == Some("--extract") {
+            extract_mode = true;
+            first_arg = raw_args.next();
+        }
+        let arg_path = first_arg.map(std::path::PathBuf::from);
         let arg_is_file = arg_path
             .as_ref()
             .map(|p| p.is_file())
@@ -227,6 +236,17 @@ impl OneSoft {
                     if this.download.sync_defaults(&prefs_now) {
                         changed = true;
                     }
+                    if this.pending_cli_extract.is_some() {
+                        if this.cli_extract_delay > 0 {
+                            this.cli_extract_delay -= 1;
+                        }
+                        if this.cli_extract_delay == 0
+                            && let Some(path) = this.pending_cli_extract.take()
+                        {
+                            this.extract_archive_dialog(path, cx);
+                            changed = true;
+                        }
+                    }
                     if this.media.poll() {
                         changed = true;
                     }
@@ -264,6 +284,8 @@ impl OneSoft {
             files,
             history: History::load(),
             menu_open: false,
+            pending_cli_extract: None,
+            cli_extract_delay: 0,
             _subs: subs,
             _media_tick: media_tick,
         };
@@ -271,7 +293,11 @@ impl OneSoft {
         // 无参数启动默认显示文件管理；传入目录直接打开该目录；传入文件则按已绑定格式打开查看窗口。
         if let Some(path) = arg_path {
             if path.is_file() {
-                this.route_path(path, window, cx);
+                this.route_path(path.clone(), window, cx);
+                if extract_mode && this.active == Tab::Archive {
+                    this.pending_cli_extract = Some(path);
+                    this.cli_extract_delay = 20;
+                }
             }
         }
         this
@@ -362,6 +388,36 @@ impl OneSoft {
         }
     }
 
+    pub(crate) fn extract_archive_dialog(
+        &mut self,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dest) = rfd::FileDialog::new()
+            .set_title("选择解压目标文件夹")
+            .pick_folder()
+        else {
+            self.archive.notice = Some("已取消解压".into());
+            cx.notify();
+            return;
+        };
+        match crate::archive::extract(&path, &dest) {
+            Ok(sum) => {
+                let mut msg = format!(
+                    "已解压 {} 个文件（{}）",
+                    sum.files,
+                    crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+                );
+                if sum.skipped > 0 {
+                    msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
+                }
+                self.archive.notice = Some(msg);
+            }
+            Err(e) => self.archive.notice = Some(format!("解压失败：{e}")),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn handle_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
             "image.open" => {
@@ -429,27 +485,7 @@ impl OneSoft {
             }
             "archive.extract_all" => {
                 if let Some(path) = self.archive.path.clone() {
-                    if let Some(dest) = rfd::FileDialog::new()
-                        .set_title("选择解压目标文件夹")
-                        .pick_folder()
-                    {
-                        match crate::archive::extract(&path, &dest) {
-                            Ok(sum) => {
-                                let mut msg = format!(
-                                    "已解压 {} 个文件（{}）",
-                                    sum.files,
-                                    crate::views::format_size(
-                                        sum.bytes.min(usize::MAX as u64) as usize
-                                    )
-                                );
-                                if sum.skipped > 0 {
-                                    msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
-                                }
-                                self.archive.notice = Some(msg);
-                            }
-                            Err(e) => self.archive.notice = Some(format!("解压失败：{e}")),
-                        }
-                    }
+                    self.extract_archive_dialog(path, cx);
                 } else {
                     self.archive.notice = Some("请先打开一个压缩包".into());
                 }

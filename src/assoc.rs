@@ -59,6 +59,7 @@ const CLASSES_BASE: &str = "Software\\Classes";
 const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
 const CAPABILITIES: &str = "Software\\OneSoft\\Capabilities";
 const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
+const SYSTEM_FILE_ASSOC: &str = "Software\\Classes\\SystemFileAssociations";
 const APP_NAME: &str = "OneSoft";
 const WINDOWS_VERSION_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 const WINDOWS_11_BUILD: u32 = 22000;
@@ -391,6 +392,72 @@ pub fn is_ext_associated(feature: &FeatureAssoc, ext: &str) -> bool {
 }
 
 /// 刷新 Windows「默认应用」能力注册（RegisteredApplications + Capabilities + Applications）。
+fn open_verb_label(feature_key: &str) -> &'static str {
+    match feature_key {
+        "image" => "使用 OneSoft 查看",
+        "text" | "markdown" => "使用 OneSoft 编辑",
+        "media" => "使用 OneSoft 播放",
+        "download" => "使用 OneSoft 下载",
+        "archive" => "使用 OneSoft 打开",
+        _ => "使用 OneSoft 打开",
+    }
+}
+
+fn write_shell_verb(
+    hkcu: &RegKey,
+    base: &str,
+    ext: &str,
+    verb: &str,
+    label: &str,
+    command: &str,
+    exe_display: &str,
+) -> std::io::Result<()> {
+    let path = format!("{base}\\.{ext}\\shell\\{verb}");
+    let (key, _) = hkcu.create_subkey(&path)?;
+    key.set_value("", &label)?;
+    key.set_value("MUIVerb", &label)?;
+    key.set_value("Icon", &format!("\"{exe_display}\",0"))?;
+    let (cmd, _) = hkcu.create_subkey(format!("{path}\\command"))?;
+    cmd.set_value("", &command)?;
+    Ok(())
+}
+
+fn write_context_menu_in(
+    base: &str,
+    hkcu: &RegKey,
+    ext: &str,
+    feature_key: &str,
+    exe_display: &str,
+) -> std::io::Result<()> {
+    let open_cmd = format!("\"{exe_display}\" \"%1\"");
+    write_shell_verb(
+        hkcu,
+        base,
+        ext,
+        "OneSoftOpen",
+        open_verb_label(feature_key),
+        &open_cmd,
+        exe_display,
+    )?;
+    if feature_key == "archive" {
+        let extract_cmd = format!("\"{exe_display}\" --extract \"%1\"");
+        write_shell_verb(
+            hkcu,
+            base,
+            ext,
+            "OneSoftExtract",
+            "使用 OneSoft 解压",
+            &extract_cmd,
+            exe_display,
+        )?;
+    } else {
+        let _ = hkcu.delete_subkey_all(format!(
+            "{base}\\.{ext}\\shell\\OneSoftExtract"
+        ));
+    }
+    Ok(())
+}
+
 pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (exe_display, command) = exe_paths()?;
@@ -439,6 +506,29 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
             let _ = write_progid_in(CLASSES_BASE, f, &exe_display, &command);
         }
     }
+
+    // 为所有声明过的扩展名清理旧 OneSoft 右键动词，再按当前规则写入资源管理器右键菜单
+    let mut cleanup_exts: HashSet<String> = default_rules().into_iter().map(|r| r.ext).collect();
+    for rule in rules {
+        cleanup_exts.insert(rule.ext.clone());
+    }
+    for ext in cleanup_exts {
+        let base = format!("{SYSTEM_FILE_ASSOC}\\.{ext}\\shell");
+        let _ = hkcu.delete_subkey_all(format!("{base}\\OneSoftOpen"));
+        let _ = hkcu.delete_subkey_all(format!("{base}\\OneSoftExtract"));
+    }
+    for rule in rules {
+        if let Some(f) = feature(&rule.feature) {
+            let _ = write_context_menu_in(
+                SYSTEM_FILE_ASSOC,
+                &hkcu,
+                &rule.ext,
+                f.key,
+                &exe_display,
+            );
+        }
+    }
+    notify_shell();
     Ok(())
 }
 
@@ -538,6 +628,48 @@ mod tests {
         restore_ext_in(base, Some(uc), &feature, "ospx", &mut previous).unwrap();
         assert!(hkcu.open_subkey(format!("{uc}\\.ospx\\UserChoice")).is_ok());
 
+        let _ = hkcu.delete_subkey_all(root);
+    }
+
+    #[test]
+    fn writes_shell_context_verbs_for_archive_and_other_types() {
+        let root = "Software\\OneSoftAssocTestSFA";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let _ = hkcu.delete_subkey_all(root);
+
+        write_context_menu_in(root, &hkcu, "zip", "archive", "C:\\x\\OneSoft.exe").unwrap();
+        let extract_cmd: String = hkcu
+            .open_subkey(format!(
+                "{root}\\.zip\\shell\\OneSoftExtract\\command"
+            ))
+            .unwrap()
+            .get_value("")
+            .unwrap();
+        assert_eq!(extract_cmd, "\"C:\\x\\OneSoft.exe\" --extract \"%1\"");
+        let extract_label: String = hkcu
+            .open_subkey(format!("{root}\\.zip\\shell\\OneSoftExtract"))
+            .unwrap()
+            .get_value("MUIVerb")
+            .unwrap();
+        assert_eq!(extract_label, "使用 OneSoft 解压");
+        let open_label: String = hkcu
+            .open_subkey(format!("{root}\\.zip\\shell\\OneSoftOpen"))
+            .unwrap()
+            .get_value("MUIVerb")
+            .unwrap();
+        assert_eq!(open_label, "使用 OneSoft 打开");
+
+        write_context_menu_in(root, &hkcu, "png", "image", "C:\\x\\OneSoft.exe").unwrap();
+        let png_label: String = hkcu
+            .open_subkey(format!("{root}\\.png\\shell\\OneSoftOpen"))
+            .unwrap()
+            .get_value("MUIVerb")
+            .unwrap();
+        assert_eq!(png_label, "使用 OneSoft 查看");
+        assert!(
+            hkcu.open_subkey(format!("{root}\\.png\\shell\\OneSoftExtract"))
+                .is_err()
+        );
         let _ = hkcu.delete_subkey_all(root);
     }
 
