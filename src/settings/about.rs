@@ -18,14 +18,14 @@ impl SettingsView {
             .pt(px(26.))
             .child(
                 div()
-                    .w(px(64.))
-                    .h(px(64.))
-                    .rounded(px(18.))
+                    .w(px(76.))
+                    .h(px(76.))
+                    .rounded(px(20.))
                     .bg(theme::accent().opacity(0.14))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(img(assets::brand_image()).w(px(32.)).h(px(32.))),
+                    .child(img(assets::brand_image()).w(px(52.)).h(px(52.))),
             )
             .child(
                 div()

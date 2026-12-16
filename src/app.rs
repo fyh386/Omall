@@ -1172,7 +1172,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(img(assets::brand_image()).w(px(16.)).h(px(16.)))
+                    .child(img(assets::brand_image()).w(px(22.)).h(px(22.)))
                     .child(
                         div()
                             .text_size(px(12.5))
