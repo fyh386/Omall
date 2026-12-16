@@ -757,6 +757,25 @@ fn sevenz_err(msg: String) -> sevenz_rust2::Error {
 }
 
 pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
+    extract_impl(path, dest, None)
+}
+
+/// 只解压归档内指定条目（文件本身，或目录及其全部子项）。
+pub fn extract_entry(path: &Path, dest: &Path, entry: &str) -> Result<ExtractSummary, String> {
+    extract_impl(path, dest, Some(entry))
+}
+
+fn in_selection(name: &str, only: Option<&str>) -> bool {
+    let Some(only) = only else {
+        return true;
+    };
+    let name = name.replace('\\', "/");
+    let only = only.replace('\\', "/");
+    let only = only.trim_end_matches('/');
+    name == only || name.starts_with(&format!("{only}/"))
+}
+
+fn extract_impl(path: &Path, dest: &Path, only: Option<&str>) -> Result<ExtractSummary, String> {
     let fmt = detect_for_path(path)?;
     fs::create_dir_all(dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
     let mut ctx = ExtractCtx::new(dest.to_path_buf());
@@ -764,6 +783,9 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
     match fmt {
         Format::Gz | Format::Xz | Format::Zst | Format::Bz2 => {
             let name = single_entry_name(&file_name_string(path));
+            if !in_selection(&name, only) {
+                return Err(format!("未找到要解压的条目：{name}"));
+            }
             let rel = ctx.plan_rel(&name)?;
             let mut reader = open_reader(path, fmt)?;
             ctx.write_stream(&rel, &mut reader)?;
@@ -789,6 +811,9 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
             validate_limits(&metas)?;
             let mut plan: Vec<(usize, PathBuf, bool)> = Vec::new();
             for meta in &metas {
+                if !in_selection(&meta.name, only) {
+                    continue;
+                }
                 let f = zip.by_index_raw(meta.index).map_err(|e| format!("读取条目失败：{e}"))?;
                 if f.is_symlink() {
                     ctx.summary.skipped += 1;
@@ -840,6 +865,9 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
                 })
                 .collect();
             for (index, name, is_dir, is_file, is_link, encrypted) in plan {
+                if !in_selection(&name, only) {
+                    continue;
+                }
                 if is_link {
                     ctx.summary.skipped += 1;
                     continue;
@@ -881,6 +909,10 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
             validate_limits(&metas)?;
             let mut actions: Vec<Option<(PathBuf, bool)>> = Vec::with_capacity(archive.files.len());
             for (i, f) in archive.files.iter().enumerate() {
+                if !in_selection(&f.name, only) {
+                    actions.push(None);
+                    continue;
+                }
                 if f.is_anti_item {
                     actions.push(None);
                     continue;
@@ -934,6 +966,9 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
                     return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
                 }
                 let name = crate::encoding::decode_filename(&entry.path_bytes());
+                if !in_selection(&name, only) {
+                    continue;
+                }
                 let is_dir = et.is_dir();
                 let rel = ctx.plan_rel(&name)?;
                 shown += 1;
@@ -1057,6 +1092,24 @@ mod tests {
         let ext = extract(&zip_path, &out).unwrap();
         assert_eq!(ext.files, 1);
         assert_eq!(fs::read_to_string(out.join("hello.txt")).unwrap(), "hello Omall");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_single_entry_only_writes_selected() {
+        let dir = tmp_dir("single_entry");
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        fs::write(&a, "aaa").unwrap();
+        fs::write(&b, "bbb").unwrap();
+        let zip_path = dir.join("pack.zip");
+        create_zip(&zip_path, &[a, b]).unwrap();
+
+        let out = dir.join("out");
+        let sum = extract_entry(&zip_path, &out, "a.txt").unwrap();
+        assert_eq!(sum.files, 1);
+        assert_eq!(fs::read_to_string(out.join("a.txt")).unwrap(), "aaa");
+        assert!(!out.join("b.txt").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

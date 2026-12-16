@@ -612,6 +612,7 @@ impl Omall {
             return;
         }
         self.stash_active_tab_state(cx);
+        self.archive.context_menu = None;
         self.active_tab_id = id;
         match tab.kind {
             Tab::Files => {
@@ -808,6 +809,40 @@ impl Omall {
         self.archive.notice = Some("正在解压…".into());
         self.archive.spawn_op(move || {
             let sum = crate::archive::extract(&path, &dest)?;
+            let mut msg = format!(
+                "已解压 {} 个文件（{}）",
+                sum.files,
+                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+            );
+            if sum.skipped > 0 {
+                msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
+            }
+            Ok(msg)
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn extract_archive_entry_dialog(
+        &mut self,
+        entry: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.archive.path.clone() else {
+            self.archive.notice = Some("请先打开一个压缩包".into());
+            cx.notify();
+            return;
+        };
+        let Some(dest) = rfd::FileDialog::new()
+            .set_title("选择解压目标文件夹")
+            .pick_folder()
+        else {
+            self.archive.notice = Some("已取消解压".into());
+            cx.notify();
+            return;
+        };
+        self.archive.notice = Some(format!("正在解压：{entry}"));
+        self.archive.spawn_op(move || {
+            let sum = crate::archive::extract_entry(&path, &dest, &entry)?;
             let mut msg = format!(
                 "已解压 {} 个文件（{}）",
                 sum.files,
@@ -1897,6 +1932,10 @@ impl Render for Omall {
                 DockSide::Right => base.right(px(20.)).top(px(92.)),
             };
             root = root.child(pos.child(el));
+        }
+        if self.active == Tab::Archive && self.archive.context_menu.is_some() {
+            let menu = self.render_archive_context_menu(window, cx);
+            root = root.child(menu);
         }
         root.when(self.menu_open, |d| d.child(self.render_menu(cx)))
     }

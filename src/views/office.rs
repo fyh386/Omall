@@ -1,10 +1,13 @@
 use std::path::PathBuf;
 
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::app::Omall;
 use crate::assets::{self, Icon};
+use crate::docx::{Block, Span};
 use crate::manifest::Manifest;
 use crate::office::{self, OfficeDoc, XlsxPreview};
 use crate::prefs::Prefs;
@@ -58,162 +61,212 @@ impl OfficeState {
     }
 }
 
-fn col_name(mut idx: usize) -> String {
-    let mut chars = Vec::new();
-    idx += 1;
-    while idx > 0 {
-        let rem = (idx - 1) % 26;
-        chars.push((b'A' + rem as u8) as char);
-        idx = (idx - 1) / 26;
+fn escape_md(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        match ch {
+            '\\' | '*' | '_' | '`' | '[' | ']' | '#' | '<' | '>' | '|' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '\r' => {}
+            '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
     }
-    chars.iter().rev().collect()
+    out
+}
+
+fn spans_md(spans: &[Span]) -> String {
+    let mut out = String::new();
+    for span in spans {
+        let text = escape_md(&span.text);
+        if text.is_empty() {
+            continue;
+        }
+        if span.bold && span.italic {
+            out.push_str("***");
+            out.push_str(&text);
+            out.push_str("***");
+        } else if span.bold {
+            out.push_str("**");
+            out.push_str(&text);
+            out.push_str("**");
+        } else if span.italic {
+            out.push('*');
+            out.push_str(&text);
+            out.push('*');
+        } else {
+            out.push_str(&text);
+        }
+    }
+    out
+}
+
+fn table_row(cells: &[String]) -> String {
+    let mut line = String::from("|");
+    for cell in cells {
+        line.push(' ');
+        line.push_str(cell);
+        line.push_str(" |");
+    }
+    line.push('\n');
+    line
+}
+
+fn docx_markdown(blocks: &[Block]) -> String {
+    let mut md = String::new();
+    for block in blocks {
+        match block {
+            Block::Heading { level, spans } => {
+                let hashes = "#".repeat((*level).clamp(1, 6) as usize);
+                md.push_str(&hashes);
+                md.push(' ');
+                md.push_str(&spans_md(spans));
+                md.push_str("\n\n");
+            }
+            Block::Paragraph(spans) => {
+                let text = spans_md(spans);
+                if !text.trim().is_empty() {
+                    md.push_str(&text);
+                    md.push_str("\n\n");
+                }
+            }
+            Block::ListItem { depth, spans } => {
+                for _ in 0..*depth {
+                    md.push_str("  ");
+                }
+                md.push_str("- ");
+                md.push_str(&spans_md(spans));
+                md.push('\n');
+            }
+            Block::Table(rows) => {
+                if rows.is_empty() {
+                    continue;
+                }
+                let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+                if cols == 0 {
+                    continue;
+                }
+                let cells = |row: &Vec<Vec<Span>>| -> Vec<String> {
+                    (0..cols)
+                        .map(|i| row.get(i).map(|s| spans_md(s)).unwrap_or_default())
+                        .collect()
+                };
+                md.push_str(&table_row(&cells(&rows[0])));
+                let sep: Vec<String> = (0..cols).map(|_| "---".to_string()).collect();
+                md.push_str(&table_row(&sep));
+                for row in rows.iter().skip(1) {
+                    md.push_str(&table_row(&cells(row)));
+                }
+                md.push('\n');
+            }
+        }
+    }
+    if md.trim().is_empty() {
+        "（空文档）".to_string()
+    } else {
+        md
+    }
+}
+
+fn xlsx_markdown(x: &XlsxPreview) -> String {
+    let mut md = format!(
+        "## {}\n\n",
+        if x.sheet_name.is_empty() {
+            "Sheet1"
+        } else {
+            &x.sheet_name
+        }
+    );
+    if x.sheet_count > 1 {
+        md.push_str(&format!(
+            "> 共 {} 个工作表，仅预览第一个\n\n",
+            x.sheet_count
+        ));
+    }
+    if x.truncated_rows || x.truncated_cols {
+        md.push_str("> 仅预览前 100 行 / 24 列\n\n");
+    }
+    if x.rows.is_empty() {
+        md.push_str("（空工作表）");
+        return md;
+    }
+    let cols = x.rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut header: Vec<String> = vec!["#".to_string()];
+    for i in 0..cols {
+        header.push(((b'A' + (i % 26) as u8) as char).to_string());
+    }
+    md.push_str(&table_row(&header));
+    let sep: Vec<String> = (0..=cols).map(|_| "---".to_string()).collect();
+    md.push_str(&table_row(&sep));
+    for (ri, row) in x.rows.iter().enumerate() {
+        let mut cells: Vec<String> = vec![format!("{}", ri + 1)];
+        for ci in 0..cols {
+            cells.push(row.get(ci).map(|v| escape_md(v)).unwrap_or_default());
+        }
+        md.push_str(&table_row(&cells));
+    }
+    md
+}
+
+fn pptx_markdown(slides: &[Vec<String>], truncated: bool) -> String {
+    let mut md = String::new();
+    if slides.is_empty() {
+        return "（演示文稿没有可预览的文本）".to_string();
+    }
+    for (si, slide) in slides.iter().enumerate() {
+        md.push_str(&format!("## 幻灯片 {}\n\n", si + 1));
+        if slide.is_empty() {
+            md.push_str("（本页无文本）\n\n");
+            continue;
+        }
+        for (li, line) in slide.iter().enumerate() {
+            if li == 0 {
+                md.push_str("### ");
+                md.push_str(&escape_md(line));
+                md.push_str("\n\n");
+            } else {
+                md.push_str(&escape_md(line));
+                md.push_str("\n\n");
+            }
+        }
+    }
+    if truncated {
+        md.push_str("> 仅预览前 80 页\n");
+    }
+    md
+}
+
+fn office_markdown_view(md: String, scale: f32) -> AnyElement {
+    let mut text_style = TextViewStyle::default();
+    text_style.heading_base_font_size = px(15. * scale);
+    text_style.is_dark = theme::is_dark();
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .w_full()
+                .max_w(px(1040.))
+                .p(px(26.))
+                .rounded(px(10.))
+                .bg(theme::layer())
+                .border_1()
+                .border_color(theme::stroke())
+                .overflow_x_scrollbar()
+                .child(
+                    TextView::markdown("office-markdown", md)
+                        .selectable(true)
+                        .style(text_style)
+                        .w_full(),
+                ),
+        )
+        .into_any_element()
 }
 
 impl Omall {
-    fn render_office_xlsx(&self, x: &XlsxPreview, colors: &theme::ContentColors) -> AnyElement {
-        let page_bg = theme::layer();
-        let ink = colors.ink;
-        let muted = colors.muted;
-        let line = colors.line;
-        let toolbar_bg = colors.toolbar;
-        let mut meta = format!("工作表：{}", if x.sheet_name.is_empty() { "Sheet1" } else { &x.sheet_name });
-        if x.sheet_count > 1 {
-            meta.push_str(&format!("（共 {} 个工作表）", x.sheet_count));
-        }
-        if x.rows.is_empty() {
-            return div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(div().text_size(px(12.)).text_color(muted).child(meta))
-                .child(
-                    div()
-                        .p(px(20.))
-                        .rounded(px(8.))
-                        .bg(page_bg)
-                        .border_1()
-                        .border_color(line)
-                        .text_size(px(12.))
-                        .text_color(muted)
-                        .child("（空工作表）"),
-                )
-                .into_any_element();
-        }
-        let cols = x.rows.iter().map(Vec::len).max().unwrap_or(0);
-        let cell_w = 132.0f32;
-        let row_num_w = 44.0f32;
-        let table_w = row_num_w + cols as f32 * cell_w;
-        let mut row_els: Vec<AnyElement> = Vec::new();
-        let mut header_cells: Vec<AnyElement> = vec![div()
-            .w(px(row_num_w))
-            .h(px(26.))
-            .flex_shrink_0()
-            .border_r_1()
-            .border_b_1()
-            .border_color(line)
-            .bg(toolbar_bg)
-            .into_any_element()];
-        for c in 0..cols {
-            header_cells.push(
-                div()
-                    .w(px(cell_w))
-                    .h(px(26.))
-                    .flex_shrink_0()
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .border_r_1()
-                    .border_b_1()
-                    .border_color(line)
-                    .bg(toolbar_bg)
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(muted)
-                    .child(col_name(c))
-                    .into_any_element(),
-            );
-        }
-        row_els.push(
-            div()
-                .flex()
-                .w(px(table_w))
-                .children(header_cells)
-                .into_any_element(),
-        );
-        for (ri, row) in x.rows.iter().enumerate() {
-            let mut cells: Vec<AnyElement> = vec![div()
-                .w(px(row_num_w))
-                .h(px(26.))
-                .flex_shrink_0()
-                .pr(px(6.))
-                .flex()
-                .items_center()
-                .justify_end()
-                .border_r_1()
-                .border_b_1()
-                .border_color(line)
-                .bg(toolbar_bg)
-                .text_size(px(10.5))
-                .text_color(muted)
-                .child(format!("{}", ri + 1))
-                .into_any_element()];
-            for c in 0..cols {
-                let text = row.get(c).cloned().unwrap_or_default();
-                cells.push(
-                    div()
-                        .w(px(cell_w))
-                        .h(px(26.))
-                        .flex_shrink_0()
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .border_r_1()
-                        .border_b_1()
-                        .border_color(line)
-                        .text_size(px(12.))
-                        .text_color(ink)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(text)
-                        .into_any_element(),
-                );
-            }
-            row_els.push(
-                div()
-                    .flex()
-                    .w(px(table_w))
-                    .children(cells)
-                    .into_any_element(),
-            );
-        }
-        let mut head_parts = vec![meta];
-        if x.truncated_rows || x.truncated_cols {
-            head_parts.push("仅预览前 100 行 / 24 列".into());
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(muted)
-                    .child(head_parts.join(" · ")),
-            )
-            .child(
-                div()
-                    .id("office-xlsx-scroll-x")
-                    .overflow_x_scroll()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(line)
-                    .bg(page_bg)
-                    .child(div().flex().flex_col().children(row_els)),
-            )
-            .into_any_element()
-    }
-
     pub fn render_office(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest: &Manifest = &self.manifests.office;
         let style = manifest.style().clone();
@@ -269,104 +322,10 @@ impl Omall {
                 .into_any_element()
         } else if let Some(doc) = &self.office.doc {
             let content: AnyElement = match doc {
-                OfficeDoc::Docx(blocks) => div()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(860.))
-                            .p(px(28.))
-                            .rounded(px(10.))
-                            .bg(theme::layer())
-                            .border_1()
-                            .border_color(line)
-                            .child(crate::views::files::preview::render_docx(
-                                blocks, ink, muted, line, theme::layer(), scale,
-                            )),
-                    )
-                    .into_any_element(),
-                OfficeDoc::Xlsx(x) => self.render_office_xlsx(x, &colors),
+                OfficeDoc::Docx(blocks) => office_markdown_view(docx_markdown(blocks), scale),
+                OfficeDoc::Xlsx(x) => office_markdown_view(xlsx_markdown(x), scale),
                 OfficeDoc::Pptx(p) => {
-                    let page_bg = theme::layer();
-                    let mut cards: Vec<AnyElement> = Vec::new();
-                    if p.slides.is_empty() {
-                        cards.push(
-                            div()
-                                .p(px(20.))
-                                .rounded(px(8.))
-                                .bg(page_bg)
-                                .border_1()
-                                .border_color(line)
-                                .text_size(px(12.))
-                                .text_color(muted)
-                                .child("（演示文稿没有可预览的文本）")
-                                .into_any_element(),
-                        );
-                    }
-                    for (si, slide) in p.slides.iter().enumerate() {
-                        let mut lines: Vec<AnyElement> = Vec::new();
-                        if slide.is_empty() {
-                            lines.push(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(muted)
-                                    .child("（本页无文本）")
-                                    .into_any_element(),
-                            );
-                        } else {
-                            for (li, line_text) in slide.iter().enumerate() {
-                                let size = if li == 0 { 18.0 * scale } else { 12.5 * scale };
-                                lines.push(
-                                    div()
-                                        .text_size(px(size))
-                                        .when(li == 0, |d| d.font_weight(FontWeight::BOLD))
-                                        .line_height(relative(1.55))
-                                        .text_color(ink)
-                                        .child(line_text.clone())
-                                        .into_any_element(),
-                                );
-                            }
-                        }
-                        cards.push(
-                            div()
-                                .w_full()
-                                .max_w(px(760.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(8.))
-                                .p(px(22.))
-                                .rounded(px(10.))
-                                .bg(page_bg)
-                                .border_1()
-                                .border_color(line)
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(muted)
-                                        .child(format!("幻灯片 {}", si + 1)),
-                                )
-                                .children(lines)
-                                .into_any_element(),
-                        );
-                    }
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(16.))
-                        .when(p.truncated, |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(muted)
-                                    .child("仅预览前 80 页"),
-                            )
-                        })
-                        .children(cards)
-                        .into_any_element()
+                    office_markdown_view(pptx_markdown(&p.slides, p.truncated), scale)
                 }
                 OfficeDoc::Legacy(msg) => div()
                     .flex_1()

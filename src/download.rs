@@ -1,7 +1,7 @@
 //! 文件下载引擎：HTTP 多连接 Range 分片（断点信息本地持久化 + 全局令牌桶限速）、
 //! HLS/m3u8 并发分片下载与 AES-128-CBC 解密合并、BT/磁力（librqbit：DHT/Tracker/PEX/多对端）。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::num::NonZeroU32;
@@ -100,6 +100,14 @@ impl TaskStatus {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct TorrentFileInfo {
+    pub index: usize,
+    pub path: String,
+    pub size: u64,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct TaskInfo {
     pub id: u64,
     pub kind: TaskKind,
@@ -114,6 +122,9 @@ pub struct TaskInfo {
     pub total: u64,
     pub done_units: u64,
     pub total_units: u64,
+    /// 元数据已就绪、等待用户勾选要下载的文件。
+    pub selecting: bool,
+    pub torrent_files: Vec<TorrentFileInfo>,
 }
 
 #[derive(Default)]
@@ -231,6 +242,8 @@ struct TaskRec {
     error: Option<String>,
     created_at: u64,
     files: Vec<String>,
+    selecting: bool,
+    torrent_files: Vec<TorrentFileInfo>,
     progress: Arc<Progress>,
 }
 
@@ -250,6 +263,8 @@ impl TaskRec {
             total: self.progress.total(),
             done_units: self.progress.done_units(),
             total_units: self.progress.total_units(),
+            selecting: self.selecting,
+            torrent_files: self.torrent_files.clone(),
         }
     }
 }
@@ -503,6 +518,8 @@ impl DownloadManager {
                 error: p.error,
                 created_at: p.created_at,
                 files: p.files,
+                selecting: false,
+                torrent_files: Vec::new(),
                 progress,
             });
         }
@@ -654,6 +671,8 @@ impl DownloadManager {
                 error: None,
                 created_at: now_secs(),
                 files: Vec::new(),
+                selecting: false,
+                torrent_files: Vec::new(),
                 progress,
             });
             s.persist_version += 1;
@@ -681,10 +700,12 @@ impl DownloadManager {
             let Some(pos) = s.tasks.iter().position(|t| t.id == id) else {
                 return;
             };
-            if matches!(
-                s.tasks[pos].status,
-                TaskStatus::Downloading | TaskStatus::Completed
-            ) {
+            if s.tasks[pos].selecting
+                || matches!(
+                    s.tasks[pos].status,
+                    TaskStatus::Downloading | TaskStatus::Completed
+                )
+            {
                 return;
             }
             let kind = s.tasks[pos].kind;
@@ -776,6 +797,83 @@ impl DownloadManager {
                 }
             }
         }
+    }
+
+    /// 勾选 / 取消种子中的单个文件（元数据就绪、尚未开始时有效）。
+    pub fn set_torrent_file_selected(&self, id: u64, index: usize, selected: bool) {
+        let mut s = lock(&self.shared);
+        if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id)
+            && t.selecting
+            && let Some(f) = t.torrent_files.iter_mut().find(|f| f.index == index)
+        {
+            f.selected = selected;
+            s.persist_version += 1;
+        }
+    }
+
+    pub fn set_all_torrent_files(&self, id: u64, selected: bool) {
+        let mut s = lock(&self.shared);
+        if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id)
+            && t.selecting
+        {
+            for f in &mut t.torrent_files {
+                f.selected = selected;
+            }
+            s.persist_version += 1;
+        }
+    }
+
+    /// 确认种子文件选择后只下载勾选项，然后开始任务。
+    pub fn start_torrent_selection(&self, id: u64) -> Result<(), String> {
+        let (handle, session, selected) = {
+            let mut s = lock(&self.shared);
+            let Some(pos) = s.tasks.iter().position(|t| t.id == id) else {
+                return Err("任务不存在".into());
+            };
+            if !s.tasks[pos].selecting {
+                return Err("该任务不需要选择文件".into());
+            }
+            let Some(Control::Torrent { handle, .. }) = s.controls.get(&id).cloned() else {
+                return Err("种子尚未就绪，请稍后再试".into());
+            };
+            let selected: Vec<usize> = s.tasks[pos]
+                .torrent_files
+                .iter()
+                .filter(|f| f.selected)
+                .map(|f| f.index)
+                .collect();
+            if selected.is_empty() {
+                return Err("请至少选择一个文件".into());
+            }
+            let t = &mut s.tasks[pos];
+            t.selecting = false;
+            t.status = TaskStatus::Downloading;
+            t.error = None;
+            s.persist_version += 1;
+            let session = s.session.clone();
+            (handle, session, selected)
+        };
+        let session = session.ok_or_else(|| "BT 引擎尚未初始化".to_string())?;
+        let chosen: HashSet<usize> = selected.into_iter().collect();
+        let shared = self.shared.clone();
+        let rt = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| "下载运行时不可用".to_string())?;
+        rt.spawn(async move {
+            let result = session.update_only_files(&handle, &chosen).await;
+            if let Err(e) = result {
+                let mut s = lock(&shared);
+                if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
+                    t.status = TaskStatus::Failed;
+                    t.error = Some(format!("设置下载文件失败：{e}"));
+                    s.persist_version += 1;
+                }
+                return;
+            }
+            let _ = session.unpause(&handle).await;
+        });
+        Ok(())
     }
 
     fn set_failed(&self, id: u64, err: String) {

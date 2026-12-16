@@ -50,6 +50,23 @@ pub(super) fn torrent_meta(handle: &Arc<ManagedTorrent>) -> (Option<String>, Vec
     (name, files)
 }
 
+pub(super) fn torrent_file_infos(handle: &Arc<ManagedTorrent>) -> Vec<TorrentFileInfo> {
+    handle
+        .with_metadata(|m| {
+            m.file_infos
+                .iter()
+                .enumerate()
+                .map(|(index, f)| TorrentFileInfo {
+                    index,
+                    path: f.relative_filename.to_string_lossy().to_string(),
+                    size: f.len,
+                    selected: true,
+                })
+                .collect::<Vec<TorrentFileInfo>>()
+        })
+        .unwrap_or_default()
+}
+
 pub(super) async fn run_torrent_add(
     shared: Arc<Mutex<Shared>>,
     session_lock: Arc<tokio::sync::Mutex<()>>,
@@ -73,6 +90,7 @@ pub(super) async fn run_torrent_add(
             AddTorrent::from_url(source.clone())
         };
         let opts = AddTorrentOptions {
+            paused: true,
             overwrite: true,
             output_folder: Some(save_dir),
             ..Default::default()
@@ -87,7 +105,8 @@ pub(super) async fn run_torrent_add(
             _ => return Err("无法解析种子内容".into()),
         };
         let (name, files) = torrent_meta(&handle);
-        let still_exists = {
+        let file_infos = torrent_file_infos(&handle);
+        let (still_exists, needs_start) = {
             let mut s = lock(&shared);
             if let Some(pos) = s.tasks.iter().position(|t| t.id == id) {
                 s.controls.insert(
@@ -116,12 +135,19 @@ pub(super) async fn run_torrent_add(
                 if !files.is_empty() {
                     t.files = files;
                 }
-                t.status = TaskStatus::Downloading;
+                t.selecting = file_infos.len() > 1;
+                t.torrent_files = file_infos;
+                let selecting = t.selecting;
+                t.status = if selecting {
+                    TaskStatus::Paused
+                } else {
+                    TaskStatus::Downloading
+                };
                 t.error = None;
                 s.persist_version += 1;
-                true
+                (true, !selecting)
             } else {
-                false
+                (false, false)
             }
         };
         if !still_exists {
@@ -129,6 +155,9 @@ pub(super) async fn run_torrent_add(
                 .delete(TorrentIdOrHash::Id(torrent_id), false)
                 .await;
             return Ok(());
+        }
+        if needs_start {
+            let _ = session.unpause(&handle).await;
         }
         let session_arc = session.clone();
         tokio::spawn(watch_torrent(shared.clone(), id, handle, session_arc));

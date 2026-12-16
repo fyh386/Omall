@@ -8,7 +8,7 @@
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="_outPut/20261216_omall-v0.20.3"><img src="https://img.shields.io/badge/version-0.20.3-2ea44f" alt="v0.20.3" /></a>
+    <a href="_outPut/20261216_omall-v0.20.4"><img src="https://img.shields.io/badge/version-0.20.4-2ea44f" alt="v0.20.4" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
   </p>
 
@@ -72,15 +72,15 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
     <td><img src="assets/screenshots/office.webp" alt="Office 预览" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>压缩包</b> · 目录层级浏览、内嵌预览与安全解压</sub></td>
-    <td align="center"><sub><b>Office 查看</b> · DOCX / XLSX / PPTX 结构化预览</sub></td>
+    <td align="center"><sub><b>压缩包</b> · 目录层级浏览、右键解压所选与安全校验</sub></td>
+    <td align="center"><sub><b>Office 查看</b> · DOCX / XLSX / PPTX 预览，可拖选复制</sub></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/download.webp" alt="文件下载" /></td>
     <td><img src="assets/screenshots/settings.webp" alt="功能开关" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>文件下载</b> · HTTP / 磁力 / 种子 / m3u8，断点续传与限速</sub></td>
+    <td align="center"><sub><b>文件下载</b> · 种子文件可勾选部分下载，断点续传与限速</sub></td>
     <td align="center"><sub><b>功能开关</b> · 每个能力独立开关与配置，修改即时生效</sub></td>
   </tr>
 </table>
@@ -92,13 +92,13 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 - **文件管理**：Arke 风格整屏布局，左侧收藏夹 / 回收站 / 暂存架 / 此电脑 / 网络与标签页；支持详细信息、列表、图标、分栏与照片视图，多选、批量复制移动、重命名、移入回收站、实时搜索与隐藏文件切换；右侧预览面板可预览图片、文本与 DOCX。
 - **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图，滚轮可设为缩放或上一张 / 下一张，支持旋转、适应窗口与设为桌面壁纸。
 - **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑切换与衬线排版。
-- **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；DOCX 结构化标题 / 段落 / 列表 / 表格，XLSX 工作表网格，PPTX 幻灯片文本，可交给本机 Office 编辑。
-- **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览、解压与新建 ZIP；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
+- **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；DOCX 结构化标题 / 段落 / 列表 / 表格，XLSX 工作表网格，PPTX 幻灯片文本；预览内容支持鼠标拖选与 `Ctrl+C` 复制，也可交给本机 Office 编辑。
+- **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览、解压与新建 ZIP；列表右键可只解压所选文件或文件夹；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
 - **媒体播放**：基于 mpv / libmpv 全格式解码，硬件解码优先，可在播放中切换软解；支持进度、音量、静音与全屏。
 
 ### 获取与系统集成
 
-- **文件下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；已完成任务可双击定位到文件管理。
+- **文件下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。
 - **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）。
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；标签支持拖拽排序、关闭与文本状态保留。
 - **历史栏与主题**：文件历史可停靠在上 / 下 / 左 / 右或悬浮；白天暖纸与暗黑两套 token 覆盖文件管理、设置、查看器与编辑器。
@@ -107,7 +107,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 ### 使用发布版
 
-1. 下载并解压 [`_outPut/20261216_omall-v0.20.3-win64.zip`](_outPut/20261216_omall-v0.20.3-win64.zip)。
+1. 下载并解压 [`_outPut/20261216_omall-v0.20.4-win64.zip`](_outPut/20261216_omall-v0.20.4-win64.zip)。
 2. 保持 `omall.exe` 与 `libmpv-2.dll` 在同一目录（不使用媒体播放时可删除 DLL）。
 3. 双击 `omall.exe` 默认打开文件管理。
 

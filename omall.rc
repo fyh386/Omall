@@ -15,11 +15,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "omall"
       VALUE "FileDescription", "omall - All-in-one desktop"
-      VALUE "FileVersion", "0.20.3"
+      VALUE "FileVersion", "0.20.4"
       VALUE "InternalName", "omall"
       VALUE "OriginalFilename", "omall.exe"
       VALUE "ProductName", "omall"
-      VALUE "ProductVersion", "0.20.3"
+      VALUE "ProductVersion", "0.20.4"
     END
   END
   BLOCK "VarFileInfo"

@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -528,41 +529,19 @@ impl Omall {
             };
             let meta = task_meta_text(info, speed);
             let mut actions: Vec<AnyElement> = Vec::new();
-            match status {
-                TaskStatus::Downloading | TaskStatus::Queued => {
-                    actions.push(action_button(
-                        id,
-                        "toggle",
-                        "暂停",
-                        ink,
-                        soft,
-                        TaskAction::Toggle,
-                        cx,
-                    )
-                    .into_any_element());
-                    actions.push(action_button(
-                        id,
-                        "stop",
-                        "停止",
-                        ink,
-                        soft,
-                        TaskAction::Stop,
-                        cx,
-                    )
-                    .into_any_element());
-                }
-                TaskStatus::Paused | TaskStatus::Stopped | TaskStatus::Failed => {
-                    actions.push(action_button(
-                        id,
-                        "toggle",
-                        "开始",
-                        accent,
-                        accent.opacity(0.14),
-                        TaskAction::Toggle,
-                        cx,
-                    )
-                    .into_any_element());
-                    if status == TaskStatus::Paused {
+            if !info.selecting {
+                match status {
+                    TaskStatus::Downloading | TaskStatus::Queued => {
+                        actions.push(action_button(
+                            id,
+                            "toggle",
+                            "暂停",
+                            ink,
+                            soft,
+                            TaskAction::Toggle,
+                            cx,
+                        )
+                        .into_any_element());
                         actions.push(action_button(
                             id,
                             "stop",
@@ -574,8 +553,32 @@ impl Omall {
                         )
                         .into_any_element());
                     }
+                    TaskStatus::Paused | TaskStatus::Stopped | TaskStatus::Failed => {
+                        actions.push(action_button(
+                            id,
+                            "toggle",
+                            "开始",
+                            accent,
+                            accent.opacity(0.14),
+                            TaskAction::Toggle,
+                            cx,
+                        )
+                        .into_any_element());
+                        if status == TaskStatus::Paused {
+                            actions.push(action_button(
+                                id,
+                                "stop",
+                                "停止",
+                                ink,
+                                soft,
+                                TaskAction::Stop,
+                                cx,
+                            )
+                            .into_any_element());
+                        }
+                    }
+                    TaskStatus::Completed => {}
                 }
-                TaskStatus::Completed => {}
             }
             actions.push(
                 action_button(id, "remove", "移除", muted, soft, TaskAction::Remove, cx)
@@ -606,6 +609,170 @@ impl Omall {
             }
             let target_click = completed_target(info);
             let can_reveal = status == TaskStatus::Completed;
+            let selection_panel = if info.selecting {
+                let files = info.torrent_files.clone();
+                let total = files.len();
+                let selected_count = files.iter().filter(|f| f.selected).count();
+                let mut file_rows: Vec<AnyElement> = Vec::new();
+                for f in files.iter().take(200) {
+                    let fid = f.index;
+                    let on = f.selected;
+                    let name = f.path.clone();
+                    let size = large_text::format_size(f.size);
+                    file_rows.push(
+                        div()
+                            .id(SharedString::from(format!("dl-file-{id}-{fid}")))
+                            .h(px(24.))
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(soft))
+                            .child(
+                                div()
+                                    .w(px(14.))
+                                    .h(px(14.))
+                                    .flex_shrink_0()
+                                    .rounded(px(3.))
+                                    .border_1()
+                                    .border_color(if on { accent } else { line })
+                                    .bg(if on { accent } else { paper })
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(10.))
+                                    .text_color(theme::white(1.0))
+                                    .child(if on { "✓" } else { "" }),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(11.5))
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(10.5))
+                                    .text_color(muted)
+                                    .child(size),
+                            )
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                this.download
+                                    .manager
+                                    .set_torrent_file_selected(id, fid, !on);
+                                this.download.refresh();
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                let hint = if total > 200 {
+                    format!("共 {total} 个文件，仅展示前 200 个")
+                } else {
+                    format!("共 {total} 个文件")
+                };
+                let small_btn = |key: &'static str, label: &'static str, fg: Hsla, bg: Hsla| {
+                    div()
+                        .id(SharedString::from(format!("dl-sel-{key}-{id}")))
+                        .h(px(24.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fg)
+                        .bg(bg)
+                        .hover(|s| s.opacity(0.8))
+                        .child(label)
+                };
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .p(px(8.))
+                        .rounded(px(8.))
+                        .bg(toolbar_bg)
+                        .border_1()
+                        .border_color(line)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(ink)
+                                        .child(format!(
+                                            "选择要下载的文件：已选 {selected_count}/{total}"
+                                        )),
+                                )
+                                .child(div().flex_1())
+                                .child(small_btn("all", "全选", ink, soft).on_click(
+                                    cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                        this.download.manager.set_all_torrent_files(id, true);
+                                        this.download.refresh();
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(small_btn("none", "全不选", ink, soft).on_click(
+                                    cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                        this.download.manager.set_all_torrent_files(id, false);
+                                        this.download.refresh();
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(
+                                    small_btn("start", "开始下载", accent, accent.opacity(0.16))
+                                        .on_click(cx.listener(
+                                            move |this, _: &ClickEvent, _window, cx| {
+                                                match this
+                                                    .download
+                                                    .manager
+                                                    .start_torrent_selection(id)
+                                                {
+                                                    Ok(()) => {
+                                                        this.download.notice =
+                                                            Some("已按所选文件开始下载".into())
+                                                    }
+                                                    Err(e) => this.download.notice = Some(e),
+                                                }
+                                                this.download.refresh();
+                                                cx.notify();
+                                            },
+                                        )),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(muted)
+                                .child(format!("{hint}，取消勾选的文件不会下载")),
+                        )
+                        .child(
+                            div()
+                                .max_h(px(180.))
+                                .overflow_y_scrollbar()
+                                .flex()
+                                .flex_col()
+                                .children(file_rows),
+                        ),
+                )
+            } else {
+                None
+            };
             rows.push(
                 div()
                     .id(SharedString::from(format!("dl-task-{id}")))
@@ -680,7 +847,11 @@ impl Omall {
                                     .text_size(px(10.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(status_fg)
-                                    .child(status.label()),
+                                    .child(if info.selecting {
+                                        "选择文件"
+                                    } else {
+                                        status.label()
+                                    }),
                             )
                             .children(actions),
                     )
@@ -736,6 +907,7 @@ impl Omall {
                             .whitespace_nowrap()
                             .child(path_text),
                     )
+                    .when_some(selection_panel, |d, panel| d.child(panel))
                     .into_any_element(),
             );
         }
@@ -868,6 +1040,8 @@ mod tests {
             total: 1,
             done_units: 0,
             total_units: 0,
+            selecting: false,
+            torrent_files: Vec::new(),
         };
         assert_eq!(
             completed_target(&info),

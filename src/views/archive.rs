@@ -81,6 +81,7 @@ pub struct ArchiveState {
     pub selected: Option<String>,
     pub preview: Preview,
     pub notice: Option<String>,
+    pub context_menu: Option<(f32, f32)>,
     generation: u64,
     pending: Option<Receiver<LoadMsg>>,
     preview_generation: u64,
@@ -101,6 +102,7 @@ impl ArchiveState {
             selected: None,
             preview: Preview::Empty,
             notice: None,
+            context_menu: None,
             generation: 0,
             pending: None,
             preview_generation: 0,
@@ -123,6 +125,7 @@ impl ArchiveState {
         self.selected = None;
         self.preview = Preview::Empty;
         self.notice = None;
+        self.context_menu = None;
         self.generation += 1;
         let token = self.generation;
         self.preview_generation += 1;
@@ -213,6 +216,7 @@ impl ArchiveState {
         self.cancel_preview();
         self.preview = Preview::Empty;
         self.notice = None;
+        self.context_menu = None;
         self.refresh_dir_items();
     }
 
@@ -559,6 +563,7 @@ impl Omall {
                 item.name.clone()
             };
             let item_click = item.clone();
+            let item_right = item.clone();
             rows.push(
                 div()
                     .id(SharedString::from(format!("arc-row-{pos}")))
@@ -597,6 +602,18 @@ impl Omall {
                             } else {
                                 this.archive.select_item(&item_click);
                             }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            this.archive.select_item(&item_right);
+                            this.archive.context_menu = Some((
+                                ev.position.x.as_f32(),
+                                ev.position.y.as_f32(),
+                            ));
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -1033,6 +1050,90 @@ fn fields_status(
             )
         })
         .into_any_element()
+}
+
+impl Omall {
+    pub(crate) fn render_archive_context_menu(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let card = theme::panel_bg();
+        let ink = theme::ink();
+        let line = theme::stroke();
+        let soft = theme::hover_strong();
+        let (mx, my) = self.archive.context_menu.unwrap_or((16.0, 16.0));
+        let size = window.bounds().size;
+        let left = mx.clamp(4.0, (size.width.as_f32() - 236.0).max(4.0));
+        let top = my.clamp(4.0, (size.height.as_f32() - 80.0).max(4.0));
+        let selected = self.archive.selected.clone();
+        let is_dir = selected.as_deref().is_some_and(|p| {
+            self.archive
+                .current_items()
+                .iter()
+                .any(|i| i.path == p && i.is_dir)
+        });
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(entry) = selected {
+            let label = if is_dir {
+                "解压此文件夹…"
+            } else {
+                "解压此文件…"
+            };
+            rows.push(
+                div()
+                    .id("arc-ctx-extract")
+                    .flex()
+                    .items_center()
+                    .h(px(30.))
+                    .px(px(9.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(ink)
+                    .hover(move |s| s.bg(soft))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        this.archive.context_menu = None;
+                        this.extract_archive_entry_dialog(entry.clone(), cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .id("arc-ctx-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    this.archive.context_menu = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("arc-ctx-menu")
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(224.))
+                    .p(px(5.))
+                    .rounded(px(9.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(rows),
+            )
+            .into_any_element()
+    }
 }
 
 #[cfg(test)]
