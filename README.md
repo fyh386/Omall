@@ -9,7 +9,7 @@
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
     <a href="_outPut/20261216_omall-v0.20.4"><img src="https://img.shields.io/badge/version-0.20.4-2ea44f" alt="v0.20.4" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
   <p>
@@ -265,8 +265,9 @@ omall 建立在许多优秀开源项目之上：
 
 ## 开源协议与免责声明
 
-- omall 自身代码采用 **MIT License**，详见 [`LICENSE`](LICENSE)。
-- 发布包附带的 `libmpv-2.dll` 属于 mpv / FFmpeg 构建产物，遵循 **GPL / LGPL**，不适用 MIT；再分发时请遵守对应许可证。
+- omall 代码采用 **AGPL-3.0** 开源，详见 [`LICENSE`](LICENSE)。
+- 文件管理功能基于 [Koimsurai/Arke](https://github.com/Koimsurai/Arke) 源码二次开发，原作者版权归其所有，同样遵循 AGPL-3.0。
+- 发布包附带的 `libmpv-2.dll` 属于 mpv / FFmpeg 构建产物，遵循 **GPL / LGPL**，不适用本仓库的 AGPL-3.0；再分发时请遵守对应许可证。
 - 文件管理、压缩解压、删除到回收站、下载、批量复制移动等操作会真实修改本机文件或网络数据，使用前请自行备份重要数据。
 - 文件关联与默认打开方式会写入当前用户注册表（`HKCU\Software\Classes` 等）；omall 与 Microsoft、Windows、Zed、Arke、Argus、mpv、FFmpeg 等无隶属或赞助关系。
 - 下载功能仅提供传输工具，请确保下载内容、来源与用途符合当地法律法规、版权与目标站点条款。
