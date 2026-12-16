@@ -8,6 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::app::OneSoft;
+use crate::prefs::Prefs;
 use crate::large_text::{self, GotoExpr, LargeTextDoc};
 use crate::samples;
 use crate::theme;
@@ -118,7 +119,12 @@ impl TextState {
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut App) {
         self.notice = None;
         let size = std::fs::metadata(&path).map(|m| m.len()).ok().unwrap_or(0);
-        if size >= large_text::LARGE_FILE_THRESHOLD {
+        let threshold = cx
+            .global::<Prefs>()
+            .text_large_threshold_kb
+            .max(1) as u64
+            * 1024;
+        if size >= threshold {
             match LargeTextDoc::open(&path) {
                 Ok(doc) => {
                     self.large.take();

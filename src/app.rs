@@ -219,10 +219,17 @@ impl OneSoft {
             loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
                 let alive = this.update(cx, |this: &mut OneSoft, cx| {
-                    if !cx.global::<Prefs>().layout.media.enabled {
+                    let prefs_now = cx.global::<Prefs>().clone();
+                    if !prefs_now.layout.media.enabled {
                         this.media.stop_if_playing();
                     }
-                    let mut changed = this.media.poll();
+                    let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
+                    if this.download.sync_defaults(&prefs_now) {
+                        changed = true;
+                    }
+                    if this.media.poll() {
+                        changed = true;
+                    }
                     if this.text.poll_large() {
                         changed = true;
                     }
@@ -711,12 +718,14 @@ impl OneSoft {
         tab: SettingsTab,
     ) {
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(860.), px(600.)), cx)),
+            window_bounds: Some(WindowBounds::centered(None, size(px(900.), px(640.)), cx)),
             titlebar: Some(TitlebarOptions {
                 title: Some("OneSoft 设置".into()),
+                appears_transparent: true,
                 ..Default::default()
             }),
             window_min_size: Some(size(px(760.), px(520.))),
+            window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
         let _ = gpui_kit::open_window(options, cx, |window, cx| {
@@ -1086,7 +1095,7 @@ impl OneSoft {
                 div()
                     .text_size(px(12.))
                     .text_color(theme::ink2())
-                    .child("可在 设置 → 布局 中重新开启该功能"),
+                    .child("可在 设置 → 功能开关 中重新开启该功能"),
             )
             .child(
                 div()
@@ -1103,7 +1112,7 @@ impl OneSoft {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::accent())
                     .hover(|s| s.bg(theme::accent().opacity(0.22)))
-                    .child("打开布局设置")
+                    .child("打开功能开关设置")
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.open_settings(window, cx, SettingsTab::Layout);
                     })),

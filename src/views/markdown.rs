@@ -6,6 +6,7 @@ use gpui_kit::*;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 use crate::app::OneSoft;
+use crate::prefs::Prefs;
 use crate::assets::{self, Icon};
 use crate::samples;
 use crate::theme;
@@ -57,7 +58,11 @@ impl MarkdownState {
             self.file_name = name.to_string_lossy().to_string();
         }
         self.path = Some(path);
-        self.mode = MdMode::Read;
+        self.mode = if cx.global::<Prefs>().markdown_default_edit {
+            MdMode::Edit
+        } else {
+            MdMode::Read
+        };
         self.notice = None;
         self.selected_heading = None;
     }

@@ -259,6 +259,24 @@ pub struct Prefs {
     pub files_shelf: Vec<String>,
     #[serde(default)]
     pub image_wheel_mode: ImageWheelMode,
+    #[serde(default = "default_text_threshold_kb")]
+    pub text_large_threshold_kb: u32,
+    #[serde(default)]
+    pub markdown_default_edit: bool,
+    #[serde(default = "default_true")]
+    pub archive_preview_enabled: bool,
+    #[serde(default)]
+    pub media_software_decode: bool,
+    #[serde(default)]
+    pub files_show_hidden: bool,
+}
+
+fn default_text_threshold_kb() -> u32 {
+    1024
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Global for Prefs {}
@@ -362,6 +380,11 @@ impl Default for Prefs {
             files_last_dir: None,
             files_shelf: Vec::new(),
             image_wheel_mode: ImageWheelMode::default(),
+            text_large_threshold_kb: default_text_threshold_kb(),
+            markdown_default_edit: false,
+            archive_preview_enabled: default_true(),
+            media_software_decode: false,
+            files_show_hidden: false,
         }
     }
 }

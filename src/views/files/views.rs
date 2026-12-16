@@ -150,7 +150,7 @@ impl OneSoft {
             return true;
         }
         if ctrl && key == "h" {
-            self.files.toggle_hidden();
+            self.files.toggle_hidden(cx);
             return true;
         }
         if ctrl && key == "t" {

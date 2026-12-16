@@ -126,7 +126,7 @@ struct PaneState {
 }
 
 impl PaneState {
-    fn new(location: Location) -> Self {
+    fn new(location: Location, show_hidden: bool) -> Self {
         Self {
             location,
             back: Vec::new(),
@@ -138,7 +138,7 @@ impl PaneState {
             anchor: None,
             sort: SortKey::Name,
             asc: true,
-            show_hidden: false,
+            show_hidden,
             query: String::new(),
             top_row: 0,
             h_col: 0,
@@ -155,9 +155,9 @@ struct TabState {
 }
 
 impl TabState {
-    fn new(location: Location) -> Self {
+    fn new(location: Location, show_hidden: bool) -> Self {
         Self {
-            panes: vec![PaneState::new(location)],
+            panes: vec![PaneState::new(location, show_hidden)],
             active_pane: 0,
         }
     }
@@ -347,6 +347,7 @@ impl FilesState {
         let shelf: Vec<PathBuf> = prefs.files_shelf.iter().map(PathBuf::from).collect();
         let drives = files::list_drives_detailed();
         let favorites = favorites();
+        let show_hidden = prefs.files_show_hidden;
         let mut state = Self {
             location: location.dir().cloned(),
             file_name,
@@ -355,7 +356,7 @@ impl FilesState {
             rename_input,
             focus: cx.focus_handle(),
             notice: None,
-            tabs: vec![TabState::new(location)],
+            tabs: vec![TabState::new(location, show_hidden)],
             active_tab: 0,
             started: false,
             pending: None,
@@ -999,10 +1000,40 @@ impl FilesState {
         self.apply_filter();
     }
 
-    fn toggle_hidden(&mut self) {
-        self.active_pane_mut().show_hidden = !self.active_pane().show_hidden;
+    fn toggle_hidden(&mut self, cx: &mut App) {
+        let show_hidden = !self.active_pane().show_hidden;
+        self.active_pane_mut().show_hidden = show_hidden;
         self.last_click = None;
         self.apply_filter();
+        let mut prefs = cx.global::<Prefs>().clone();
+        if prefs.files_show_hidden != show_hidden {
+            prefs.files_show_hidden = show_hidden;
+            prefs.save();
+            cx.set_global(prefs);
+        }
+    }
+
+    /// 设置页修改「默认显示隐藏文件」后同步到所有窗格。
+    pub fn sync_show_hidden(&mut self, show_hidden: bool) -> bool {
+        let mut changed = false;
+        let active_tab = self.active_tab;
+        let active_pane = self.active_tab().active_pane;
+        let mut active_changed = false;
+        for (ti, tab) in self.tabs.iter_mut().enumerate() {
+            for (pi, pane) in tab.panes.iter_mut().enumerate() {
+                if pane.show_hidden != show_hidden {
+                    pane.show_hidden = show_hidden;
+                    changed = true;
+                    if ti == active_tab && pi == active_pane {
+                        active_changed = true;
+                    }
+                }
+            }
+        }
+        if active_changed && self.started {
+            self.apply_filter();
+        }
+        changed
     }
 
     pub fn set_query(&mut self, q: String) {
@@ -1561,7 +1592,8 @@ impl FilesState {
 
     fn new_tab(&mut self, window: &mut Window, cx: &mut App) {
         let loc = self.active_pane().location.clone();
-        self.tabs.push(TabState::new(loc));
+        let show_hidden = cx.global::<Prefs>().files_show_hidden;
+        self.tabs.push(TabState::new(loc, show_hidden));
         self.active_tab = self.tabs.len() - 1;
         self.sync_inputs(window, cx);
         self.load_active_pane(false);
@@ -1570,7 +1602,8 @@ impl FilesState {
 
     fn duplicate_tab(&mut self, window: &mut Window, cx: &mut App) {
         let loc = self.active_pane().location.clone();
-        self.tabs.push(TabState::new(loc));
+        let show_hidden = cx.global::<Prefs>().files_show_hidden;
+        self.tabs.push(TabState::new(loc, show_hidden));
         self.active_tab = self.tabs.len() - 1;
         self.sync_inputs(window, cx);
         self.load_active_pane(true);
@@ -1619,10 +1652,11 @@ impl FilesState {
     }
 
     fn toggle_split(&mut self, window: &mut Window, cx: &mut App) {
+        let show_hidden = cx.global::<Prefs>().files_show_hidden;
         let tab = self.active_tab_mut();
         if tab.panes.len() == 1 {
             let loc = tab.active().location.clone();
-            tab.panes.push(PaneState::new(loc));
+            tab.panes.push(PaneState::new(loc, show_hidden));
             tab.active_pane = 1;
         } else {
             tab.panes.truncate(1);

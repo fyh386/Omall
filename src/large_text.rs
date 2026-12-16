@@ -7,8 +7,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 
-/// 超过此大小自动进入只读大文件模式（虚拟滚动 + 后台索引）。
-pub const LARGE_FILE_THRESHOLD: u64 = 1024 * 1024;
 /// 稀疏索引粒度：每 64KB 记录累计换行数（50GB 约 6.4MB 索引）。
 const INDEX_BLOCK: usize = 64 * 1024;
 /// 后台索引一次处理的字节数（4MB）。

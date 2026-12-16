@@ -233,6 +233,28 @@ impl DownloadState {
         }
     }
 
+    /// 设置页修改默认保存目录后同步到下载视图（返回是否有变化）。
+    pub fn sync_defaults(&mut self, prefs: &Prefs) -> bool {
+        let Some(dir) = prefs
+            .download_dir
+            .as_ref()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+        else {
+            return false;
+        };
+        if self.save_dir != dir {
+            self.save_dir = dir;
+            self.notice = Some(format!(
+                "默认保存目录已更新：{}",
+                self.save_dir.display()
+            ));
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn speed_limit_label(&self) -> String {
         let cur = self.manager.speed_limit();
         SPEED_PRESETS

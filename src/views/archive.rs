@@ -7,6 +7,7 @@ use gpui_kit::*;
 use crate::app::OneSoft;
 use crate::archive::{self, ArchiveDoc, ArchiveItem, PreviewKind};
 use crate::assets::{self, Icon};
+use crate::prefs::Prefs;
 use crate::theme;
 use crate::views;
 
@@ -705,12 +706,13 @@ impl OneSoft {
             .flex_col()
             .child(preview_body);
 
+        let show_preview = cx.global::<Prefs>().archive_preview_enabled;
         let split = div()
             .flex_1()
             .min_h_0()
             .flex()
             .child(list)
-            .child(preview);
+            .when(show_preview, |d| d.child(preview));
 
         let status = fields_status(&fields, Some(&doc), selected, notice, line, toolbar_bg, muted, accent);
         card.child(split).child(status).into_any_element()

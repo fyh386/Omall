@@ -28,6 +28,7 @@ pub struct MediaState {
     pub notice: Option<String>,
     pub frame_image: Option<Arc<RenderImage>>,
     pub last_snapshot: MediaSnapshot,
+    pub default_software: bool,
     last_seq: u64,
     progress_bounds: Rc<Cell<Option<(f32, f32)>>>,
 }
@@ -44,6 +45,7 @@ impl MediaState {
             notice: None,
             frame_image: None,
             last_snapshot: MediaSnapshot::default(),
+            default_software: false,
             last_seq: 0,
             progress_bounds: Rc::new(Cell::new(None)),
         }
@@ -64,6 +66,14 @@ impl MediaState {
         }
         self.pending = None;
         if let Some(engine) = &self.engine {
+            let desired = if self.default_software {
+                HwMode::Software
+            } else {
+                HwMode::Auto
+            };
+            if engine.snapshot().hw_mode != desired {
+                let _ = engine.set_hw_mode(desired);
+            }
             if let Err(e) = engine.load(&path) {
                 self.error = Some(format!("打开媒体失败：{e}"));
             }
@@ -71,14 +81,20 @@ impl MediaState {
         }
         let (tx, rx) = mpsc::channel();
         let load_path = path.clone();
+        let software = self.default_software;
         match std::thread::Builder::new()
             .name("onesoft-media-open".into())
             .spawn(move || {
                 let result = match MediaEngine::new() {
-                    Ok(engine) => match engine.load(&load_path) {
-                        Ok(()) => Ok(engine),
-                        Err(e) => Err(format!("打开媒体失败：{e}")),
-                    },
+                    Ok(engine) => {
+                        if software {
+                            let _ = engine.set_hw_mode(HwMode::Software);
+                        }
+                        match engine.load(&load_path) {
+                            Ok(()) => Ok(engine),
+                            Err(e) => Err(format!("打开媒体失败：{e}")),
+                        }
+                    }
                     Err(e) => Err(format!("无法启动播放引擎：{e}")),
                 };
                 let _ = tx.send(result);

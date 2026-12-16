@@ -264,3 +264,18 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 下载完成双击定位：`src/views/download.rs` 新增 `completed_target(info)`（优先 `output_path`，为空回退 `save_dir + name`）。任务卡片增加 id 与 `on_mouse_down`（`click_count >= 2` 且状态为 `Completed`），双击时检查 `Prefs.layout.files.enabled`（关闭则提示前往设置开启），调用 `files.ensure_started()` 与新增的 `FilesState::reveal_path(&target, window, cx)`，成功后切换到 `Tab::Files` 并提示已定位；已完成卡片底部提示追加「· 双击在文件管理中定位」且鼠标指针为可点击；操作按钮加了 `stop_propagation` 避免双击误触发行定位。
 - 文件管理定位实现：`FilesState` 新增 `pending_select: Option<PathBuf>`；`reveal_path` 计算目标父目录（文件/文件夹均在父目录中定位），调用 `navigate_location` 后设置 `pending_select`；后台目录加载经 `Filtered` 消息返回时按完整路径（忽略大小写，回退同名）查找并选中、设置 cursor/anchor、`ensure_selected_visible()` 滚动到可见区域，并刷新右侧预览；找不到时在提示栏显示「未找到文件：…」。普通导航会清空 pending_select。
 - 测试：`views::download::tests::completed_target_prefers_output_path_and_falls_back_to_save_dir` 校验定位目标路径；`cargo test` 共 37 项通过；`cargo check` 无警告。
+
+## 4.14 设置窗口统一顶栏与功能开关独立设置（v0.11.0）
+
+- 顶栏统一：`app.rs::open_settings` 改为透明标题栏（`appears_transparent: true` + `WindowBackgroundAppearance::Opaque`）；`SettingsView` 新增与主窗口一致的自定义标题栏（品牌图标 + OneSoft │ 设置、拖拽区、最小化 / 最大化 / 关闭按钮使用 `window_control_area`），侧栏去掉重复的品牌行；根布局改为 `标题栏 + 侧栏/内容`。
+- 命名：侧栏与页面标题「布局」统一改为「功能开关」；主窗口功能关闭提示同步改为「设置 → 功能开关」「打开功能开关设置」。
+- 独立设置（页内统一卡片：标题 + 已开启/已关闭徽标 + 独立开关 + 说明 + 该功能设置行）：
+  - 文件历史栏：开/关、方位（上/下/左/右）、模式（停靠/悬浮）——沿用原联动逻辑。
+  - 图像查看：开/关、滚轮操作（缩放图片 / 上一张下一张）——写入 `Prefs.image_wheel_mode`，与图像右键菜单共用同一偏好。
+  - 文本编辑器：开/关、大文件只读阈值（512KB / 1MB / 2MB / 4MB）——新增 `Prefs.text_large_threshold_kb`（默认 1024），`views/text.rs::open` 读取阈值替代原硬编码常量（移除 `large_text::LARGE_FILE_THRESHOLD`）。
+  - Markdown：开/关、打开默认模式（阅读/编辑）——新增 `Prefs.markdown_default_edit`，`MarkdownState::open` 读取。
+  - 压缩包：开/关、右侧内嵌预览（开启/关闭）——新增 `Prefs.archive_preview_enabled`（默认 true），`render_archive` 据此决定是否绘制右侧预览面板。
+  - 媒体播放：开/关、默认解码方式（硬件解码优先 / 软件解码）——新增 `Prefs.media_software_decode`，`route_path` 打开媒体前写入 `MediaState.default_software`；新建引擎在 `load` 前设置 `HwMode`，已有引擎先切换模式再载入新文件。
+  - 文件下载：开/关、默认保存目录（路径显示 + 更改目录 rfd 选择）——写入 `Prefs.download_dir`，主窗口 tick 调用 `DownloadState::sync_defaults` 实时同步到下载保存目录。
+  - 文件管理：开/关、默认显示隐藏文件（显示/隐藏）——新增 `Prefs.files_show_hidden`；新窗格/新标签页按偏好初始化，主窗口 tick 调用 `FilesState::sync_show_hidden` 实时同步所有窗格并重新筛选；`Ctrl+H` 切换时同步写回偏好。
+- 验证：`cargo check` 无警告；`cargo test` 37 项全部通过；按静默约束未启动可见 GUI，设置窗口顶栏与各功能设置请在发布包中目视确认。
