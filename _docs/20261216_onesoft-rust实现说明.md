@@ -129,6 +129,8 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 
 - 新增 `views::image::tests::pdf_page_renders_to_bitmap`：构造最小 PDF（Helvetica 文本）→ hayro 渲染 → 校验输出位图尺寸 500×250，`cargo test` 10 项全部通过。
 - 未启动 GUI、未修改真实桌面壁纸；界面与系统壁纸设置请用户运行 exe 实测。
+- 体积：release exe 由 30.3 MB 增至 36.7 MB（+6.4 MB，来自 hayro/vello_cpu 纯 Rust PDF 渲染栈）。
+- 发布包：`_outPut/20261216_onesoft-v0.2.0-win64.zip`（v0.1.0 包内 exe 正在运行被锁定，未覆盖）。
 
 ## 7. 已知限制 / 下一步
 
