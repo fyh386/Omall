@@ -230,6 +230,7 @@ pub struct FilesState {
     shelf: Vec<PathBuf>,
     clipboard: Option<Clipboard>,
     pub rename_target: Option<PathBuf>,
+    pending_select: Option<PathBuf>,
     delete_targets: Vec<DeleteTarget>,
     path_editing: bool,
     path_menu_open: bool,
@@ -378,6 +379,7 @@ impl FilesState {
             shelf,
             clipboard: None,
             rename_target: None,
+            pending_select: None,
             delete_targets: Vec::new(),
             path_editing: false,
             path_menu_open: false,
@@ -670,6 +672,45 @@ impl FilesState {
                     }
                     let rows = self.rows_per_page();
                     self.clamp_top_for(tab, pane, rows);
+                    if tab == self.active_tab
+                        && pane == self.tabs[self.active_tab].active_pane
+                        && let Some(want) = self.pending_select.take()
+                    {
+                        let want_key = want.to_string_lossy().to_lowercase();
+                        let want_name = want
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_lowercase());
+                        let found = {
+                            let entries = &self.tabs[tab].panes[pane].entries;
+                            entries
+                                .iter()
+                                .position(|e| {
+                                    e.path.to_string_lossy().to_lowercase() == want_key
+                                })
+                                .or_else(|| {
+                                    want_name.as_ref().and_then(|name| {
+                                        entries
+                                            .iter()
+                                            .position(|e| e.name.to_lowercase() == *name)
+                                    })
+                                })
+                        };
+                        match found {
+                            Some(idx) => {
+                                let p = &mut self.tabs[tab].panes[pane];
+                                p.selected.clear();
+                                p.selected.insert(idx);
+                                p.cursor = Some(idx);
+                                p.anchor = Some(idx);
+                                self.last_click = None;
+                                self.ensure_selected_visible();
+                            }
+                            None => {
+                                self.notice =
+                                    Some(format!("未找到文件：{}", want.display()));
+                            }
+                        }
+                    }
                     self.refresh_preview();
                     changed = true;
                 }
@@ -786,6 +827,7 @@ impl FilesState {
     ) {
         self.last_click = None;
         self.rename_target = None;
+        self.pending_select = None;
         self.delete_targets.clear();
         self.path_editing = false;
         self.path_menu_open = false;
@@ -898,6 +940,20 @@ impl FilesState {
             Ok(abs) => self.notice = Some(format!("文件夹不存在：{}", abs.display())),
             Err(e) => self.notice = Some(e),
         }
+    }
+
+    /// 切换文件管理到目标路径所在文件夹并选中该文件/文件夹（下载完成后双击定位使用）。
+    pub fn reveal_path(&mut self, path: &Path, window: &mut Window, cx: &mut App) -> bool {
+        let target = files::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let dir = target.parent().map(|p| p.to_path_buf());
+        let Some(dir) = dir.filter(|d| d.is_dir()) else {
+            self.notice = Some(format!("文件夹不存在：{}", target.display()));
+            return false;
+        };
+        let select_target = target.clone();
+        self.navigate_location(Location::Dir(dir), true, window, cx);
+        self.pending_select = Some(select_target);
+        true
     }
 
     pub fn refresh(&mut self) {
@@ -2669,6 +2725,30 @@ impl OneSoft {
                 div()
                     .h(px(1.))
                     .bg(line),
+            )
+            .child(
+                div()
+                    .id("files-side-download")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(36.))
+                    .px(px(14.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(Icon::Download, 15., ink2))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .child("文件下载"),
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.menu_open = false;
+                        this.active = crate::app::Tab::Download;
+                        this.download.refresh();
+                        cx.notify();
+                    })),
             )
             .child(
                 div()

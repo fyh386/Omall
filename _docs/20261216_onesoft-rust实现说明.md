@@ -257,3 +257,10 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 缩略图后台生成：`load_gallery_for` 为新目录递增 `thumb_generation`、取消旧通道，启动 `onesoft-image-thumbs` 线程逐个 `image::open` + `thumbnail(160, 120)` + PNG 编码，经 mpsc 发送 `ThumbMsg::{Ready, Failed}`；`ImageView::poll()` 在应用 16ms tick 中接收（app.rs 新增 `this.image.poll()`），仅接受当前 generation 并把 `Arc<Image>` 写入对应 `GalleryItem`。
 - 交互与渲染：右侧固定 236px 的「同级图片目录（N）」面板（仅同级支持图片 >1 时显示），每行 68×48 缩略图（Loading/Failed 占位图标）+ 文件名，当前项 accent 高亮，点击调用 `activate_gallery(index)` 切换（已加载的 `source_path` 直接复用 `ImageItem`，未加载则 `open_file_internal(path, false)` 加载）；`prev()`/`next()` 在存在多个同级图片且当前非 PDF 页时按目录顺序循环切换，PDF 仍按原有页/项切换；状态栏索引在目录模式下显示 `目录位置 / 目录总数`。
 - 测试：新增 `views::image::tests::gallery_scans_siblings_switches_and_loads_thumbnails`（临时目录 a.png / b.png / c.txt：校验仅扫描 2 张图片、next/prev/activate_gallery 切换 source_path、等待后台缩略图全部 Ready）；`cargo test` 共 36 项通过；`cargo check` 无警告。
+
+## 4.13 文件管理下载入口与下载完成双击定位（v0.10.0）
+
+- 文件管理入口：左侧栏底部在「设置」上方新增「文件下载」按钮（`src/views/files.rs` `files-side-download`），点击后关闭菜单、切换到 `Tab::Download` 并调用 `download.refresh()`；标题栏多功能菜单中的「文件管理 / 文件下载」入口保持原样。
+- 下载完成双击定位：`src/views/download.rs` 新增 `completed_target(info)`（优先 `output_path`，为空回退 `save_dir + name`）。任务卡片增加 id 与 `on_mouse_down`（`click_count >= 2` 且状态为 `Completed`），双击时检查 `Prefs.layout.files.enabled`（关闭则提示前往设置开启），调用 `files.ensure_started()` 与新增的 `FilesState::reveal_path(&target, window, cx)`，成功后切换到 `Tab::Files` 并提示已定位；已完成卡片底部提示追加「· 双击在文件管理中定位」且鼠标指针为可点击；操作按钮加了 `stop_propagation` 避免双击误触发行定位。
+- 文件管理定位实现：`FilesState` 新增 `pending_select: Option<PathBuf>`；`reveal_path` 计算目标父目录（文件/文件夹均在父目录中定位），调用 `navigate_location` 后设置 `pending_select`；后台目录加载经 `Filtered` 消息返回时按完整路径（忽略大小写，回退同名）查找并选中、设置 cursor/anchor、`ensure_selected_visible()` 滚动到可见区域，并刷新右侧预览；找不到时在提示栏显示「未找到文件：…」。普通导航会清空 pending_select。
+- 测试：`views::download::tests::completed_target_prefers_output_path_and_falls_back_to_save_dir` 校验定位目标路径；`cargo test` 共 37 项通过；`cargo check` 无警告。

@@ -6,7 +6,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::OneSoft;
+use crate::app::{OneSoft, Tab};
 use crate::assets::{self, Icon};
 use crate::download::{DownloadManager, TaskInfo, TaskKind, TaskStatus};
 use crate::large_text;
@@ -262,6 +262,14 @@ enum TaskAction {
     DeleteFiles,
 }
 
+fn completed_target(info: &TaskInfo) -> PathBuf {
+    if !info.output_path.is_empty() {
+        PathBuf::from(&info.output_path)
+    } else {
+        PathBuf::from(&info.save_dir).join(&info.name)
+    }
+}
+
 fn action_button(
     task_id: u64,
     key: &'static str,
@@ -285,6 +293,7 @@ fn action_button(
         .bg(bg)
         .hover(|s| s.opacity(0.8))
         .child(label)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
             match action {
                 TaskAction::Toggle => {
@@ -551,13 +560,19 @@ impl OneSoft {
                     .into_any_element(),
                 );
             }
-            let path_text = if info.output_path.is_empty() {
+            let mut path_text = if info.output_path.is_empty() {
                 format!("保存到 {}", info.save_dir)
             } else {
                 format!("保存到 {}", info.output_path)
             };
+            if status == TaskStatus::Completed {
+                path_text.push_str(" · 双击在文件管理中定位");
+            }
+            let target_click = completed_target(info);
+            let can_reveal = status == TaskStatus::Completed;
             rows.push(
                 div()
+                    .id(SharedString::from(format!("dl-task-{id}")))
                     .flex()
                     .flex_col()
                     .gap(px(7.))
@@ -566,6 +581,32 @@ impl OneSoft {
                     .bg(soft)
                     .border_1()
                     .border_color(line)
+                    .when(can_reveal, |d| d.cursor_pointer())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            if ev.click_count >= 2 && can_reveal {
+                                let enabled = cx.global::<Prefs>().layout.files.enabled;
+                                if !enabled {
+                                    this.download.notice = Some(
+                                        "文件管理功能已关闭，请在 设置 → 界面布局 中开启".into(),
+                                    );
+                                } else {
+                                    this.menu_open = false;
+                                    this.files.ensure_started();
+                                    if this.files.reveal_path(&target_click, window, cx) {
+                                        this.active = Tab::Files;
+                                        this.download.notice = Some(format!(
+                                            "已在文件管理中定位：{}",
+                                            target_click.display()
+                                        ));
+                                    }
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }),
+                    )
                     .child(
                         div()
                             .flex()
@@ -766,5 +807,37 @@ impl OneSoft {
             .child(list)
             .child(status_bar)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::completed_target;
+    use crate::download::{TaskInfo, TaskKind, TaskStatus};
+    use std::path::PathBuf;
+
+    #[test]
+    fn completed_target_prefers_output_path_and_falls_back_to_save_dir() {
+        let mut info = TaskInfo {
+            id: 1,
+            kind: TaskKind::Http,
+            name: "a.txt".into(),
+            source: "http://x/a.txt".into(),
+            save_dir: r"C:\Users\demo\Downloads".into(),
+            output_path: String::new(),
+            status: TaskStatus::Completed,
+            error: None,
+            created_at: 0,
+            done: 1,
+            total: 1,
+            done_units: 0,
+            total_units: 0,
+        };
+        assert_eq!(
+            completed_target(&info),
+            PathBuf::from(r"C:\Users\demo\Downloads\a.txt")
+        );
+        info.output_path = r"D:\out\b.bin".into();
+        assert_eq!(completed_target(&info), PathBuf::from(r"D:\out\b.bin"));
     }
 }
