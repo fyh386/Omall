@@ -5,7 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::app::OneSoft;
-use crate::archive::{self, ArchiveDoc, PreviewKind};
+use crate::archive::{self, ArchiveDoc, ArchiveItem, PreviewKind};
 use crate::assets::{self, Icon};
 use crate::theme;
 use crate::views;
@@ -34,7 +34,10 @@ pub struct ArchiveState {
     pub file_name: String,
     pub doc: Option<ArchiveDoc>,
     pub error: Option<String>,
-    pub selected: Option<usize>,
+    /// 当前浏览的归档内目录（根目录为空串，其余带尾部 `/`）。
+    pub current_dir: String,
+    /// 当前选中的归档内路径（不含尾部 `/`）。
+    pub selected: Option<String>,
     pub preview: Preview,
     pub notice: Option<String>,
 }
@@ -46,6 +49,7 @@ impl ArchiveState {
             file_name: "未打开压缩包".into(),
             doc: None,
             error: None,
+            current_dir: String::new(),
             selected: None,
             preview: Preview::Empty,
             notice: None,
@@ -60,13 +64,13 @@ impl ArchiveState {
             .unwrap_or_else(|| "压缩包".into());
         self.doc = None;
         self.error = None;
+        self.current_dir = String::new();
         self.selected = None;
         self.preview = Preview::Empty;
         self.notice = None;
         match archive::list(&path) {
             Ok(doc) => {
                 self.doc = Some(doc);
-                self.select(0);
             }
             Err(e) => {
                 self.error = Some(e);
@@ -74,13 +78,59 @@ impl ArchiveState {
         }
     }
 
-    pub fn select(&mut self, index: usize) {
-        let Some(doc) = &self.doc else { return };
-        let Some(entry) = doc.entries.get(index).cloned() else {
+    pub fn current_items(&self) -> Vec<ArchiveItem> {
+        match &self.doc {
+            Some(doc) => archive::list_children(doc, &self.current_dir),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn select_item(&mut self, item: &ArchiveItem) {
+        self.selected = Some(item.path.clone());
+        if item.is_dir {
+            self.preview = Preview::Info {
+                name: format!("{}/", item.name),
+                text: "文件夹".into(),
+            };
+            return;
+        }
+        let Some(index) = item.index else {
+            self.preview = Preview::Empty;
             return;
         };
-        self.selected = Some(index);
+        let entry = archive::EntryInfo {
+            index,
+            name: item.name.clone(),
+            size: item.size,
+            compressed: item.compressed,
+            is_dir: false,
+        };
         self.preview = self.build_preview(&entry);
+    }
+
+    pub fn enter_dir(&mut self, path: &str) {
+        self.current_dir = archive::normalize_dir(path);
+        self.selected = None;
+        self.preview = Preview::Empty;
+        self.notice = None;
+    }
+
+    pub fn jump_dir(&mut self, path: &str) {
+        self.current_dir = archive::normalize_dir(path);
+        self.selected = None;
+        self.preview = Preview::Empty;
+        self.notice = None;
+    }
+
+    pub fn go_up(&mut self) -> bool {
+        let mut segs = archive::normalize_segments(&self.current_dir);
+        if segs.is_empty() {
+            return false;
+        }
+        segs.pop();
+        let parent = segs.join("/");
+        self.jump_dir(&parent);
+        true
     }
 
     fn build_preview(&self, entry: &archive::EntryInfo) -> Preview {
@@ -175,7 +225,9 @@ impl OneSoft {
         let notice = self.archive.notice.clone();
         let doc = self.archive.doc.clone();
         let error = self.archive.error.clone();
-        let selected = self.archive.selected;
+        let selected = self.archive.selected.clone();
+        let items = self.archive.current_items();
+        let current_dir = self.archive.current_dir.clone();
 
         let card = div()
             .size_full()
@@ -265,33 +317,37 @@ impl OneSoft {
             return card.child(empty).child(status).into_any_element();
         };
 
-        // ---- 左侧文件列表 ----
+        // ---- 左侧文件列表（仅展示当前目录的直接子项）----
         let mut rows: Vec<AnyElement> = Vec::new();
-        for entry in &doc.entries {
-            let is_sel = selected == Some(entry.index);
-            let icon = if entry.is_dir {
-                Icon::Store
+        for (pos, item) in items.iter().enumerate() {
+            let is_sel = selected.as_deref() == Some(item.path.as_str());
+            let icon = if item.is_dir {
+                Icon::Files
             } else {
-                match archive::preview_kind(&entry.name) {
+                match archive::preview_kind(&item.name) {
                     PreviewKind::Image => Icon::Image,
                     PreviewKind::Text => Icon::Text,
                     PreviewKind::Other => Icon::Brand,
                 }
             };
-            let size_text = if entry.is_dir {
+            let size_text = if item.is_dir {
                 String::new()
-            } else if entry.size == 0 {
-                entry
-                    .compressed
+            } else if item.size == 0 {
+                item.compressed
                     .map(|c| views::format_size(c as usize))
                     .unwrap_or_default()
             } else {
-                views::format_size(entry.size.min(usize::MAX as u64) as usize)
+                views::format_size(item.size.min(usize::MAX as u64) as usize)
             };
-            let idx = entry.index;
+            let display_name = if item.is_dir {
+                format!("{}/", item.name)
+            } else {
+                item.name.clone()
+            };
+            let item_click = item.clone();
             rows.push(
                 div()
-                    .id(SharedString::from(format!("arc-row-{idx}")))
+                    .id(SharedString::from(format!("arc-row-{pos}")))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -310,7 +366,7 @@ impl OneSoft {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .child(entry.name.clone()),
+                            .child(display_name),
                     )
                     .child(
                         div()
@@ -319,10 +375,18 @@ impl OneSoft {
                             .text_color(muted)
                             .child(size_text),
                     )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.archive.select(idx);
-                        cx.notify();
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            if ev.click_count >= 2 && item_click.is_dir {
+                                this.archive.enter_dir(&item_click.path);
+                            } else {
+                                this.archive.select_item(&item_click);
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
                     .into_any_element(),
             );
         }
@@ -335,31 +399,130 @@ impl OneSoft {
             .flex_col()
             .border_r_1()
             .border_color(line)
-            .child(
+            .child({
+                let segs = archive::normalize_segments(&current_dir);
+                let at_root = segs.is_empty();
+                let mut crumbs: Vec<AnyElement> = Vec::new();
+                let root_active = at_root;
+                crumbs.push(
+                    div()
+                        .id("arc-crumb-root")
+                        .h(px(24.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .when(root_active, |d| d.font_weight(FontWeight::MEDIUM))
+                        .text_color(if root_active { ink } else { muted })
+                        .hover(move |s| s.bg(softer_bg))
+                        .child(self.archive.file_name.clone())
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.archive.jump_dir("");
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+                let mut acc: Vec<String> = Vec::new();
+                let n = segs.len();
+                for (i, seg) in segs.into_iter().enumerate() {
+                    acc.push(seg.clone());
+                    let target = acc.join("/");
+                    let last = i + 1 == n;
+                    crumbs.push(assets::icon(Icon::ChevronRight, 10., muted).into_any_element());
+                    crumbs.push(
+                        div()
+                            .id(SharedString::from(format!("arc-crumb-{i}")))
+                            .h(px(24.))
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .text_size(px(11.5))
+                            .when(last, |d| d.font_weight(FontWeight::MEDIUM))
+                            .text_color(if last { ink } else { muted })
+                            .hover(move |s| s.bg(softer_bg))
+                            .child(seg)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                this.archive.jump_dir(&target);
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
+                }
                 div()
-                    .h(px(30.))
+                    .h(px(36.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .px(px(12.))
+                    .px(px(10.))
                     .bg(toolbar_bg)
                     .border_b_1()
                     .border_color(line)
                     .child(
                         div()
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::MEDIUM)
+                            .id("arc-up")
+                            .h(px(26.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .when(at_root, |d| d.opacity(0.35))
+                            .hover(move |s| s.bg(softer_bg))
+                            .child(assets::icon(Icon::Up, 13., if at_root { muted } else { ink }))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(if at_root { muted } else { ink })
+                                    .child("上一级"),
+                            )
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.archive.go_up();
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().w(px(1.)).h(px(16.)).bg(line))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(1.))
+                            .overflow_hidden()
+                            .children(crumbs),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.))
                             .text_color(muted)
-                            .child(format!("{} 个条目", doc.entries.len())),
-                    ),
-            )
+                            .child(format!("{} 项", items.len())),
+                    )
+            })
             .child(
                 div()
                     .id("arc-list")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .when(items.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .h(px(120.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(px(12.))
+                                .text_color(muted)
+                                .child("当前文件夹为空"),
+                        )
+                    })
                     .children(rows),
             );
 
@@ -557,7 +720,7 @@ impl OneSoft {
 fn fields_status(
     fields: &[String],
     doc: Option<&ArchiveDoc>,
-    selected: Option<usize>,
+    selected: Option<String>,
     notice: Option<String>,
     line: Hsla,
     toolbar_bg: Hsla,
@@ -576,9 +739,7 @@ fn fields_status(
                     "—".into()
                 }
             }),
-            "selected" => selected
-                .and_then(|i| doc.and_then(|d| d.entries.get(i)))
-                .map(|e| e.name.clone()),
+            "selected" => selected.clone(),
             _ => None,
         };
         if let Some(t) = text {

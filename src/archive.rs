@@ -2,10 +2,97 @@
 //! 安全约束：路径穿越 / 绝对路径 / 重复路径 / 设备名一律拒绝；链接不创建；解压前检查条目数、
 //! 单文件与总大小、压缩比上限，并在流式写出时按实际字节再次校验，防止 zip bomb 与越界写入。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveItem {
+    pub name: String,
+    pub path: String,
+    pub index: Option<usize>,
+    pub size: u64,
+    pub compressed: Option<u64>,
+    pub is_dir: bool,
+}
+
+/// 把归档内路径拆分为显示用层级片段（同时兼容 `/` 与 `\`）。
+pub fn normalize_segments(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in name.replace('\\', "/").split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        out.push(part.to_string());
+    }
+    out
+}
+
+/// 规范化当前目录前缀：根目录为空串，其余带尾部 `/`。
+pub fn normalize_dir(path: &str) -> String {
+    let segs = normalize_segments(path);
+    if segs.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", segs.join("/"))
+    }
+}
+
+/// 列出当前目录的直接子项：目录（含由深层文件隐式推导出的文件夹）优先并按名称排序。
+pub fn list_children(doc: &ArchiveDoc, current_dir: &str) -> Vec<ArchiveItem> {
+    let prefix = normalize_segments(current_dir);
+    let mut dirs: HashMap<String, ArchiveItem> = HashMap::new();
+    let mut files: HashMap<String, ArchiveItem> = HashMap::new();
+    for entry in &doc.entries {
+        let segs = normalize_segments(&entry.name);
+        if segs.len() <= prefix.len() {
+            continue;
+        }
+        if !segs.iter().zip(prefix.iter()).all(|(a, b)| a == b) {
+            continue;
+        }
+        let rel_len = segs.len() - prefix.len();
+        let child_name = segs[prefix.len()].clone();
+        let mut child_segs = prefix.clone();
+        child_segs.push(child_name.clone());
+        let child_path = child_segs.join("/");
+        let is_dir_entry = entry.is_dir || entry.name.ends_with('/') || entry.name.ends_with('\\');
+        if rel_len > 1 || is_dir_entry {
+            let item = dirs.entry(child_path.clone()).or_insert(ArchiveItem {
+                name: child_name,
+                path: child_path.clone(),
+                index: None,
+                size: 0,
+                compressed: None,
+                is_dir: true,
+            });
+            if rel_len == 1 && is_dir_entry && item.index.is_none() {
+                item.index = Some(entry.index);
+            }
+        } else {
+            files.insert(
+                child_path.clone(),
+                ArchiveItem {
+                    name: child_name,
+                    path: child_path,
+                    index: Some(entry.index),
+                    size: entry.size,
+                    compressed: entry.compressed,
+                    is_dir: false,
+                },
+            );
+        }
+    }
+    let mut items: Vec<ArchiveItem> = dirs.into_values().chain(files.into_values()).collect();
+    items.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    items
+}
 
 pub const MAX_ENTRIES: usize = 10_000;
 pub const MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -862,5 +949,43 @@ mod tests {
         assert!(extract(&tgz_path, &out2).is_ok());
         assert_eq!(fs::read_to_string(out2.join("data.txt")).unwrap(), "tar payload");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lists_archive_children_by_directory_without_full_paths() {
+        let doc = ArchiveDoc {
+            format: Format::Zip,
+            entries: vec![
+                EntryInfo { index: 0, name: "root/a/b/deep.txt".into(), size: 10, compressed: Some(5), is_dir: false },
+                EntryInfo { index: 1, name: "root/top.txt".into(), size: 20, compressed: Some(10), is_dir: false },
+                EntryInfo { index: 2, name: "root/empty/".into(), size: 0, compressed: None, is_dir: true },
+                EntryInfo { index: 3, name: "loose.txt".into(), size: 3, compressed: Some(2), is_dir: false },
+            ],
+            total_size: 33,
+        };
+        let root = list_children(&doc, "");
+        let names: Vec<&str> = root.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, vec!["root", "loose.txt"]);
+        assert!(root[0].is_dir);
+        assert_eq!(root[0].path, "root");
+        assert_eq!(root[1].index, Some(3));
+
+        let in_root = list_children(&doc, "root/");
+        let names: Vec<&str> = in_root.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, vec!["a", "empty", "top.txt"]);
+        assert!(in_root.iter().all(|i| !i.name.contains('/')));
+        assert!(in_root[0].is_dir && in_root[1].is_dir);
+        assert_eq!(in_root[2].index, Some(1));
+
+        let in_a = list_children(&doc, "root/a");
+        assert_eq!(in_a.len(), 1);
+        assert_eq!(in_a[0].name, "b");
+        assert!(in_a[0].is_dir);
+
+        let in_b = list_children(&doc, "root/a/b/");
+        assert_eq!(in_b.len(), 1);
+        assert_eq!(in_b[0].name, "deep.txt");
+        assert_eq!(in_b[0].index, Some(0));
+        assert!(list_children(&doc, "missing").is_empty());
     }
 }

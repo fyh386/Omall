@@ -235,3 +235,10 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - 文件操作：Ctrl+C/X/V 内部剪贴板（剪切项半透明语义由提示表达）、F2 重命名、Delete 回收站/永久删除确认条、Ctrl+Shift+N 新建文件夹、Ctrl+Shift+A 加入暂存架（持久化 `Prefs.files_shelf`）、Ctrl+Shift+C 复制路径、F5 刷新、Ctrl+H 隐藏文件、Space 预览开关、Esc 清理状态；操作完成后清空选择并后台重新加载。
   - 预览面板：后台线程加载（token 防过期），DOCX 按块渲染（标题 19/15/13px 粗体、段落 StyledText 富文本、项目符号列表、网格表格），图片解码缩放为 PNG 走 `RenderImage` canvas 绘制，文本/代码按等宽或正文字体展示，文件夹显示图标；底部显示文件名、打开/复制路径/资源管理器定位按钮与“信息”五项（类型/大小/创建日期/修改日期/位置），日期采用 今天/昨天/M月D日/跨年 格式。
 - **验证**：`cargo check` 0 warning；`cargo test` 33 项通过（新增文件复制/移动/自动重命名、回收站 `$I` 解析、Shell 类型名/磁盘容量/回收站探测、DOCX 标题列表粗体表格解析与真实文档探针）；按静默约束未启动可见 GUI 窗口，界面交互需在发布包目视确认。
+
+## 4.10 压缩包目录层级浏览（v0.7.1）
+
+- 现象/需求：压缩包查看把归档内全部条目及其完整路径平铺递归展示，用户希望像资源管理器一样只展示当前文件夹内容，文件夹双击进入，并可返回上一层。
+- 后端 `src/archive.rs`：新增 `ArchiveItem`、`normalize_segments`（兼容 `/` 与 `\`、忽略空段/`.`）、`normalize_dir`、`list_children(doc, current_dir)`：从扁平 `EntryInfo` 列表聚合出当前目录的直接子项；对仅存在深层文件（如 `root/a/b/deep.txt`）而无显式目录条目的归档自动推导隐式文件夹；目录优先、名称不区分大小写排序；文件保留原始 `index` 供 `read_entry_capped` 预览读取，目录保留显式目录条目 index（可空）。
+- 视图 `src/views/archive.rs`：`ArchiveState` 增加 `current_dir`（根为空串，带尾部 `/`）与以归档内路径为键的 `selected`；`open` 重置到根目录；`select_item` 按目录/文件生成预览；`enter_dir` / `jump_dir` / `go_up` 管理目录切换。列表行只显示直接子项的基本名（目录带 `/`），使用 `on_mouse_down` 的 `click_count >= 2` 双击文件夹进入、单击选中预览；列表头新增「上一级」按钮（根目录置灰）、可点击面包屑（归档文件名 → 各级目录）以及当前目录项数，空目录显示提示；状态栏 `selected` 改为当前选中归档内路径。
+- 测试：新增 `archive::tests::lists_archive_children_by_directory_without_full_paths` 覆盖根目录、子目录、隐式目录、显式空目录与不存在目录；`cargo test` 共 34 项通过；`cargo build --release` 通过。
