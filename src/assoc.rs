@@ -207,6 +207,32 @@ fn write_progid_in(
     Ok(())
 }
 
+/// 旧品牌 `OneSoft.*` 的 ProgID 可能仍被系统 UserChoice 引用（Windows 不允许程序
+/// 静默改写），把其名称 / 图标 / 命令更新为当前 omall.exe，避免升级后仍启动旧版。
+fn migrate_legacy_progid_in(
+    hkcu: &RegKey,
+    feature: &FeatureAssoc,
+    exe_display: &str,
+    command: &str,
+) {
+    let Some(suffix) = feature.prog_id.strip_prefix("omall.") else {
+        return;
+    };
+    let Ok(key) = hkcu.open_subkey_with_flags(
+        format!("{CLASSES_BASE}\\OneSoft.{suffix}"),
+        KEY_READ | KEY_WRITE,
+    ) else {
+        return;
+    };
+    let _ = key.set_value("", &feature.label);
+    if let Ok(icon) = key.open_subkey_with_flags("DefaultIcon", KEY_WRITE) {
+        let _ = icon.set_value("", &format!("\"{exe_display}\",0"));
+    }
+    if let Ok(cmd) = key.open_subkey_with_flags("shell\\open\\command", KEY_WRITE) {
+        let _ = cmd.set_value("", &command);
+    }
+}
+
 fn associate_ext_in(
     base: &str,
     uc_base: Option<&str>,
@@ -529,6 +555,7 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
     for f in FEATURES {
         if rules.iter().any(|r| r.feature == f.key) {
             let _ = write_progid_in(CLASSES_BASE, f, &exe_display, &command);
+            migrate_legacy_progid_in(&hkcu, f, &exe_display, &command);
         }
     }
 
