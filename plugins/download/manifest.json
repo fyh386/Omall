@@ -1,0 +1,51 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.tool.download",
+  "name": "文件下载",
+  "version": "1.0.0",
+  "description": "HTTP 多连接分片、磁力/种子（BT）与 m3u8 视频并发分片下载，支持断点续传、限速、暂停/继续/停止、列表与文件删除。",
+  "icon": "icons/download.svg",
+  "tab_icon": "icons/download.svg",
+  "capabilities": ["net.download", "fs.write:downloads"],
+  "file_bindings": [
+    { "extensions": ["torrent"], "view": "main", "priority": 100 }
+  ],
+  "commands": [
+    { "id": "download.open_torrent", "title": "选择种子", "shortcut": "Ctrl+T" },
+    { "id": "download.pause_all", "title": "全部暂停" },
+    { "id": "download.resume_all", "title": "全部开始" }
+  ],
+  "menus": [
+    {
+      "slot": "viewer.toolbar",
+      "items": ["download.open_torrent", "download.pause_all", "download.resume_all"]
+    }
+  ],
+  "settings": [
+    { "key": "speed_limit", "label": "全局限速（KB/s，0 为不限）", "type": "number", "default": 0 }
+  ],
+  "views": {
+    "main": {
+      "title": "文件下载",
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1",
+        "editor_font": "Cascadia Code"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "download_manager", "props": { "show_speed_limit": true } },
+          { "type": "status_bar", "fields": ["tasks", "active", "speed", "limit"] }
+        ]
+      }
+    }
+  }
+}

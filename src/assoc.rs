@@ -47,6 +47,12 @@ pub const FEATURES: &[FeatureAssoc] = &[
         prog_id: "OneSoft.Media",
         label: "OneSoft 媒体",
     },
+    FeatureAssoc {
+        key: "download",
+        title: "文件下载",
+        prog_id: "OneSoft.Download",
+        label: "OneSoft 下载",
+    },
 ];
 
 const CLASSES_BASE: &str = "Software\\Classes";
@@ -85,6 +91,7 @@ pub fn default_rules() -> Vec<AssocRule> {
         ("markdown", &builtin.markdown),
         ("archive", &builtin.archive),
         ("media", &builtin.media),
+        ("download", &builtin.download),
     ];
     let mut seen: HashSet<String> = HashSet::new();
     let mut rules = Vec::new();

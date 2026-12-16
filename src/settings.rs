@@ -371,7 +371,7 @@ impl SettingsView {
             .into_any_element();
 
         // ---- 功能开关 ----
-        let features: [(PanelId, &'static str, &'static str); 5] = [
+        let features: [(PanelId, &'static str, &'static str); 6] = [
             (
                 PanelId::Image,
                 "图像查看",
@@ -396,6 +396,11 @@ impl SettingsView {
                 PanelId::Media,
                 "媒体播放",
                 "音视频播放（mpv 内核）：MP4 / MKV / MOV / AVI / MP3 / FLAC 等，硬件解码优先并支持软件解码",
+            ),
+            (
+                PanelId::Download,
+                "文件下载",
+                "HTTP 多连接分片、磁力/种子（BT）与 m3u8 视频下载：断点续传、限速、暂停/继续/停止与文件删除",
             ),
         ];
         let mut feature_cards: Vec<AnyElement> = Vec::new();
@@ -1004,7 +1009,7 @@ impl SettingsView {
         let _ = cx;
         let builtin = manifest::load_builtin();
         let mut cards: Vec<AnyElement> = Vec::new();
-        let enabled: [(Icon, &str, String, &str); 5] = [
+        let enabled: [(Icon, &str, String, &str); 6] = [
             (
                 Icon::Image,
                 &builtin.image.name,
@@ -1035,6 +1040,12 @@ impl SettingsView {
                 builtin.media.version.clone(),
                 &builtin.media.description,
             ),
+            (
+                Icon::Download,
+                &builtin.download.name,
+                builtin.download.version.clone(),
+                &builtin.download.description,
+            ),
         ];
         for (icon, name, version, desc) in enabled {
             cards.push(Self::market_card(
@@ -1046,9 +1057,8 @@ impl SettingsView {
                 true,
             ));
         }
-        let planned: [(Icon, &str, &str); 4] = [
+        let planned: [(Icon, &str, &str); 3] = [
             (Icon::Text, "Office 查看", "文字 / 表格 / 演示一站式预览"),
-            (Icon::Store, "文件下载", "多任务下载，进度与暂停恢复"),
             (Icon::Image, "图片格式转换", "PNG / JPEG / WebP 互转，本地完成"),
             (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),
         ];

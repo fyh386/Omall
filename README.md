@@ -1,7 +1,7 @@
 # OneSoft 轻桌面
 
 > **主打极简全家桶：一个应用替代 Windows 上的一堆小软件。**
-> 看图、看 PDF、听音乐看视频、读文档、改文本、读 Markdown、解压、下载、搜索……把零碎小工具收进一个轻量入口，不用再为每个小需求安装一整套软件。
+> 看图、看 PDF、听音乐看视频、读文档、改文本、读 Markdown、解压、下载（HTTP / 磁力 / 种子 / m3u8）……把零碎小工具收进一个轻量入口，不用再为每个小需求安装一整套软件。
 
 ![OneSoft 主界面与多功能菜单](_outPut/20261216_onesoft-menu.png)
 
@@ -20,7 +20,7 @@ OneSoft 的思路是**极简外壳 + 按需插件**：
 - **原生轻量**：Rust + GPUI 原生绘制，**不使用 WebView2**，主程序单文件绿色运行；音视频播放按需加载随包附带的 `libmpv-2.dll`（开源 mpv 内核），不启用媒体播放时无需该文件
 - **本地优先**：文件默认留在本机，主题与设置保存在 `%APPDATA%\OneSoft\settings.json`
 
-## 特性（v0.4.1）
+## 特性（v0.5.0）
 
 ### 已实现
 
@@ -31,10 +31,11 @@ OneSoft 的思路是**极简外壳 + 按需插件**：
 | 📖 Markdown | 左侧大纲（点击标题定位）+ 右侧「阅读 / 编辑」切换 + 衬线阅读预览（标题 / 引用 / 列表 / 表格 / 代码块 / 行内样式）+ 状态栏 |
 | 🗜 压缩包 | 压缩包格式（zip / 7z / tar 等）：查看（条目列表 + 文本 / 图片内嵌预览）、解压、新建 ZIP；支持 zip / 7z / tar / tar.gz / tar.xz / tar.zst / tar.bz2 及单文件 gz / xz / zst / bz2；拒绝路径穿越、绝对路径、重复路径、设备名与链接创建，限制条目数 / 单文件 / 总量 / 压缩比防压缩炸弹 |
 | 🎬 媒体播放 | 基于主流开源 **mpv / libmpv** 内核（FFmpeg 全格式解码）：MP4 / MKV / MOV / AVI / WebM / FLV / TS 等视频与 MP3 / FLAC / WAV / AAC / OGG / Opus 等音频；播放 / 暂停、停止、进度点击跳转、音量 / 静音、全屏；**硬件解码优先**（`auto-safe`，自动选择 D3D11VA 等硬解并在不可用时回退软解），可在播放中一键切换为**软件解码**；状态栏显示分辨率、编码格式与实际解码器 |
+| ⬇️ 文件下载 | 多协议原生下载管理器（标题栏菜单 → **文件下载**，或打开 `.torrent` 文件进入）：**HTTP/HTTPS 链接**（8 连接 Range 分片、预分配、失败重试、断点续传）、**磁力链接 / .torrent 种子**（纯 Rust **librqbit** BT 内核：DHT + Tracker + PEX + 多对端连接 + TCP 入站监听）、**m3u8/HLS 视频链接**（8 并发分片、主列表自动选最高码率、AES-128-CBC 解密、按序合并为 `.ts` / `.mp4`）；全局限速（512KB/s–10MB/s 预设）、暂停/开始/停止、全部暂停/开始、移除任务（保留文件）、删文件（清理任务与文件）、保存目录选择与持久化、下载列表与断点状态保存到 `downloads.json` |
 | 🧭 统一文件路由 | `plugins/*/manifest.json` 的 `file_bindings` 声明扩展名与优先级，命令行 / 系统关联传入文件路径后自动进入对应视图 |
 | 🪟 极简外壳 | 标题栏显示 `OneSoft │ 当前文件名`，最小化按钮左侧为多功能菜单；工具菜单栏随当前文件类型自动切换 |
 | 🕘 文件历史 | 记录已打开文件（名称 / 路径 / 打开时间），点击条目重新打开；`history.json` 保存在程序同级目录（不可写时回退 `%APPDATA%\OneSoft`） |
-| 🧩 动态布局 | **文件历史栏**可放在 上 / 下 / 左 / 右 四个方位，并选择「停靠」或「悬浮」；**图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放** 五块功能可分别开启 / 关闭（关闭后打开对应类型文件会提示开启） |
+| 🧩 动态布局 | **文件历史栏**可放在 上 / 下 / 左 / 右 四个方位，并选择「停靠」或「悬浮」；**图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放 / 文件下载** 六块功能可分别开启 / 关闭（关闭后打开对应类型文件会提示开启） |
 | ⚙️ 设置窗口 | 界面布局、自定义文件关联（每个功能可自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；写入 Classes / 默认应用能力注册、清除旧 UserChoice 并通知 Shell 刷新，移除时恢复原关联）、主题设置、功能插件市场、关于 |
 | 🌗 双主题 | **暗黑**：全局 Argus 暗色，文本查看与 Markdown 编辑同样为暗色；**白天**：全局浅色 + 暖纸面阅读样式 |
 | 🧩 声明式插件 | 每个插件的命令、工具栏顺序、状态栏字段、界面布局与配色 token 都在 manifest 中声明 |
@@ -44,7 +45,6 @@ OneSoft 的思路是**极简外壳 + 按需插件**：
 | 插件 | 说明 |
 | --- | --- |
 | Office 查看 | 文字 / 表格 / 演示一站式预览 |
-| 文件下载 | 多任务下载，进度与暂停恢复 |
 | 图片格式转换 | PNG / JPEG / WebP 互转，本地完成 |
 | 白板便签 / 哈希校验 | 轻量小工具 |
 
@@ -52,7 +52,7 @@ OneSoft 的思路是**极简外壳 + 按需插件**：
 
 ### 使用发布版
 
-1. 下载并解压 `_outPut/` 下最新的 `20261216_onesoft-v0.4.1-win64.zip`，保持 `OneSoft.exe` 与 `libmpv-2.dll` 在同一目录。
+1. 下载并解压 `_outPut/` 下最新的 `20261216_onesoft-v0.5.0-win64.zip`，保持 `OneSoft.exe` 与 `libmpv-2.dll` 在同一目录。
 2. 直接双击 `OneSoft.exe` 打开示例图像视图；或把文件拖到 exe 上 / 命令行传入路径：
 
 ```bat
@@ -66,8 +66,8 @@ OneSoft.exe D:\logs\huge.log         REM 大文件（>1MB 自动只读极速模�
 ```
 
 3. 右上角最小化按钮左侧的菜单按钮 → **设置**：
-   - **布局**：文件历史栏可开启 / 关闭并选择 上 / 下 / 左 / 右 四个方位 + 停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放五块功能可分别开启 / 关闭；
-   - **文件关联**：为图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放自定义扩展名（如输入 `svg` 点「添加」），同一格式只能属于一个功能、冲突会被拒绝；添加即设为默认打开方式并刷新资源管理器，点击 × 移除并恢复原关联；
+   - **布局**：文件历史栏可开启 / 关闭并选择 上 / 下 / 左 / 右 四个方位 + 停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放 / 文件下载六块功能可分别开启 / 关闭；
+   - **文件关联**：为图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放 / 文件下载自定义扩展名（如输入 `svg` 点「添加」），同一格式只能属于一个功能、冲突会被拒绝；添加即设为默认打开方式并刷新资源管理器，点击 × 移除并恢复原关联；
    - **主题设置**：在「暗黑 / 白天」之间即时切换；
    - 查看**功能插件市场**与**关于**。
 
@@ -141,7 +141,8 @@ OneSoft/
 │  ├─ text/manifest.json        文本编辑器
 │  ├─ markdown/manifest.json    Markdown
 │  ├─ archive/manifest.json     压缩包
-│  └─ media/manifest.json       媒体播放
+│  ├─ media/manifest.json       媒体播放
+│  └─ download/manifest.json    文件下载
 ├─ assets/icons/            单色线框 SVG 图标（GPUI 作为 mask 着色）
 ├─ src/
 │  ├─ main.rs               入口：gpui-kit application / 窗口 / 偏好初始化
@@ -151,13 +152,14 @@ OneSoft/
 │  ├─ archive.rs            压缩包后端（查看 / 解压 / 新建 ZIP，安全校验与限额）
 │  ├─ media.rs              媒体播放引擎（动态加载 libmpv、事件 / 软件渲染线程、软硬解切换）
 │  ├─ large_text.rs         大文本后端（内存映射按需读取、64KB 稀疏行索引后台构建、行号估算与精确修正）
+│  ├─ download.rs           下载引擎（HTTP 分片/断点/限速、HLS 并发分片+AES-128、librqbit BT/磁力、任务持久化）
 │  ├─ history.rs            文件历史（程序同级目录 history.json）
 │  ├─ prefs.rs              偏好持久化：主题 / 文件关联 / 面板布局（%APPDATA%\OneSoft\settings.json）
 │  ├─ manifest.rs           manifest schema 与读取辅助
 │  ├─ theme.rs              Argus 风格 token（暗黑 / 白天 / 内容区配色）
 │  ├─ assets.rs             图标枚举与 AssetSource
 │  ├─ samples.rs            示例图生成与示例文档
-│  └─ views/                五个视图：image / text / markdown / archive / media
+│  └─ views/                六个视图：image / text / markdown / archive / media / download
 ├─ _docs/                   设计思路与实现说明
 └─ _outPut/                 发布包（zip/exe）与界面截图
 ```
@@ -169,8 +171,8 @@ OneSoft/
 - 大文本模式（≥1MB）为只读预览（禁用编辑 / 保存，避免覆盖原文件）：按 UTF-8 文本与 `\n` 换行建立索引（UTF-16 等编码不支持）；单行超过 2000 字符 / 4KB 只显示有界前缀并标注省略；暂不支持大文件内搜索、选区复制与语法高亮
 - 悬浮文件历史栏使用预设锚点位置，暂不支持拖拽移动或调整大小
 - 旧版图像查看自带的底部缩略图条已移除（避免与动态面板布局重复）
-- Office 等视图仍在规划中；插件市场目前为展示页，第三方插件包安装 / 卸载待后续实现
-- 媒体播放：首次打开在后台线程加载 `libmpv-2.dll` 并初始化播放引擎（不阻塞界面，10 秒超时提示）；「打开方式」中若残留旧版 OneSoft（如 v0.1.0，无媒体功能，打开 mp4 会被当文本读入而卡死）请改选最新版 `v0.4.1`（设置 → 关于页显示 `v0.4.1`）；由外部 `libmpv-2.dll` 提供解码（不打包进 exe 以控制体积）；视频经 mpv 软件渲染 API 输出 BGRA 帧交给 GPUI 绘制（硬件解码为 D3D11VA 解码后回拷，输出长边上限 1920）；暂不支持播放列表、字幕选择、音轨切换、倍速与键盘快捷键
+- 文件下载：BT/磁力依赖 DHT / Tracker / 公网 Peer，无法保证冷门资源速度；暂不支持自定义请求头 / Cookie / 代理 / 私有站点登录与速度曲线；HTTP 断点续传按分片保存（暂停/异常退出最多重下当前分片），不支持 Range 的单流下载暂停后会从头重下；HLS 支持 AES-128-CBC 与 fMP4 初始化分片，暂不支持 `EXT-X-BYTERANGE`、SAMPLE-AES 与 DRM 流，合并输出为 `.ts` / `.mp4` 且不做转码封装；限速为全局预设档位（同时作用于 HTTP/HLS 与 BT）；插件市场内的 Office / 图片格式转换 / 哈希校验仍在规划中；插件市场目前为展示页，第三方插件包安装 / 卸载待后续实现
+- 媒体播放：首次打开在后台线程加载 `libmpv-2.dll` 并初始化播放引擎（不阻塞界面，10 秒超时提示）；「打开方式」中若残留旧版 OneSoft（如 v0.1.0，无媒体功能，打开 mp4 会被当文本读入而卡死）请改选最新版 `v0.5.0`（设置 → 关于页显示 `v0.5.0`）；由外部 `libmpv-2.dll` 提供解码（不打包进 exe 以控制体积）；视频经 mpv 软件渲染 API 输出 BGRA 帧交给 GPUI 绘制（硬件解码为 D3D11VA 解码后回拷，输出长边上限 1920）；暂不支持播放列表、字幕选择、音轨切换、倍速与键盘快捷键
 - 文件关联写入当前用户注册表（Classes + Capabilities/RegisteredApplications + 清理旧 UserChoice）并调用 SHChangeNotify；若 Windows 仍弹出「选择打开方式」或保留旧选择记录，界面会提示，请在弹窗/系统默认应用中确认 OneSoft 为默认
 
 
@@ -180,6 +182,8 @@ OneSoft/
 
 - [Ray-lea/Argus](https://github.com/Ray-lea/Argus) — 现代 Windows 任务管理器，Rust + GPUI
 - [Koimsurai/Arke](https://github.com/Koimsurai/Arke) — 高性能 Windows 文件管理器，Rust + GPUI
+- [librqbit](https://github.com/ikatson/rqbit) — 纯 Rust BitTorrent 库（文件下载的磁力 / 种子内核，Apache-2.0）
+- [aria2](https://aria2.github.io/) — 多连接 HTTP Range 分片下载思路参考
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) — 开源媒体播放内核与解码库（媒体播放功能通过 `libmpv-2.dll` 动态调用，遵循其 GPL/LGPL 许可）
 
 更多设计细节见：

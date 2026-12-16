@@ -173,3 +173,14 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 系统事件日志唯一相关挂起记录（12:13:18 AppHangB1）来自旧包 `_outPut61216_onesoft-v0.1.0\OneSoft.exe`：v0.1.0 无媒体功能，打开 mp4 会落入文本编辑器整份读入 Textarea 导致卡死；最新版请使用 v0.4.1 并在「关于」确认版本号。
 - 新版加固：`MediaState::open` 首次打开改为后台线程创建 `MediaEngine` 并 `load`，通过 mpsc 交回 UI 线程（10 秒超时提示），DLL 加载 / mpv 初始化 / loadfile 不再占用 UI 线程；`media::tests::mpv_decodes_video_frames_and_hw_toggle` 用问题视频复现并修复“切换解码重载时写入 pause=no 覆盖随后暂停/停止”的竞态（重载仅需暂停时写 pause=yes）。
 - 离屏不聚焦窗口实测（同问题视频，release）：打开、出帧、paint_image 正常，12 秒内持续渲染 300+ 帧；19 项测试通过。
+
+## 4.5 文件下载功能（v0.5.0）
+
+- 入口：标题栏下拉菜单新增「文件下载」；`.torrent` 文件绑定到下载视图（打开即添加种子任务）；视图内顶部可粘贴 HTTP/HTTPS、m3u8、magnet 链接回车或点「下载」，工具栏提供「选择种子 / 全部暂停 / 全部开始」。任务列表与设置持久化到程序同级 `downloads.json`（回退 `%APPDATA%\OneSoft\downloads.json`），保存目录与限速档位一并持久化。
+- 后端 `src/download.rs`（Tokio 多线程运行时，1 个任务可并发多个分片）：
+  - **HTTP/HTTPS**：Range 探测（`bytes=0-0` + Content-Range），支持 8 连接并发分片；分片大小按文件大小自适应 256KB–8MB；预分配目标文件；每个分片 5 次指数退避重试（可恢复中断字节计数）；分片完成即原子写侧车 `.osdl`（已完成分片索引），暂停/异常退出后只重下未完成分片；不支持 Range 时降级单流（支持从现有文件长度 + Range 续传，服务器忽略 Range 时自动重下）；文件名优先 Content-Disposition（含 `filename*=`），否则 URL 末段；Windows 非法字符/保留设备名清理与不覆盖已有文件重命名。
+  - **m3u8 / HLS**：主播放列表自动选择最高 BANDWIDTH 变体；解析 `EXT-X-MEDIA-SEQUENCE`、`EXT-X-KEY`（AES-128-CBC，显式 IV 或媒体序号默认 IV，PKCS#7 去填充）、`EXT-X-MAP` 初始化分片；8 并发分片下载、5 次重试、分片先 `.part` 再原子改名，已存在分片用于断点续传；全部完成后按「初始化分片 + 分片顺序」合并为 `.ts` 或 `.mp4` 并清理临时目录；`EXT-X-BYTERANGE` 与 SAMPLE-AES/DRM 明确报错。
+  - **磁力 / 种子**：使用主流纯 Rust 开源库 **librqbit 9.1**（rqbit 内核，Apache-2.0）：DHT + Tracker + PEX + TCP 入站监听 + 多对端；本地 `.torrent` 缓存到 `%APPDATA%\OneSoft\downloads_torrents\<id>.torrent` 便于重启续传；`AddTorrentOptions{overwrite:true, output_folder:Some(save_dir)}`；每 400ms 轮询 handle 统计更新进度/速度/名称/文件列表，完成后暂停以停止做种；暂停/继续/停止映射到 session.pause/unpause，移除/删文件调用 session.delete(..., delete_files)；重启后不活跃任务恢复为暂停，继续时重新添加种子并按已有文件校验续传。
+  - **限速与提高速率**：全局令牌桶（HTTP/HLS 共享配额）与 librqbit `session.ratelimits.download_bps` 同步；限速预设：不限 / 512KB / 1MB / 2MB / 5MB / 10MB 每秒（点击限速按钮循环切换）。借鉴 aria2/主流下载器：多连接 Range 分片、连接池与 keep-alive、分片粒度自适应、失败退避重试、大文件预分配、BT 开启 DHT/Tracker/入站监听提高 Peer 数量。
+  - **任务控制**：开始/继续、暂停、停止（HTTP/HLS 中止任务保留断点；BT 暂停会话）、全部暂停/全部开始、移除任务（保留已下载文件并清理内部侧车/分片缓存）、删文件（同时删除任务与输出文件/种子文件；目录型种子仅清理保存目录内该任务文件/目录）。
+- 实测（2026-12-16，无窗口测试）：新增 `download` 6 项测试全部通过（共 26 项）：HTTP 3MB Range 分片往返与侧车清理、无 Range 单流下载、256KB/s 限速下暂停/继续生命周期、HLS AES-128 加密 3 分片并发下载解密合并、本地创建 `.torrent` 后 Session 添加/元数据解析/暂停/删除烟雾测试、跳转/播放/压缩包等旧测试无回归。GPUI 界面按静默约束未启动窗口，需发布包目视确认。

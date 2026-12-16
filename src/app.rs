@@ -12,6 +12,7 @@ use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
 use crate::views::archive::ArchiveState;
+use crate::views::download::DownloadState;
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
@@ -24,6 +25,7 @@ pub enum Tab {
     Markdown,
     Archive,
     Media,
+    Download,
 }
 
 pub struct OneSoft {
@@ -34,6 +36,7 @@ pub struct OneSoft {
     pub md: MarkdownState,
     pub archive: ArchiveState,
     pub media: MediaState,
+    pub download: DownloadState,
     pub history: History,
     pub menu_open: bool,
     _subs: Vec<Subscription>,
@@ -97,6 +100,9 @@ fn command_icon(id: &str) -> Icon {
         "media.stop" => Icon::Stop,
         "media.toggle_hwdec" => Icon::Chip,
         "media.fullscreen" => Icon::Fullscreen,
+        "download.open_torrent" => Icon::Magnet,
+        "download.pause_all" => Icon::Pause,
+        "download.resume_all" => Icon::Play,
         _ => Icon::Open,
     }
 }
@@ -109,6 +115,7 @@ impl OneSoft {
         let md = MarkdownState::new(window, cx);
         let archive = ArchiveState::new();
         let media = MediaState::new();
+        let download = DownloadState::new(window, cx);
 
         let mut subs = Vec::new();
         let text_editor = text.editor.clone();
@@ -142,6 +149,17 @@ impl OneSoft {
                 }
             },
         ));
+        let dl_input = download.input.clone();
+        subs.push(cx.subscribe_in(
+            &dl_input,
+            window,
+            |this: &mut OneSoft, _input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.download.add_from_input(window, cx);
+                    cx.notify();
+                }
+            },
+        ));
 
         // 16ms 轮询播放器状态 / 视频帧与大文本索引进度，有变化时触发重绘。
         let media_tick = cx.spawn(async move |this, cx| {
@@ -153,6 +171,9 @@ impl OneSoft {
                     }
                     let mut changed = this.media.poll();
                     if this.text.poll_large() {
+                        changed = true;
+                    }
+                    if this.download.poll() {
                         changed = true;
                     }
                     if changed {
@@ -173,6 +194,7 @@ impl OneSoft {
             md,
             archive,
             media,
+            download,
             history: History::load(),
             menu_open: false,
             _subs: subs,
@@ -210,6 +232,7 @@ impl OneSoft {
             (&self.manifests.markdown, Tab::Markdown),
             (&self.manifests.archive, Tab::Archive),
             (&self.manifests.media, Tab::Media),
+            (&self.manifests.download, Tab::Download),
         ] {
             for binding in &manifest.file_bindings {
                 let matched = binding
@@ -232,6 +255,7 @@ impl OneSoft {
                 "markdown" => Some(Tab::Markdown),
                 "archive" => Some(Tab::Archive),
                 "media" => Some(Tab::Media),
+                "download" => Some(Tab::Download),
                 _ => None,
             });
         let tab = custom_tab
@@ -243,6 +267,7 @@ impl OneSoft {
             Tab::Markdown => "markdown",
             Tab::Archive => "archive",
             Tab::Media => "media",
+            Tab::Download => "download",
         };
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
@@ -250,6 +275,7 @@ impl OneSoft {
             Tab::Text => self.text.open(path.clone(), window, cx),
             Tab::Archive => self.archive.open(path.clone()),
             Tab::Media => self.media.open(path.clone(), window),
+            Tab::Download => self.download.open_torrent(&path),
         }
         self.active = tab;
         self.history.record(&path, kind);
@@ -262,6 +288,7 @@ impl OneSoft {
             Tab::Markdown => self.md.file_name.clone(),
             Tab::Archive => self.archive.file_name.clone(),
             Tab::Media => self.media.file_name.clone(),
+            Tab::Download => self.download.file_name.clone(),
         }
     }
 
@@ -403,6 +430,16 @@ impl OneSoft {
             "media.stop" => self.media.stop(),
             "media.toggle_hwdec" => self.media.toggle_hw(),
             "media.fullscreen" => window.toggle_fullscreen(),
+            "download.open_torrent" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("BitTorrent 种子", &["torrent"])
+                    .pick_file()
+                {
+                    self.download.add_torrent_file(&path);
+                }
+            }
+            "download.pause_all" => self.download.manager.pause_all(),
+            "download.resume_all" => self.download.manager.resume_all(),
             _ => {}
         }
         cx.notify();
@@ -522,6 +559,7 @@ impl OneSoft {
             Tab::Markdown => (&self.manifests.markdown, Icon::Markdown),
             Tab::Archive => (&self.manifests.archive, Icon::Archive),
             Tab::Media => (&self.manifests.media, Icon::Media),
+            Tab::Download => (&self.manifests.download, Icon::Download),
         };
         let commands = manifest.toolbar_commands("viewer.toolbar");
         let title = manifest.name.clone();
@@ -624,6 +662,29 @@ impl OneSoft {
             (SettingsTab::About, "关于", Icon::Info, "menu-about"),
         ];
         let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .id("menu-download")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Download, 15., theme::ink2()))
+                .child("文件下载")
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    this.menu_open = false;
+                    this.active = Tab::Download;
+                    this.download.refresh();
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
         for (tab, label, icon, id) in items {
             rows.push(
                 div()
@@ -721,6 +782,7 @@ impl OneSoft {
                 "markdown" => Icon::Markdown,
                 "archive" => Icon::Archive,
                 "media" => Icon::Media,
+                "download" => Icon::Download,
                 _ => Icon::Text,
             };
             let path = std::path::PathBuf::from(&entry.path);
@@ -810,6 +872,7 @@ impl OneSoft {
             PanelId::Markdown => (self.manifests.markdown.name.clone(), Icon::Markdown),
             PanelId::Archive => (self.manifests.archive.name.clone(), Icon::Archive),
             PanelId::Media => (self.manifests.media.name.clone(), Icon::Media),
+            PanelId::Download => (self.manifests.download.name.clone(), Icon::Download),
         };
         let mut header = div()
             .h(px(32.))
@@ -861,6 +924,7 @@ impl OneSoft {
             PanelId::Markdown => self.render_markdown(window, cx),
             PanelId::Archive => self.render_archive(window, cx),
             PanelId::Media => self.render_media(window, cx),
+            PanelId::Download => self.render_download(window, cx),
         };
         div()
             .size_full()
@@ -891,6 +955,7 @@ impl OneSoft {
             Tab::Markdown => (Icon::Markdown, self.manifests.markdown.name.clone()),
             Tab::Archive => (Icon::Archive, self.manifests.archive.name.clone()),
             Tab::Media => (Icon::Media, self.manifests.media.name.clone()),
+            Tab::Download => (Icon::Download, self.manifests.download.name.clone()),
         };
         div()
             .size_full()
@@ -965,6 +1030,7 @@ impl Render for OneSoft {
             Tab::Markdown => layout.markdown.enabled,
             Tab::Archive => layout.archive.enabled,
             Tab::Media => layout.media.enabled,
+            Tab::Download => layout.download.enabled,
         };
         let center: AnyElement = if active_enabled {
             match self.active {
@@ -973,6 +1039,7 @@ impl Render for OneSoft {
                 Tab::Markdown => self.render_markdown(window, cx),
                 Tab::Archive => self.render_archive(window, cx),
                 Tab::Media => self.render_media(window, cx),
+                Tab::Download => self.render_download(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

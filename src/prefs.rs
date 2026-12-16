@@ -60,6 +60,7 @@ pub enum PanelId {
     Markdown,
     Archive,
     Media,
+    Download,
 }
 
 impl PanelId {
@@ -71,6 +72,7 @@ impl PanelId {
             PanelId::Markdown => "markdown",
             PanelId::Archive => "archive",
             PanelId::Media => "media",
+            PanelId::Download => "download",
         }
     }
 }
@@ -99,6 +101,8 @@ pub struct LayoutPrefs {
     pub archive: PanelLayout,
     #[serde(default = "default_media")]
     pub media: PanelLayout,
+    #[serde(default = "default_download")]
+    pub download: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -110,6 +114,7 @@ impl Default for LayoutPrefs {
             markdown: default_markdown(),
             archive: default_archive(),
             media: default_media(),
+            download: default_download(),
         }
     }
 }
@@ -156,6 +161,13 @@ fn default_media() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_download() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -166,6 +178,7 @@ impl LayoutPrefs {
             PanelId::Markdown => self.markdown,
             PanelId::Archive => self.archive,
             PanelId::Media => self.media,
+            PanelId::Download => self.download,
         }
     }
 
@@ -177,6 +190,7 @@ impl LayoutPrefs {
             PanelId::Markdown => &mut self.markdown,
             PanelId::Archive => &mut self.archive,
             PanelId::Media => &mut self.media,
+            PanelId::Download => &mut self.download,
         }
     }
 }
@@ -192,7 +206,7 @@ fn default_assoc_rules() -> Vec<AssocRule> {
     crate::assoc::default_rules()
 }
 
-const PREFS_SCHEMA: u32 = 2;
+const PREFS_SCHEMA: u32 = 3;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Prefs {
@@ -206,6 +220,8 @@ pub struct Prefs {
     pub previous_defaults: HashMap<String, Option<String>>,
     #[serde(default)]
     pub layout: LayoutPrefs,
+    #[serde(default)]
+    pub download_dir: Option<String>,
 }
 
 impl Global for Prefs {}
@@ -235,11 +251,11 @@ impl Prefs {
         Self::default()
     }
 
-    /// 旧版本配置升级：补齐新增插件（媒体播放）的默认扩展名规则，不覆盖已有占用。
+    /// 旧版本配置升级：补齐新增插件（媒体播放 / 文件下载）的默认扩展名规则，不覆盖已有占用。
     fn migrate(&mut self) {
         for rule in default_assoc_rules()
             .into_iter()
-            .filter(|r| r.feature == "media")
+            .filter(|r| r.feature == "media" || r.feature == "download")
         {
             if !self.assoc_rules.iter().any(|r| r.ext == rule.ext) {
                 self.assoc_rules.push(rule);
@@ -305,6 +321,7 @@ impl Default for Prefs {
             assoc_rules: default_assoc_rules(),
             previous_defaults: HashMap::new(),
             layout: LayoutPrefs::default(),
+            download_dir: None,
         }
     }
 }
@@ -332,6 +349,8 @@ mod tests {
         assert!(prefs.layout.markdown.enabled);
         assert!(prefs.layout.archive.enabled);
         assert!(prefs.layout.media.enabled);
+        assert!(prefs.layout.download.enabled);
+        assert!(prefs.download_dir.is_none());
         assert!(!prefs.assoc_rules.is_empty());
     }
 
@@ -382,5 +401,6 @@ mod tests {
         );
         assert!(old.rules_for("media").contains(&"mkv".to_string()));
         assert!(!old.rules_for("media").contains(&"mp4".to_string()));
+        assert!(old.rules_for("download").contains(&"torrent".to_string()));
     }
 }

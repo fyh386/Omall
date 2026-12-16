@@ -1,0 +1,770 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+use crate::app::OneSoft;
+use crate::assets::{self, Icon};
+use crate::download::{DownloadManager, TaskInfo, TaskKind, TaskStatus};
+use crate::large_text;
+use crate::prefs::Prefs;
+use crate::theme;
+
+const SPEED_PRESETS: &[(Option<u64>, &str)] = &[
+    (None, "不限速"),
+    (Some(512 * 1024), "512 KB/s"),
+    (Some(1024 * 1024), "1 MB/s"),
+    (Some(2 * 1024 * 1024), "2 MB/s"),
+    (Some(5 * 1024 * 1024), "5 MB/s"),
+    (Some(10 * 1024 * 1024), "10 MB/s"),
+];
+
+const POLL_INTERVAL: Duration = Duration::from_millis(120);
+
+#[derive(Clone)]
+pub struct DownloadTaskUi {
+    pub info: TaskInfo,
+    pub speed: f64,
+}
+
+pub struct DownloadState {
+    pub manager: DownloadManager,
+    pub input: Entity<InputState>,
+    pub save_dir: PathBuf,
+    pub tasks: Vec<DownloadTaskUi>,
+    pub notice: Option<String>,
+    pub file_name: String,
+    speed_samples: HashMap<u64, (u64, Instant)>,
+    last_poll: Instant,
+}
+
+fn default_download_dir() -> PathBuf {
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let p = PathBuf::from(profile).join("Downloads");
+        if p.parent().is_some() {
+            return p;
+        }
+    }
+    Prefs::dir().join("downloads")
+}
+
+fn format_speed(bps: f64) -> String {
+    if bps >= 1024.0 * 1024.0 {
+        format!("{:.2} MB/s", bps / 1048576.0)
+    } else if bps >= 1024.0 {
+        format!("{:.0} KB/s", bps / 1024.0)
+    } else {
+        format!("{bps:.0} B/s")
+    }
+}
+
+fn format_eta(secs: f64) -> String {
+    if !secs.is_finite() || secs < 0.0 {
+        return "--:--".into();
+    }
+    let s = secs.floor() as u64;
+    let h = s / 3600;
+    let m = (s % 3600) / 60;
+    let ss = s % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{ss:02}")
+    } else {
+        format!("{m:02}:{ss:02}")
+    }
+}
+
+fn task_meta_text(info: &TaskInfo, speed: f64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if info.total > 0 {
+        let pct = (info.done as f64 / info.total as f64 * 100.0).min(100.0);
+        parts.push(format!(
+            "{} / {} · {:.0}%",
+            large_text::format_size(info.done),
+            large_text::format_size(info.total),
+            pct
+        ));
+    } else if info.total_units > 0 {
+        parts.push(format!(
+            "分片 {}/{} · 已下载 {}",
+            info.done_units.min(info.total_units),
+            info.total_units,
+            large_text::format_size(info.done)
+        ));
+    } else {
+        parts.push(format!("已下载 {}", large_text::format_size(info.done)));
+    }
+    if info.status == TaskStatus::Downloading && speed > 1.0 {
+        parts.push(format_speed(speed));
+        if info.total > info.done {
+            let eta = (info.total - info.done) as f64 / speed;
+            if eta.is_finite() && eta < 86400.0 * 7.0 {
+                parts.push(format!("剩余 {}", format_eta(eta)));
+            }
+        }
+    }
+    parts.join(" · ")
+}
+
+impl DownloadState {
+    pub fn new(window: &mut Window, cx: &mut Context<OneSoft>) -> Self {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(
+                "粘贴 http(s) 链接 / m3u8 视频链接 / magnet 磁力链接，或选择 .torrent 种子",
+            )
+        });
+        let prefs = cx.global::<Prefs>();
+        let save_dir = prefs
+            .download_dir
+            .as_ref()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(default_download_dir);
+        let manager = DownloadManager::new();
+        let mut state = Self {
+            manager,
+            input,
+            save_dir,
+            tasks: Vec::new(),
+            notice: None,
+            file_name: "下载管理".into(),
+            speed_samples: HashMap::new(),
+            last_poll: Instant::now() - Duration::from_secs(1),
+        };
+        state.refresh();
+        state
+    }
+
+    pub fn refresh(&mut self) {
+        let snap = self.manager.snapshot();
+        let now = Instant::now();
+        let mut samples = HashMap::new();
+        let mut out = Vec::with_capacity(snap.len());
+        for info in snap {
+            let prev_speed = self
+                .tasks
+                .iter()
+                .find(|t| t.info.id == info.id)
+                .map(|t| t.speed)
+                .unwrap_or(0.0);
+            let mut speed = 0.0;
+            if info.status == TaskStatus::Downloading {
+                if let Some((prev_done, prev_t)) = self.speed_samples.get(&info.id) {
+                    let dt = now.duration_since(*prev_t).as_secs_f64();
+                    if dt >= 0.02 {
+                        let inst =
+                            info.done.saturating_sub(*prev_done) as f64 / dt;
+                        speed = if prev_speed > 0.0 {
+                            prev_speed * 0.45 + inst * 0.55
+                        } else {
+                            inst
+                        };
+                    } else {
+                        speed = prev_speed;
+                    }
+                }
+            }
+            samples.insert(info.id, (info.done, now));
+            out.push(DownloadTaskUi { info, speed });
+        }
+        self.speed_samples = samples;
+        self.tasks = out;
+    }
+
+    /// UI 定时轮询：写入持久化状态并按 120ms 节流刷新任务快照。
+    pub fn poll(&mut self) -> bool {
+        self.manager.poll();
+        if self.last_poll.elapsed() < POLL_INTERVAL {
+            return false;
+        }
+        self.last_poll = Instant::now();
+        let prev = self.tasks.clone();
+        self.refresh();
+        let changed = self.tasks.len() != prev.len()
+            || self.tasks.iter().zip(prev.iter()).any(|(a, b)| {
+                a.info != b.info || (a.speed - b.speed).abs() > 0.5
+            });
+        let active = self.tasks.iter().any(|t| t.info.status.is_active());
+        changed || active
+    }
+
+    pub fn add_from_input(&mut self, window: &mut Window, cx: &mut App) {
+        let raw = self.input.read(cx).value().to_string();
+        match self.manager.add(&raw, &self.save_dir) {
+            Ok(_) => {
+                self.notice = Some("已添加下载任务".into());
+                self.input
+                    .update(cx, |state, cx| state.set_value("", window, cx));
+            }
+            Err(e) => self.notice = Some(e),
+        }
+        self.refresh();
+    }
+
+    pub fn add_torrent_file(&mut self, path: &Path) {
+        match self.manager.add_torrent_file(path, &self.save_dir) {
+            Ok(_) => self.notice = Some("已添加种子任务".into()),
+            Err(e) => self.notice = Some(e),
+        }
+        self.refresh();
+    }
+
+    pub fn open_torrent(&mut self, path: &Path) {
+        if let Some(name) = path.file_name() {
+            self.file_name = name.to_string_lossy().to_string();
+        }
+        self.add_torrent_file(path);
+    }
+
+    pub fn choose_dir(&mut self, cx: &mut App) {
+        let picked = rfd::FileDialog::new()
+            .set_title("选择下载保存目录")
+            .set_directory(&self.save_dir)
+            .pick_folder();
+        if let Some(dir) = picked {
+            self.save_dir = dir.clone();
+            let mut prefs = cx.global::<Prefs>().clone();
+            prefs.download_dir = Some(dir.to_string_lossy().to_string());
+            prefs.save();
+            cx.set_global(prefs);
+            self.notice = Some(format!("保存目录已改为：{}", dir.display()));
+        }
+    }
+
+    pub fn speed_limit_label(&self) -> String {
+        let cur = self.manager.speed_limit();
+        SPEED_PRESETS
+            .iter()
+            .find(|(v, _)| *v == cur)
+            .map(|(_, label)| (*label).to_string())
+            .unwrap_or_else(|| cur.map(|v| format_speed(v as f64)).unwrap_or_else(|| "不限速".into()))
+    }
+
+    pub fn cycle_speed_limit(&mut self) {
+        let cur = self.manager.speed_limit();
+        let idx = SPEED_PRESETS
+            .iter()
+            .position(|(v, _)| *v == cur)
+            .unwrap_or(0);
+        let next = (idx + 1) % SPEED_PRESETS.len();
+        self.manager.set_speed_limit(SPEED_PRESETS[next].0);
+        self.notice = Some(format!("下载限速：{}", SPEED_PRESETS[next].1));
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TaskAction {
+    Toggle,
+    Stop,
+    Remove,
+    DeleteFiles,
+}
+
+fn action_button(
+    task_id: u64,
+    key: &'static str,
+    label: &'static str,
+    fg: Hsla,
+    bg: Hsla,
+    action: TaskAction,
+    cx: &mut Context<OneSoft>,
+) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("dl-{task_id}-{key}")))
+        .h(px(24.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(fg)
+        .bg(bg)
+        .hover(|s| s.opacity(0.8))
+        .child(label)
+        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+            match action {
+                TaskAction::Toggle => {
+                    let Some(task) = this
+                        .download
+                        .tasks
+                        .iter()
+                        .find(|t| t.info.id == task_id)
+                    else {
+                        return;
+                    };
+                    match task.info.status {
+                        TaskStatus::Downloading | TaskStatus::Queued => {
+                            this.download.manager.pause(task_id);
+                        }
+                        TaskStatus::Completed => {}
+                        _ => this.download.manager.resume(task_id),
+                    }
+                }
+                TaskAction::Stop => this.download.manager.stop(task_id),
+                TaskAction::Remove => {
+                    let _ = this.download.manager.delete_task(task_id, false);
+                    this.download.notice = Some("已从列表移除任务（保留文件）".into());
+                }
+                TaskAction::DeleteFiles => {
+                    let _ = this.download.manager.delete_task(task_id, true);
+                    this.download.notice = Some("已删除任务并清理下载文件".into());
+                }
+            }
+            this.download.refresh();
+            cx.notify();
+        }))
+}
+
+impl OneSoft {
+    pub fn render_download(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let manifest = &self.manifests.download;
+        let style = manifest.style().clone();
+        let fields = manifest.status_fields();
+        let colors = theme::content_colors(&style);
+        let paper = colors.paper;
+        let toolbar_bg = colors.toolbar;
+        let ink = colors.ink;
+        let muted = colors.muted;
+        let accent = colors.accent;
+        let line = colors.line;
+        let soft = colors.soft;
+        let danger = theme::danger();
+
+        let tasks = self.download.tasks.clone();
+        let save_dir_text = self.download.save_dir.to_string_lossy().to_string();
+        let notice = self.download.notice.clone();
+        let limit_label = self.download.speed_limit_label();
+        let total_speed: f64 = tasks.iter().map(|t| t.speed).sum();
+        let active_count = tasks.iter().filter(|t| t.info.status.is_active()).count();
+
+        let make_btn = |id: &'static str, label: &'static str, fg: Hsla, bg: Hsla| {
+            div()
+                .id(id)
+                .h(px(32.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(fg)
+                .bg(bg)
+                .hover(move |s| s.bg(bg.opacity(0.75)))
+                .child(label)
+        };
+
+        // ---- 新建下载栏 ----
+        let input_el = div().flex_1().min_w_0().child(
+            Input::new(&self.download.input)
+                .appearance(false)
+                .bordered(true)
+                .w_full()
+                .h(px(34.))
+                .px(px(10.))
+                .text_size(px(12.5)),
+        );
+        let add_btn = make_btn("download-add", "下载", accent, accent.opacity(0.16)).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.download.add_from_input(window, cx);
+                cx.notify();
+            }),
+        );
+        let pick_torrent = make_btn("download-pick-torrent", "选择种子", ink, soft).on_click(
+            cx.listener(|this, _: &ClickEvent, _window, cx| {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("BitTorrent 种子", &["torrent"])
+                    .pick_file()
+                {
+                    this.download.add_torrent_file(&path);
+                    cx.notify();
+                }
+            }),
+        );
+        let new_bar = div()
+            .h(px(48.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(14.))
+            .bg(toolbar_bg)
+            .border_b_1()
+            .border_color(line)
+            .child(input_el)
+            .child(add_btn)
+            .child(pick_torrent);
+
+        let choose_dir_btn = make_btn("download-choose-dir", "更改目录", ink, soft)
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.download.choose_dir(cx);
+                cx.notify();
+            }));
+        let speed_pill = div()
+            .id("download-speed-limit")
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .border_1()
+            .border_color(line)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(accent)
+            .bg(accent.opacity(0.10))
+            .hover(|s| s.bg(accent.opacity(0.18)))
+            .child(format!("限速：{limit_label}"))
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.download.cycle_speed_limit();
+                cx.notify();
+            }));
+        let dir_bar = div()
+            .h(px(38.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(14.))
+            .bg(toolbar_bg)
+            .border_b_1()
+            .border_color(line)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(muted)
+                    .child("保存到"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(11.5))
+                    .text_color(ink)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(save_dir_text),
+            )
+            .child(choose_dir_btn)
+            .child(speed_pill);
+
+        // ---- 任务列表 ----
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for ui in &tasks {
+            let info = &ui.info;
+            let id = info.id;
+            let status = info.status;
+            let speed = ui.speed;
+            let ratio = if status == TaskStatus::Completed {
+                1.0
+            } else if info.total > 0 {
+                (info.done as f32 / info.total as f32).clamp(0.0, 1.0)
+            } else if info.total_units > 0 {
+                (info.done_units as f32 / info.total_units as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let bar_ratio = if status.is_active() && info.total == 0 && info.total_units == 0 {
+                0.25
+            } else {
+                ratio
+            };
+            let (status_fg, status_bg) = match status {
+                TaskStatus::Downloading | TaskStatus::Queued => (accent, accent.opacity(0.14)),
+                TaskStatus::Completed => (accent, accent.opacity(0.14)),
+                TaskStatus::Failed => (danger, danger.opacity(0.12)),
+                _ => (muted, soft),
+            };
+            let meta = task_meta_text(info, speed);
+            let mut actions: Vec<AnyElement> = Vec::new();
+            match status {
+                TaskStatus::Downloading | TaskStatus::Queued => {
+                    actions.push(action_button(
+                        id,
+                        "toggle",
+                        "暂停",
+                        ink,
+                        soft,
+                        TaskAction::Toggle,
+                        cx,
+                    )
+                    .into_any_element());
+                    actions.push(action_button(
+                        id,
+                        "stop",
+                        "停止",
+                        ink,
+                        soft,
+                        TaskAction::Stop,
+                        cx,
+                    )
+                    .into_any_element());
+                }
+                TaskStatus::Paused | TaskStatus::Stopped | TaskStatus::Failed => {
+                    actions.push(action_button(
+                        id,
+                        "toggle",
+                        "开始",
+                        accent,
+                        accent.opacity(0.14),
+                        TaskAction::Toggle,
+                        cx,
+                    )
+                    .into_any_element());
+                    if status == TaskStatus::Paused {
+                        actions.push(action_button(
+                            id,
+                            "stop",
+                            "停止",
+                            ink,
+                            soft,
+                            TaskAction::Stop,
+                            cx,
+                        )
+                        .into_any_element());
+                    }
+                }
+                TaskStatus::Completed => {}
+            }
+            actions.push(
+                action_button(id, "remove", "移除", muted, soft, TaskAction::Remove, cx)
+                    .into_any_element(),
+            );
+            if !info.output_path.is_empty() || matches!(info.kind, TaskKind::Torrent | TaskKind::Magnet)
+            {
+                actions.push(
+                    action_button(
+                        id,
+                        "delete",
+                        "删文件",
+                        danger,
+                        danger.opacity(0.10),
+                        TaskAction::DeleteFiles,
+                        cx,
+                    )
+                    .into_any_element(),
+                );
+            }
+            let path_text = if info.output_path.is_empty() {
+                format!("保存到 {}", info.save_dir)
+            } else {
+                format!("保存到 {}", info.output_path)
+            };
+            rows.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(7.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(soft)
+                    .border_1()
+                    .border_color(line)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .px(px(7.))
+                                    .py(px(2.))
+                                    .rounded(px(5.))
+                                    .bg(accent.opacity(0.13))
+                                    .text_size(px(10.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(accent)
+                                    .child(info.kind.label()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(info.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .px(px(7.))
+                                    .py(px(2.))
+                                    .rounded(px(5.))
+                                    .bg(status_bg)
+                                    .text_size(px(10.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(status_fg)
+                                    .child(status.label()),
+                            )
+                            .children(actions),
+                    )
+                    .child(
+                        div()
+                            .h(px(6.))
+                            .w_full()
+                            .rounded_full()
+                            .bg(line.opacity(0.65))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(if status == TaskStatus::Failed {
+                                        danger
+                                    } else {
+                                        accent
+                                    })
+                                    .w(relative(if status == TaskStatus::Completed {
+                                        1.0
+                                    } else {
+                                        bar_ratio.max(0.002)
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .text_size(px(11.5))
+                            .text_color(muted)
+                            .child(meta)
+                            .when_some(info.error.clone(), |d, err| {
+                                d.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_color(danger)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(err),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(muted.opacity(0.85))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(path_text),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let list_body: AnyElement = if rows.is_empty() {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .child(assets::icon(Icon::Download, 36., muted))
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(ink)
+                        .child("暂无下载任务"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child("支持 HTTP/HTTPS 链接、m3u8 视频链接、magnet 磁力链接与 .torrent 种子文件"),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .children(rows)
+                .into_any_element()
+        };
+        let list = div()
+            .id("download-list")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .p(px(12.))
+            .child(list_body);
+
+        // ---- 状态栏 ----
+        let dt = self.download.manager.speed_limit();
+        let limit_text = SPEED_PRESETS
+            .iter()
+            .find(|(v, _)| *v == dt)
+            .map(|(_, l)| (*l).to_string())
+            .unwrap_or_else(|| "不限速".into());
+        let field_text = |field: &str| -> Option<String> {
+            match field {
+                "tasks" => Some(format!("共 {} 个任务", tasks.len())),
+                "active" => Some(format!("进行中 {active_count}")),
+                "speed" => Some(format!("总速度 {}", format_speed(total_speed))),
+                "limit" => Some(format!("限速：{limit_text}")),
+                _ => None,
+            }
+        };
+        let status_items: Vec<AnyElement> = fields
+            .iter()
+            .filter_map(|f| field_text(f))
+            .map(|v| {
+                div()
+                    .text_size(px(11.5))
+                    .text_color(muted)
+                    .child(v)
+                    .into_any_element()
+            })
+            .collect();
+        let status_bar = div()
+            .h(px(28.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .px(px(14.))
+            .bg(toolbar_bg)
+            .border_t_1()
+            .border_color(line)
+            .children(status_items)
+            .when_some(notice, |d, n| {
+                d.child(div().flex_1()).child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(accent)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(n),
+                )
+            });
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded(theme::radius_card())
+            .border_1()
+            .border_color(line)
+            .bg(paper)
+            .overflow_hidden()
+            .child(new_bar)
+            .child(dir_bar)
+            .child(list)
+            .child(status_bar)
+            .into_any_element()
+    }
+}

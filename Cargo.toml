@@ -1,6 +1,6 @@
 [package]
 name = "onesoft"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.100"
 
@@ -26,6 +26,13 @@ hayro = "0.10.0"
 libloading = "0.8"
 memmap2 = "0.9"
 memchr = "2"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json", "http2", "charset", "system-proxy"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "io-util"] }
+url = "2"
+percent-encoding = "2"
+aes = "0.8"
+cbc = "0.1"
 
 [profile.dev]
 opt-level = 1

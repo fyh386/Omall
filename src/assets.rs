@@ -61,6 +61,8 @@ icons![
     Mute => "mute",
     Fullscreen => "fullscreen",
     Chip => "chip",
+    Download => "download",
+    Magnet => "magnet",
 ];
 
 pub struct Assets;
