@@ -475,6 +475,7 @@ impl OneSoft {
             None
         };
         let data = self.files.preview.data.clone();
+        let image_preview = matches!(&data, PreviewData::Image { .. });
 
         let body: AnyElement = if selected_count > 1 {
             div()
@@ -566,7 +567,8 @@ impl OneSoft {
                     let img_h = height.max(1) as f32;
                     div()
                         .w_full()
-                        .h(px(250.))
+                        .flex_1()
+                        .min_h(px(160.))
                         .rounded(px(8.))
                         .border_1()
                         .border_color(line)
@@ -767,7 +769,8 @@ impl OneSoft {
                     .id("files-preview-scroll")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .when(image_preview, |d| d.flex().flex_col())
+                    .when(!image_preview, |d| d.overflow_y_scroll())
                     .p(px(10.))
                     .child(body),
             )
