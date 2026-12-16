@@ -2,6 +2,7 @@
 //! 应用能力注册（Windows 默认应用列表），清除旧 UserChoice 并通知 Shell 立即刷新。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, KEY_WRITE};
@@ -69,6 +70,9 @@ const SYSTEM_FILE_ASSOC: &str = "Software\\Classes\\SystemFileAssociations";
 const APP_NAME: &str = "OneSoft";
 const WINDOWS_VERSION_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 const WINDOWS_11_BUILD: u32 = 22000;
+const APP_REG_KEY: &str = "Software\\OneSoft";
+const FINGERPRINT_VALUE: &str = "AssocFingerprint";
+static REFRESH_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn feature(key: &str) -> Option<&'static FeatureAssoc> {
     FEATURES.iter().find(|f| f.key == key)
@@ -461,9 +465,43 @@ fn write_context_menu_in(
     Ok(())
 }
 
+fn rules_fingerprint(exe_display: &str, rules: &[AssocRule]) -> String {
+    let mut data = String::from(exe_display);
+    for rule in rules {
+        data.push('\n');
+        data.push_str(&rule.feature);
+        data.push(':');
+        data.push_str(&rule.ext);
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in data.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// 启动时后台刷新关联能力注册；指纹未变化直接跳过，不阻塞首帧。
+pub fn refresh_capabilities_async(rules: Vec<AssocRule>) {
+    let _ = std::thread::Builder::new()
+        .name("onesoft-assoc-refresh".into())
+        .spawn(move || {
+            let _ = refresh_capabilities(&rules);
+        });
+}
+
 pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
+    let _refresh_guard = REFRESH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (exe_display, command) = exe_paths()?;
+    let fingerprint = rules_fingerprint(&exe_display, rules);
+    let stored = hkcu
+        .open_subkey(APP_REG_KEY)
+        .ok()
+        .and_then(|k| k.get_value::<String, _>(FINGERPRINT_VALUE).ok());
+    if stored.as_deref() == Some(fingerprint.as_str()) {
+        return Ok(());
+    }
 
     let _ = hkcu.delete_subkey_all(CAPABILITIES);
     let (caps, _) = hkcu
@@ -530,6 +568,9 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
                 &exe_display,
             );
         }
+    }
+    if let Ok((app_key, _)) = hkcu.create_subkey(APP_REG_KEY) {
+        let _ = app_key.set_value(FINGERPRINT_VALUE, &fingerprint);
     }
     notify_shell();
     Ok(())
@@ -674,6 +715,22 @@ mod tests {
                 .is_err()
         );
         let _ = hkcu.delete_subkey_all(root);
+    }
+
+    #[test]
+    fn capability_fingerprint_changes_with_exe_or_rules() {
+        let rules = default_rules();
+        let a = rules_fingerprint("C:\\a\\OneSoft.exe", &rules);
+        let b = rules_fingerprint("C:\\b\\OneSoft.exe", &rules);
+        let mut changed = rules.clone();
+        changed.push(AssocRule {
+            ext: "ospfp".into(),
+            feature: "text".into(),
+        });
+        let c = rules_fingerprint("C:\\a\\OneSoft.exe", &changed);
+        assert_ne!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(a, rules_fingerprint("C:\\a\\OneSoft.exe", &rules));
     }
 
     #[test]

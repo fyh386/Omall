@@ -157,6 +157,15 @@ impl MediaState {
         changed || state_changed
     }
 
+    pub fn is_playing(&self) -> bool {
+        let snap = &self.last_snapshot;
+        self.engine.is_some() && snap.loaded && !snap.pause && !snap.eof
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.pending.is_some() || self.engine.is_some()
+    }
+
     pub fn stop_if_playing(&self) {
         if let Some(engine) = &self.engine {
             let snap = engine.snapshot();
@@ -289,26 +298,17 @@ impl OneSoft {
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
 
-        let (canvas_bg, panel_bg, ink, muted, accent, line, hover_bg) = if theme::is_dark() {
-            (
-                theme::parse_hex(&style.canvas, theme::hex(0x08090c)),
-                theme::parse_hex(&style.panel, theme::hex(0x14171e)),
-                theme::parse_hex(&style.ink, theme::ink()),
-                theme::parse_hex(&style.muted, theme::ink2()),
-                theme::parse_hex(&style.accent, theme::accent()),
-                theme::parse_hex(&style.line, theme::hex(0x252a35)),
-                theme::white(1.0).opacity(0.10),
-            )
+        let palette = theme::view_colors(&style, 0x08090c, 0x14171e, 0x252a35);
+        let canvas_bg = palette.canvas;
+        let panel_bg = palette.panel;
+        let ink = palette.ink;
+        let muted = palette.muted;
+        let accent = palette.accent;
+        let line = palette.line;
+        let hover_bg = if theme::is_dark() {
+            theme::white(0.10)
         } else {
-            (
-                theme::card(),
-                theme::window_bg(),
-                theme::ink(),
-                theme::ink2(),
-                theme::accent(),
-                theme::stroke(),
-                theme::black(0.06),
-            )
+            theme::black(0.06)
         };
 
         let snap = self.media.snapshot();

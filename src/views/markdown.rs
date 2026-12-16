@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -26,6 +27,9 @@ pub struct MarkdownState {
     pub notice: Option<String>,
     pub scroll: ScrollHandle,
     pub selected_heading: Option<usize>,
+    cached_value: SharedString,
+    cached_meta: views::TextMeta,
+    cached_parsed: Rc<ParsedMd>,
 }
 
 impl MarkdownState {
@@ -43,10 +47,29 @@ impl MarkdownState {
             notice: None,
             scroll: ScrollHandle::new(),
             selected_heading: None,
+            cached_value: SharedString::default(),
+            cached_meta: views::TextMeta::default(),
+            cached_parsed: Rc::new(ParsedMd {
+                blocks: Vec::new(),
+                outline: Vec::new(),
+            }),
         }
     }
 
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut App) {
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let threshold = cx
+            .global::<Prefs>()
+            .text_large_threshold_kb
+            .max(1) as u64
+            * 1024;
+        if size >= threshold {
+            self.notice = Some(format!(
+                "文件较大（{}），Markdown 视图已限制加载；请使用文本查看器的大文件只读模式打开",
+                views::format_size(size.min(usize::MAX as u64) as usize)
+            ));
+            return;
+        }
         let Ok(bytes) = std::fs::read(&path) else {
             self.notice = Some("读取失败".into());
             return;
@@ -476,10 +499,19 @@ impl OneSoft {
 
         let notice = self.md.notice.clone();
         let mode = self.md.mode;
-        let value = self.md.editor.read(cx).value().to_string();
+        let value = self.md.editor.read(cx).value();
         let pos = self.md.editor.read(cx).cursor_position();
-        let meta = views::compute_meta(&value, Some((pos.line, pos.character)));
-        let parsed = parse_markdown(&value);
+        if self.md.cached_value != value {
+            self.md.cached_meta = views::compute_meta(&value, None);
+            self.md.cached_parsed = Rc::new(parse_markdown(&value));
+            self.md.cached_value = value;
+        }
+        let meta = views::TextMeta {
+            line: pos.line as usize + 1,
+            col: pos.character as usize + 1,
+            ..self.md.cached_meta
+        };
+        let parsed = self.md.cached_parsed.clone();
         let scroll_handle = self.md.scroll.clone();
 
         // ---- outline sidebar ----

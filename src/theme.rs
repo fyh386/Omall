@@ -136,3 +136,43 @@ pub fn content_colors(style: &crate::manifest::ViewStyle) -> ContentColors {
         }
     }
 }
+
+/// 沉浸式视图（图像 / 媒体等）共用配色：暗黑取 manifest 深色 token，白天统一使用全局暖纸面 token。
+pub struct ViewColors {
+    pub canvas: Hsla,
+    pub panel: Hsla,
+    pub ink: Hsla,
+    pub muted: Hsla,
+    pub accent: Hsla,
+    pub line: Hsla,
+    pub soft: Hsla,
+}
+
+pub fn view_colors(
+    style: &crate::manifest::ViewStyle,
+    dark_canvas_fallback: u32,
+    dark_panel_fallback: u32,
+    dark_line_fallback: u32,
+) -> ViewColors {
+    if is_dark() {
+        ViewColors {
+            canvas: parse_hex(&style.canvas, hex(dark_canvas_fallback)),
+            panel: parse_hex(&style.panel, hex(dark_panel_fallback)),
+            ink: parse_hex(&style.ink, ink()),
+            muted: parse_hex(&style.muted, ink2()),
+            accent: parse_hex(&style.accent, accent()),
+            line: parse_hex(&style.line, hex(dark_line_fallback)),
+            soft: white(0.06),
+        }
+    } else {
+        ViewColors {
+            canvas: card(),
+            panel: window_bg(),
+            ink: ink(),
+            muted: ink2(),
+            accent: accent(),
+            line: stroke(),
+            soft: black(0.055),
+        }
+    }
+}

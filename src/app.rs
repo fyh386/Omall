@@ -228,10 +228,13 @@ impl OneSoft {
             },
         ));
 
-        // 16ms 轮询播放器状态 / 视频帧与大文本索引进度，有变化时触发重绘。
+        // 自适应轮询：播放中 16ms；文件后台操作 33ms；下载/预览/索引/压缩包 100ms；空闲 250ms。
         let media_tick = cx.spawn(async move |this, cx| {
+            let mut interval_ms = 100u64;
             loop {
-                cx.background_executor().timer(Duration::from_millis(16)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(interval_ms))
+                    .await;
                 let alive = this.update(cx, |this: &mut OneSoft, cx| {
                     let prefs_now = cx.global::<Prefs>().clone();
                     if !prefs_now.layout.media.enabled {
@@ -267,12 +270,17 @@ impl OneSoft {
                     if this.image.poll() {
                         changed = true;
                     }
+                    if this.archive.poll() {
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }
+                    this.tick_interval_ms()
                 });
-                if alive.is_err() {
-                    break;
+                match alive {
+                    Ok(ms) => interval_ms = ms,
+                    Err(_) => break,
                 }
             }
         });
@@ -399,6 +407,23 @@ impl OneSoft {
         }
     }
 
+    fn tick_interval_ms(&self) -> u64 {
+        if self.media.is_playing() || self.pending_cli_extract.is_some() {
+            16
+        } else if self.files.is_busy() {
+            33
+        } else if self.archive.is_busy()
+            || self.image.is_busy()
+            || self.text.is_indexing()
+            || self.download.is_active()
+            || self.media.is_active()
+        {
+            100
+        } else {
+            250
+        }
+    }
+
     pub(crate) fn extract_archive_dialog(
         &mut self,
         path: std::path::PathBuf,
@@ -412,20 +437,19 @@ impl OneSoft {
             cx.notify();
             return;
         };
-        match crate::archive::extract(&path, &dest) {
-            Ok(sum) => {
-                let mut msg = format!(
-                    "已解压 {} 个文件（{}）",
-                    sum.files,
-                    crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
-                );
-                if sum.skipped > 0 {
-                    msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
-                }
-                self.archive.notice = Some(msg);
+        self.archive.notice = Some("正在解压…".into());
+        self.archive.spawn_op(move || {
+            let sum = crate::archive::extract(&path, &dest)?;
+            let mut msg = format!(
+                "已解压 {} 个文件（{}）",
+                sum.files,
+                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+            );
+            if sum.skipped > 0 {
+                msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
             }
-            Err(e) => self.archive.notice = Some(format!("解压失败：{e}")),
-        }
+            Ok(msg)
+        });
         cx.notify();
     }
 
@@ -948,9 +972,8 @@ impl OneSoft {
                 )
                 .into_any_element();
         }
-        let entries = self.history.entries.clone();
         let mut rows: Vec<AnyElement> = Vec::new();
-        for (i, entry) in entries.iter().enumerate() {
+        for (i, entry) in self.history.entries.iter().enumerate() {
             let icon = match entry.kind.as_str() {
                 "image" => Icon::Image,
                 "markdown" => Icon::Markdown,

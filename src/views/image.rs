@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -23,6 +24,11 @@ const GALLERY_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"
 const THUMB_MAX_W: u32 = 160;
 const THUMB_MAX_H: u32 = 120;
 const GALLERY_PANEL_W: f32 = 236.0;
+/// 缩略图预检上限：超大图不整图解码，避免内存暴涨。
+const THUMB_MAX_SOURCE_SIDE: u32 = 12000;
+const THUMB_MAX_SOURCE_PIXELS: u64 = 80_000_000;
+/// 主图显示长边上限（与原先同步打开时一致）。
+const IMAGE_MAX_DISPLAY_SIDE: u32 = 2400;
 
 #[derive(Clone)]
 pub struct GalleryItem {
@@ -50,6 +56,32 @@ enum ThumbMsg {
     },
 }
 
+struct LoadedImage {
+    png: Vec<u8>,
+    data: DynamicImage,
+    width: u32,
+    height: u32,
+    size_label: String,
+}
+
+struct ImageLoadedMsg {
+    index: usize,
+    path: PathBuf,
+    result: Result<LoadedImage, String>,
+}
+
+struct PdfProbeMsg {
+    generation: u64,
+    path: PathBuf,
+    result: Result<usize, String>,
+}
+
+struct PdfPageMsg {
+    generation: u64,
+    index: usize,
+    result: Result<LoadedImage, String>,
+}
+
 fn supported_image_ext(ext: &str) -> bool {
     GALLERY_IMAGE_EXTS.contains(&ext)
 }
@@ -61,9 +93,53 @@ fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
 }
 
 fn make_thumbnail(path: &Path) -> Option<Vec<u8>> {
-    let img = image::open(path).ok()?;
+    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w == 0
+        || h == 0
+        || w.max(h) > THUMB_MAX_SOURCE_SIDE
+        || (w as u64).saturating_mul(h as u64) > THUMB_MAX_SOURCE_PIXELS
+    {
+        return None;
+    }
+    let img = image::ImageReader::open(path).ok()?.decode().ok()?;
     let thumb = img.thumbnail(THUMB_MAX_W, THUMB_MAX_H);
     Some(samples::encode_png(&thumb))
+}
+
+fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
+    let img = image::open(path).map_err(|e| format!("无法解码该图片文件：{e}"))?;
+    let (w, h) = (img.width(), img.height());
+    let data = if w.max(h) > IMAGE_MAX_DISPLAY_SIDE {
+        img.thumbnail(IMAGE_MAX_DISPLAY_SIDE, IMAGE_MAX_DISPLAY_SIDE)
+    } else {
+        img
+    };
+    let png = samples::encode_png(&data);
+    let size_label = std::fs::metadata(path)
+        .map(|m| views_format_size(m.len() as usize))
+        .unwrap_or_else(|_| views_format_size(png.len()));
+    Ok(LoadedImage {
+        png,
+        data,
+        width: w,
+        height: h,
+        size_label,
+    })
+}
+
+fn load_pdf_page(path: &Path, page: usize) -> Result<LoadedImage, String> {
+    let data = render_pdf_page(path, page)?;
+    let (w, h) = (data.width(), data.height());
+    let png = samples::encode_png(&data);
+    let size_label = views_format_size(png.len());
+    Ok(LoadedImage {
+        png,
+        data,
+        width: w,
+        height: h,
+        size_label,
+    })
 }
 
 #[derive(Clone)]
@@ -81,6 +157,7 @@ pub struct ImageItem {
     pub data: DynamicImage,
     pub pdf: Option<PdfRef>,
     pub rendered: bool,
+    pub loading: bool,
     pub source_path: Option<PathBuf>,
 }
 
@@ -99,16 +176,19 @@ pub struct ImageView {
     pub gallery_active: Option<usize>,
     thumb_pending: Option<Receiver<ThumbMsg>>,
     thumb_generation: u64,
+    samples_loaded: bool,
+    image_queue: VecDeque<(usize, PathBuf)>,
+    image_pending: Option<Receiver<ImageLoadedMsg>>,
+    pdf_probe_generation: u64,
+    pdf_probe_pending: Option<Receiver<PdfProbeMsg>>,
+    pdf_generation: u64,
+    pdf_pending: Option<Receiver<PdfPageMsg>>,
 }
 
 impl ImageView {
     pub fn new() -> Self {
-        let items = samples::sample_images()
-            .into_iter()
-            .map(|(name, data)| build_item(name.to_string(), data, None))
-            .collect();
         Self {
-            items,
+            items: Vec::new(),
             active: 0,
             zoom: 1.0,
             path: None,
@@ -122,6 +202,28 @@ impl ImageView {
             gallery_active: None,
             thumb_pending: None,
             thumb_generation: 0,
+            samples_loaded: false,
+            image_queue: VecDeque::new(),
+            image_pending: None,
+            pdf_probe_generation: 0,
+            pdf_probe_pending: None,
+            pdf_generation: 0,
+            pdf_pending: None,
+        }
+    }
+
+    /// 示例图延迟到首次进入图像视图且未打开文件时生成，避免启动期阻塞。
+    pub fn ensure_samples(&mut self) {
+        if self.samples_loaded {
+            return;
+        }
+        self.samples_loaded = true;
+        if self.items.is_empty() {
+            self.items = samples::sample_images()
+                .into_iter()
+                .map(|(name, data)| build_item(name.to_string(), data, None))
+                .collect();
+            self.active = 0;
         }
     }
 
@@ -129,52 +231,63 @@ impl ImageView {
         &self.items[self.active]
     }
 
-    /// 懒加载 PDF 页面：切到某一页时才渲染，并释放其它 PDF 页的位图以节省内存。
+    pub fn is_busy(&self) -> bool {
+        !self.image_queue.is_empty()
+            || self.image_pending.is_some()
+            || self.pdf_probe_pending.is_some()
+            || self.pdf_pending.is_some()
+            || self.thumb_pending.is_some()
+    }
+
+    fn start_next_image_load(&mut self) {
+        if self.image_pending.is_some() {
+            return;
+        }
+        let Some((index, path)) = self.image_queue.pop_front() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        self.image_pending = Some(rx);
+        let load_path = path.clone();
+        let _ = std::thread::Builder::new()
+            .name("onesoft-image-open".into())
+            .spawn(move || {
+                let result = load_image_file(&load_path);
+                let _ = tx.send(ImageLoadedMsg {
+                    index,
+                    path: load_path,
+                    result,
+                });
+            });
+    }
+
+    /// 懒加载 PDF 页面：切到某一页时才在后台渲染，并释放其它 PDF 页的位图以节省内存。
     pub fn ensure_rendered(&mut self, index: usize) {
         let Some(item) = self.items.get(index) else {
             return;
         };
-        if item.rendered {
+        if item.rendered || item.loading {
             return;
         }
         let Some(pdf) = item.pdf.clone() else {
             self.items[index].rendered = true;
             return;
         };
-        let name = item.name.clone();
-        let size_label = item.size_label.clone();
-        match render_pdf_page(&pdf.path, pdf.page) {
-            Ok(data) => {
-                let (w, h) = (data.width(), data.height());
-                let png = samples::encode_png(&data);
-                let handle = Arc::new(Image::from_bytes(ImageFormat::Png, png));
-                for (i, it) in self.items.iter_mut().enumerate() {
-                    if i != index && it.pdf.is_some() && it.rendered {
-                        let (dh, dd) = dummy_image();
-                        it.handle = dh;
-                        it.data = dd;
-                        it.width = 0;
-                        it.height = 0;
-                        it.rendered = false;
-                    }
-                }
-                self.items[index] = ImageItem {
-                    name,
-                    width: w,
-                    height: h,
-                    size_label,
-                    handle,
-                    data,
-                    pdf: Some(pdf),
-                    rendered: true,
-                    source_path: self.items[index].source_path.clone(),
-                };
-            }
-            Err(e) => {
-                self.notice = Some(format!("PDF 页面渲染失败：{e}"));
-                self.items[index].rendered = true;
-            }
-        }
+        self.items[index].loading = true;
+        self.pdf_generation += 1;
+        let generation = self.pdf_generation;
+        let (tx, rx) = mpsc::channel();
+        self.pdf_pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("onesoft-image-pdf".into())
+            .spawn(move || {
+                let result = load_pdf_page(&pdf.path, pdf.page);
+                let _ = tx.send(PdfPageMsg {
+                    generation,
+                    index,
+                    result,
+                });
+            });
     }
 
     fn gallery_nav_active(&self) -> bool {
@@ -270,6 +383,188 @@ impl ImageView {
                     }
                 }
             }
+        }
+
+        self.start_next_image_load();
+        let img_msg = self.image_pending.as_ref().map(|rx| rx.try_recv());
+        match img_msg {
+            Some(Ok(msg)) => {
+                self.image_pending = None;
+                if let Some(item) = self.items.get_mut(msg.index)
+                    && item.source_path.as_deref() == Some(msg.path.as_path())
+                    && item.loading
+                {
+                    match msg.result {
+                        Ok(loaded) => {
+                            item.width = loaded.width;
+                            item.height = loaded.height;
+                            item.size_label = loaded.size_label;
+                            item.handle = Arc::new(Image::from_bytes(ImageFormat::Png, loaded.png));
+                            item.data = loaded.data;
+                            item.loading = false;
+                            item.rendered = true;
+                        }
+                        Err(e) => {
+                            item.loading = false;
+                            item.rendered = false;
+                            self.notice = Some(e);
+                        }
+                    }
+                    changed = true;
+                }
+                self.start_next_image_load();
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.image_pending = None;
+                self.notice = Some("图片加载线程意外退出".into());
+                changed = true;
+                self.start_next_image_load();
+            }
+            None => {}
+        }
+
+        let probe_msg = self.pdf_probe_pending.as_ref().map(|rx| rx.try_recv());
+        match probe_msg {
+            Some(Ok(PdfProbeMsg {
+                generation,
+                path,
+                result,
+            })) => {
+                self.pdf_probe_pending = None;
+                if generation == self.pdf_probe_generation {
+                    let start_idx = self
+                        .items
+                        .iter()
+                        .position(|it| it.source_path.as_deref() == Some(path.as_path()) && it.loading && it.pdf.is_none());
+                    if let Some(start_idx) = start_idx {
+                        match result {
+                            Ok(total) if total > 0 => {
+                                let total = total.min(PDF_MAX_PAGES);
+                                let file_name = path
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| "file".into());
+                                let mut pages = Vec::with_capacity(total);
+                                for page in 0..total {
+                                    let (handle, data) = dummy_image();
+                                    pages.push(ImageItem {
+                                        name: format!("{file_name} · 第 {}/{} 页", page + 1, total),
+                                        width: 0,
+                                        height: 0,
+                                        size_label: format!("第 {}/{} 页", page + 1, total),
+                                        handle,
+                                        data,
+                                        pdf: Some(PdfRef {
+                                            path: path.clone(),
+                                            page,
+                                        }),
+                                        rendered: false,
+                                        loading: false,
+                                        source_path: Some(path.clone()),
+                                    });
+                                }
+                                self.items.splice(start_idx..=start_idx, pages);
+                                self.active = start_idx;
+                                self.zoom = 1.0;
+                                self.path = Some(path);
+                                self.notice = Some(format!("已打开 PDF：共 {total} 页"));
+                                self.ensure_rendered(start_idx);
+                            }
+                            Ok(_) => {
+                                self.items.remove(start_idx);
+                                if self.items.is_empty() {
+                                    self.active = 0;
+                                } else if self.active >= self.items.len() {
+                                    self.active = self.items.len() - 1;
+                                }
+                                self.notice = Some("PDF 没有可显示的页面".into());
+                            }
+                            Err(e) => {
+                                self.items.remove(start_idx);
+                                if self.items.is_empty() {
+                                    self.active = 0;
+                                } else if self.active >= self.items.len() {
+                                    self.active = self.items.len() - 1;
+                                }
+                                self.notice = Some(format!("PDF 打开失败：{e}"));
+                            }
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.pdf_probe_pending = None;
+                changed = true;
+            }
+            None => {}
+        }
+
+        let pdf_msg = self.pdf_pending.as_ref().map(|rx| rx.try_recv());
+        match pdf_msg {
+            Some(Ok(PdfPageMsg {
+                generation,
+                index,
+                result,
+            })) => {
+                self.pdf_pending = None;
+                if generation == self.pdf_generation {
+                    let matches_page = self
+                        .items
+                        .get(index)
+                        .is_some_and(|it| it.pdf.is_some() && it.loading);
+                    if matches_page {
+                        match result {
+                            Ok(loaded) => {
+                                let (handle, data) = (
+                                    Arc::new(Image::from_bytes(ImageFormat::Png, loaded.png)),
+                                    loaded.data,
+                                );
+                                for (i, it) in self.items.iter_mut().enumerate() {
+                                    if i != index && it.pdf.is_some() && it.rendered {
+                                        let (dh, dd) = dummy_image();
+                                        it.handle = dh;
+                                        it.data = dd;
+                                        it.width = 0;
+                                        it.height = 0;
+                                        it.rendered = false;
+                                        it.loading = false;
+                                    }
+                                }
+                                if let Some(item) = self.items.get_mut(index) {
+                                    item.width = loaded.width;
+                                    item.height = loaded.height;
+                                    item.size_label = loaded.size_label;
+                                    item.handle = handle;
+                                    item.data = data;
+                                    item.rendered = true;
+                                    item.loading = false;
+                                }
+                            }
+                            Err(e) => {
+                                if let Some(item) = self.items.get_mut(index) {
+                                    item.loading = false;
+                                    item.rendered = true;
+                                }
+                                self.notice = Some(format!("PDF 页面渲染失败：{e}"));
+                            }
+                        }
+                        changed = true;
+                    }
+                } else if let Some(item) = self.items.get_mut(index)
+                    && item.loading
+                {
+                    item.loading = false;
+                }
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.pdf_pending = None;
+                changed = true;
+            }
+            None => {}
         }
         changed
     }
@@ -396,73 +691,67 @@ impl ImageView {
             .and_then(|e| e.to_str())
             .map(|e| e.eq_ignore_ascii_case("pdf"))
             .unwrap_or(false);
+        let (handle, data) = dummy_image();
         if is_pdf {
             self.gallery.clear();
             self.gallery_active = None;
             self.thumb_generation += 1;
             self.thumb_pending = None;
-            match pdf_page_count(&path) {
-                Ok(total) if total > 0 => {
-                    let total = total.min(PDF_MAX_PAGES);
-                    let start = self.items.len();
-                    for page in 0..total {
-                        let (handle, data) = dummy_image();
-                        self.items.push(ImageItem {
-                            name: format!("{file_name} · 第 {}/{} 页", page + 1, total),
-                            width: 0,
-                            height: 0,
-                            size_label: format!("第 {}/{} 页", page + 1, total),
-                            handle,
-                            data,
-                            pdf: Some(PdfRef {
-                                path: path.clone(),
-                                page,
-                            }),
-                            rendered: false,
-                            source_path: Some(path.clone()),
-                        });
-                    }
-                    self.active = start;
-                    self.zoom = 1.0;
-                    self.path = Some(path);
-                    self.ensure_rendered(start);
-                    if self.notice.is_none() {
-                        self.notice = Some(format!("已打开 PDF：共 {total} 页"));
-                    }
-                    return true;
-                }
-                Ok(_) => {
-                    self.notice = Some("PDF 没有可显示的页面".into());
-                    return false;
-                }
-                Err(e) => {
-                    self.notice = Some(format!("PDF 打开失败：{e}"));
-                    return false;
-                }
-            }
+            self.pdf_probe_generation += 1;
+            let generation = self.pdf_probe_generation;
+            let index = self.items.len();
+            self.items.push(ImageItem {
+                name: file_name,
+                width: 0,
+                height: 0,
+                size_label: "正在读取 PDF…".into(),
+                handle,
+                data,
+                pdf: None,
+                rendered: false,
+                loading: true,
+                source_path: Some(path.clone()),
+            });
+            self.active = index;
+            self.zoom = 1.0;
+            self.path = Some(path.clone());
+            self.notice = Some("正在读取 PDF…".into());
+            let (tx, rx) = mpsc::channel();
+            self.pdf_probe_pending = Some(rx);
+            let probe_path = path.clone();
+            let _ = std::thread::Builder::new()
+                .name("onesoft-image-pdf-probe".into())
+                .spawn(move || {
+                    let result = pdf_page_count(&probe_path);
+                    let _ = tx.send(PdfProbeMsg {
+                        generation,
+                        path: probe_path,
+                        result,
+                    });
+                });
+            return true;
         }
-        let Ok(img) = image::open(&path) else {
-            self.notice = Some("无法解码该图片文件".into());
-            return false;
-        };
-        let (w, h) = (img.width(), img.height());
-        let data = if w.max(h) > 2400 {
-            img.thumbnail(2400, 2400)
-        } else {
-            img
-        };
-        let size = std::fs::metadata(&path)
-            .map(|m| views_format_size(m.len() as usize))
-            .ok();
-        let mut item = build_item_with_size(file_name, data, w, h, size);
-        item.source_path = Some(path.clone());
-        self.items.push(item);
-        self.active = self.items.len() - 1;
+        let index = self.items.len();
+        self.items.push(ImageItem {
+            name: file_name,
+            width: 0,
+            height: 0,
+            size_label: String::new(),
+            handle,
+            data,
+            pdf: None,
+            rendered: false,
+            loading: true,
+            source_path: Some(path.clone()),
+        });
+        self.active = index;
         self.zoom = 1.0;
         self.path = Some(path.clone());
+        self.image_queue.push_back((index, path.clone()));
         if rescan_gallery {
             self.load_gallery_for(&path);
         }
+        self.start_next_image_load();
         true
     }
 
@@ -573,6 +862,7 @@ fn build_item_with_size(
         data,
         pdf: None,
         rendered: true,
+        loading: false,
         source_path: None,
     }
 }
@@ -653,34 +943,23 @@ impl OneSoft {
     }
 
     pub fn render_image(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.image.ensure_samples();
         self.image.ensure_rendered(self.image.active);
         let manifest: &Manifest = &self.manifests.image;
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
-        let dark = theme::is_dark();
 
         // 暗黑主题保持沉浸深色；白天主题跟随全局浅色样式（不再固定黑底）。
-        let (canvas_bg, panel_bg, ink, muted, accent, line) = if dark {
-            (
-                theme::parse_hex(&style.canvas, theme::hex(0x0b0d12)),
-                theme::parse_hex(&style.panel, theme::hex(0x14171e)),
-                theme::parse_hex(&style.ink, theme::ink()),
-                theme::parse_hex(&style.muted, theme::ink2()),
-                theme::parse_hex(&style.accent, theme::accent()),
-                theme::parse_hex(&style.line, theme::hex(0x252a35)),
-            )
-        } else {
-            (
-                theme::card(),
-                theme::window_bg(),
-                theme::ink(),
-                theme::ink2(),
-                theme::accent(),
-                theme::stroke(),
-            )
-        };
+        let palette = theme::view_colors(&style, 0x0b0d12, 0x14171e, 0x252a35);
+        let canvas_bg = palette.canvas;
+        let panel_bg = palette.panel;
+        let ink = palette.ink;
+        let muted = palette.muted;
+        let accent = palette.accent;
+        let line = palette.line;
 
         let notice = self.image.notice.clone();
+        let loading = self.image.current().loading;
         let current = self.image.current();
         let item_handle = current.handle.clone();
         let img_w = current.width as f32;
@@ -788,6 +1067,7 @@ impl OneSoft {
 
         let canvas_area = div()
             .id("image-canvas")
+            .relative()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -849,7 +1129,22 @@ impl OneSoft {
                     }
                 }),
             )
-            .child(canvas_el);
+            .child(canvas_el)
+            .when(loading, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.5))
+                        .text_color(muted)
+                        .child("正在加载图片…"),
+                )
+            });
 
         // ---- status bar ----
         let field_value = |field: &str| -> Option<String> {
@@ -903,11 +1198,7 @@ impl OneSoft {
             .child(div().flex_1())
             .children(right_fields);
 
-        let soft = if dark {
-            theme::white(0.06)
-        } else {
-            theme::black(0.055)
-        };
+        let soft = palette.soft;
         let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 {
             let mut rows: Vec<AnyElement> = Vec::new();
             let gallery_len = self.image.gallery.len();

@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 
 [dependencies]
-gpui-kit = "=0.12.0"
+gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "component"] }
 rfd = "0.18"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -27,7 +27,7 @@ libloading = "0.8"
 memmap2 = "0.9"
 memchr = "2"
 librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json", "http2", "charset", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "http2", "charset", "system-proxy"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "io-util"] }
 url = "2"
 percent-encoding = "2"
@@ -39,3 +39,9 @@ embed-resource = "3.0"
 
 [profile.dev]
 opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

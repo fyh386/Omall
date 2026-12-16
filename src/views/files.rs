@@ -198,6 +198,16 @@ enum LoadMsg {
     },
 }
 
+struct TreeMsg {
+    path: PathBuf,
+    dirs: Vec<PathBuf>,
+}
+
+struct ColumnMsg {
+    path: PathBuf,
+    entries: Vec<FileEntry>,
+}
+
 pub struct FilesState {
     pub location: Option<PathBuf>,
     pub file_name: String,
@@ -220,11 +230,16 @@ pub struct FilesState {
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
     drives: Vec<DriveInfo>,
+    drives_pending: Option<Receiver<Vec<DriveInfo>>>,
     recycle_lookup: HashMap<PathBuf, RecycleItem>,
-    column_cache: HashMap<PathBuf, Vec<FileEntry>>,
+    column_cache: HashMap<PathBuf, Rc<Vec<FileEntry>>>,
+    column_pending: Vec<Receiver<ColumnMsg>>,
+    column_loading: HashSet<PathBuf>,
     favorites: Vec<PlaceItem>,
     expanded: HashSet<PathBuf>,
     tree_children: HashMap<PathBuf, Vec<PathBuf>>,
+    tree_loading: HashSet<PathBuf>,
+    tree_pending: Vec<Receiver<TreeMsg>>,
     favorites_collapsed: bool,
     shelf_expanded: bool,
     shelf: Vec<PathBuf>,
@@ -298,13 +313,8 @@ pub(super) fn format_relative_time(t: Option<SystemTime>) -> String {
         return "—".into();
     };
     let odt: time::OffsetDateTime = t.into();
-    let offset = time::OffsetDateTime::now_local()
-        .map(|n| n.offset())
-        .unwrap_or(time::UtcOffset::UTC);
-    let local = odt.to_offset(offset);
-    let now = time::OffsetDateTime::now_local()
-        .unwrap_or(odt)
-        .to_offset(offset);
+    let now = time::OffsetDateTime::now_local().unwrap_or(odt);
+    let local = odt.to_offset(now.offset());
     let diff = now.date().to_julian_day() - local.date().to_julian_day();
     if diff == 0 {
         format!("今天 {}:{:02}", local.hour(), local.minute())
@@ -347,7 +357,6 @@ impl FilesState {
             .unwrap_or_else(|| default_location(&prefs));
         let file_name = location.title();
         let shelf: Vec<PathBuf> = prefs.files_shelf.iter().map(PathBuf::from).collect();
-        let drives = files::list_drives_detailed();
         let favorites = favorites();
         let show_hidden = prefs.files_show_hidden;
         let mut state = Self {
@@ -371,12 +380,17 @@ impl FilesState {
             preview: preview::PreviewState::default(),
             preview_pending: None,
             preview_generation: 0,
-            drives,
+            drives: Vec::new(),
+            drives_pending: None,
             recycle_lookup: HashMap::new(),
             column_cache: HashMap::new(),
+            column_pending: Vec::new(),
+            column_loading: HashSet::new(),
             favorites,
             expanded: HashSet::new(),
             tree_children: HashMap::new(),
+            tree_loading: HashSet::new(),
+            tree_pending: Vec::new(),
             favorites_collapsed: false,
             shelf_expanded: false,
             shelf,
@@ -393,11 +407,68 @@ impl FilesState {
             last_click: None,
         };
         state.sync_inputs(window, cx);
+        state.load_drives_async();
         if auto_start {
             state.started = true;
             state.load_active_pane(true);
         }
         state
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.pending.is_some()
+            || self.op_pending.is_some()
+            || self.preview_pending.is_some()
+            || self.drives_pending.is_some()
+            || !self.tree_pending.is_empty()
+            || !self.column_pending.is_empty()
+    }
+
+    fn load_drives_async(&mut self) {
+        if self.drives_pending.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.drives_pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("onesoft-files-drives".into())
+            .spawn(move || {
+                let _ = tx.send(files::list_drives_detailed());
+            });
+    }
+
+    /// 后台读取分栏视图的祖先目录；未命中缓存时返回 None 并在加载完成后由 poll 更新。
+    pub(super) fn ensure_column_loaded(
+        &mut self,
+        dir: &Path,
+        show_hidden: bool,
+    ) -> Option<Rc<Vec<FileEntry>>> {
+        if let Some(cached) = self.column_cache.get(dir) {
+            return Some(cached.clone());
+        }
+        if !self.column_loading.contains(dir) {
+            self.column_loading.insert(dir.to_path_buf());
+            let (tx, rx) = mpsc::channel();
+            self.column_pending.push(rx);
+            let path = dir.to_path_buf();
+            let _ = std::thread::Builder::new()
+                .name("onesoft-files-column".into())
+                .spawn(move || {
+                    let mut entries =
+                        files::list_dir(&path, show_hidden).unwrap_or_default();
+                    entries.sort_by(|a, b| {
+                        b.is_dir.cmp(&a.is_dir).then_with(|| {
+                            a.name.to_lowercase().cmp(&b.name.to_lowercase())
+                        })
+                    });
+                    entries.truncate(400);
+                    let _ = tx.send(ColumnMsg {
+                        path,
+                        entries,
+                    });
+                });
+        }
+        None
     }
 
     pub fn ensure_started(&mut self) {
@@ -795,6 +866,41 @@ impl FilesState {
             changed = true;
         }
 
+        if let Some(rx) = self.drives_pending.take() {
+            match rx.try_recv() {
+                Ok(list) => {
+                    self.drives = list;
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => self.drives_pending = Some(rx),
+                Err(TryRecvError::Disconnected) => {}
+            }
+        }
+        let pending_tree = std::mem::take(&mut self.tree_pending);
+        for rx in pending_tree {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    self.tree_loading.remove(&msg.path);
+                    self.tree_children.insert(msg.path, msg.dirs);
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => self.tree_pending.push(rx),
+                Err(TryRecvError::Disconnected) => {}
+            }
+        }
+        let pending_col = std::mem::take(&mut self.column_pending);
+        for rx in pending_col {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    self.column_loading.remove(&msg.path);
+                    self.column_cache.insert(msg.path, Rc::new(msg.entries));
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => self.column_pending.push(rx),
+                Err(TryRecvError::Disconnected) => {}
+            }
+        }
+
         let vp = self.viewport.get();
         if vp != self.last_viewport {
             self.last_viewport = vp;
@@ -968,8 +1074,10 @@ impl FilesState {
             self.started = true;
             self.load_active_pane(true);
         } else {
-            self.drives = files::list_drives_detailed();
+            self.load_drives_async();
             self.column_cache.clear();
+            self.column_pending.clear();
+            self.column_loading.clear();
             self.load_active_pane(false);
         }
     }
@@ -1601,22 +1709,32 @@ impl FilesState {
             self.expanded.remove(path);
             return;
         }
-        if !self.tree_children.contains_key(path) {
-            let mut dirs: Vec<PathBuf> = std::fs::read_dir(path)
-                .map(|rd| {
-                    rd.flatten()
-                        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-                        .map(|e| e.path())
-                        .collect()
-                })
-                .unwrap_or_default();
-            dirs.sort_by(|a, b| {
-                a.file_name()
-                    .map(|n| n.to_string_lossy().to_lowercase())
-                    .cmp(&b.file_name().map(|n| n.to_string_lossy().to_lowercase()))
-            });
-            dirs.truncate(TREE_CHILD_LIMIT);
-            self.tree_children.insert(path.to_path_buf(), dirs);
+        if !self.tree_children.contains_key(path) && !self.tree_loading.contains(path) {
+            self.tree_loading.insert(path.to_path_buf());
+            let (tx, rx) = mpsc::channel();
+            self.tree_pending.push(rx);
+            let p = path.to_path_buf();
+            let _ = std::thread::Builder::new()
+                .name("onesoft-files-tree".into())
+                .spawn(move || {
+                    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&p)
+                        .map(|rd| {
+                            rd.flatten()
+                                .filter(|e| {
+                                    e.file_type().map(|t| t.is_dir()).unwrap_or(false)
+                                })
+                                .map(|e| e.path())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    dirs.sort_by(|a, b| {
+                        a.file_name()
+                            .map(|n| n.to_string_lossy().to_lowercase())
+                            .cmp(&b.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+                    });
+                    dirs.truncate(TREE_CHILD_LIMIT);
+                    let _ = tx.send(TreeMsg { path: p, dirs });
+                });
         }
         self.expanded.insert(path.to_path_buf());
     }
@@ -2483,6 +2601,18 @@ impl OneSoft {
                                 .into_any_element(),
                         );
                     }
+                } else {
+                    rows.push(
+                        div()
+                            .h(px(26.))
+                            .pl(px(28.))
+                            .flex()
+                            .items_center()
+                            .text_size(px(11.))
+                            .text_color(ink2)
+                            .child("正在加载…")
+                            .into_any_element(),
+                    );
                 }
             }
         }
@@ -2501,6 +2631,7 @@ impl OneSoft {
                     let free = d.free_label();
                     let bar_color = if ratio >= 0.9 { danger } else { accent };
                     let children = tree_children.get(&d.root).cloned().unwrap_or_default();
+                    let children_loaded = tree_children.contains_key(&d.root);
                     let mut col: Vec<AnyElement> = Vec::new();
                     col.push(
                         div()
@@ -2592,6 +2723,19 @@ impl OneSoft {
                             .into_any_element(),
                     );
                     if is_expanded {
+                        if !children_loaded {
+                            col.push(
+                                div()
+                                    .h(px(26.))
+                                    .pl(px(28.))
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.))
+                                    .text_color(ink2)
+                                    .child("正在加载…")
+                                    .into_any_element(),
+                            );
+                        }
                         for (ci, child) in children.iter().enumerate() {
                             let p = child.clone();
                             let cname = p

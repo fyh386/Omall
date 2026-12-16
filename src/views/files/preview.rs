@@ -14,9 +14,9 @@ use crate::samples;
 pub enum PreviewData {
     None,
     Loading,
-    Message(String),
-    Docx(Vec<Block>),
-    Text { text: String, mono: bool },
+    Message(SharedString),
+    Docx(Arc<Vec<Block>>),
+    Text { text: SharedString, mono: bool },
     Image { handle: Arc<Image>, width: u32, height: u32 },
     Folder,
 }
@@ -181,8 +181,11 @@ impl FilesState {
                     return false;
                 }
                 self.preview.data = match data {
-                    PreviewLoaded::Docx(blocks) => PreviewData::Docx(blocks),
-                    PreviewLoaded::Text { text, mono } => PreviewData::Text { text, mono },
+                    PreviewLoaded::Docx(blocks) => PreviewData::Docx(Arc::new(blocks)),
+                    PreviewLoaded::Text { text, mono } => PreviewData::Text {
+                        text: text.into(),
+                        mono,
+                    },
                     PreviewLoaded::ImagePng {
                         png,
                         width,
@@ -192,7 +195,7 @@ impl FilesState {
                         width,
                         height,
                     },
-                    PreviewLoaded::Message(m) => PreviewData::Message(m),
+                    PreviewLoaded::Message(m) => PreviewData::Message(m.into()),
                     PreviewLoaded::None => PreviewData::None,
                 };
                 true
@@ -475,7 +478,7 @@ impl OneSoft {
                     )
                     .into_any_element(),
                 PreviewData::Docx(blocks) => {
-                    render_docx(&blocks, ink, ink2, line, theme::panel_bg(), 1.0)
+                    render_docx(blocks.as_slice(), ink, ink2, line, theme::panel_bg(), 1.0)
                 }
                 PreviewData::Text { text, mono } => div()
                     .p(px(12.))

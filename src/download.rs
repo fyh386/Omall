@@ -579,6 +579,11 @@ impl DownloadManager {
         s.tasks.iter().rev().map(TaskRec::info).collect()
     }
 
+    /// 任务列表版本号：任务增删/状态变化时递增，用于空闲时跳过整表快照。
+    pub fn version(&self) -> u64 {
+        lock(&self.shared).persist_version
+    }
+
     pub fn speed_limit(&self) -> Option<u64> {
         lock(&self.shared).speed_limit
     }

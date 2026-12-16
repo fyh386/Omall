@@ -1,5 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -13,6 +15,34 @@ use crate::views;
 
 pub enum Preview {
     Empty,
+    Loading {
+        name: SharedString,
+    },
+    Text {
+        name: SharedString,
+        text: SharedString,
+        truncated: bool,
+    },
+    Image {
+        name: SharedString,
+        image: Arc<Image>,
+        w: u32,
+        h: u32,
+    },
+    Info {
+        name: SharedString,
+        text: SharedString,
+    },
+}
+
+enum LoadMsg {
+    Loaded {
+        token: u64,
+        result: Result<ArchiveDoc, String>,
+    },
+}
+
+enum PreviewLoaded {
     Text {
         name: String,
         text: String,
@@ -20,7 +50,7 @@ pub enum Preview {
     },
     Image {
         name: String,
-        image: Arc<Image>,
+        png: Vec<u8>,
         w: u32,
         h: u32,
     },
@@ -30,17 +60,32 @@ pub enum Preview {
     },
 }
 
+enum PreviewMsg {
+    Done {
+        token: u64,
+        data: PreviewLoaded,
+    },
+}
+
 pub struct ArchiveState {
     pub path: Option<PathBuf>,
     pub file_name: String,
-    pub doc: Option<ArchiveDoc>,
+    pub doc: Option<Rc<ArchiveDoc>>,
+    pub loading: bool,
     pub error: Option<String>,
     /// 当前浏览的归档内目录（根目录为空串，其余带尾部 `/`）。
     pub current_dir: String,
+    /// 当前目录直接子项缓存（随打开/切换目录刷新）。
+    dir_items: Rc<Vec<ArchiveItem>>,
     /// 当前选中的归档内路径（不含尾部 `/`）。
     pub selected: Option<String>,
     pub preview: Preview,
     pub notice: Option<String>,
+    generation: u64,
+    pending: Option<Receiver<LoadMsg>>,
+    preview_generation: u64,
+    preview_pending: Option<Receiver<PreviewMsg>>,
+    op_pending: Option<Receiver<Result<String, String>>>,
 }
 
 impl ArchiveState {
@@ -49,11 +94,18 @@ impl ArchiveState {
             path: None,
             file_name: "未打开压缩包".into(),
             doc: None,
+            loading: false,
             error: None,
             current_dir: String::new(),
+            dir_items: Rc::new(Vec::new()),
             selected: None,
             preview: Preview::Empty,
             notice: None,
+            generation: 0,
+            pending: None,
+            preview_generation: 0,
+            preview_pending: None,
+            op_pending: None,
         }
     }
 
@@ -64,38 +116,53 @@ impl ArchiveState {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "压缩包".into());
         self.doc = None;
+        self.loading = true;
         self.error = None;
         self.current_dir = String::new();
+        self.dir_items = Rc::new(Vec::new());
         self.selected = None;
         self.preview = Preview::Empty;
         self.notice = None;
-        match archive::list(&path) {
-            Ok(doc) => {
-                self.doc = Some(doc);
-            }
-            Err(e) => {
-                self.error = Some(e);
-            }
-        }
+        self.generation += 1;
+        let token = self.generation;
+        self.preview_generation += 1;
+        self.preview_pending = None;
+        let (tx, rx) = mpsc::channel();
+        self.pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("onesoft-archive-open".into())
+            .spawn(move || {
+                let result = archive::list(&path);
+                let _ = tx.send(LoadMsg::Loaded { token, result });
+            });
     }
 
-    pub fn current_items(&self) -> Vec<ArchiveItem> {
-        match &self.doc {
+    pub fn current_items(&self) -> Rc<Vec<ArchiveItem>> {
+        self.dir_items.clone()
+    }
+
+    fn refresh_dir_items(&mut self) {
+        self.dir_items = Rc::new(match &self.doc {
             Some(doc) => archive::list_children(doc, &self.current_dir),
             None => Vec::new(),
-        }
+        });
     }
 
     pub fn select_item(&mut self, item: &ArchiveItem) {
         self.selected = Some(item.path.clone());
+        let name: SharedString = item.name.clone().into();
         if item.is_dir {
             self.preview = Preview::Info {
-                name: format!("{}/", item.name),
+                name: format!("{}/", item.name).into(),
                 text: "文件夹".into(),
             };
             return;
         }
         let Some(index) = item.index else {
+            self.preview = Preview::Empty;
+            return;
+        };
+        let Some(path) = self.path.clone() else {
             self.preview = Preview::Empty;
             return;
         };
@@ -106,7 +173,30 @@ impl ArchiveState {
             compressed: item.compressed,
             is_dir: false,
         };
-        self.preview = self.build_preview(&entry);
+        let kind = archive::preview_kind(&entry.name);
+        if kind == PreviewKind::Image && entry.size > archive::PREVIEW_IMAGE_BYTES {
+            self.preview = Preview::Info {
+                name,
+                text: format!(
+                    "图片较大（{}），解压后查看",
+                    views::format_size(entry.size.min(usize::MAX as u64) as usize)
+                )
+                .into(),
+            };
+            return;
+        }
+        self.preview_generation += 1;
+        let token = self.preview_generation;
+        self.preview_pending = None;
+        self.preview = Preview::Loading { name };
+        let (tx, rx) = mpsc::channel();
+        self.preview_pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("onesoft-archive-preview".into())
+            .spawn(move || {
+                let data = load_preview(&path, &entry, kind);
+                let _ = tx.send(PreviewMsg::Done { token, data });
+            });
     }
 
     pub fn enter_dir(&mut self, path: &str) {
@@ -114,6 +204,7 @@ impl ArchiveState {
         self.selected = None;
         self.preview = Preview::Empty;
         self.notice = None;
+        self.refresh_dir_items();
     }
 
     pub fn jump_dir(&mut self, path: &str) {
@@ -121,6 +212,7 @@ impl ArchiveState {
         self.selected = None;
         self.preview = Preview::Empty;
         self.notice = None;
+        self.refresh_dir_items();
     }
 
     pub fn go_up(&mut self) -> bool {
@@ -134,78 +226,177 @@ impl ArchiveState {
         true
     }
 
-    fn build_preview(&self, entry: &archive::EntryInfo) -> Preview {
-        if entry.is_dir {
-            return Preview::Info {
-                name: entry.name.clone(),
-                text: "文件夹".into(),
-            };
-        }
-        let Some(path) = &self.path else {
-            return Preview::Empty;
-        };
-        match archive::preview_kind(&entry.name) {
-            PreviewKind::Text => match archive::read_entry_capped(path, entry.index, archive::PREVIEW_TEXT_BYTES) {
-                Ok(bytes) => {
-                    let truncated = entry.size > bytes.len() as u64
-                        || (entry.size == 0 && bytes.len() as u64 >= archive::PREVIEW_TEXT_BYTES);
-                    Preview::Text {
-                        name: entry.name.clone(),
-                        text: String::from_utf8_lossy(&bytes).to_string(),
-                        truncated,
-                    }
-                }
-                Err(e) => Preview::Info {
-                    name: entry.name.clone(),
-                    text: format!("预览失败：{e}"),
-                },
-            },
-            PreviewKind::Image => {
-                if entry.size > archive::PREVIEW_IMAGE_BYTES {
-                    return Preview::Info {
-                        name: entry.name.clone(),
-                        text: format!(
-                            "图片较大（{}），解压后查看",
-                            views::format_size(entry.size.min(usize::MAX as u64) as usize)
-                        ),
-                    };
-                }
-                match archive::read_entry_capped(path, entry.index, archive::PREVIEW_IMAGE_BYTES) {
-                    Ok(bytes) => match image::load_from_memory(&bytes) {
-                        Ok(img) => {
-                            let (w, h) = (img.width(), img.height());
-                            let shown = if w.max(h) > 1400 {
-                                img.thumbnail(1400, 1400)
-                            } else {
-                                img
-                            };
-                            let png = crate::samples::encode_png(&shown);
-                            Preview::Image {
-                                name: entry.name.clone(),
-                                image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
-                                w,
-                                h,
-                            }
+    /// 后台执行解压等耗时操作，完成后更新 notice。
+    pub fn spawn_op(&mut self, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        self.op_pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("onesoft-archive-op".into())
+            .spawn(move || {
+                let _ = tx.send(f());
+            });
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.loading || self.preview_pending.is_some() || self.op_pending.is_some()
+    }
+
+    /// 轮询后台打开/预览/解压结果；有状态变化返回 true。
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        let load = self.pending.as_ref().map(|rx| rx.try_recv());
+        match load {
+            Some(Ok(LoadMsg::Loaded { token, result })) => {
+                if token == self.generation {
+                    self.pending = None;
+                    self.loading = false;
+                    match result {
+                        Ok(doc) => {
+                            self.doc = Some(Rc::new(doc));
+                            self.refresh_dir_items();
                         }
-                        Err(e) => Preview::Info {
-                            name: entry.name.clone(),
-                            text: format!("图片解码失败：{e}"),
-                        },
-                    },
-                    Err(e) => Preview::Info {
-                        name: entry.name.clone(),
-                        text: format!("预览失败：{e}"),
-                    },
+                        Err(e) => self.error = Some(e),
+                    }
+                    changed = true;
                 }
             }
-            PreviewKind::Other => Preview::Info {
-                name: entry.name.clone(),
-                text: format!(
-                    "{} · 二进制文件，解压后查看",
-                    views::format_size(entry.size.min(usize::MAX as u64) as usize)
-                ),
-            },
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                if self.loading {
+                    self.pending = None;
+                    self.loading = false;
+                    self.error = Some("压缩包读取线程意外退出".into());
+                    changed = true;
+                }
+            }
+            None => {}
         }
+        let preview = self.preview_pending.as_ref().map(|rx| rx.try_recv());
+        match preview {
+            Some(Ok(PreviewMsg::Done { token, data })) => {
+                if token == self.preview_generation {
+                    self.preview_pending = None;
+                    self.preview = match data {
+                        PreviewLoaded::Text {
+                            name,
+                            text,
+                            truncated,
+                        } => Preview::Text {
+                            name: name.into(),
+                            text: text.into(),
+                            truncated,
+                        },
+                        PreviewLoaded::Image { name, png, w, h } => Preview::Image {
+                            name: name.into(),
+                            image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
+                            w,
+                            h,
+                        },
+                        PreviewLoaded::Info { name, text } => Preview::Info {
+                            name: name.into(),
+                            text: text.into(),
+                        },
+                    };
+                    changed = true;
+                }
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                if matches!(self.preview, Preview::Loading { .. }) {
+                    self.preview_pending = None;
+                    self.preview = Preview::Info {
+                        name: "预览".into(),
+                        text: "预览线程意外退出".into(),
+                    };
+                    changed = true;
+                }
+            }
+            None => {}
+        }
+        let op = self.op_pending.as_ref().map(|rx| rx.try_recv());
+        match op {
+            Some(Ok(result)) => {
+                self.op_pending = None;
+                self.notice = Some(match result {
+                    Ok(msg) => msg,
+                    Err(e) => format!("解压失败：{e}"),
+                });
+                changed = true;
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.op_pending = None;
+                self.notice = Some("解压线程意外退出".into());
+                changed = true;
+            }
+            None => {}
+        }
+        changed
+    }
+}
+
+fn load_preview(path: &Path, entry: &archive::EntryInfo, kind: PreviewKind) -> PreviewLoaded {
+    let name = entry.name.clone();
+    match kind {
+        PreviewKind::Text => match archive::read_entry_capped(
+            path,
+            entry.index,
+            archive::PREVIEW_TEXT_BYTES,
+        ) {
+            Ok(bytes) => {
+                let truncated = entry.size > bytes.len() as u64
+                    || (entry.size == 0 && bytes.len() as u64 >= archive::PREVIEW_TEXT_BYTES);
+                PreviewLoaded::Text {
+                    name,
+                    text: String::from_utf8_lossy(&bytes).to_string(),
+                    truncated,
+                }
+            }
+            Err(e) => PreviewLoaded::Info {
+                name,
+                text: format!("预览失败：{e}"),
+            },
+        },
+        PreviewKind::Image => {
+            if entry.size > archive::PREVIEW_IMAGE_BYTES {
+                return PreviewLoaded::Info {
+                    name,
+                    text: format!(
+                        "图片较大（{}），解压后查看",
+                        views::format_size(entry.size.min(usize::MAX as u64) as usize)
+                    ),
+                };
+            }
+            match archive::read_entry_capped(path, entry.index, archive::PREVIEW_IMAGE_BYTES) {
+                Ok(bytes) => match image::load_from_memory(&bytes) {
+                    Ok(img) => {
+                        let (w, h) = (img.width(), img.height());
+                        let shown = if w.max(h) > 1400 {
+                            img.thumbnail(1400, 1400)
+                        } else {
+                            img
+                        };
+                        let png = crate::samples::encode_png(&shown);
+                        PreviewLoaded::Image { name, png, w, h }
+                    }
+                    Err(e) => PreviewLoaded::Info {
+                        name,
+                        text: format!("图片解码失败：{e}"),
+                    },
+                },
+                Err(e) => PreviewLoaded::Info {
+                    name,
+                    text: format!("预览失败：{e}"),
+                },
+            }
+        }
+        PreviewKind::Other => PreviewLoaded::Info {
+            name,
+            text: format!(
+                "{} · 二进制文件，解压后查看",
+                views::format_size(entry.size.min(usize::MAX as u64) as usize)
+            ),
+        },
     }
 }
 
@@ -271,6 +462,27 @@ impl OneSoft {
         }
 
         let Some(doc) = doc else {
+            if self.archive.loading {
+                let loading = div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.))
+                    .bg(paper)
+                    .child(assets::icon(Icon::Archive, 30., muted))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ink)
+                            .child("正在读取压缩包…"),
+                    );
+                let status = fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
+                return card.child(loading).child(status).into_any_element();
+            }
             let empty = div()
                 .flex_1()
                 .min_h_0()
@@ -538,6 +750,44 @@ impl OneSoft {
                 .text_color(muted)
                 .child("选择左侧条目预览")
                 .into_any_element(),
+            Preview::Loading { name } => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(px(30.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .px(px(12.))
+                        .bg(toolbar_bg)
+                        .border_b_1()
+                        .border_color(line)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(muted)
+                                .child(name.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child("正在生成预览…"),
+                )
+                .into_any_element(),
             Preview::Text {
                 name,
                 text,
@@ -718,7 +968,7 @@ impl OneSoft {
             .child(list)
             .when(show_preview, |d| d.child(preview));
 
-        let status = fields_status(&fields, Some(&doc), selected, notice, line, toolbar_bg, muted, accent);
+        let status = fields_status(&fields, Some(doc.as_ref()), selected, notice, line, toolbar_bg, muted, accent);
         card.child(split).child(status).into_any_element()
     }
 }

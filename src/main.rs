@@ -27,7 +27,7 @@ fn main() {
         .run(|cx: &mut App| {
             gpui_kit::init(cx);
             prefs::init(cx);
-            let _ = assoc::refresh_capabilities(&cx.global::<prefs::Prefs>().assoc_rules);
+            assoc::refresh_capabilities_async(cx.global::<prefs::Prefs>().assoc_rules.clone());
             let bounds = WindowBounds::centered(None, size(px(1280.), px(840.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(bounds),

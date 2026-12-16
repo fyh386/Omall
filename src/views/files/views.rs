@@ -1225,20 +1225,32 @@ impl OneSoft {
         let mut cols_el: Vec<AnyElement> = Vec::new();
         for (ci, dir) in chain.iter().enumerate().skip(start_col) {
             let is_current = dir == &current_dir;
-            let entries: Vec<FileEntry> = if is_current {
-                self.files.tabs[tab_i].panes[pane_idx].entries.clone()
+            let entries: Rc<Vec<FileEntry>> = if is_current {
+                Rc::new(self.files.tabs[tab_i].panes[pane_idx].entries.clone())
+            } else if let Some(cached) = self.files.ensure_column_loaded(dir, show_hidden) {
+                cached
             } else {
-                if !self.files.column_cache.contains_key(dir) {
-                    let mut e = crate::files::list_dir(dir, show_hidden).unwrap_or_default();
-                    e.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-                    e.truncate(400);
-                    self.files.column_cache.insert(dir.clone(), e);
-                }
-                self.files.column_cache.get(dir).cloned().unwrap_or_default()
+                cols_el.push(
+                    div()
+                        .id(SharedString::from(format!("files-column-{pane_idx}-{ci}")))
+                        .w(px(col_w - 1.))
+                        .h_full()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_r_1()
+                        .border_color(line)
+                        .text_size(px(11.5))
+                        .text_color(ink2)
+                        .child("正在加载…")
+                        .into_any_element(),
+                );
+                continue;
             };
             let limit = ((vp_h - VP_PAD * 2.0) / ROW_HEIGHT).ceil().max(1.0) as usize + 4;
             let mut rows: Vec<AnyElement> = Vec::new();
-            for (ri, entry) in entries.into_iter().take(limit).enumerate() {
+            for (ri, entry) in entries.iter().take(limit).enumerate() {
                 let is_child_in_chain = chain
                     .get(ci + 1)
                     .is_some_and(|next| next == &entry.path);

@@ -86,6 +86,8 @@ fn digits(mut n: u64) -> usize {
 
 pub struct TextState {
     pub editor: Entity<TextareaState>,
+    cached_value: SharedString,
+    cached_meta: views::TextMeta,
     pub goto_input: Entity<InputState>,
     pub large_focus: FocusHandle,
     pub file_name: String,
@@ -106,6 +108,8 @@ impl TextState {
         let large_focus = cx.focus_handle();
         Self {
             editor,
+            cached_value: SharedString::default(),
+            cached_meta: views::TextMeta::default(),
             goto_input,
             large_focus,
             file_name: "onesoft-notes.txt".into(),
@@ -188,6 +192,12 @@ impl TextState {
 
     fn large_rows(&self) -> usize {
         rows_from_viewport(self.viewport.get())
+    }
+
+    pub fn is_indexing(&self) -> bool {
+        self.large
+            .as_ref()
+            .is_some_and(|lv| !lv.last_done || lv.pending.is_some())
     }
 
     /// 轮询后台索引进度、视口尺寸变化以及待精确化的跳转；有变化返回 true。
@@ -455,9 +465,17 @@ impl OneSoft {
             .unwrap_or_else(|| theme::FONT_MONO.to_string());
 
         let notice = self.text.notice.clone();
-        let value = self.text.editor.read(cx).value().to_string();
+        let value = self.text.editor.read(cx).value();
         let pos = self.text.editor.read(cx).cursor_position();
-        let meta = views::compute_meta(&value, Some((pos.line, pos.character)));
+        if self.text.cached_value != value {
+            self.text.cached_meta = views::compute_meta(&value, None);
+            self.text.cached_value = value;
+        }
+        let meta = views::TextMeta {
+            line: pos.line as usize + 1,
+            col: pos.character as usize + 1,
+            ..self.text.cached_meta
+        };
 
         let editor = div()
             .flex_1()

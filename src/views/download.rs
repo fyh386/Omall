@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{Input, InputState};
@@ -34,11 +35,12 @@ pub struct DownloadState {
     pub manager: DownloadManager,
     pub input: Entity<InputState>,
     pub save_dir: PathBuf,
-    pub tasks: Vec<DownloadTaskUi>,
+    pub tasks: Rc<Vec<DownloadTaskUi>>,
     pub notice: Option<String>,
     pub file_name: String,
     speed_samples: HashMap<u64, (u64, Instant)>,
     last_poll: Instant,
+    last_version: u64,
 }
 
 fn default_download_dir() -> PathBuf {
@@ -123,21 +125,23 @@ impl DownloadState {
             .map(PathBuf::from)
             .unwrap_or_else(default_download_dir);
         let manager = DownloadManager::new();
+        let last_version = manager.version();
         let mut state = Self {
             manager,
             input,
             save_dir,
-            tasks: Vec::new(),
+            tasks: Rc::new(Vec::new()),
             notice: None,
             file_name: "下载管理".into(),
             speed_samples: HashMap::new(),
             last_poll: Instant::now() - Duration::from_secs(1),
+            last_version,
         };
         state.refresh();
         state
     }
 
-    pub fn refresh(&mut self) {
+    pub fn refresh(&mut self) -> bool {
         let snap = self.manager.snapshot();
         let now = Instant::now();
         let mut samples = HashMap::new();
@@ -169,8 +173,19 @@ impl DownloadState {
             samples.insert(info.id, (info.done, now));
             out.push(DownloadTaskUi { info, speed });
         }
+        let changed = out.len() != self.tasks.len()
+            || out
+                .iter()
+                .zip(self.tasks.iter())
+                .any(|(a, b)| a.info != b.info || (a.speed - b.speed).abs() > 0.5);
         self.speed_samples = samples;
-        self.tasks = out;
+        self.tasks = Rc::new(out);
+        self.last_version = self.manager.version();
+        changed
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.tasks.iter().any(|t| t.info.status.is_active())
     }
 
     /// UI 定时轮询：写入持久化状态并按 120ms 节流刷新任务快照。
@@ -180,12 +195,11 @@ impl DownloadState {
             return false;
         }
         self.last_poll = Instant::now();
-        let prev = self.tasks.clone();
-        self.refresh();
-        let changed = self.tasks.len() != prev.len()
-            || self.tasks.iter().zip(prev.iter()).any(|(a, b)| {
-                a.info != b.info || (a.speed - b.speed).abs() > 0.5
-            });
+        let active = self.tasks.iter().any(|t| t.info.status.is_active());
+        if !active && self.manager.version() == self.last_version {
+            return false;
+        }
+        let changed = self.refresh();
         let active = self.tasks.iter().any(|t| t.info.status.is_active());
         changed || active
     }
@@ -487,7 +501,7 @@ impl OneSoft {
 
         // ---- 任务列表 ----
         let mut rows: Vec<AnyElement> = Vec::new();
-        for ui in &tasks {
+        for ui in tasks.iter() {
             let info = &ui.info;
             let id = info.id;
             let status = info.status;
