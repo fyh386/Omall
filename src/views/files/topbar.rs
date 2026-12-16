@@ -271,7 +271,7 @@ impl Omall {
                     .when(!active, |d| d.hover(move |s| s.bg(soft)))
                     .child(assets::icon(icon, 14., if active { ink } else { ink2 }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.files.set_view_mode(mode);
+                        this.files.set_view_mode(mode, cx);
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -299,7 +299,7 @@ impl Omall {
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(Icon::ChevronDown, 11., ink2))
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.files.cycle_view_mode();
+                        this.files.cycle_view_mode(cx);
                         cx.notify();
                     })),
             );

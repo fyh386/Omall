@@ -1,212 +1,471 @@
 use super::*;
+use crate::manifest::StyleOverride;
+
+fn action_btn(id: String, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .h(px(28.))
+        .px(px(11.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(7.))
+        .cursor_pointer()
+        .bg(theme::accent().opacity(0.14))
+        .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme::accent())
+        .hover(|s| s.bg(theme::accent().opacity(0.22)))
+        .child(label)
+}
 
 impl SettingsView {
-    pub(super) fn render_layout(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn feature_name(pid: PanelId) -> &'static str {
+        match pid {
+            PanelId::History => "文件历史栏",
+            PanelId::Image => "图像查看",
+            PanelId::Text => "文本编辑器",
+            PanelId::Markdown => "Markdown",
+            PanelId::Office => "Office 查看",
+            PanelId::Archive => "压缩包",
+            PanelId::Media => "媒体播放",
+            PanelId::Download => "文件下载",
+            PanelId::Files => "文件管理",
+            PanelId::Ai => "AI 对话",
+        }
+    }
+
+    fn feature_desc(pid: PanelId) -> &'static str {
+        match pid {
+            PanelId::History => "已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮",
+            PanelId::Image => "图片 / PDF 页面查看、同级目录缩略图、拖拽打开与壁纸；白天主题自动跟随浅色样式",
+            PanelId::Text => "纯文本编辑 + 实时统计；达到阈值自动进入只读大文件极速模式（内存映射 + 稀疏行索引）",
+            PanelId::Markdown => "大纲 + 阅读 / 编辑切换 + 衬线预览",
+            PanelId::Office => "DOCX / XLSX / PPTX 内嵌预览；菜单栏「编辑」调用系统「打开方式」选择本机 Office 编辑软件（DOC / XLS / PPT 交给系统 Office）",
+            PanelId::Archive => "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）",
+            PanelId::Media => "基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式",
+            PanelId::Download => "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头",
+            PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 暂存架 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
+            PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
+        }
+    }
+
+    fn supports_style(pid: PanelId) -> bool {
+        matches!(
+            pid,
+            PanelId::Image
+                | PanelId::Text
+                | PanelId::Markdown
+                | PanelId::Office
+                | PanelId::Archive
+                | PanelId::Media
+                | PanelId::Download
+                | PanelId::Ai
+        )
+    }
+
+    pub(super) fn open_feature_detail(
+        &mut self,
+        pid: PanelId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.feature_detail = Some(pid);
+        self.message = None;
         let prefs = cx.global::<Prefs>().clone();
-        let layout = prefs.layout;
+        let text = prefs
+            .feature_styles
+            .get(pid.key())
+            .map(|o| serde_json::to_string_pretty(o).unwrap_or_default())
+            .unwrap_or_default();
+        self.style_editor
+            .update(cx, |state, cx| state.set_value(&text, window, cx));
+        cx.notify();
+    }
+
+    fn close_feature_detail(&mut self, cx: &mut Context<Self>) {
+        self.feature_detail = None;
+        self.message = None;
+        cx.notify();
+    }
+
+    fn choice_row<T: Copy + PartialEq + Send + 'static>(
+        cx: &mut Context<Self>,
+        label: &'static str,
+        id_prefix: &'static str,
+        current: T,
+        options: &[(T, &'static str)],
+        apply: fn(&mut Prefs, T),
+    ) -> AnyElement {
+        let mut controls: Vec<AnyElement> = Vec::new();
+        for (i, (value, text)) in options.iter().enumerate() {
+            let active = current == *value;
+            let value = *value;
+            controls.push(
+                Self::seg_btn(format!("{id_prefix}-{i}"), text, active)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        this.apply_prefs_change(cx, |p| apply(p, value));
+                    }))
+                    .into_any_element(),
+            );
+        }
+        Self::setting_row(label, controls)
+    }
+
+    fn detail_section(title: &'static str, children: Vec<AnyElement>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .p(px(14.))
+            .rounded(px(10.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink())
+                    .child(title),
+            )
+            .children(children)
+            .into_any_element()
+    }
+
+    pub(super) fn render_layout(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(pid) = self.feature_detail {
+            return self.render_feature_detail(pid, cx);
+        }
         let mut cards: Vec<AnyElement> = Vec::new();
-
-        // ---- 文件历史栏 ----
-        let hcfg = layout.history;
-        let mut hist_controls: Vec<AnyElement> = Vec::new();
-        for side in [DockSide::Top, DockSide::Bottom, DockSide::Left, DockSide::Right] {
-            let active = hcfg.side == side;
-            hist_controls.push(
-                Self::seg_btn(
-                    format!("layout-hist-side-{}", side.label()),
-                    side.label(),
-                    active,
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                    this.apply_prefs_change(cx, |p| p.layout.history.side = side);
-                }))
-                .into_any_element(),
-            );
-        }
-        let hist_settings = vec![Self::setting_row("方位", hist_controls)];
-        let mut mode_controls: Vec<AnyElement> = Vec::new();
-        for mode in [PanelMode::Docked, PanelMode::Floating] {
-            let active = hcfg.mode == mode;
-            mode_controls.push(
-                Self::seg_btn(
-                    format!("layout-hist-mode-{}", mode.label()),
-                    mode.label(),
-                    active,
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                    this.apply_prefs_change(cx, |p| p.layout.history.mode = mode);
-                }))
-                .into_any_element(),
-            );
-        }
-        let mut hist_settings = hist_settings;
-        hist_settings.push(Self::setting_row("模式", mode_controls));
-        cards.push(self.feature_card(
-            cx,
+        for pid in [
             PanelId::History,
-            "文件历史栏",
-            "已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮",
-            hist_settings,
-        ));
-
-        // ---- 图像查看 ----
-        let mut wheel_controls: Vec<AnyElement> = Vec::new();
-        for (mode, id) in [
-            (ImageWheelMode::Zoom, "layout-image-wheel-zoom"),
-            (ImageWheelMode::PrevNext, "layout-image-wheel-nav"),
-        ] {
-            let active = prefs.image_wheel_mode == mode;
-            wheel_controls.push(
-                Self::seg_btn(id.to_string(), mode.label(), active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.image_wheel_mode = mode);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        cards.push(self.feature_card(
-            cx,
             PanelId::Image,
-            "图像查看",
-            "图片 / PDF 页面查看、同级目录缩略图、拖拽打开与壁纸；白天主题自动跟随浅色样式",
-            vec![Self::setting_row("滚轮操作", wheel_controls)],
-        ));
-
-        // ---- 文本编辑器 ----
-        let mut threshold_controls: Vec<AnyElement> = Vec::new();
-        for (label, kb) in [("512 KB", 512u32), ("1 MB", 1024), ("2 MB", 2048), ("4 MB", 4096)] {
-            let active = prefs.text_large_threshold_kb == kb;
-            threshold_controls.push(
-                Self::seg_btn(format!("layout-text-threshold-{kb}"), label, active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.text_large_threshold_kb = kb);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        cards.push(self.feature_card(
-            cx,
             PanelId::Text,
-            "文本编辑器",
-            "纯文本编辑 + 实时统计；达到阈值自动进入只读大文件极速模式（内存映射 + 稀疏行索引）",
-            vec![Self::setting_row("大文件只读阈值", threshold_controls)],
-        ));
-
-        // ---- Markdown ----
-        let mut md_controls: Vec<AnyElement> = Vec::new();
-        for (label, edit, id) in [
-            ("阅读", false, "layout-md-read"),
-            ("编辑", true, "layout-md-edit"),
-        ] {
-            let active = prefs.markdown_default_edit == edit;
-            md_controls.push(
-                Self::seg_btn(id.to_string(), label, active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.markdown_default_edit = edit);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        cards.push(self.feature_card(
-            cx,
             PanelId::Markdown,
-            "Markdown",
-            "大纲 + 阅读 / 编辑切换 + 衬线预览",
-            vec![Self::setting_row("打开默认模式", md_controls)],
-        ));
-
-        // ---- Office 查看 ----
-        let mut office_controls: Vec<AnyElement> = Vec::new();
-        for (label, pct, id) in [
-            ("小", 90u16, "layout-office-90"),
-            ("标准", 100, "layout-office-100"),
-            ("大", 110, "layout-office-110"),
-            ("特大", 120, "layout-office-120"),
-        ] {
-            let active = prefs.office_font_scale_percent == pct;
-            office_controls.push(
-                Self::seg_btn(id.to_string(), label, active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.office_font_scale_percent = pct);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        cards.push(self.feature_card(
-            cx,
             PanelId::Office,
-            "Office 查看",
-            "DOCX / XLSX / PPTX 内嵌预览；菜单栏「编辑」调用系统「打开方式」选择本机 Office 编辑软件（DOC / XLS / PPT 交给系统 Office）",
-            vec![Self::setting_row("预览字号", office_controls)],
-        ));
-
-        // ---- 压缩包 ----
-        let mut arc_controls: Vec<AnyElement> = Vec::new();
-        for (label, on, id) in [
-            ("开启", true, "layout-archive-preview-on"),
-            ("关闭", false, "layout-archive-preview-off"),
-        ] {
-            let active = prefs.archive_preview_enabled == on;
-            arc_controls.push(
-                Self::seg_btn(id.to_string(), label, active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.archive_preview_enabled = on);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        cards.push(self.feature_card(
-            cx,
             PanelId::Archive,
-            "压缩包",
-            "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）",
-            vec![Self::setting_row("右侧内嵌预览", arc_controls)],
-        ));
-
-        // ---- 媒体播放 ----
-        let mut media_controls: Vec<AnyElement> = Vec::new();
-        for (label, software, id) in [
-            ("硬件解码优先", false, "layout-media-hw"),
-            ("软件解码", true, "layout-media-sw"),
+            PanelId::Media,
+            PanelId::Download,
+            PanelId::Files,
+            PanelId::Ai,
         ] {
-            let active = prefs.media_software_decode == software;
-            media_controls.push(
-                Self::seg_btn(id.to_string(), label, active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.media_software_decode = software);
-                    }))
+            cards.push(self.feature_card(
+                cx,
+                pid,
+                Self::feature_name(pid),
+                Self::feature_desc(pid),
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(Self::page_header(
+                "功能开关",
+                "每个功能（包括文件历史栏）均可独立开启或关闭；点击各功能的「设置」进入详情页配置布局与样式。",
+            ))
+            .children(cards)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(relative(1.7))
+                    .text_color(theme::ink2())
+                    .child("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。"),
+            )
+            .into_any_element()
+    }
+
+    fn render_feature_detail(&mut self, pid: PanelId, cx: &mut Context<Self>) -> AnyElement {
+        let prefs = cx.global::<Prefs>().clone();
+        let enabled = prefs.layout.panel(pid).enabled;
+        let name = Self::feature_name(pid);
+        let desc = Self::feature_desc(pid);
+        let (t_bg, t_fg, t_label) = if enabled {
+            (theme::hover_strong(), theme::ink(), "关闭该功能")
+        } else {
+            (theme::accent().opacity(0.14), theme::accent(), "开启该功能")
+        };
+        let back_btn = div()
+            .id("layout-detail-back")
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .h(px(28.))
+            .px(px(9.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .text_color(theme::ink2())
+            .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+            .child(assets::icon(Icon::Prev, 12., theme::ink2()))
+            .child("返回功能开关")
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.close_feature_detail(cx);
+            }));
+        let toggle_btn = div()
+            .id(SharedString::from(format!("layout-detail-toggle-{}", pid.key())))
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(30.))
+            .px(px(14.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t_fg)
+            .bg(t_bg)
+            .hover(|s| s.opacity(0.85))
+            .child(t_label)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                this.apply_prefs_change(cx, |p| {
+                    let panel = p.layout.panel_mut(pid);
+                    panel.enabled = !panel.enabled;
+                });
+            }));
+
+        let mut sections: Vec<AnyElement> = Vec::new();
+        let settings = self.feature_settings(pid, &prefs, cx);
+        if !settings.is_empty() {
+            sections.push(Self::detail_section("功能设置", settings));
+        }
+        let layout_rows = Self::feature_layout_settings(pid, &prefs, cx);
+        if !layout_rows.is_empty() {
+            sections.push(Self::detail_section("布局", layout_rows));
+        }
+        if Self::supports_style(pid) {
+            sections.push(self.style_section(pid, cx));
+        }
+        if let Some(msg) = self.message.clone() {
+            sections.push(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme::accent())
+                    .child(msg)
                     .into_any_element(),
             );
         }
-        cards.push(self.feature_card(
-            cx,
-            PanelId::Media,
-            "媒体播放",
-            "基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式",
-            vec![Self::setting_row("默认解码方式", media_controls)],
-        ));
 
-        // ---- 文件下载 ----
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(back_btn)
+                    .child(div().flex_1())
+                    .child(toggle_btn),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme::ink())
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(theme::ink2())
+                            .child(desc),
+                    ),
+            )
+            .children(sections)
+            .into_any_element()
+    }
+
+    fn feature_settings(
+        &mut self,
+        pid: PanelId,
+        prefs: &Prefs,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        match pid {
+            PanelId::History => vec![
+                Self::choice_row(
+                    cx,
+                    "方位",
+                    "layout-hist-side",
+                    prefs.layout.history.side,
+                    &[
+                        (DockSide::Top, "上"),
+                        (DockSide::Bottom, "下"),
+                        (DockSide::Left, "左"),
+                        (DockSide::Right, "右"),
+                    ],
+                    |p, v| p.layout.history.side = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "模式",
+                    "layout-hist-mode",
+                    prefs.layout.history.mode,
+                    &[(PanelMode::Docked, "停靠"), (PanelMode::Floating, "悬浮")],
+                    |p, v| p.layout.history.mode = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "默认固定展开",
+                    "layout-hist-pinned",
+                    prefs.history_pinned,
+                    &[(true, "开启"), (false, "关闭")],
+                    |p, v| p.history_pinned = v,
+                ),
+            ],
+            PanelId::Image => vec![
+                Self::choice_row(
+                    cx,
+                    "滚轮操作",
+                    "layout-image-wheel",
+                    prefs.image_wheel_mode,
+                    &[
+                        (ImageWheelMode::Zoom, "缩放"),
+                        (ImageWheelMode::PrevNext, "上一张 / 下一张"),
+                    ],
+                    |p, v| p.image_wheel_mode = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "同级图片栏固定",
+                    "layout-image-gallery-pinned",
+                    prefs.image_gallery_pinned,
+                    &[(true, "固定展开"), (false, "自动隐藏")],
+                    |p, v| p.image_gallery_pinned = v,
+                ),
+            ],
+            PanelId::Text => vec![Self::choice_row(
+                cx,
+                "大文件只读阈值",
+                "layout-text-threshold",
+                prefs.text_large_threshold_kb,
+                &[
+                    (512u32, "512 KB"),
+                    (1024, "1 MB"),
+                    (2048, "2 MB"),
+                    (4096, "4 MB"),
+                ],
+                |p, v| p.text_large_threshold_kb = v,
+            )],
+            PanelId::Markdown => vec![Self::choice_row(
+                cx,
+                "打开默认模式",
+                "layout-md",
+                prefs.markdown_default_edit,
+                &[(false, "阅读"), (true, "编辑")],
+                |p, v| p.markdown_default_edit = v,
+            )],
+            PanelId::Office => vec![Self::choice_row(
+                cx,
+                "预览字号",
+                "layout-office",
+                prefs.office_font_scale_percent,
+                &[(90u16, "小"), (100, "标准"), (110, "大"), (120, "特大")],
+                |p, v| p.office_font_scale_percent = v,
+            )],
+            PanelId::Archive => vec![Self::choice_row(
+                cx,
+                "右侧内嵌预览",
+                "layout-archive-preview",
+                prefs.archive_preview_enabled,
+                &[(true, "开启"), (false, "关闭")],
+                |p, v| p.archive_preview_enabled = v,
+            )],
+            PanelId::Media => vec![
+                Self::choice_row(
+                    cx,
+                    "默认解码方式",
+                    "layout-media-decode",
+                    prefs.media_software_decode,
+                    &[(false, "硬件解码优先"), (true, "软件解码")],
+                    |p, v| p.media_software_decode = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "默认音量",
+                    "layout-media-volume",
+                    prefs.media_volume,
+                    &[
+                        (30.0f64, "30%"),
+                        (50.0, "50%"),
+                        (75.0, "75%"),
+                        (100.0, "100%"),
+                    ],
+                    |p, v| p.media_volume = v,
+                ),
+            ],
+            PanelId::Download => self.download_settings(cx),
+            PanelId::Files => vec![
+                Self::choice_row(
+                    cx,
+                    "默认显示隐藏文件",
+                    "layout-files-hidden",
+                    prefs.files_show_hidden,
+                    &[(true, "显示"), (false, "隐藏")],
+                    |p, v| p.files_show_hidden = v,
+                ),
+            ],
+            PanelId::Ai => {
+                let btn = action_btn("layout-ai-open-config".into(), "打开 AI 对话配置")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.tab = SettingsTab::Ai;
+                        this.feature_detail = None;
+                        this.message = None;
+                        cx.notify();
+                    }));
+                vec![Self::setting_row("服务配置", vec![btn.into_any_element()])]
+            }
+        }
+    }
+
+    fn feature_layout_settings(
+        pid: PanelId,
+        prefs: &Prefs,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        match pid {
+            PanelId::History => vec![Self::choice_row(
+                cx,
+                "侧栏宽度",
+                "layout-hist-width",
+                prefs.history_width(),
+                &[(220.0f32, "窄 220"), (260.0, "标准 260"), (320.0, "宽 320")],
+                |p, v| p.history_panel_width = v,
+            )],
+            PanelId::Files => vec![Self::choice_row(
+                cx,
+                "预览栏宽度",
+                "layout-files-preview-width",
+                prefs.files_preview_width(),
+                &[
+                    (320.0f32, "窄 320"),
+                    (420.0, "标准 420"),
+                    (520.0, "宽 520"),
+                ],
+                |p, v| p.files_preview_width = v,
+            )],
+            _ => Vec::new(),
+        }
+    }
+
+    fn download_settings(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut out: Vec<AnyElement> = Vec::new();
+        let prefs = cx.global::<Prefs>().clone();
         let dir_text = prefs
             .download_dir
             .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "默认：用户下载文件夹".to_string());
-        let choose_dir = div()
-            .id("layout-download-dir")
-            .h(px(26.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .rounded(px(6.))
-            .cursor_pointer()
-            .bg(theme::accent().opacity(0.14))
-            .text_size(px(11.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::accent())
-            .hover(|s| s.bg(theme::accent().opacity(0.22)))
-            .child("更改目录")
-            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+        let choose_dir = action_btn("layout-download-dir".into(), "更改目录").on_click(
+            cx.listener(|this, _: &ClickEvent, _window, cx| {
                 let start = cx
                     .global::<Prefs>()
                     .download_dir
@@ -223,87 +482,209 @@ impl SettingsView {
                     this.message = Some(format!("默认下载保存目录已更新：{}", dir.display()));
                     cx.notify();
                 }
-            }));
-        let download_settings = vec![div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .min_w_0()
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(theme::ink2())
-                    .flex_shrink_0()
-                    .child("默认保存目录"),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(11.5))
-                    .text_color(theme::ink())
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(dir_text),
-            )
-            .child(choose_dir)
-            .into_any_element()];
-        cards.push(self.feature_card(
-            cx,
-            PanelId::Download,
-            "文件下载",
-            "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除",
-            download_settings,
-        ));
+            }),
+        );
+        out.push(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w(px(0.))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::ink2())
+                        .flex_shrink_0()
+                        .child("默认保存目录"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.5))
+                        .text_color(theme::ink())
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(dir_text),
+                )
+                .child(choose_dir)
+                .into_any_element(),
+        );
+        let proxy_state = self.download_proxy.clone();
+        let headers_state = self.download_headers.clone();
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::ink2())
+                        .child("下载代理（HTTP / HLS；留空使用系统代理）"),
+                )
+                .child(
+                    div()
+                        .h(px(32.))
+                        .flex()
+                        .items_center()
+                        .child(
+                            Input::new(&proxy_state)
+                                .appearance(false)
+                                .bordered(true)
+                                .w_full()
+                                .h(px(32.))
+                                .px(px(9.))
+                                .text_size(px(12.)),
+                        ),
+                )
+                .into_any_element(),
+        );
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::ink2())
+                        .child("附加请求头 / Cookie（每行一个 Key: Value）"),
+                )
+                .child(
+                    Textarea::new(&headers_state)
+                        .appearance(false)
+                        .bordered(true)
+                        .w_full()
+                        .min_h(px(54.))
+                        .max_h(px(120.))
+                        .px(px(9.))
+                        .py(px(6.))
+                        .text_size(px(12.)),
+                )
+                .into_any_element(),
+        );
+        let save_btn = action_btn("layout-download-network-save".into(), "保存网络设置").on_click(
+            cx.listener(|this, _: &ClickEvent, _window, cx| {
+                let proxy = this.download_proxy.read(cx).value().trim().to_string();
+                let raw = this.download_headers.read(cx).value().to_string();
+                let mut headers = Vec::new();
+                for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                    let Some((name, value)) = line.split_once(':') else {
+                        this.message = Some(format!(
+                            "请求头格式应为 Key: Value，例如 Cookie: a=b（无效行：{line}）"
+                        ));
+                        cx.notify();
+                        return;
+                    };
+                    if name.trim().is_empty() || value.trim().is_empty() {
+                        this.message = Some(format!("请求头名称或值为空：{line}"));
+                        cx.notify();
+                        return;
+                    }
+                    headers.push(line.to_string());
+                }
+                this.apply_prefs_change(cx, |p| {
+                    p.download_proxy = if proxy.is_empty() { None } else { Some(proxy) };
+                    p.download_headers = headers;
+                });
+                this.message = Some("下载网络设置已保存（对 HTTP / HLS 新任务生效）".into());
+                cx.notify();
+            }),
+        );
+        out.push(save_btn.into_any_element());
+        out
+    }
 
-        // ---- 文件管理 ----
-        let mut files_controls: Vec<AnyElement> = Vec::new();
-        for (label, show, id) in [
-            ("显示", true, "layout-files-hidden-on"),
-            ("隐藏", false, "layout-files-hidden-off"),
-        ] {
-            let active = prefs.files_show_hidden == show;
-            files_controls.push(
-                Self::seg_btn(id.to_string(), label, active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.files_show_hidden = show);
-                    }))
+    fn style_section(&mut self, pid: PanelId, cx: &mut Context<Self>) -> AnyElement {
+        let editor = self.style_editor.clone();
+        let save_btn = action_btn(
+            format!("layout-style-save-{}", pid.key()),
+            "保存样式",
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+            let raw = this.style_editor.read(cx).value().trim().to_string();
+            let parsed = if raw.is_empty() {
+                Ok(None)
+            } else {
+                serde_json::from_str::<StyleOverride>(&raw).map(Some)
+            };
+            let parsed = match parsed {
+                Ok(v) => v,
+                Err(e) => {
+                    this.message = Some(format!("样式 JSON 无效：{e}"));
+                    cx.notify();
+                    return;
+                }
+            };
+            if let Some(ov) = &parsed {
+                if let Err(e) = ov.validate() {
+                    this.message = Some(e);
+                    cx.notify();
+                    return;
+                }
+            }
+            let key = pid.key().to_string();
+            this.apply_prefs_change(cx, move |p| match parsed {
+                Some(ov) if !ov.is_empty() => {
+                    p.feature_styles.insert(key, ov);
+                }
+                _ => {
+                    p.feature_styles.remove(&key);
+                }
+            });
+            this.message = Some("样式覆盖已保存，立即生效".into());
+            cx.notify();
+        }));
+        let clear_btn = action_btn(
+            format!("layout-style-clear-{}", pid.key()),
+            "恢复默认",
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.style_editor
+                .update(cx, |state, cx| state.set_value("", window, cx));
+            let key = pid.key().to_string();
+            this.apply_prefs_change(cx, move |p| {
+                p.feature_styles.remove(&key);
+            });
+            this.message = Some("已恢复该功能的默认样式".into());
+            cx.notify();
+        }));
+        let hint = "使用 JSON 覆盖当前功能的样式 token，例如：\n{ \"accent\": \"#ff8800\", \"canvas\": \"#101418\", \"preview_font\": \"Microsoft YaHei\" }\n可用键：surface（dark / paper）、canvas、paper、toolbar、panel、ink、muted、accent、line、preview_font、editor_font；留空保存即恢复默认。";
+        Self::detail_section(
+            "样式注入",
+            vec![
+                div()
+                    .text_size(px(11.5))
+                    .line_height(relative(1.65))
+                    .text_color(theme::ink2())
+                    .child(hint)
                     .into_any_element(),
-            );
-        }
-        cards.push(self.feature_card(
-            cx,
-            PanelId::Files,
-            "文件管理",
-            "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 暂存架 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
-            vec![Self::setting_row("默认显示隐藏文件", files_controls)],
-        ));
-
-        cards.push(self.feature_card(
-            cx,
-            PanelId::Ai,
-            "AI 对话",
-            "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
-            Vec::new(),
-        ));
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(Self::page_header(
-                "功能开关",
-                "每个功能（包括文件历史栏）均可独立开启或关闭，并配置各自选项；修改立即生效并同步所有窗口。",
-            ))
-            .children(cards)
-            .child(
                 div()
-                    .text_size(px(11.5))
-                    .line_height(relative(1.7))
-                    .text_color(theme::ink2())
-                    .child("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。"),
-            )
-            .into_any_element()
+                    .w_full()
+                    .min_h(px(96.))
+                    .max_h(px(190.))
+                    .flex()
+                    .child(
+                        Textarea::new(&editor)
+                            .appearance(false)
+                            .bordered(true)
+                            .w_full()
+                            .min_h(px(96.))
+                            .px(px(9.))
+                            .py(px(6.))
+                            .text_size(px(12.)),
+                    )
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(save_btn.into_any_element())
+                    .child(clear_btn.into_any_element())
+                    .into_any_element(),
+            ],
+        )
     }
 }

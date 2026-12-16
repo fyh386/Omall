@@ -33,7 +33,6 @@ const ICON_CELL_H: f32 = 100.0;
 const PHOTO_CELL_W: f32 = 150.0;
 const PHOTO_CELL_H: f32 = 128.0;
 const COLUMN_W: f32 = 190.0;
-const PREVIEW_DEFAULT_WIDTH: f32 = 420.0;
 const PREVIEW_MIN_WIDTH: f32 = 280.0;
 const PREVIEW_MAX_WIDTH: f32 = 760.0;
 const VP_PAD: f32 = 4.0;
@@ -55,6 +54,27 @@ pub enum ViewMode {
 }
 
 impl ViewMode {
+    pub fn key(self) -> &'static str {
+        match self {
+            ViewMode::Details => "details",
+            ViewMode::List => "list",
+            ViewMode::Icons => "icons",
+            ViewMode::Columns => "columns",
+            ViewMode::Photos => "photos",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "details" => Some(ViewMode::Details),
+            "list" => Some(ViewMode::List),
+            "icons" => Some(ViewMode::Icons),
+            "columns" => Some(ViewMode::Columns),
+            "photos" => Some(ViewMode::Photos),
+            _ => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             ViewMode::Details => "详细信息",
@@ -90,6 +110,26 @@ impl Location {
         match self {
             Location::Dir(p) => Some(p),
             _ => None,
+        }
+    }
+}
+
+fn encode_tab_location(location: &Location) -> String {
+    match location {
+        Location::Home => "::home".into(),
+        Location::RecycleBin => "::recycle".into(),
+        Location::Dir(p) => p.to_string_lossy().into_owned(),
+    }
+}
+
+fn decode_tab_location(text: &str) -> Option<Location> {
+    match text {
+        "::home" => Some(Location::Home),
+        "::recycle" => Some(Location::RecycleBin),
+        _ if text.is_empty() => None,
+        _ => {
+            let path = PathBuf::from(text);
+            path.is_absolute().then_some(Location::Dir(path))
         }
     }
 }
@@ -235,6 +275,7 @@ pub struct FilesState {
     op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
     view_mode: ViewMode,
+    view_modes: HashMap<String, ViewMode>,
     preview_open: bool,
     preview_width: f32,
     preview_drag_origin: Option<(f32, f32)>,
@@ -357,33 +398,62 @@ impl FilesState {
         let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("新名称"));
         let prefs = cx.global::<Prefs>().clone();
         let location = initial_dir
+            .clone()
             .and_then(|p| files::absolute(&p).ok())
             .filter(|p| p.is_dir())
             .map(Location::Dir)
             .unwrap_or_else(|| default_location(&prefs));
-        let file_name = location.title();
         let shelf: Vec<PathBuf> = prefs.files_shelf.iter().map(PathBuf::from).collect();
         let favorites = favorites();
         let show_hidden = prefs.files_show_hidden;
+        let restored: Vec<TabState> = if initial_dir.is_none() {
+            prefs
+                .files_tabs
+                .iter()
+                .filter_map(|s| decode_tab_location(s))
+                .map(|loc| TabState::new(loc, show_hidden))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (tabs, active_tab, active_location) = if restored.is_empty() {
+            (vec![TabState::new(location.clone(), show_hidden)], 0, location)
+        } else {
+            let active = prefs.files_active_tab.min(restored.len() - 1);
+            let loc = restored[active].active().location.clone();
+            (restored, active, loc)
+        };
+        let file_name = active_location.title();
+        let view_modes: HashMap<String, ViewMode> = prefs
+            .files_view_modes
+            .iter()
+            .filter_map(|(k, v)| ViewMode::from_key(v).map(|m| (k.clone(), m)))
+            .collect();
+        let initial_key = encode_tab_location(&active_location);
+        let initial_view = view_modes
+            .get(&initial_key)
+            .copied()
+            .unwrap_or(ViewMode::Details);
         let mut state = Self {
-            location: location.dir().cloned(),
+            location: active_location.dir().cloned(),
             file_name,
             path_input,
             query_input,
             rename_input,
             focus: cx.focus_handle(),
             notice: None,
-            tabs: vec![TabState::new(location, show_hidden)],
-            active_tab: 0,
+            tabs,
+            active_tab,
             started: false,
             pending: None,
             op_pending: None,
             op_clear_clipboard: false,
             op_remove_shelf: None,
             generation: 0,
-            view_mode: ViewMode::Details,
+            view_mode: initial_view,
+            view_modes,
             preview_open: true,
-            preview_width: PREVIEW_DEFAULT_WIDTH,
+            preview_width: prefs.files_preview_width(),
             preview_drag_origin: None,
             preview: preview::PreviewState::default(),
             preview_pending: None,
@@ -559,13 +629,29 @@ impl FilesState {
     }
 
     fn persist_dir(&self, cx: &mut App) {
-        let Some(dir) = self.active_pane().location.dir() else {
-            return;
-        };
-        let text = dir.to_string_lossy().to_string();
         let mut prefs = cx.global::<Prefs>().clone();
-        if prefs.files_last_dir.as_deref() != Some(text.as_str()) {
-            prefs.files_last_dir = Some(text);
+        let mut changed = false;
+        if let Some(dir) = self.active_pane().location.dir() {
+            let text = dir.to_string_lossy().to_string();
+            if prefs.files_last_dir.as_deref() != Some(text.as_str()) {
+                prefs.files_last_dir = Some(text);
+                changed = true;
+            }
+        }
+        let tabs: Vec<String> = self
+            .tabs
+            .iter()
+            .map(|t| encode_tab_location(&t.active().location))
+            .collect();
+        if prefs.files_tabs != tabs {
+            prefs.files_tabs = tabs;
+            changed = true;
+        }
+        if prefs.files_active_tab != self.active_tab {
+            prefs.files_active_tab = self.active_tab;
+            changed = true;
+        }
+        if changed {
             prefs.save();
             cx.set_global(prefs);
         }
@@ -972,6 +1058,7 @@ impl FilesState {
             self.view_mode = ViewMode::Details;
         }
         let current = self.active_pane().location.clone();
+        self.persist_view_mode(cx);
         if record_history && current != location {
             let pane = self.active_pane_mut();
             pane.back.push(current);
@@ -980,11 +1067,22 @@ impl FilesState {
             }
             pane.forward.clear();
         }
+        let new_key = encode_tab_location(&location);
+        let restored_view = self
+            .view_modes
+            .get(&new_key)
+            .copied()
+            .unwrap_or(ViewMode::Details);
         {
             let pane = self.active_pane_mut();
             pane.location = location;
             pane.query.clear();
         }
+        self.view_mode = if matches!(self.active_pane().location, Location::RecycleBin) {
+            ViewMode::Details
+        } else {
+            restored_view
+        };
         self.sync_inputs(window, cx);
         self.persist_dir(cx);
         self.load_active_pane(true);
@@ -1174,6 +1272,17 @@ impl FilesState {
         changed
     }
 
+    /// 设置页修改「预览栏宽度」后同步到当前状态。
+    pub fn sync_preview_width(&mut self, width: f32) -> bool {
+        let width = width.clamp(PREVIEW_MIN_WIDTH, PREVIEW_MAX_WIDTH);
+        if (self.preview_width - width).abs() > 0.5 {
+            self.preview_width = width;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn set_query(&mut self, q: String) {
         if self.active_pane().query == q {
             return;
@@ -1183,7 +1292,7 @@ impl FilesState {
         self.apply_filter();
     }
 
-    fn set_view_mode(&mut self, mode: ViewMode) {
+    fn set_view_mode(&mut self, mode: ViewMode, cx: &mut App) {
         if self.view_mode == mode {
             return;
         }
@@ -1196,9 +1305,10 @@ impl FilesState {
         self.active_pane_mut().h_col = 0;
         self.last_click = None;
         self.notice = Some(format!("视图：{}", mode.label()));
+        self.persist_view_mode(cx);
     }
 
-    fn cycle_view_mode(&mut self) {
+    fn cycle_view_mode(&mut self, cx: &mut App) {
         let next = match self.view_mode {
             ViewMode::Details => ViewMode::List,
             ViewMode::List => ViewMode::Icons,
@@ -1206,7 +1316,23 @@ impl FilesState {
             ViewMode::Columns => ViewMode::Photos,
             ViewMode::Photos => ViewMode::Details,
         };
-        self.set_view_mode(next);
+        self.set_view_mode(next, cx);
+    }
+
+    fn persist_view_mode(&mut self, cx: &mut App) {
+        let key = encode_tab_location(&self.active_pane().location);
+        if self.view_modes.get(&key) == Some(&self.view_mode) {
+            return;
+        }
+        self.view_modes.insert(key, self.view_mode);
+        let mut prefs = cx.global::<Prefs>().clone();
+        prefs.files_view_modes = self
+            .view_modes
+            .iter()
+            .map(|(k, v)| (k.clone(), v.key().to_string()))
+            .collect();
+        prefs.save();
+        cx.set_global(prefs);
     }
 
     fn toggle_preview(&mut self) {
@@ -1745,6 +1871,7 @@ impl FilesState {
         self.sync_inputs(window, cx);
         self.load_active_pane(false);
         self.refresh_preview();
+        self.persist_dir(cx);
     }
 
     fn duplicate_tab(&mut self, window: &mut Window, cx: &mut App) {
@@ -1755,6 +1882,7 @@ impl FilesState {
         self.sync_inputs(window, cx);
         self.load_active_pane(true);
         self.refresh_preview();
+        self.persist_dir(cx);
     }
 
     fn close_tab(&mut self, idx: usize, window: &mut Window, cx: &mut App) {
@@ -1774,6 +1902,7 @@ impl FilesState {
         self.sync_inputs(window, cx);
         self.load_active_pane(false);
         self.refresh_preview();
+        self.persist_dir(cx);
     }
 
     fn switch_tab(&mut self, idx: usize, window: &mut Window, cx: &mut App) {
@@ -1787,6 +1916,7 @@ impl FilesState {
         self.sync_inputs(window, cx);
         self.load_active_pane(false);
         self.refresh_preview();
+        self.persist_dir(cx);
     }
 
     fn next_tab(&mut self, delta: isize, window: &mut Window, cx: &mut App) {
@@ -1812,6 +1942,7 @@ impl FilesState {
         self.sync_inputs(window, cx);
         self.load_active_pane(false);
         self.refresh_preview();
+        self.persist_dir(cx);
     }
 
     fn activate_pane(&mut self, pane_idx: usize, window: &mut Window, cx: &mut App) {
@@ -1824,6 +1955,7 @@ impl FilesState {
         self.path_editing = false;
         self.sync_inputs(window, cx);
         self.refresh_preview();
+        self.persist_dir(cx);
     }
 
     fn has_split(&self) -> bool {

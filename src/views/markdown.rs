@@ -457,7 +457,7 @@ fn inline_row(
 impl Omall {
     pub fn render_markdown(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.markdown;
-        let style = manifest.style().clone();
+        let style = cx.global::<Prefs>().style_for("markdown", manifest.style());
         let fields = manifest.status_fields();
         let sidebar_width = manifest
             .layout_prop("split", "sidebar_width")

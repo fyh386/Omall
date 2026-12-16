@@ -269,7 +269,7 @@ fn office_markdown_view(md: String, scale: f32, colors: &theme::ContentColors) -
 impl Omall {
     pub fn render_office(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest: &Manifest = &self.manifests.office;
-        let style = manifest.style().clone();
+        let style = cx.global::<Prefs>().style_for("office", manifest.style());
         let fields = manifest.status_fields();
         let colors = theme::content_colors(&style);
         let paper = colors.paper;

@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -13,6 +13,7 @@ use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::manifest::Manifest;
 use crate::media::{HwMode, MediaEngine, MediaSnapshot};
+use crate::prefs::Prefs;
 use crate::theme;
 
 const MEDIA_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -34,6 +35,8 @@ pub struct MediaState {
     pub frame_image: Option<Arc<RenderImage>>,
     pub last_snapshot: MediaSnapshot,
     pub default_software: bool,
+    pub volume: f64,
+    pub speed: f64,
     last_seq: u64,
     progress_bounds: Rc<Cell<Option<(f32, f32)>>>,
     /// 驱动缺失标记：驱动下载期间/失败后仍保留在错误页。
@@ -44,7 +47,7 @@ pub struct MediaState {
 }
 
 impl MediaState {
-    pub fn new() -> Self {
+    pub fn new(initial_volume: f64) -> Self {
         Self {
             path: None,
             file_name: "未打开媒体".into(),
@@ -56,6 +59,8 @@ impl MediaState {
             frame_image: None,
             last_snapshot: MediaSnapshot::default(),
             default_software: false,
+            volume: initial_volume.clamp(0.0, 100.0),
+            speed: 1.0,
             last_seq: 0,
             progress_bounds: Rc::new(Cell::new(None)),
             needs_driver: false,
@@ -91,6 +96,9 @@ impl MediaState {
             }
             if let Err(e) = engine.load(&path) {
                 self.error = Some(format!("打开媒体失败：{e}"));
+            } else {
+                engine.set_volume(self.volume);
+                engine.set_speed(self.speed);
             }
             return;
         }
@@ -136,6 +144,8 @@ impl MediaState {
         match self.pending.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok(Ok(engine))) => {
                 self.pending = None;
+                engine.set_volume(self.volume);
+                engine.set_speed(self.speed);
                 self.engine = Some(engine);
                 self.needs_driver = false;
                 changed = true;
@@ -329,10 +339,52 @@ impl MediaState {
         }
     }
 
-    pub fn volume_step(&mut self, delta: f64) {
+    pub fn volume_step(&mut self, delta: f64, cx: &mut App) {
+        self.volume = (self.volume + delta).clamp(0.0, 100.0);
         if let Some(engine) = &self.engine {
-            let volume = engine.snapshot().volume + delta;
-            engine.set_volume(volume);
+            engine.set_volume(self.volume);
+        }
+        let mut prefs = cx.global::<Prefs>().clone();
+        if (prefs.media_volume - self.volume).abs() > 0.01 {
+            prefs.media_volume = self.volume;
+            prefs.save();
+            cx.set_global(prefs);
+        }
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed.clamp(0.25, 4.0);
+        if let Some(engine) = &self.engine {
+            engine.set_speed(self.speed);
+        }
+    }
+
+    pub fn cycle_speed(&mut self) {
+        const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+        let next = SPEEDS
+            .iter()
+            .copied()
+            .find(|v| *v > self.speed + 0.001)
+            .unwrap_or(SPEEDS[0]);
+        self.set_speed(next);
+        self.notice = Some(format!("播放速度：{next:.2}x"));
+    }
+
+    pub fn open_subtitle(&mut self, path: &Path) {
+        let Some(engine) = &self.engine else {
+            self.notice = Some("请先打开媒体再加载字幕".into());
+            return;
+        };
+        match engine.add_subtitle(path) {
+            Ok(()) => {
+                self.notice = Some(format!(
+                    "已加载字幕：{}",
+                    path.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
+                ))
+            }
+            Err(e) => self.notice = Some(format!("加载字幕失败：{e}")),
         }
     }
 
@@ -415,7 +467,7 @@ impl Omall {
             self.media.notice = Some("驱动已下载，正在重新加载媒体".into());
         }
         let manifest: &Manifest = &self.manifests.media;
-        let style = manifest.style().clone();
+        let style = cx.global::<Prefs>().style_for("media", manifest.style());
         let fields = manifest.status_fields();
 
         let palette = theme::view_colors(&style, 0x08090c, 0x14171e, 0x252a35);
@@ -769,7 +821,7 @@ impl Omall {
             .text_color(muted)
             .child("−")
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                this.media.volume_step(-5.0);
+                this.media.volume_step(-5.0, cx);
                 cx.notify();
             }));
         let vol_up = div()
@@ -786,7 +838,7 @@ impl Omall {
             .text_color(muted)
             .child("+")
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                this.media.volume_step(5.0);
+                this.media.volume_step(5.0, cx);
                 cx.notify();
             }));
 
@@ -854,6 +906,29 @@ impl Omall {
         } else {
             ("硬解优先".to_string(), false)
         };
+        let speed_pill = div()
+            .id("media-speed-toggle")
+            .h(px(28.))
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .border_1()
+            .border_color(line)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if (self.media.speed - 1.0).abs() > 0.01 {
+                accent
+            } else {
+                muted
+            })
+            .hover(move |s| s.bg(hover_bg))
+            .child(format!("{:.2}x", self.media.speed))
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.media.cycle_speed();
+                cx.notify();
+            }));
         let hw_pill = div()
             .id("media-hw-toggle")
             .h(px(28.))
@@ -880,8 +955,9 @@ impl Omall {
             }));
         let fullscreen_btn =
             ctrl_btn("media-btn-fullscreen", Icon::Fullscreen, ink).on_click(cx.listener(
-                |_this, _: &ClickEvent, window, _cx| {
-                    window.toggle_fullscreen();
+                |_this, _: &ClickEvent, window, cx| {
+                    crate::fullscreen::toggle(window);
+                    cx.notify();
                 },
             ));
 
@@ -910,6 +986,7 @@ impl Omall {
             .child(mute_btn)
             .child(vol_down)
             .child(vol_up)
+            .child(speed_pill)
             .child(hw_pill)
             .child(fullscreen_btn);
 

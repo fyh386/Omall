@@ -5510,6 +5510,7 @@ dependencies = [
  "percent-encoding",
  "pulldown-cmark",
  "rar-reader",
+ "raw-window-handle",
  "reqwest",
  "rfd",
  "ruzstd",

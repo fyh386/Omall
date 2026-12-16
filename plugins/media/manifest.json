@@ -2,8 +2,8 @@
   "manifest_version": "0.1",
   "id": "omall.viewer.media",
   "name": "媒体播放",
-  "version": "1.0.0",
-  "description": "基于 mpv 播放内核，支持常见音视频格式，硬件解码优先并支持软件解码。",
+  "version": "1.1.0",
+  "description": "基于 mpv 播放内核，支持常见音视频格式与字幕、倍速播放，硬件解码优先并支持软件解码。",
   "icon": "icons/media.svg",
   "tab_icon": "icons/media.svg",
   "capabilities": ["fs.read:audio/*", "fs.read:video/*"],
@@ -24,12 +24,14 @@
     { "id": "media.toggle_play", "title": "播放/暂停", "shortcut": "Space" },
     { "id": "media.stop", "title": "停止", "shortcut": "S" },
     { "id": "media.toggle_hwdec", "title": "切换解码", "shortcut": "D" },
-    { "id": "media.fullscreen", "title": "全屏", "shortcut": "F11" }
+    { "id": "media.fullscreen", "title": "全屏", "shortcut": "F11" },
+    { "id": "media.open_subtitle", "title": "加载字幕" },
+    { "id": "media.speed", "title": "切换倍速", "shortcut": "]" }
   ],
   "menus": [
     {
       "slot": "viewer.toolbar",
-      "items": ["media.open", "media.toggle_play", "media.stop", "media.toggle_hwdec", "media.fullscreen"]
+      "items": ["media.open", "media.toggle_play", "media.stop", "media.toggle_hwdec", "media.open_subtitle", "media.speed", "media.fullscreen"]
     }
   ],
   "settings": [

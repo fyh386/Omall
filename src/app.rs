@@ -23,7 +23,6 @@ use crate::views::media::MediaState;
 use crate::views::office::OfficeState;
 use crate::views::text::TextState;
 
-const HISTORY_PANEL_WIDTH: f32 = 260.0;
 const HISTORY_PANEL_GAP: f32 = 8.0;
 const AUTO_HIDE_EDGE_PX: f32 = 12.0;
 const AUTO_HIDE_KEEP_PX: f32 = 10.0;
@@ -269,6 +268,8 @@ fn command_icon(id: &str) -> Icon {
         "media.stop" => Icon::Stop,
         "media.toggle_hwdec" => Icon::Chip,
         "media.fullscreen" => Icon::Fullscreen,
+        "media.open_subtitle" => Icon::Text,
+        "media.speed" => Icon::Play,
         "download.open_torrent" => Icon::Magnet,
         "download.pause_all" => Icon::Pause,
         "download.resume_all" => Icon::Play,
@@ -297,7 +298,7 @@ impl Omall {
         let md = MarkdownState::new(window, cx);
         let office = OfficeState::new();
         let archive = ArchiveState::new();
-        let media = MediaState::new();
+        let media = MediaState::new(cx.global::<Prefs>().media_volume);
         let download = DownloadState::new(window, cx);
         let ai = AiState::new(window, cx);
         let arg_path = cli.path.clone();
@@ -411,6 +412,9 @@ impl Omall {
                 let alive = this.update(cx, |this: &mut Omall, cx| {
                     let prefs_now = cx.global::<Prefs>().clone();
                     let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
+                    if this.files.sync_preview_width(prefs_now.files_preview_width()) {
+                        changed = true;
+                    }
                     if !prefs_now.layout.media.enabled {
                         this.media.stop_if_playing();
                     }
@@ -907,7 +911,7 @@ impl Omall {
             && !matches!(history_cfg.side, DockSide::Top | DockSide::Bottom)
             && !history_pinned
         {
-            let panel = HISTORY_PANEL_WIDTH + HISTORY_PANEL_GAP;
+            let panel = cx.global::<Prefs>().history_width() + HISTORY_PANEL_GAP;
             let should = in_content
                 && match history_cfg.side {
                     DockSide::Left => {
@@ -1025,6 +1029,58 @@ impl Omall {
             return;
         };
         self.extract_with_dialog(entry.path, entry.name, None, true, cx);
+    }
+
+    fn shortcut_matches(shortcut: &str, ev: &KeyDownEvent) -> bool {
+        let mut ctrl = false;
+        let mut shift = false;
+        let mut alt = false;
+        let mut key = String::new();
+        for part in shortcut.split('+') {
+            let lower = part.trim().to_ascii_lowercase();
+            match lower.as_str() {
+                "ctrl" | "control" => ctrl = true,
+                "shift" => shift = true,
+                "alt" => alt = true,
+                "" => key = "+".to_string(),
+                other => key = other.to_string(),
+            }
+        }
+        if key.is_empty() {
+            return false;
+        }
+        let m = &ev.keystroke.modifiers;
+        m.control == ctrl
+            && m.shift == shift
+            && m.alt == alt
+            && ev.keystroke.key.eq_ignore_ascii_case(&key)
+    }
+
+    /// 根节点统一承接 manifest 中声明的快捷键（文件管理已有自己的键盘处理）。
+    fn handle_manifest_shortcut(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.active == Tab::Files {
+            return false;
+        }
+        let manifest = self.active.manifest(&self.manifests);
+        let Some(cmd) = manifest
+            .commands
+            .iter()
+            .find(|c| {
+                c.shortcut
+                    .as_deref()
+                    .is_some_and(|s| Self::shortcut_matches(s, ev))
+            })
+            .cloned()
+        else {
+            return false;
+        };
+        self.handle_command(&cmd.id, window, cx);
+        true
     }
 
     pub(crate) fn handle_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1176,7 +1232,21 @@ impl Omall {
             "media.toggle_play" => self.media.toggle_play(),
             "media.stop" => self.media.stop(),
             "media.toggle_hwdec" => self.media.toggle_hw(),
-            "media.fullscreen" => window.toggle_fullscreen(),
+            "media.fullscreen" => {
+                crate::fullscreen::toggle(window);
+                cx.notify();
+            }
+            "media.open_subtitle" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("字幕文件", &["srt", "ass", "ssa", "vtt", "sub"])
+                    .pick_file()
+                {
+                    self.media.open_subtitle(&path);
+                } else {
+                    self.media.notice = Some("已取消加载字幕".into());
+                }
+            }
+            "media.speed" => self.media.cycle_speed(),
             "download.open_torrent" => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("BitTorrent 种子", &["torrent"])
@@ -1953,12 +2023,6 @@ impl Render for Omall {
             self.native_title = native_title;
             window.set_window_title(&self.native_title);
         }
-        let title = self.render_title_bar(window, cx);
-        let app_tabs = self.render_app_tabs(cx);
-        let layout = cx.global::<Prefs>().layout;
-        let history_cfg = layout.history;
-        let is_files = matches!(self.active, Tab::Files);
-
         // 中间主区域：当前文件对应的功能视图；功能关闭时显示提示。
         let active_enabled = self.active.enabled_in(cx.global::<Prefs>());
         let center: AnyElement = if active_enabled {
@@ -1976,6 +2040,45 @@ impl Render for Omall {
         } else {
             self.render_disabled_feature(cx)
         };
+        if crate::fullscreen::is_fullscreen(window) {
+            return div()
+                .id("omall-root-fullscreen")
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(theme::window_bg())
+                .font_family(theme::FONT_UI)
+                .text_size(px(13.))
+                .text_color(theme::ink())
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    let key = ev.keystroke.key.as_str();
+                    if crate::fullscreen::is_fullscreen(window) {
+                        if key.eq_ignore_ascii_case("escape") {
+                            crate::fullscreen::exit(window);
+                            cx.notify();
+                            cx.stop_propagation();
+                            return;
+                        }
+                        if key.eq_ignore_ascii_case("f11") {
+                            crate::fullscreen::toggle(window);
+                            cx.notify();
+                            cx.stop_propagation();
+                            return;
+                        }
+                    }
+                    if this.handle_manifest_shortcut(ev, window, cx) {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
+                .child(div().size_full().min_h_0().min_w_0().child(center))
+                .into_any_element();
+        }
+        let title = self.render_title_bar(window, cx);
+        let app_tabs = self.render_app_tabs(cx);
+        let layout = cx.global::<Prefs>().layout;
+        let history_cfg = layout.history;
+        let is_files = matches!(self.active, Tab::Files);
 
         // 文件管理采用 Arke 风格整屏布局：标题栏下直接铺满文件管理器（含自有顶栏/侧栏/预览/状态栏），
         // 不再叠加通用工具菜单栏与文件历史侧栏；其余查看器保留原有工具菜单栏与历史栏逻辑。
@@ -1993,7 +2096,9 @@ impl Render for Omall {
                 .child(title)
                 .when_some(app_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
-            return root.when(self.menu_open, |d| d.child(self.render_menu(cx)));
+            return root
+                .when(self.menu_open, |d| d.child(self.render_menu(cx)))
+                .into_any_element();
         }
 
         let toolbar = self.render_toolbar(cx);
@@ -2004,6 +2109,7 @@ impl Render for Omall {
 
         let horizontal_history = matches!(history_cfg.side, DockSide::Top | DockSide::Bottom);
         let history_pinned = cx.global::<Prefs>().history_pinned;
+        let history_width = cx.global::<Prefs>().history_width();
         let history_auto_hide = history_docked && !horizontal_history && !history_pinned;
         let history_expanded = !history_auto_hide || self.history_hovered;
         let mut content_children: Vec<AnyElement> = Vec::new();
@@ -2026,9 +2132,9 @@ impl Render for Omall {
             } else {
                 let strip = crate::views::animated_side_panel(
                     "history-side-panel",
-                    if history_expanded { HISTORY_PANEL_WIDTH } else { 0.0 },
+                    if history_expanded { history_width } else { 0.0 },
                     history_cfg.side == DockSide::Right,
-                    HISTORY_PANEL_WIDTH,
+                    history_width,
                     HISTORY_PANEL_GAP,
                     history_el,
                 );
@@ -2076,6 +2182,12 @@ impl Render for Omall {
             .on_mouse_exit(cx.listener(|this, _, _, cx| {
                 this.clear_side_hover(cx);
             }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                if this.handle_manifest_shortcut(ev, window, cx) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(title)
             .when_some(app_tabs, |d, t| d.child(t))
             .child(toolbar)
@@ -2102,5 +2214,6 @@ impl Render for Omall {
             root = root.child(menu);
         }
         root.when(self.menu_open, |d| d.child(self.render_menu(cx)))
+            .into_any_element()
     }
 }

@@ -187,7 +187,7 @@ impl AiState {
 impl Omall {
     pub fn render_ai(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.ai;
-        let style = manifest.style().clone();
+        let style = cx.global::<Prefs>().style_for("ai", manifest.style());
         let fields = manifest.status_fields();
         let colors = theme::content_colors(&style);
         let paper = colors.paper;

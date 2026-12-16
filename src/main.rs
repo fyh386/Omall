@@ -8,6 +8,7 @@ mod docx;
 mod download;
 mod encoding;
 mod files;
+mod fullscreen;
 mod assets;
 mod history;
 mod instance;

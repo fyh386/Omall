@@ -1,6 +1,6 @@
 //! 设置窗口：文件关联 / 主题 / 功能插件市场 / 关于。
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -40,6 +40,10 @@ pub struct SettingsView {
     pub message: Option<String>,
     assoc_inputs: Vec<(&'static str, Entity<InputState>)>,
     ai_inputs: AiInputs,
+    download_proxy: Entity<InputState>,
+    download_headers: Entity<TextareaState>,
+    pub(super) feature_detail: Option<PanelId>,
+    pub(super) style_editor: Entity<TextareaState>,
 }
 
 impl SettingsView {
@@ -72,6 +76,32 @@ impl SettingsView {
         ai_key.update(cx, |state, cx| {
             state.set_value(&key, window, cx);
         });
+        let dl_proxy = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("http://127.0.0.1:7890（留空使用系统代理）")
+        });
+        let proxy_text = prefs
+            .download_proxy
+            .clone()
+            .unwrap_or_default();
+        dl_proxy.update(cx, |state, cx| {
+            state.set_value(&proxy_text, window, cx);
+        });
+        let dl_headers = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(2, 6)
+                .placeholder("每行一个，如 Cookie: a=b
+Referer: https://example.com")
+        });
+        let headers_text = prefs.download_headers.join("
+");
+        dl_headers.update(cx, |state, cx| {
+            state.set_value(&headers_text, window, cx);
+        });
+        let style_editor = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, 8)
+                .placeholder("{ \"accent\": \"#ff8800\" }")
+        });
         Self {
             tab,
             prefs,
@@ -82,6 +112,10 @@ impl SettingsView {
                 model: ai_model,
                 key: ai_key,
             },
+            download_proxy: dl_proxy,
+            download_headers: dl_headers,
+            feature_detail: None,
+            style_editor,
         }
     }
 
@@ -226,6 +260,7 @@ impl SettingsView {
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                         this.tab = tab;
+                        this.feature_detail = None;
                         this.message = None;
                         cx.notify();
                     }))
@@ -332,7 +367,6 @@ impl SettingsView {
         pid: PanelId,
         name: &'static str,
         desc: &'static str,
-        settings: Vec<AnyElement>,
     ) -> AnyElement {
         let prefs = cx.global::<Prefs>().clone();
         let enabled = prefs.layout.panel(pid).enabled;
@@ -383,6 +417,27 @@ impl SettingsView {
                     .child(div().flex_1())
                     .child(
                         div()
+                            .id(SharedString::from(format!("layout-settings-{}", pid.key())))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .justify_center()
+                            .h(px(32.))
+                            .px(px(12.))
+                            .rounded(px(8.))
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .text_size(px(12.))
+                            .text_color(theme::ink2())
+                            .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                            .child(assets::icon(Icon::Settings, 13., theme::ink2()))
+                            .child("设置")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.open_feature_detail(pid, window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
                             .id(SharedString::from(format!("layout-toggle-{}", pid.key())))
                             .flex()
                             .items_center()
@@ -413,16 +468,6 @@ impl SettingsView {
                     .text_color(theme::ink2())
                     .child(desc),
             )
-            .when(!settings.is_empty(), |d| {
-                d.child(
-                    div()
-                        .pt(px(2.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .children(settings),
-                )
-            })
             .into_any_element()
     }
 

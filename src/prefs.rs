@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
 
+use crate::manifest::{StyleOverride, ViewStyle};
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageWheelMode {
@@ -114,32 +116,12 @@ pub enum DockSide {
     Right,
 }
 
-impl DockSide {
-    pub fn label(self) -> &'static str {
-        match self {
-            DockSide::Top => "上",
-            DockSide::Bottom => "下",
-            DockSide::Left => "左",
-            DockSide::Right => "右",
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum PanelMode {
     #[default]
     Docked,
     Floating,
-}
-
-impl PanelMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            PanelMode::Docked => "停靠",
-            PanelMode::Floating => "悬浮",
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -378,6 +360,32 @@ pub struct Prefs {
     pub image_gallery_pinned: bool,
     #[serde(default)]
     pub ai: AiPrefs,
+    #[serde(default = "default_media_volume")]
+    pub media_volume: f64,
+    #[serde(default)]
+    pub download_proxy: Option<String>,
+    #[serde(default)]
+    pub download_headers: Vec<String>,
+    #[serde(default)]
+    pub files_tabs: Vec<String>,
+    #[serde(default)]
+    pub files_active_tab: usize,
+    #[serde(default)]
+    pub files_view_modes: HashMap<String, String>,
+    #[serde(default = "default_history_width")]
+    pub history_panel_width: f32,
+    #[serde(default = "default_files_preview_width")]
+    pub files_preview_width: f32,
+    #[serde(default)]
+    pub feature_styles: HashMap<String, StyleOverride>,
+}
+
+fn default_history_width() -> f32 {
+    260.0
+}
+
+fn default_files_preview_width() -> f32 {
+    420.0
 }
 
 fn default_text_threshold_kb() -> u32 {
@@ -390,6 +398,10 @@ fn default_true() -> bool {
 
 fn default_office_scale() -> u16 {
     100
+}
+
+fn default_media_volume() -> f64 {
+    100.0
 }
 
 impl Global for Prefs {}
@@ -474,6 +486,23 @@ impl Prefs {
         self.theme == ThemePref::Dark
     }
 
+    /// 合并某功能的用户样式覆盖（设置 → 功能开关 → 样式注入）。
+    pub fn style_for(&self, feature_key: &str, base: &ViewStyle) -> ViewStyle {
+        let mut style = base.clone();
+        if let Some(over) = self.feature_styles.get(feature_key) {
+            over.apply(&mut style);
+        }
+        style
+    }
+
+    pub fn history_width(&self) -> f32 {
+        self.history_panel_width.clamp(180.0, 480.0)
+    }
+
+    pub fn files_preview_width(&self) -> f32 {
+        self.files_preview_width.clamp(280.0, 760.0)
+    }
+
     pub fn rules_for(&self, feature: &str) -> Vec<String> {
         self.assoc_rules
             .iter()
@@ -530,6 +559,15 @@ impl Default for Prefs {
             history_pinned: false,
             image_gallery_pinned: false,
             ai: AiPrefs::default(),
+            media_volume: default_media_volume(),
+            download_proxy: None,
+            download_headers: Vec::new(),
+            files_tabs: Vec::new(),
+            files_active_tab: 0,
+            files_view_modes: HashMap::new(),
+            history_panel_width: default_history_width(),
+            files_preview_width: default_files_preview_width(),
+            feature_styles: HashMap::new(),
         }
     }
 }

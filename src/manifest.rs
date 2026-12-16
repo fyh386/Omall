@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -96,6 +96,112 @@ pub struct ViewStyle {
     pub preview_font: Option<String>,
     #[serde(default)]
     pub editor_font: Option<String>,
+}
+
+/// 设置页「样式注入」：按功能覆盖 manifest 的样式 token。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StyleOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolbar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_font: Option<String>,
+}
+
+impl StyleOverride {
+    fn non_empty(v: &Option<String>) -> bool {
+        v.as_deref().is_some_and(|s| !s.trim().is_empty())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !Self::non_empty(&self.surface)
+            && !Self::non_empty(&self.canvas)
+            && !Self::non_empty(&self.paper)
+            && !Self::non_empty(&self.toolbar)
+            && !Self::non_empty(&self.panel)
+            && !Self::non_empty(&self.ink)
+            && !Self::non_empty(&self.muted)
+            && !Self::non_empty(&self.accent)
+            && !Self::non_empty(&self.line)
+            && !Self::non_empty(&self.preview_font)
+            && !Self::non_empty(&self.editor_font)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let colors = [
+            ("canvas", &self.canvas),
+            ("paper", &self.paper),
+            ("toolbar", &self.toolbar),
+            ("panel", &self.panel),
+            ("ink", &self.ink),
+            ("muted", &self.muted),
+            ("accent", &self.accent),
+            ("line", &self.line),
+        ];
+        for (key, value) in colors {
+            if let Some(v) = value {
+                let v = v.trim();
+                if v.is_empty() {
+                    continue;
+                }
+                let hex = v.strip_prefix('#').unwrap_or("");
+                if !(hex.len() == 3 || hex.len() == 6 || hex.len() == 8)
+                    || !hex.chars().all(|c| c.is_ascii_hexdigit())
+                {
+                    return Err(format!("样式 {key} 需要 #RGB / #RRGGBB / #RRGGBBAA 颜色值：{v}"));
+                }
+            }
+        }
+        if let Some(v) = &self.surface {
+            let v = v.trim();
+            if !v.is_empty() && v != "dark" && v != "paper" {
+                return Err(format!("样式 surface 只能是 dark 或 paper：{v}"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn apply(&self, style: &mut ViewStyle) {
+        macro_rules! apply_str {
+            ($($f:ident),+ $(,)?) => {
+                $(
+                    if let Some(v) = &self.$f {
+                        let v = v.trim();
+                        if !v.is_empty() {
+                            style.$f = v.to_string();
+                        }
+                    }
+                )+
+            };
+        }
+        apply_str!(surface, canvas, paper, toolbar, panel, ink, muted, accent, line);
+        if let Some(v) = &self.preview_font {
+            let v = v.trim();
+            style.preview_font = if v.is_empty() { None } else { Some(v.to_string()) };
+        }
+        if let Some(v) = &self.editor_font {
+            let v = v.trim();
+            style.editor_font = if v.is_empty() { None } else { Some(v.to_string()) };
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

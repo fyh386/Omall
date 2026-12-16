@@ -859,7 +859,7 @@ impl Omall {
         self.image.ensure_samples();
         self.image.ensure_rendered(self.image.active);
         let manifest: &Manifest = &self.manifests.image;
-        let style = manifest.style().clone();
+        let style = cx.global::<Prefs>().style_for("image", manifest.style());
         let fields = manifest.status_fields();
 
         // 暗黑主题保持沉浸深色；白天主题跟随全局浅色样式（不再固定黑底）。

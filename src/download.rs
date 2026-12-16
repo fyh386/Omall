@@ -19,7 +19,7 @@ use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerOptions, ManagedTorrent, Session,
     SessionOptions, TorrentStatsState,
 };
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, HeaderMap, RANGE};
+use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, HeaderMap, HeaderName, HeaderValue, RANGE};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
@@ -358,15 +358,39 @@ fn classify_source(src: &str) -> Result<(TaskKind, String, Option<Vec<u8>>), Str
 }
 
 
-fn build_client() -> Client {
-    Client::builder()
+fn build_client(proxy: Option<&str>, headers: &[String]) -> Client {
+    let mut builder = Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(HTTP_CONNECT_TIMEOUT_SECS))
         .read_timeout(Duration::from_secs(HTTP_READ_TIMEOUT_SECS))
         .pool_max_idle_per_host(HTTP_CONNECTIONS + 2)
-        .redirect(reqwest::redirect::Policy::limited(HTTP_REDIRECT_LIMIT))
-        .build()
-        .unwrap_or_else(|_| Client::new())
+        .redirect(reqwest::redirect::Policy::limited(HTTP_REDIRECT_LIMIT));
+    if let Some(proxy) = proxy.map(str::trim).filter(|p| !p.is_empty())
+        && let Ok(proxy) = reqwest::Proxy::all(proxy)
+    {
+        builder = builder.proxy(proxy);
+    }
+    let mut map = HeaderMap::new();
+    for line in headers {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let Ok(name) = HeaderName::from_bytes(name.trim().as_bytes()) else {
+            continue;
+        };
+        let Ok(value) = HeaderValue::from_str(value.trim()) else {
+            continue;
+        };
+        map.insert(name, value);
+    }
+    if !map.is_empty() {
+        builder = builder.default_headers(map);
+    }
+    builder.build().unwrap_or_else(|_| Client::new())
 }
 
 fn retry_delay(attempt: usize) -> Duration {
@@ -583,7 +607,7 @@ impl DownloadManager {
             persist_version: 0,
             controls: HashMap::new(),
             session: None,
-            client: build_client(),
+            client: build_client(None, &[]),
         }));
         Self {
             runtime,
@@ -594,6 +618,13 @@ impl DownloadManager {
             persist_fallback,
             last_persist_version: 0,
         }
+    }
+
+    /// 更新 HTTP/HLS 的代理与默认请求头（Cookie 等作为默认头发送）。
+    pub fn configure_network(&self, proxy: Option<String>, headers: Vec<String>) {
+        let client = build_client(proxy.as_deref(), &headers);
+        let mut s = lock(&self.shared);
+        s.client = client;
     }
 
     pub fn snapshot(&self) -> Vec<TaskInfo> {

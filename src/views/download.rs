@@ -42,6 +42,8 @@ pub struct DownloadState {
     speed_samples: HashMap<u64, (u64, Instant)>,
     last_poll: Instant,
     last_version: u64,
+    network_proxy: Option<String>,
+    network_headers: Vec<String>,
 }
 
 fn default_download_dir() -> PathBuf {
@@ -125,7 +127,10 @@ impl DownloadState {
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(default_download_dir);
+        let network_proxy = prefs.download_proxy.clone();
+        let network_headers = prefs.download_headers.clone();
         let manager = DownloadManager::new();
+        manager.configure_network(network_proxy.clone(), network_headers.clone());
         let last_version = manager.version();
         let mut state = Self {
             manager,
@@ -137,6 +142,8 @@ impl DownloadState {
             speed_samples: HashMap::new(),
             last_poll: Instant::now() - Duration::from_secs(1),
             last_version,
+            network_proxy,
+            network_headers,
         };
         state.refresh();
         state
@@ -248,15 +255,26 @@ impl DownloadState {
         }
     }
 
-    /// 设置页修改默认保存目录后同步到下载视图（返回是否有变化）。
+    /// 设置页修改默认保存目录 / 下载网络配置后同步到下载视图（返回是否有变化）。
     pub fn sync_defaults(&mut self, prefs: &Prefs) -> bool {
+        let mut changed = false;
+        if self.network_proxy != prefs.download_proxy
+            || self.network_headers != prefs.download_headers
+        {
+            self.network_proxy = prefs.download_proxy.clone();
+            self.network_headers = prefs.download_headers.clone();
+            self.manager
+                .configure_network(self.network_proxy.clone(), self.network_headers.clone());
+            self.notice = Some("下载代理 / 请求头配置已更新（对新任务与继续任务生效）".into());
+            changed = true;
+        }
         let Some(dir) = prefs
             .download_dir
             .as_ref()
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
         else {
-            return false;
+            return changed;
         };
         if self.save_dir != dir {
             self.save_dir = dir;
@@ -264,10 +282,9 @@ impl DownloadState {
                 "默认保存目录已更新：{}",
                 self.save_dir.display()
             ));
-            true
-        } else {
-            false
+            changed = true;
         }
+        changed
     }
 
     pub fn speed_limit_label(&self) -> String {
@@ -376,7 +393,7 @@ fn action_button(
 impl Omall {
     pub fn render_download(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.download;
-        let style = manifest.style().clone();
+        let style = cx.global::<Prefs>().style_for("download", manifest.style());
         let fields = manifest.status_fields();
         let colors = theme::content_colors(&style);
         let paper = colors.paper;

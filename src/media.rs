@@ -760,6 +760,16 @@ impl MediaEngine {
         let _ = self.set_property("volume", &format!("{v:.0}"));
     }
 
+    pub fn set_speed(&self, speed: f64) {
+        let v = speed.clamp(0.25, 4.0);
+        let _ = self.set_property("speed", &format!("{v:.2}"));
+    }
+
+    pub fn add_subtitle(&self, path: &Path) -> Result<(), String> {
+        let path_str = path.to_string_lossy().to_string();
+        self.run_command(&["sub-add", &path_str])
+    }
+
     pub fn toggle_mute(&self) {
         let mute = self.snapshot().mute;
         let _ = self.set_property("mute", if mute { "no" } else { "yes" });
