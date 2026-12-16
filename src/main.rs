@@ -18,6 +18,7 @@ mod samples;
 mod settings;
 mod theme;
 mod views;
+mod window_tabs;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

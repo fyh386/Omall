@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{Theme, ThemeMode};
@@ -19,6 +19,7 @@ use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
 use crate::views::office::OfficeState;
 use crate::views::text::TextState;
+use crate::window_tabs::{self, OpenWindowTab};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -46,6 +47,9 @@ pub struct OneSoft {
     pub history: History,
     pub history_hovered: bool,
     pub menu_open: bool,
+    window_tabs: Vec<OpenWindowTab>,
+    native_title: String,
+    window_tabs_refreshed: Instant,
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     _subs: Vec<Subscription>,
@@ -238,10 +242,18 @@ impl OneSoft {
                     .await;
                 let alive = this.update(cx, |this: &mut OneSoft, cx| {
                     let prefs_now = cx.global::<Prefs>().clone();
+                    let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
+                    if this.window_tabs_refreshed.elapsed() >= Duration::from_millis(500) {
+                        this.window_tabs_refreshed = Instant::now();
+                        let tabs = window_tabs::list();
+                        if tabs != this.window_tabs {
+                            this.window_tabs = tabs;
+                            changed = true;
+                        }
+                    }
                     if !prefs_now.layout.media.enabled {
                         this.media.stop_if_playing();
                     }
-                    let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
                     if this.download.sync_defaults(&prefs_now) {
                         changed = true;
                     }
@@ -300,6 +312,9 @@ impl OneSoft {
             history: History::load(),
             history_hovered: false,
             menu_open: false,
+            window_tabs: Vec::new(),
+            native_title: String::new(),
+            window_tabs_refreshed: Instant::now(),
             pending_cli_extract: None,
             cli_extract_delay: 0,
             _subs: subs,
@@ -316,6 +331,10 @@ impl OneSoft {
                 }
             }
         }
+        this.native_title = format!("OneSoft | {}", this.current_file_name());
+        window.set_window_title(&this.native_title);
+        this.window_tabs = window_tabs::list();
+        this.window_tabs_refreshed = Instant::now();
         this
     }
 
@@ -648,6 +667,68 @@ impl OneSoft {
                 }
             })
             .child(assets::icon(icon, 14., fg))
+    }
+
+    fn render_window_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.window_tabs.len() <= 1 {
+            return None;
+        }
+        let current_pid = std::process::id();
+        let mut tabs: Vec<AnyElement> = Vec::new();
+        for tab in &self.window_tabs {
+            let hwnd = tab.hwnd;
+            let is_current = tab.pid == current_pid;
+            let label = tab.label.clone();
+            tabs.push(
+                div()
+                    .id(SharedString::from(format!("window-tab-{hwnd}")))
+                    .max_w(px(190.))
+                    .h(px(26.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .when(is_current, |d| {
+                        d.bg(theme::accent().opacity(0.14))
+                            .text_color(theme::accent())
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .when(!is_current, |d| d.text_color(theme::ink2()))
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                        if !is_current {
+                            window_tabs::activate(hwnd);
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        Some(
+            div()
+                .h(px(34.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .px(px(12.))
+                .bg(theme::window_bg())
+                .border_b_1()
+                .border_color(theme::stroke())
+                .overflow_hidden()
+                .children(tabs)
+                .into_any_element(),
+        )
     }
 
     fn render_title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1257,7 +1338,15 @@ impl OneSoft {
 
 impl Render for OneSoft {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let native_title = format!("OneSoft | {}", self.current_file_name());
+        if self.native_title != native_title {
+            self.native_title = native_title;
+            window.set_window_title(&self.native_title);
+            self.window_tabs = window_tabs::list();
+            self.window_tabs_refreshed = Instant::now();
+        }
         let title = self.render_title_bar(window, cx);
+        let window_tabs = self.render_window_tabs(cx);
         let layout = cx.global::<Prefs>().layout;
         let history_cfg = layout.history;
         let is_files = matches!(self.active, Tab::Files);
@@ -1301,6 +1390,7 @@ impl Render for OneSoft {
                 .text_size(px(13.))
                 .text_color(theme::ink())
                 .child(title)
+                .when_some(window_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
             return root.when(self.menu_open, |d| d.child(self.render_menu(cx)));
         }
@@ -1402,6 +1492,7 @@ impl Render for OneSoft {
             .text_size(px(13.))
             .text_color(theme::ink())
             .child(title)
+            .when_some(window_tabs, |d, t| d.child(t))
             .child(toolbar)
             .child(content);
 
