@@ -134,6 +134,7 @@ pub struct ImageView {
     pub canvas_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     pub gallery: Vec<GalleryItem>,
     pub gallery_active: Option<usize>,
+    pub gallery_hovered: bool,
     thumb_pending: Option<Receiver<ThumbMsg>>,
     thumb_generation: u64,
     samples_loaded: bool,
@@ -159,6 +160,7 @@ impl ImageView {
             canvas_bounds: Rc::new(Cell::new(None)),
             gallery: Vec::new(),
             gallery_active: None,
+            gallery_hovered: false,
             thumb_pending: None,
             thumb_generation: 0,
             samples_loaded: false,
@@ -1068,7 +1070,9 @@ impl OneSoft {
             .children(right_fields);
 
         let soft = palette.soft;
-        let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 {
+        let gallery_pinned = cx.global::<Prefs>().image_gallery_pinned;
+        let gallery_expanded = gallery_pinned || self.image.gallery_hovered;
+        let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 && gallery_expanded {
             let mut rows: Vec<AnyElement> = Vec::new();
             let gallery_len = self.image.gallery.len();
             for (i, g) in self.image.gallery.iter().enumerate() {
@@ -1166,13 +1170,52 @@ impl OneSoft {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
-                                    .text_color(muted)
-                                    .child(format!(
-                                        "{} / {}",
-                                        self.image.gallery_active.unwrap_or(0) + 1,
-                                        gallery_len
-                                    )),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .id("image-gallery-pin")
+                                            .w(px(20.))
+                                            .h(px(20.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(4.))
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(soft))
+                                            .child(assets::icon(
+                                                Icon::Pin,
+                                                12.,
+                                                if gallery_pinned {
+                                                    accent
+                                                } else {
+                                                    muted
+                                                },
+                                            ))
+                                            .on_click(cx.listener(
+                                                |this, _: &ClickEvent, _window, cx| {
+                                                    let mut prefs =
+                                                        cx.global::<Prefs>().clone();
+                                                    prefs.image_gallery_pinned =
+                                                        !prefs.image_gallery_pinned;
+                                                    prefs.save();
+                                                    cx.set_global(prefs);
+                                                    this.image.gallery_hovered = true;
+                                                    cx.notify();
+                                                },
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(muted)
+                                            .child(format!(
+                                                "{} / {}",
+                                                self.image.gallery_active.unwrap_or(0) + 1,
+                                                gallery_len
+                                            )),
+                                    ),
                             ),
                     )
                     .child(
@@ -1189,9 +1232,42 @@ impl OneSoft {
                     )
                     .into_any_element(),
             )
+        } else if self.image.gallery.len() > 1 {
+            Some(
+                div()
+                    .id("image-gallery-rail")
+                    .w(px(14.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pt(px(10.))
+                    .gap(px(6.))
+                    .bg(panel_bg)
+                    .border_l_1()
+                    .border_color(line)
+                    .child(assets::icon(Icon::Image, 13., muted))
+                    .child(div().w(px(1.)).flex_1().bg(line))
+                    .into_any_element(),
+            )
         } else {
             None
         };
+        let gallery_panel = gallery_panel.map(|panel| {
+            div()
+                .id("image-gallery-auto")
+                .h_full()
+                .flex_shrink_0()
+                .on_hover(cx.listener(|this, hovered, _window, cx| {
+                    if this.image.gallery_hovered != *hovered {
+                        this.image.gallery_hovered = *hovered;
+                        cx.notify();
+                    }
+                }))
+                .child(panel)
+                .into_any_element()
+        });
 
         let menu_row = |id: &'static str, label: String, checked: bool, fg: Hsla| {
             let row = div()

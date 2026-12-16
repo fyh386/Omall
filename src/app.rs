@@ -44,6 +44,7 @@ pub struct OneSoft {
     pub download: DownloadState,
     pub files: FilesState,
     pub history: History,
+    pub history_hovered: bool,
     pub menu_open: bool,
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
@@ -297,6 +298,7 @@ impl OneSoft {
             download,
             files,
             history: History::load(),
+            history_hovered: false,
             menu_open: false,
             pending_cli_extract: None,
             cli_extract_delay: 0,
@@ -1099,6 +1101,38 @@ impl OneSoft {
             )
             .child(div().flex_1());
         if id == PanelId::History {
+            let history_cfg = cx.global::<Prefs>().layout.history;
+            if history_cfg.mode == PanelMode::Docked
+                && matches!(history_cfg.side, DockSide::Left | DockSide::Right)
+            {
+                let pinned = cx.global::<Prefs>().history_pinned;
+                header = header.child(
+                    div()
+                        .id("history-pin")
+                        .px(px(6.))
+                        .h(px(22.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme::hover_strong()))
+                        .child(assets::icon(
+                            Icon::Pin,
+                            12.,
+                            if pinned { theme::accent() } else { theme::ink2() },
+                        ))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            let mut prefs = cx.global::<Prefs>().clone();
+                            prefs.history_pinned = !prefs.history_pinned;
+                            prefs.save();
+                            cx.set_global(prefs);
+                            this.history_hovered = true;
+                            cx.refresh_windows();
+                            cx.notify();
+                        })),
+                );
+            }
             header = header.child(
                 div()
                     .id("history-clear")
@@ -1278,6 +1312,9 @@ impl Render for OneSoft {
         let history_floating = history_cfg.enabled && history_cfg.mode == PanelMode::Floating;
 
         let horizontal_history = matches!(history_cfg.side, DockSide::Top | DockSide::Bottom);
+        let history_pinned = cx.global::<Prefs>().history_pinned;
+        let history_auto_hide = history_docked && !horizontal_history && !history_pinned;
+        let history_expanded = !history_auto_hide || self.history_hovered;
         let mut content_children: Vec<AnyElement> = Vec::new();
         if history_docked {
             let history_el = self.render_panel(PanelId::History, false, window, cx);
@@ -1296,11 +1333,42 @@ impl Render for OneSoft {
                     content_children.push(strip);
                 }
             } else {
+                let strip = if history_expanded {
+                    div()
+                        .w(px(260.))
+                        .h_full()
+                        .flex_shrink_0()
+                        .child(history_el)
+                        .into_any_element()
+                } else {
+                    div()
+                        .w(px(14.))
+                        .h_full()
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .pt(px(10.))
+                        .gap(px(6.))
+                        .rounded(px(12.))
+                        .bg(theme::window_bg())
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .child(assets::icon(Icon::History, 13., theme::ink2()))
+                        .child(div().w(px(1.)).flex_1().bg(theme::stroke()))
+                        .into_any_element()
+                };
                 let strip = div()
-                    .w(px(260.))
+                    .id("history-auto-hide")
                     .h_full()
                     .flex_shrink_0()
-                    .child(history_el)
+                    .on_hover(cx.listener(|this, hovered, _window, cx| {
+                        if this.history_hovered != *hovered {
+                            this.history_hovered = *hovered;
+                            cx.notify();
+                        }
+                    }))
+                    .child(strip)
                     .into_any_element();
                 if history_cfg.side == DockSide::Left {
                     content_children.push(strip);

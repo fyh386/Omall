@@ -285,6 +285,10 @@ pub struct Prefs {
     pub files_show_hidden: bool,
     #[serde(default = "default_office_scale")]
     pub office_font_scale_percent: u16,
+    #[serde(default)]
+    pub history_pinned: bool,
+    #[serde(default)]
+    pub image_gallery_pinned: bool,
 }
 
 fn default_text_threshold_kb() -> u32 {
@@ -412,6 +416,8 @@ impl Default for Prefs {
             media_software_decode: false,
             files_show_hidden: false,
             office_font_scale_percent: default_office_scale(),
+            history_pinned: false,
+            image_gallery_pinned: false,
         }
     }
 }
@@ -445,6 +451,8 @@ mod tests {
         assert!(prefs.download_dir.is_none());
         assert!(prefs.files_last_dir.is_none());
         assert!(!prefs.assoc_rules.is_empty());
+        assert!(!prefs.history_pinned);
+        assert!(!prefs.image_gallery_pinned);
     }
 
     #[test]
