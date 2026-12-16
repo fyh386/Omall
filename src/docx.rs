@@ -43,7 +43,7 @@ fn read_part(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Str
     if bytes.len() > MAX_DOC_XML {
         return None;
     }
-    let text = String::from_utf8_lossy(&bytes);
+    let text = crate::encoding::decode_text(&bytes);
     Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
 

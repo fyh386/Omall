@@ -74,7 +74,7 @@ impl MarkdownState {
             self.notice = Some("读取失败".into());
             return;
         };
-        let text = String::from_utf8_lossy(&bytes).to_string();
+        let text = crate::encoding::decode_text(&bytes);
         self.editor
             .update(cx, |state, cx| state.set_value(text, window, cx));
         if let Some(name) = path.file_name() {

@@ -5494,13 +5494,15 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "onesoft"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "aes",
  "anyhow",
  "bzip2-rs",
  "cbc",
+ "chardetng",
  "embed-resource",
+ "encoding_rs",
  "flate2",
  "gpui-kit",
  "hayro",
@@ -5512,6 +5514,7 @@ dependencies = [
  "memmap2",
  "percent-encoding",
  "pulldown-cmark",
+ "rar-reader",
  "reqwest",
  "rfd",
  "ruzstd",
@@ -6280,6 +6283,12 @@ checksum = "5da7e78a036ce858e8d55b7e7dc8ba3a88b78350fd2155d3591bbd966b58589e"
 dependencies = [
  "rustversion",
 ]
+
+[[package]]
+name = "rar-reader"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c7fe14c4af845152fdef04b4b16be2745c7539d946972cd6c72f7fae58982f7"
 
 [[package]]
 name = "rav1e"

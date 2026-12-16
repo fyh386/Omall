@@ -347,3 +347,18 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - `views/image.rs` 拆分出 `gallery.rs` 图库/缩略图模块。
   - 拆分后源码总行数约 26027（异步状态机与占位/取消/缓存逻辑新增约 2300 行，拆分本身为等价搬移）。
 - 验证：`cargo check` 0 警告；`cargo test` 共 **44 项全部通过**（新增压缩包异步打开/错误、图像异步解码与 PDF 页渲染、关联指纹测试）；按静默约束未启动可见 GUI，发布包界面与交互需目视确认。
+
+## 4.20 全局编码探针、RAR 支持与设置关联修复（v0.15.0）
+
+- 全局编码探针 `src/encoding.rs`：原始字节 → BOM 处理（UTF-8/UTF-16LE/BE）→ 无 BOM UTF-16 零字节启发式 → 严格 UTF-8 → `chardetng` 检测 + 候选编码（GB18030、Big5、Shift_JIS、EUC-KR、Windows-1252）打分 → 容错回退；CJK/假名/谚文与替换字符参与打分，避免中文 Windows 无 UTF-8 标志的短文件名被误判为西文/日文。
+  - 统一接入：ZIP `name_raw()`、TAR `path_bytes()`、RAR `raw_name`（CodePage/Lossy）用于归档条目展示、目录层级浏览与解压落盘；压缩包文本预览、文本视图、Markdown、文件管理预览、大文本可见行、Office/DOCX XML 解析均改用 `encoding::decode_text`，全局功能共享同一探针。
+  - 测试：UTF-8/BOM、UTF-16LE BOM/零字节启发、GBK 与 Big5 文件名、GBK 文本文件；并构造无 UTF-8 标志的 GBK ZIP 与 GBK 文件名的 RAR4 存储样本，验证列表 / 预览 / 解压全链路。
+- RAR 支持：新增 `rar-reader 0.1.0`（BSD-2-Clause，纯 Rust、零依赖，基于 libarchive RAR4/RAR5 读取器）。
+  - `Format::Rar` 与 `.rar` 检测、`RAR` 格式标签；`list` / `read_entry_capped` / `extract` 全链路支持 RAR 4.x 与 RAR 5；加密 RAR 明确拒绝，链接条目跳过，复用 `MAX_ENTRIES/MAX_ENTRY_BYTES/MAX_TOTAL_BYTES/MAX_RATIO` 安全上限。
+  - `ExtractCtx` 输出重构为 `with_output` + 有界 `BoundedWriter`，RAR 与 ZIP/TAR 共用同一流式限额与防覆盖逻辑；预览使用有界 `LimitSink`，超限时保留前缀并提前终止解压。
+  - 归档插件 manifest 增加 `rar` 文件绑定与描述；`Prefs` schema 升至 5，旧配置迁移自动补入 `.rar → archive` 关联；应用打开过滤器与设置页文案同步。
+  - 验证：使用 rar-reader 的 libarchive 真实 RAR4 压缩样本做临时实测（list / 嵌套目录 / Symlink 跳过 / 解压内容校验通过，未纳入仓库），并保留自构造 RAR4 stored 回归测试。
+- 设置 → 文件关联“添加无反应”修复：
+  - 根因：扩展名 `Input` 根容器依赖 `size_full()`，但其外层容器只有固定宽度、没有高度；实际输入框尺寸塌陷，无法输入，点击“添加”读取到空值后错误消息又显示在长页面最底部，视口内看不到反馈。
+  - 修复：外层固定 `w(150).h(30)` + 内部 `Input.w_full().h(30)`，输入框增加“输入扩展名，如 rar”占位；操作反馈改为紧邻页头的高亮消息条，并补充长度/字符校验错误的错误色识别。
+- 验证：`cargo check` 0 警告；`cargo test` 共 **49 项全部通过**；按静默约束未启动可见 GUI，设置页输入与压缩包列表/预览需在发布包目视确认。

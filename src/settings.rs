@@ -39,7 +39,7 @@ impl SettingsView {
         let assoc_inputs = assoc::FEATURES
             .iter()
             .map(|f| {
-                let state = cx.new(|cx| InputState::new(window, cx));
+                let state = cx.new(|cx| InputState::new(window, cx).placeholder("输入扩展名，如 rar"));
                 (f.key, state)
             })
             .collect();

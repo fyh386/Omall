@@ -159,7 +159,7 @@ impl SettingsView {
             cx,
             PanelId::Archive,
             "压缩包",
-            "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）",
+            "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）",
             vec![Self::setting_row("右侧内嵌预览", arc_controls)],
         ));
 

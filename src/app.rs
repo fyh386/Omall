@@ -534,8 +534,8 @@ impl OneSoft {
                     .add_filter(
                         "压缩包",
                         &[
-                            "zip", "7z", "tar", "tgz", "gz", "txz", "xz", "tzst", "zst", "tbz2",
-                            "bz2",
+                            "zip", "7z", "rar", "tar", "tgz", "gz", "txz", "xz", "tzst",
+                            "zst", "tbz2", "bz2",
                         ],
                     )
                     .pick_file()

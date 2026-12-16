@@ -251,7 +251,7 @@ fn default_assoc_rules() -> Vec<AssocRule> {
     crate::assoc::default_rules()
 }
 
-const PREFS_SCHEMA: u32 = 4;
+const PREFS_SCHEMA: u32 = 5;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Prefs {
@@ -335,6 +335,12 @@ impl Prefs {
             if !self.assoc_rules.iter().any(|r| r.ext == rule.ext) {
                 self.assoc_rules.push(rule);
             }
+        }
+        if !self.assoc_rules.iter().any(|r| r.ext == "rar") {
+            self.assoc_rules.push(AssocRule {
+                ext: "rar".into(),
+                feature: "archive".into(),
+            });
         }
         self.schema_version = PREFS_SCHEMA;
     }
@@ -492,5 +498,6 @@ mod tests {
         assert!(old.rules_for("office").contains(&"docx".to_string()));
         assert!(old.rules_for("office").contains(&"xlsx".to_string()));
         assert!(old.rules_for("office").contains(&"pptx".to_string()));
+        assert!(old.rules_for("archive").contains(&"rar".to_string()));
     }
 }

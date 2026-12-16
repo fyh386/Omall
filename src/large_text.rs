@@ -361,7 +361,7 @@ impl LargeTextDoc {
                 let display_end = content_end.min(offset + MAX_DISPLAY_BYTES as u64);
                 let raw = self.bytes(offset, display_end);
                 let mut truncated = content_end > display_end;
-                let mut text = String::from_utf8_lossy(raw).to_string();
+                let mut text = crate::encoding::decode_text(raw);
                 if display_end == content_end && text.ends_with('\r') {
                     text.pop();
                 }
@@ -378,7 +378,7 @@ impl LargeTextDoc {
                 let display_end = content_end.min(offset + MAX_DISPLAY_BYTES as u64);
                 let raw = self.bytes(offset, display_end);
                 let mut truncated = content_end > display_end;
-                let text = String::from_utf8_lossy(raw).to_string();
+                let text = crate::encoding::decode_text(raw);
                 let text = finalize_line(&text, &mut truncated);
                 rows.push(VisibleLine {
                     line_no,
@@ -390,7 +390,7 @@ impl LargeTextDoc {
                 // 超长行：只显示有界前缀，下一行起点优先向稀疏索引查询（避免扫描整行）。
                 let display_end = (offset + MAX_DISPLAY_BYTES as u64).min(self.len);
                 let raw = self.bytes(offset, display_end);
-                let text = String::from_utf8_lossy(raw).to_string();
+                let text = crate::encoding::decode_text(raw);
                 let mut truncated = true;
                 let text = finalize_line(&text, &mut truncated);
                 rows.push(VisibleLine {

@@ -98,10 +98,14 @@ impl SettingsView {
                         .child(
                             div()
                                 .w(px(150.))
+                                .h(px(30.))
+                                .flex()
+                                .items_center()
                                 .child(
                                     Input::new(&state)
                                         .appearance(false)
                                         .bordered(true)
+                                        .w_full()
                                         .h(px(30.))
                                         .px(px(8.))
                                         .text_size(px(12.)),
@@ -343,7 +347,30 @@ impl SettingsView {
                             .text_color(theme::ink2())
                             .child("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换"),
                     ),
-            )
+            );
+        if let Some(msg) = &self.message {
+            let is_err = msg.contains("失败")
+                || msg.contains("冲突")
+                || msg.contains("拒绝")
+                || msg.contains("长度")
+                || msg.contains("只能包含");
+            let color = if is_err {
+                theme::danger()
+            } else {
+                theme::accent()
+            };
+            page = page.child(
+                div()
+                    .px(px(10.))
+                    .py(px(7.))
+                    .rounded(px(8.))
+                    .bg(color.opacity(0.12))
+                    .text_size(px(12.))
+                    .text_color(color)
+                    .child(msg.clone()),
+            );
+        }
+        page = page
             .children(cards)
             .child(
                 div()
@@ -352,15 +379,6 @@ impl SettingsView {
                     .text_color(theme::ink2())
                     .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 OneSoft 并勾选「始终使用此应用」。"),
             );
-        if let Some(msg) = &self.message {
-            let is_err = msg.contains("失败") || msg.contains("冲突") || msg.contains("拒绝");
-            let color = if is_err {
-                theme::danger()
-            } else {
-                theme::accent()
-            };
-            page = page.child(div().text_size(px(12.)).text_color(color).child(msg.clone()));
-        }
         page.into_any_element()
     }
 }

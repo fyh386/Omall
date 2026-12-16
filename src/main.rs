@@ -5,6 +5,7 @@ mod archive;
 mod assoc;
 mod docx;
 mod download;
+mod encoding;
 mod files;
 mod assets;
 mod history;

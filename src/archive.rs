@@ -105,6 +105,7 @@ pub const PREVIEW_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 pub enum Format {
     Zip,
     SevenZ,
+    Rar,
     Tar,
     TarGz,
     TarXz,
@@ -131,6 +132,8 @@ impl Format {
             Format::Zip
         } else if n.ends_with(".7z") {
             Format::SevenZ
+        } else if n.ends_with(".rar") {
+            Format::Rar
         } else if n.ends_with(".tar") {
             Format::Tar
         } else if n.ends_with(".gz") {
@@ -151,6 +154,7 @@ impl Format {
         match self {
             Format::Zip => "ZIP",
             Format::SevenZ => "7Z",
+            Format::Rar => "RAR",
             Format::Tar => "TAR",
             Format::TarGz | Format::Gz => "GZIP",
             Format::TarXz | Format::Xz => "XZ",
@@ -231,7 +235,7 @@ fn file_name_string(path: &Path) -> String {
 
 fn detect_for_path(path: &Path) -> Result<Format, String> {
     Format::detect(&file_name_string(path))
-        .ok_or_else(|| "不支持的压缩格式（支持 zip / 7z / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2）".to_string())
+        .ok_or_else(|| "不支持的压缩格式（支持 zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2）".to_string())
 }
 
 fn single_entry_name(file_name: &str) -> String {
@@ -257,9 +261,79 @@ fn open_reader(path: &Path, fmt: Format) -> Result<Box<dyn Read>, String> {
             Box::new(ruzstd::decoding::StreamingDecoder::new(BufReader::new(file)).map_err(|e| format!("zstd 解码失败：{e}"))?)
         }
         Format::TarBz2 | Format::Bz2 => Box::new(bzip2_rs::DecoderReader::new(BufReader::new(file))),
-        Format::Zip | Format::SevenZ => return Err("内部错误：非流式格式".into()),
+        Format::Zip | Format::SevenZ | Format::Rar => {
+            return Err("内部错误：非流式格式".into());
+        }
     };
     Ok(reader)
+}
+
+fn open_rar(path: &Path) -> Result<rar_reader::Archive<BufReader<File>>, String> {
+    let mut limits = rar_reader::Limits::default();
+    limits.max_entries = MAX_ENTRIES as u32;
+    limits.max_entry_size = MAX_ENTRY_BYTES;
+    limits.max_total_size = MAX_TOTAL_BYTES;
+    limits.max_ratio = MAX_RATIO;
+    limits.ratio_floor = 16 * 1024 * 1024;
+    rar_reader::Archive::open_path(path, limits).map_err(|e| format!("RAR 解析失败：{e}"))
+}
+
+/// RAR 旧版非 Unicode 文件名由归档工具按本机代码页写入，用全局编码探针自适应解码。
+fn rar_entry_name(entry: &rar_reader::Entry) -> String {
+    match entry.name_encoding {
+        rar_reader::NameEncoding::CodePage | rar_reader::NameEncoding::Lossy => {
+            crate::encoding::decode_filename(&entry.raw_name)
+        }
+        _ => entry.name.replace('\\', "/"),
+    }
+}
+
+struct LimitSink {
+    data: Vec<u8>,
+    limit: u64,
+    hit: bool,
+}
+
+impl io::Write for LimitSink {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let room = self.limit.saturating_sub(self.data.len() as u64);
+        if room == 0 {
+            self.hit = true;
+            return Err(io::Error::new(io::ErrorKind::WriteZero, "preview limit"));
+        }
+        let take = (buf.len() as u64).min(room) as usize;
+        self.data.extend_from_slice(&buf[..take]);
+        if take < buf.len() {
+            self.hit = true;
+            return Err(io::Error::new(io::ErrorKind::WriteZero, "preview limit"));
+        }
+        Ok(take)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn read_rar_capped(path: &Path, index: usize, limit: u64) -> Result<Vec<u8>, String> {
+    let mut archive = open_rar(path)?;
+    let Some(entry) = archive.entries().get(index) else {
+        return Err("条目不存在".into());
+    };
+    if !entry.is_file() {
+        return Err("条目不是文件".into());
+    }
+    let mut sink = LimitSink {
+        data: Vec::new(),
+        limit,
+        hit: false,
+    };
+    let result = archive.extract(index, &mut sink);
+    if sink.hit {
+        return Ok(sink.data);
+    }
+    result.map_err(|e| format!("RAR 读取失败：{e}"))?;
+    Ok(sink.data)
 }
 
 fn validate_limits(entries: &[EntryInfo]) -> Result<u64, String> {
@@ -320,7 +394,7 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 let f = zip
                     .by_index_raw(i)
                     .map_err(|e| format!("读取第 {} 项失败：{e}", i + 1))?;
-                let name = f.name().map_err(|e| e.to_string())?.into_owned();
+                let name = crate::encoding::decode_filename(f.name_raw());
                 let is_dir = f.is_dir();
                 entries.push(EntryInfo {
                     index: i,
@@ -330,6 +404,30 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                     is_dir,
                 });
             }
+            let total_size = validate_limits(&entries)?;
+            Ok(ArchiveDoc {
+                format: fmt,
+                entries,
+                total_size,
+            })
+        }
+        Format::Rar => {
+            let archive = open_rar(path)?;
+            if archive.entries().len() > MAX_ENTRIES {
+                return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
+            }
+            let entries: Vec<EntryInfo> = archive
+                .entries()
+                .iter()
+                .enumerate()
+                .map(|(i, e)| EntryInfo {
+                    index: i,
+                    name: rar_entry_name(e),
+                    size: if e.is_dir() { 0 } else { e.size },
+                    compressed: if e.is_dir() { None } else { Some(e.packed_size) },
+                    is_dir: e.is_dir(),
+                })
+                .collect();
             let total_size = validate_limits(&entries)?;
             Ok(ArchiveDoc {
                 format: fmt,
@@ -379,11 +477,7 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 if shown >= MAX_ENTRIES {
                     return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
                 }
-                let name = entry
-                    .path()
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .to_string();
+                let name = crate::encoding::decode_filename(&entry.path_bytes());
                 let is_dir = et.is_dir();
                 let size = if is_dir {
                     0
@@ -443,6 +537,7 @@ pub fn read_entry_capped(path: &Path, index: usize, limit: u64) -> Result<Vec<u8
                 .map_err(|e| format!("读取条目失败：{e}"))?;
             read_capped(&mut f, limit)
         }
+        Format::Rar => read_rar_capped(path, index, limit),
         Format::SevenZ => {
             let mut reader =
                 sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
@@ -560,7 +655,11 @@ impl ExtractCtx {
         Ok(rel)
     }
 
-    fn write_stream(&mut self, rel: &Path, reader: &mut dyn Read) -> Result<(), String> {
+    fn with_output(
+        &mut self,
+        rel: &Path,
+        write_fn: impl FnOnce(&mut dyn io::Write) -> Result<(), String>,
+    ) -> Result<(), String> {
         if self.summary.files >= MAX_ENTRIES {
             return Err(format!("解压文件数量超过安全上限（{MAX_ENTRIES}）"));
         }
@@ -579,31 +678,53 @@ impl ExtractCtx {
                     format!("创建文件失败：{e}")
                 }
             })?;
-        let mut buf = [0u8; 32 * 1024];
-        let mut written = 0u64;
-        loop {
-            let n = match reader.read(&mut buf) {
-                Ok(n) => n,
-                Err(e) => {
-                    drop(file);
-                    let _ = fs::remove_file(&full);
-                    return Err(format!("解压数据读取失败：{e}"));
+        struct BoundedWriter<'a> {
+            file: &'a mut File,
+            written: u64,
+            total_before: u64,
+            hit: bool,
+        }
+        impl io::Write for BoundedWriter<'_> {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                let room_entry = MAX_ENTRY_BYTES.saturating_sub(self.written);
+                let room_total = MAX_TOTAL_BYTES
+                    .saturating_sub(self.total_before.saturating_add(self.written));
+                let room = room_entry.min(room_total);
+                if room == 0 {
+                    self.hit = true;
+                    return Err(io::Error::new(io::ErrorKind::WriteZero, "limit"));
                 }
-            };
-            if n == 0 {
-                break;
+                let take = (buf.len() as u64).min(room) as usize;
+                self.file.write_all(&buf[..take])?;
+                self.written += take as u64;
+                if take < buf.len() {
+                    self.hit = true;
+                    return Err(io::Error::new(io::ErrorKind::WriteZero, "limit"));
+                }
+                Ok(take)
             }
-            written += n as u64;
-            if written > MAX_ENTRY_BYTES || self.summary.bytes + written > MAX_TOTAL_BYTES {
-                drop(file);
-                let _ = fs::remove_file(&full);
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.file.flush()
+            }
+        }
+        let (result, written, hit) = {
+            let mut out = BoundedWriter {
+                file: &mut file,
+                written: 0,
+                total_before: self.summary.bytes,
+                hit: false,
+            };
+            let res = write_fn(&mut out);
+            (res, out.written, out.hit)
+        };
+        if hit || result.is_err() {
+            drop(file);
+            let _ = fs::remove_file(&full);
+            if hit {
                 return Err("超过解压大小安全上限（疑似压缩炸弹）".into());
             }
-            if let Err(e) = file.write_all(&buf[..n]) {
-                drop(file);
-                let _ = fs::remove_file(&full);
-                return Err(format!("写入失败：{e}"));
-            }
+            return Err(result.err().unwrap_or_else(|| "写入失败".into()));
         }
         if let Err(e) = file.flush() {
             return Err(format!("写入失败：{e}"));
@@ -611,6 +732,23 @@ impl ExtractCtx {
         self.summary.files += 1;
         self.summary.bytes += written;
         Ok(())
+    }
+
+    fn write_stream(&mut self, rel: &Path, reader: &mut dyn Read) -> Result<(), String> {
+        let mut buf = [0u8; 32 * 1024];
+        self.with_output(rel, |out| {
+            loop {
+                let n = reader
+                    .read(&mut buf)
+                    .map_err(|e| format!("解压数据读取失败：{e}"))?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n])
+                    .map_err(|e| format!("写入失败：{e}"))?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -639,7 +777,7 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
             let mut metas = Vec::with_capacity(zip.len());
             for i in 0..zip.len() {
                 let f = zip.by_index_raw(i).map_err(|e| format!("读取条目失败：{e}"))?;
-                let name = f.name().map_err(|e| e.to_string())?.into_owned();
+                let name = crate::encoding::decode_filename(f.name_raw());
                 metas.push(EntryInfo {
                     index: i,
                     name,
@@ -668,6 +806,58 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
                 } else {
                     let mut f = zip.by_index(index).map_err(|e| format!("读取条目失败：{e}"))?;
                     ctx.write_stream(&rel, &mut f)?;
+                }
+            }
+        }
+        Format::Rar => {
+            let mut archive = open_rar(path)?;
+            let entries: Vec<EntryInfo> = archive
+                .entries()
+                .iter()
+                .enumerate()
+                .map(|(i, e)| EntryInfo {
+                    index: i,
+                    name: rar_entry_name(e),
+                    size: if e.is_dir() { 0 } else { e.size },
+                    compressed: if e.is_dir() { None } else { Some(e.packed_size) },
+                    is_dir: e.is_dir(),
+                })
+                .collect();
+            validate_limits(&entries)?;
+            let plan: Vec<(usize, String, bool, bool, bool, bool)> = archive
+                .entries()
+                .iter()
+                .enumerate()
+                .map(|(i, e)| {
+                    (
+                        i,
+                        rar_entry_name(e),
+                        e.is_dir(),
+                        e.is_file(),
+                        e.is_link(),
+                        e.encrypted,
+                    )
+                })
+                .collect();
+            for (index, name, is_dir, is_file, is_link, encrypted) in plan {
+                if is_link {
+                    ctx.summary.skipped += 1;
+                    continue;
+                }
+                if encrypted {
+                    return Err("暂不支持加密 RAR（需要密码）".into());
+                }
+                let rel = ctx.plan_rel(&name)?;
+                if is_dir {
+                    fs::create_dir_all(ctx.root.join(&rel))
+                        .map_err(|e| format!("创建目录失败：{e}"))?;
+                } else if is_file {
+                    ctx.with_output(&rel, |out| {
+                        archive
+                            .extract(index, out)
+                            .map_err(|e| format!("RAR 解压失败：{e}"))?;
+                        Ok(())
+                    })?;
                 }
             }
         }
@@ -743,7 +933,7 @@ pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
                 if shown >= MAX_ENTRIES {
                     return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
                 }
-                let name = entry.path().map_err(|e| e.to_string())?.to_string_lossy().to_string();
+                let name = crate::encoding::decode_filename(&entry.path_bytes());
                 let is_dir = et.is_dir();
                 let rel = ctx.plan_rel(&name)?;
                 shown += 1;
@@ -867,6 +1057,104 @@ mod tests {
         let ext = extract(&zip_path, &out).unwrap();
         assert_eq!(ext.files, 1);
         assert_eq!(fs::read_to_string(out.join("hello.txt")).unwrap(), "hello onesoft");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn test_crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xffff_ffffu32;
+        for &b in data {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    fn minimal_rar4_stored(name_raw: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut out = b"Rar! ".to_vec();
+        let mut main_body = vec![0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0];
+        let main_crc = (test_crc32(&main_body) & 0xffff) as u16;
+        out.extend_from_slice(&main_crc.to_le_bytes());
+        out.append(&mut main_body);
+        let header_size = (7 + 25 + name_raw.len()) as u16;
+        let mut hdr = Vec::with_capacity(header_size as usize);
+        hdr.extend_from_slice(&[0, 0]);
+        hdr.push(0x74);
+        hdr.extend_from_slice(&0u16.to_le_bytes());
+        hdr.extend_from_slice(&header_size.to_le_bytes());
+        hdr.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        hdr.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        hdr.push(0);
+        let data_crc = test_crc32(data);
+        hdr.extend_from_slice(&data_crc.to_le_bytes());
+        hdr.extend_from_slice(&0u32.to_le_bytes());
+        hdr.push(29);
+        hdr.push(0x30);
+        hdr.extend_from_slice(&(name_raw.len() as u16).to_le_bytes());
+        hdr.extend_from_slice(&0u32.to_le_bytes());
+        hdr.extend_from_slice(name_raw);
+        let hc = (test_crc32(&hdr[2..]) & 0xffff) as u16;
+        hdr[0..2].copy_from_slice(&hc.to_le_bytes());
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(data);
+        out
+    }
+
+    #[test]
+    fn zip_gbk_names_and_rar_list_preview_extract() {
+        let dir = tmp_dir("enc_rar");
+        // ZIP: 无 UTF-8 标志的 GBK 文件名
+        let (gbk_name, _, _) = encoding_rs::GBK.encode("中文测试.txt");
+        let placeholder = b"xxxxxxxx.txt";
+        assert_eq!(gbk_name.len(), placeholder.len());
+        let zip_path = dir.join("gbk.zip");
+        {
+            let f = File::create(&zip_path).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            w.start_file("xxxxxxxx.txt", opts).unwrap();
+            w.write_all(b"zip gbk content").unwrap();
+            w.finish().unwrap();
+        }
+        let raw = fs::read(&zip_path).unwrap();
+        let patched: Vec<u8> = {
+            let mut out = Vec::with_capacity(raw.len());
+            let mut i = 0;
+            while i < raw.len() {
+                if raw[i..].starts_with(placeholder) {
+                    out.extend_from_slice(&gbk_name);
+                    i += placeholder.len();
+                } else {
+                    out.push(raw[i]);
+                    i += 1;
+                }
+            }
+            out
+        };
+        fs::write(&zip_path, patched).unwrap();
+        let doc = list(&zip_path).unwrap();
+        assert_eq!(doc.entries[0].name, "中文测试.txt");
+        assert_eq!(read_entry_capped(&zip_path, 0, 1024).unwrap(), b"zip gbk content");
+        let out = dir.join("out_zip");
+        extract(&zip_path, &out).unwrap();
+        assert_eq!(fs::read(out.join("中文测试.txt")).unwrap(), b"zip gbk content");
+
+        // RAR4 stored + GBK 文件名
+        let (rar_name, _, _) = encoding_rs::GBK.encode("中文文件.txt");
+        let rar_path = dir.join("sample.rar");
+        fs::write(&rar_path, minimal_rar4_stored(&rar_name, b"rar stored data")).unwrap();
+        let doc = list(&rar_path).unwrap();
+        assert_eq!(doc.format, Format::Rar);
+        assert_eq!(doc.format.label(), "RAR");
+        assert_eq!(doc.entries.len(), 1);
+        assert_eq!(doc.entries[0].name, "中文文件.txt");
+        assert_eq!(read_entry_capped(&rar_path, 0, 1024).unwrap(), b"rar stored data");
+        let out = dir.join("out_rar");
+        let sum = extract(&rar_path, &out).unwrap();
+        assert_eq!(sum.files, 1);
+        assert_eq!(fs::read(out.join("中文文件.txt")).unwrap(), b"rar stored data");
         let _ = fs::remove_dir_all(&dir);
     }
 

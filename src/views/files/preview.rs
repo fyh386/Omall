@@ -107,7 +107,7 @@ fn load_preview_data(path: &Path) -> PreviewLoaded {
         };
         let mut bytes = Vec::new();
         let _ = file.take(80 * 1024).read_to_end(&mut bytes);
-        let text = String::from_utf8_lossy(&bytes).to_string();
+        let text = crate::encoding::decode_text(&bytes);
         return PreviewLoaded::Text {
             text,
             mono: is_code_ext(&ext),

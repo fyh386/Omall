@@ -349,7 +349,7 @@ fn load_preview(path: &Path, entry: &archive::EntryInfo, kind: PreviewKind) -> P
                     || (entry.size == 0 && bytes.len() as u64 >= archive::PREVIEW_TEXT_BYTES);
                 PreviewLoaded::Text {
                     name,
-                    text: String::from_utf8_lossy(&bytes).to_string(),
+                    text: crate::encoding::decode_text(&bytes),
                     truncated,
                 }
             }
@@ -505,7 +505,7 @@ impl OneSoft {
                     div()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("支持 zip / 7z / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2"),
+                        .child("支持 zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2"),
                 )
                 .child(
                     div()
