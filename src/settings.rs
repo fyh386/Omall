@@ -902,12 +902,9 @@ impl SettingsView {
                         }
                         Ok((n, w)) => {
                             let ok = n.saturating_sub(w);
-                            let open_msg = match assoc::open_default_apps_settings() {
-                                Ok(()) => "已打开系统「默认应用」设置，请选择 OneSoft 并设为默认（Windows 10：底部「按应用设置默认值」→ OneSoft；Windows 11：在 OneSoft 页面点击「设置默认值」）".to_string(),
-                                Err(e) => format!("打开系统默认应用设置失败（{e}），请手动前往 设置 → 应用 → 默认应用 选择 OneSoft"),
-                            };
+                            assoc::open_default_apps_settings();
                             format!(
-                                "已把 {ok} 个格式设为默认；另有 {w} 个格式正由系统应用（如照片）占用，Windows 不允许程序静默替换。{open_msg}"
+                                "已把 {ok} 个格式设为默认；另有 {w} 个格式正由系统应用（如照片）占用，Windows 不允许程序静默替换。已打开系统「默认应用」设置，请选择 OneSoft 并设为默认（Windows 10：底部「按应用设置默认值」→ OneSoft；Windows 11：在 OneSoft 页面点击「设置默认值」）"
                             )
                         }
                         Err(e) => format!("设置默认失败：{e}"),
@@ -1013,10 +1010,8 @@ impl SettingsView {
                             .child("打开系统「默认应用」设置")
                             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                 let caps = assoc::refresh_capabilities(&this.prefs.assoc_rules);
-                                let mut msg = match assoc::open_default_apps_settings() {
-                                    Ok(()) => "已打开系统「默认应用」设置：Windows 10 在底部「按应用设置默认值」选择 OneSoft；Windows 11 在 OneSoft 页面点击「设置默认值」".to_string(),
-                                    Err(e) => format!("打开系统默认应用设置失败：{e}"),
-                                };
+                                assoc::open_default_apps_settings();
+                                let mut msg = "已打开系统「默认应用」设置：Windows 10 在底部「按应用设置默认值」选择 OneSoft；Windows 11 在 OneSoft 页面点击「设置默认值」".to_string();
                                 if let Err(e) = caps {
                                     msg.push_str(&format!("；刷新系统注册失败：{e}"));
                                 }

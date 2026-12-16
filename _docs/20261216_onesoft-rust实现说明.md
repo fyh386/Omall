@@ -314,3 +314,11 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 预览解析 `src/office.rs`：`OfficeDoc::{Docx, Xlsx, Pptx, Legacy}`；DOCX 复用 `docx::load`；XLSX 通过 zip 读取 `xl/sharedStrings.xml`、`xl/workbook.xml`、`xl/_rels/workbook.xml.rels` 定位首个工作表，解析行/单元格（共享字符串 s / 内联字符串 inlineStr / 数值 v），限制 100 行 × 24 列；PPTX 枚举 `ppt/slides/slideN.xml` 按序号排序，提取 `<a:p>` 段落内 `<a:t>` 文本，限制 80 页；旧版二进制 doc/xls/ppt 返回 Legacy 提示。`open_as_with_editor` 使用 `ShellExecuteW("openas", path)` 调用 Windows「打开方式」对话框选择本机 Office 编辑软件（避免 ShellExecute 默认打开在 OneSoft 自身关联时循环）。
 - 视图 `src/views/office.rs`：空/错误/旧版格式占位页；DOCX 页面卡片复用 `views::files::preview::render_docx`（新增 `font_scale` 参数）；XLSX 带列标/行号的可横向滚动网格；PPTX 纵向幻灯片文本卡片；底部状态栏显示格式/大小/提示；菜单栏按钮由 manifest 自动渲染，点击「编辑」调用 `open_as_with_editor` 并提示。
 - 测试：新增 `office::tests::parses_minimal_xlsx_grid` 与 `parses_minimal_pptx_slides`（zip + 最小 XML 构造表格/幻灯片并校验解析结果）；`cargo check` 无警告；`cargo test` 共 40 项全部通过；按静默约束未启动可见 GUI，Office 界面与「编辑」打开方式需发布包目视确认。
+
+## 4.18 修复设置页「全部设为默认」闪退（v0.13.1）
+
+- 现象：设置 → 文件关联 → 图像查看点击「全部设为默认」后程序闪退（Windows 事件日志 `0xc0000409`，`CrashDumps` 有 5.7MB 转储）。
+- 转储分析：崩溃线程主栈为 `std::sys::pal::windows::abort_internal` ← `panic_cannot_unwind`；栈中保留 panic 文本 `called Result::unwrap() on an Err value` 与 `RefCell already borrowed`，调用位置 `gpui-pre-0.3.15/src/app/async_context.rs:66:27`（`AsyncApp::update_entity` 内 `app.borrow_mut()`）。该调用来自主窗口 16ms 轮询任务 `this.update(cx, ...)`。
+- 根因：点击回调在 GPUI 持有可变 `App` 借用期间同步调用 `assoc::open_default_apps_settings()` → `ShellExecuteW("open", "ms-settings:...")`；Shell 启动系统设置时进入嵌套消息泵，重入窗口中 `WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD` 调度，16ms 轮询任务再次尝试可变借用 `App` 触发 panic；事件回调经 `extern "system"` 窗口过程无法 unwind，转为 `abort`。
+- 修复：`assoc::open_default_apps_settings` 改为在后台线程中执行 `ShellExecuteW`（无返回值），设置页两处调用（「全部设为默认」「打开系统「默认应用」设置」）同步更新提示文案，不再在 GPUI 回调内同步进入 Shell 消息泵。
+- 验证：`cargo test` 40 项全部通过；`cargo check` 无警告；按静默约束未启动可见 GUI 触发点击，需发布包目视确认点击「全部设为默认」不再闪退。

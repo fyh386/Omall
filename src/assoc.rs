@@ -163,7 +163,9 @@ fn windows_build() -> Option<u32> {
 }
 
 /// 打开 Windows「默认应用」设置页；Windows 11 直接定位到 OneSoft 的应用条目。
-pub fn open_default_apps_settings() -> Result<(), String> {
+/// ShellExecuteW 启动系统设置时可能进入嵌套消息泵，若在 GPUI 事件回调（App 已被可变借用）
+/// 内同步调用会重入任务调度并触发 App 借用 panic，因此放到后台线程执行。
+pub fn open_default_apps_settings() {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -172,26 +174,20 @@ pub fn open_default_apps_settings() -> Result<(), String> {
     } else {
         "ms-settings:defaultapps".to_string()
     };
-    let verb: Vec<u16> = "open\0".encode_utf16().collect();
-    let file: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
-    let res = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if res as isize <= 32 {
-        Err(format!(
-            "无法打开系统默认应用设置（ShellExecute 错误码 {}）",
-            res as isize
-        ))
-    } else {
-        Ok(())
-    }
+    std::thread::spawn(move || {
+        let verb: Vec<u16> = "open\0".encode_utf16().collect();
+        let file: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            );
+        }
+    });
 }
 
 fn write_progid_in(
