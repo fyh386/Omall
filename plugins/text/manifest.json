@@ -3,7 +3,7 @@
   "id": "onesoft.editor.text",
   "name": "文本编辑器",
   "version": "1.0.0",
-  "description": "纸面风格的全高文本编辑器，等宽字体与实时行列 / 字数统计。",
+  "description": "纸面风格文本编辑器：小文件可编辑，大文件自动进入只读虚拟滚动模式，极速打开与跳转。",
   "icon": "icons/text.svg",
   "tab_icon": "icons/text.svg",
   "capabilities": ["fs.read:text/*", "fs.write:text/*"],

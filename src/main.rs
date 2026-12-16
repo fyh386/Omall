@@ -5,6 +5,7 @@ mod archive;
 mod assoc;
 mod assets;
 mod history;
+mod large_text;
 mod manifest;
 mod media;
 mod prefs;

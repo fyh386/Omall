@@ -131,8 +131,19 @@ impl OneSoft {
                 }
             },
         ));
+        let goto_input = text.goto_input.clone();
+        subs.push(cx.subscribe_in(
+            &goto_input,
+            window,
+            |this: &mut OneSoft, _input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.text.apply_goto(cx);
+                    cx.notify();
+                }
+            },
+        ));
 
-        // 16ms 轮询播放器状态与最新视频帧，有变化时触发重绘。
+        // 16ms 轮询播放器状态 / 视频帧与大文本索引进度，有变化时触发重绘。
         let media_tick = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
@@ -140,7 +151,11 @@ impl OneSoft {
                     if !cx.global::<Prefs>().layout.media.enabled {
                         this.media.stop_if_playing();
                     }
-                    if this.media.poll() {
+                    let mut changed = this.media.poll();
+                    if this.text.poll_large() {
+                        changed = true;
+                    }
+                    if changed {
                         cx.notify();
                     }
                 });

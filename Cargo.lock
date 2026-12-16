@@ -5332,6 +5332,8 @@ dependencies = [
  "image",
  "libloading",
  "lzma-rust2",
+ "memchr",
+ "memmap2",
  "pulldown-cmark",
  "rfd",
  "ruzstd",
