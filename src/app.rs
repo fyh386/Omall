@@ -1,3 +1,4 @@
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use gpui_kit::component::input::InputEvent;
@@ -7,6 +8,7 @@ use gpui_kit::*;
 
 use crate::assets::{self, Icon};
 use crate::history::History;
+use crate::instance::CliRequest;
 use crate::manifest::{self, BuiltinManifests};
 use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
@@ -27,6 +29,8 @@ const AUTO_HIDE_EDGE_PX: f32 = 12.0;
 const AUTO_HIDE_KEEP_PX: f32 = 10.0;
 /// `--extract` 启动后等待归档视图完成首次加载的轮询次数（16ms/次）。
 const CLI_EXTRACT_READY_TICKS: u8 = 20;
+/// 单实例转发请求的轮询间隔（毫秒）。
+const IPC_POLL_MS: u64 = 120;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -204,6 +208,7 @@ pub struct Omall {
     cli_extract_delay: u8,
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
+    _ipc_task: Option<Task<()>>,
 }
 
 /// 同步 GPUI Component 的输入组件主题（Textarea 等）到当前全局主题。
@@ -279,7 +284,12 @@ fn command_icon(id: &str) -> Icon {
 }
 
 impl Omall {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        cli: CliRequest,
+        ipc_rx: Option<Receiver<CliRequest>>,
+    ) -> Self {
         let manifests = manifest::builtin().clone();
         let image = ImageView::new();
         let image_focus = cx.focus_handle();
@@ -290,14 +300,7 @@ impl Omall {
         let media = MediaState::new();
         let download = DownloadState::new(window, cx);
         let ai = AiState::new(window, cx);
-        let mut raw_args = std::env::args_os().skip(1);
-        let mut extract_mode = false;
-        let mut first_arg = raw_args.next();
-        if first_arg.as_ref().and_then(|s| s.to_str()) == Some(crate::assoc::CLI_EXTRACT_FLAG) {
-            extract_mode = true;
-            first_arg = raw_args.next();
-        }
-        let arg_path = first_arg.map(std::path::PathBuf::from);
+        let arg_path = cli.path.clone();
         let arg_is_file = arg_path
             .as_ref()
             .map(|p| p.is_file())
@@ -489,17 +492,35 @@ impl Omall {
             cli_extract_delay: 0,
             _subs: subs,
             _media_tick: media_tick,
+            _ipc_task: None,
         };
 
         // 无参数启动默认显示文件管理；传入目录直接打开该目录；传入文件则按已绑定格式打开查看窗口。
-        if let Some(path) = arg_path {
-            if path.is_file() {
-                this.route_path(path.clone(), window, cx);
-                if extract_mode && this.active == Tab::Archive {
-                    this.pending_cli_extract = Some(path);
-                    this.cli_extract_delay = CLI_EXTRACT_READY_TICKS;
+        if arg_is_file {
+            this.handle_cli_request(cli, window, cx);
+        }
+        if let Some(rx) = ipc_rx {
+            this._ipc_task = Some(cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(IPC_POLL_MS))
+                        .await;
+                    let alive = this.update_in(cx, |this, window, cx| {
+                        let mut any = false;
+                        while let Ok(req) = rx.try_recv() {
+                            any = true;
+                            window.activate_window();
+                            this.handle_cli_request(req, window, cx);
+                        }
+                        if any {
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
                 }
-            }
+            }));
         }
         if this.active == Tab::Image {
             this.image_focus.focus(window, cx);
@@ -507,6 +528,28 @@ impl Omall {
         this.native_title = format!("omall | {}", this.current_file_name());
         window.set_window_title(&this.native_title);
         this
+    }
+
+    /// 处理首次启动与后续单实例转发的命令行请求：文件按格式开标签页，目录切到文件管理。
+    fn handle_cli_request(
+        &mut self,
+        req: CliRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = req.path else {
+            return;
+        };
+        if path.is_file() {
+            self.route_path(path.clone(), window, cx);
+            if req.extract && self.active == Tab::Archive {
+                self.pending_cli_extract = Some(path);
+                self.cli_extract_delay = CLI_EXTRACT_READY_TICKS;
+            }
+        } else if path.is_dir() {
+            self.show_files_tab(window, cx);
+            self.files.open_dir(path, window, cx);
+        }
     }
 
     /// 统一的文件功能路由：自定义关联规则优先，否则按 manifest.file_bindings 的 priority 取最高。

@@ -10,6 +10,7 @@ mod encoding;
 mod files;
 mod assets;
 mod history;
+mod instance;
 mod large_text;
 mod manifest;
 mod media;
@@ -24,9 +25,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 fn main() {
+    let cli = instance::CliRequest::from_env();
+    let ipc_rx = match instance::startup(&cli) {
+        instance::Startup::Forwarded => return,
+        instance::Startup::Primary(rx) => rx,
+    };
     gpui_kit::application()
         .with_assets(assets::Assets)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             prefs::init(cx);
             assoc::refresh_capabilities_async(cx.global::<prefs::Prefs>().assoc_rules.clone());
@@ -42,9 +48,9 @@ fn main() {
                 window_background: WindowBackgroundAppearance::Opaque,
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
+            gpui_kit::open_window(options, cx, move |window, cx| {
                 app::apply_component_theme(window, cx);
-                cx.new(|cx| app::Omall::new(window, cx))
+                cx.new(|cx| app::Omall::new(window, cx, cli, ipc_rx))
             })
             .expect("failed to open omall window");
         });
