@@ -370,8 +370,8 @@ impl SettingsView {
             )
             .into_any_element();
 
-        // ---- 三个功能开关 ----
-        let features: [(PanelId, &'static str, &'static str); 4] = [
+        // ---- 功能开关 ----
+        let features: [(PanelId, &'static str, &'static str); 5] = [
             (
                 PanelId::Image,
                 "图像查看",
@@ -391,6 +391,11 @@ impl SettingsView {
                 PanelId::Archive,
                 "压缩包",
                 "查看 / 解压 / 新建压缩包：zip、7z、tar、tar.gz、tar.xz、tar.zst、tar.bz2 等",
+            ),
+            (
+                PanelId::Media,
+                "媒体播放",
+                "音视频播放（mpv 内核）：MP4 / MKV / MOV / AVI / MP3 / FLAC 等，硬件解码优先并支持软件解码",
             ),
         ];
         let mut feature_cards: Vec<AnyElement> = Vec::new();
@@ -494,7 +499,7 @@ impl SettingsView {
             .gap(px(14.))
             .child(Self::page_header(
                 "界面布局",
-                "文件历史栏可选择挂在 上 / 下 / 左 / 右 四个方位并停靠或悬浮；图像、文本、Markdown 三块功能可分别开启 / 关闭。",
+                "文件历史栏可选择挂在 上 / 下 / 左 / 右 四个方位并停靠或悬浮；各功能可分别开启 / 关闭。",
             ))
             .child(history_card)
             .child(
@@ -999,7 +1004,7 @@ impl SettingsView {
         let _ = cx;
         let builtin = manifest::load_builtin();
         let mut cards: Vec<AnyElement> = Vec::new();
-        let enabled: [(Icon, &str, String, &str); 3] = [
+        let enabled: [(Icon, &str, String, &str); 5] = [
             (
                 Icon::Image,
                 &builtin.image.name,
@@ -1018,6 +1023,18 @@ impl SettingsView {
                 builtin.markdown.version.clone(),
                 &builtin.markdown.description,
             ),
+            (
+                Icon::Archive,
+                &builtin.archive.name,
+                builtin.archive.version.clone(),
+                &builtin.archive.description,
+            ),
+            (
+                Icon::Media,
+                &builtin.media.name,
+                builtin.media.version.clone(),
+                &builtin.media.description,
+            ),
         ];
         for (icon, name, version, desc) in enabled {
             cards.push(Self::market_card(
@@ -1029,9 +1046,8 @@ impl SettingsView {
                 true,
             ));
         }
-        let planned: [(Icon, &str, &str); 5] = [
+        let planned: [(Icon, &str, &str); 4] = [
             (Icon::Text, "Office 查看", "文字 / 表格 / 演示一站式预览"),
-            (Icon::Image, "视频播放", "倍速、音量、全屏，原生播放"),
             (Icon::Store, "文件下载", "多任务下载，进度与暂停恢复"),
             (Icon::Image, "图片格式转换", "PNG / JPEG / WebP 互转，本地完成"),
             (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),

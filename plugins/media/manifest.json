@@ -1,0 +1,62 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.viewer.media",
+  "name": "媒体播放",
+  "version": "1.0.0",
+  "description": "基于 mpv 播放内核，支持常见音视频格式，硬件解码优先并支持软件解码。",
+  "icon": "icons/media.svg",
+  "tab_icon": "icons/media.svg",
+  "capabilities": ["fs.read:audio/*", "fs.read:video/*"],
+  "file_bindings": [
+    {
+      "extensions": [
+        "mp4", "m4v", "mkv", "mov", "avi", "wmv", "flv", "webm", "ts", "m2ts", "mts",
+        "mpg", "mpeg", "3gp", "3g2", "ogv", "vob", "asf", "rm", "rmvb", "f4v",
+        "mp3", "flac", "wav", "aac", "m4a", "ogg", "oga", "opus", "wma", "ape",
+        "aiff", "aif", "ac3", "mka", "wv", "amr"
+      ],
+      "view": "main",
+      "priority": 100
+    }
+  ],
+  "commands": [
+    { "id": "media.open", "title": "打开媒体", "shortcut": "Ctrl+O" },
+    { "id": "media.toggle_play", "title": "播放/暂停", "shortcut": "Space" },
+    { "id": "media.stop", "title": "停止", "shortcut": "S" },
+    { "id": "media.toggle_hwdec", "title": "切换解码", "shortcut": "D" },
+    { "id": "media.fullscreen", "title": "全屏", "shortcut": "F11" }
+  ],
+  "menus": [
+    {
+      "slot": "viewer.toolbar",
+      "items": ["media.open", "media.toggle_play", "media.stop", "media.toggle_hwdec", "media.fullscreen"]
+    }
+  ],
+  "settings": [
+    { "key": "hwdec", "label": "硬件解码优先", "type": "boolean", "default": true },
+    { "key": "volume", "label": "默认音量", "type": "number", "default": 100 }
+  ],
+  "views": {
+    "main": {
+      "title": "媒体播放",
+      "style": {
+        "surface": "dark",
+        "canvas": "#08090c",
+        "panel": "#14171e",
+        "ink": "#eef1f6",
+        "muted": "#8b93a5",
+        "accent": "#4cc2ff",
+        "line": "#252a35"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "media_viewport", "props": { "fit": "contain", "engine": "mpv" } },
+          { "type": "status_bar", "fields": ["resolution", "codec", "hwdec", "duration"] }
+        ]
+      }
+    }
+  }
+}

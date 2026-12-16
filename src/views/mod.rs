@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod image;
 pub mod markdown;
+pub mod media;
 pub mod text;
 
 #[derive(Clone, Copy, Default, Debug)]

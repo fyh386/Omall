@@ -6,6 +6,7 @@ mod assoc;
 mod assets;
 mod history;
 mod manifest;
+mod media;
 mod prefs;
 mod samples;
 mod settings;

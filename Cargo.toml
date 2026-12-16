@@ -23,6 +23,7 @@ ruzstd = "0.9"
 bzip2-rs = "0.1"
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 hayro = "0.10.0"
+libloading = "0.8"
 
 [profile.dev]
 opt-level = 1

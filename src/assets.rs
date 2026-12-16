@@ -53,6 +53,14 @@ icons![
     Archive => "archive",
     Extract => "extract",
     Wallpaper => "wallpaper",
+    Media => "media",
+    Play => "play",
+    Pause => "pause",
+    Stop => "stop",
+    Volume => "volume",
+    Mute => "mute",
+    Fullscreen => "fullscreen",
+    Chip => "chip",
 ];
 
 pub struct Assets;

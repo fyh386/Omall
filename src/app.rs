@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::prelude::*;
@@ -12,6 +14,7 @@ use crate::theme;
 use crate::views::archive::ArchiveState;
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
+use crate::views::media::MediaState;
 use crate::views::text::TextState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,6 +23,7 @@ pub enum Tab {
     Text,
     Markdown,
     Archive,
+    Media,
 }
 
 pub struct OneSoft {
@@ -29,9 +33,11 @@ pub struct OneSoft {
     pub text: TextState,
     pub md: MarkdownState,
     pub archive: ArchiveState,
+    pub media: MediaState,
     pub history: History,
     pub menu_open: bool,
     _subs: Vec<Subscription>,
+    _media_tick: Task<()>,
 }
 
 /// 同步 GPUI Component 的输入组件主题（Textarea 等）到当前全局主题。
@@ -86,6 +92,11 @@ fn command_icon(id: &str) -> Icon {
         "md.toggle" => Icon::Edit,
         "archive.extract_all" => Icon::Extract,
         "archive.create" => Icon::Archive,
+        "media.open" => Icon::Open,
+        "media.toggle_play" => Icon::Play,
+        "media.stop" => Icon::Stop,
+        "media.toggle_hwdec" => Icon::Chip,
+        "media.fullscreen" => Icon::Fullscreen,
         _ => Icon::Open,
     }
 }
@@ -97,6 +108,7 @@ impl OneSoft {
         let text = TextState::new(window, cx);
         let md = MarkdownState::new(window, cx);
         let archive = ArchiveState::new();
+        let media = MediaState::new();
 
         let mut subs = Vec::new();
         let text_editor = text.editor.clone();
@@ -120,6 +132,24 @@ impl OneSoft {
             },
         ));
 
+        // 16ms 轮询播放器状态与最新视频帧，有变化时触发重绘。
+        let media_tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let alive = this.update(cx, |this: &mut OneSoft, cx| {
+                    if !cx.global::<Prefs>().layout.media.enabled {
+                        this.media.stop_if_playing();
+                    }
+                    if this.media.poll() {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
+
         let mut this = Self {
             manifests,
             active: Tab::Image,
@@ -127,9 +157,11 @@ impl OneSoft {
             text,
             md,
             archive,
+            media,
             history: History::load(),
             menu_open: false,
             _subs: subs,
+            _media_tick: media_tick,
         };
 
         // 单文件默认程序：命令行传入的文件路径由 manifest.file_bindings 按扩展名 + priority 路由。
@@ -162,6 +194,7 @@ impl OneSoft {
             (&self.manifests.text, Tab::Text),
             (&self.manifests.markdown, Tab::Markdown),
             (&self.manifests.archive, Tab::Archive),
+            (&self.manifests.media, Tab::Media),
         ] {
             for binding in &manifest.file_bindings {
                 let matched = binding
@@ -183,6 +216,7 @@ impl OneSoft {
                 "text" => Some(Tab::Text),
                 "markdown" => Some(Tab::Markdown),
                 "archive" => Some(Tab::Archive),
+                "media" => Some(Tab::Media),
                 _ => None,
             });
         let tab = custom_tab
@@ -193,12 +227,14 @@ impl OneSoft {
             Tab::Text => "text",
             Tab::Markdown => "markdown",
             Tab::Archive => "archive",
+            Tab::Media => "media",
         };
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
             Tab::Image => self.image.open_path(path.clone()),
             Tab::Text => self.text.open(path.clone(), window, cx),
             Tab::Archive => self.archive.open(path.clone()),
+            Tab::Media => self.media.open(path.clone(), window),
         }
         self.active = tab;
         self.history.record(&path, kind);
@@ -210,6 +246,7 @@ impl OneSoft {
             Tab::Text => self.text.file_name.clone(),
             Tab::Markdown => self.md.file_name.clone(),
             Tab::Archive => self.archive.file_name.clone(),
+            Tab::Media => self.media.file_name.clone(),
         }
     }
 
@@ -331,6 +368,26 @@ impl OneSoft {
                     }
                 }
             }
+            "media.open" => {
+                let exts: Vec<String> = self
+                    .manifests
+                    .media
+                    .file_bindings
+                    .iter()
+                    .flat_map(|b| b.extensions.iter().cloned())
+                    .collect();
+                let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("音视频", &refs)
+                    .pick_file()
+                {
+                    self.route_path(path, window, cx);
+                }
+            }
+            "media.toggle_play" => self.media.toggle_play(),
+            "media.stop" => self.media.stop(),
+            "media.toggle_hwdec" => self.media.toggle_hw(),
+            "media.fullscreen" => window.toggle_fullscreen(),
             _ => {}
         }
         cx.notify();
@@ -449,6 +506,7 @@ impl OneSoft {
             Tab::Text => (&self.manifests.text, Icon::Text),
             Tab::Markdown => (&self.manifests.markdown, Icon::Markdown),
             Tab::Archive => (&self.manifests.archive, Icon::Archive),
+            Tab::Media => (&self.manifests.media, Icon::Media),
         };
         let commands = manifest.toolbar_commands("viewer.toolbar");
         let title = manifest.name.clone();
@@ -647,6 +705,7 @@ impl OneSoft {
                 "image" => Icon::Image,
                 "markdown" => Icon::Markdown,
                 "archive" => Icon::Archive,
+                "media" => Icon::Media,
                 _ => Icon::Text,
             };
             let path = std::path::PathBuf::from(&entry.path);
@@ -735,6 +794,7 @@ impl OneSoft {
             PanelId::Text => (self.manifests.text.name.clone(), Icon::Text),
             PanelId::Markdown => (self.manifests.markdown.name.clone(), Icon::Markdown),
             PanelId::Archive => (self.manifests.archive.name.clone(), Icon::Archive),
+            PanelId::Media => (self.manifests.media.name.clone(), Icon::Media),
         };
         let mut header = div()
             .h(px(32.))
@@ -785,6 +845,7 @@ impl OneSoft {
             PanelId::Text => self.render_text(window, cx),
             PanelId::Markdown => self.render_markdown(window, cx),
             PanelId::Archive => self.render_archive(window, cx),
+            PanelId::Media => self.render_media(window, cx),
         };
         div()
             .size_full()
@@ -814,6 +875,7 @@ impl OneSoft {
             Tab::Text => (Icon::Text, self.manifests.text.name.clone()),
             Tab::Markdown => (Icon::Markdown, self.manifests.markdown.name.clone()),
             Tab::Archive => (Icon::Archive, self.manifests.archive.name.clone()),
+            Tab::Media => (Icon::Media, self.manifests.media.name.clone()),
         };
         div()
             .size_full()
@@ -887,6 +949,7 @@ impl Render for OneSoft {
             Tab::Text => layout.text.enabled,
             Tab::Markdown => layout.markdown.enabled,
             Tab::Archive => layout.archive.enabled,
+            Tab::Media => layout.media.enabled,
         };
         let center: AnyElement = if active_enabled {
             match self.active {
@@ -894,6 +957,7 @@ impl Render for OneSoft {
                 Tab::Text => self.render_text(window, cx),
                 Tab::Markdown => self.render_markdown(window, cx),
                 Tab::Archive => self.render_archive(window, cx),
+                Tab::Media => self.render_media(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

@@ -57,10 +57,10 @@ src/
   - **图像查看 / 文本编辑器 / Markdown / 压缩包** 作为四块功能各有 开启 / 关闭 开关：开启时按文件类型在中间主区域显示对应视图；关闭时打开该类文件会在中间显示「功能已关闭」提示并给出「打开布局设置」按钮。
   - 旧版图像查看自带的底部缩略图条已移除，图像视图仅保留画布与状态栏。
 - **设置窗口**（点击菜单「设置」弹出独立新窗口，左侧导航切换五个页面，默认进入布局页）：
-  - **布局**：文件历史栏的开启、方位、停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown / 压缩包四块功能的开启 / 关闭，修改立即刷新所有窗口。
-  - **文件关联**：每个功能（图像查看 / 文本编辑器 / Markdown / 压缩包）维护自己的扩展名列表，可输入新扩展名「添加」或点击 × 移除；添加时校验格式并拒绝跨功能冲突（同一扩展名只能属于一个功能）。添加后立即写入 `HKCU\Software\Classes` 的 ProgID（`OneSoft.Image/Text/Markdown/Archive`）、图标、`shell\open\command`（`"exe" "%1"`）、扩展名默认值与 `OpenWithProgids`，尝试删除 `Explorer\FileExts\.ext\UserChoice`，写入默认应用能力注册（`HKCU\Software\OneSoft\Capabilities` + `RegisteredApplications` + `Applications\OneSoft.exe`），并调用 `SHChangeNotify(SHCNE_ASSOCCHANGED)` 通知资源管理器刷新；原默认值备份到 settings.json，移除扩展名时恢复。若 UserChoice 未被清除（被 Windows 保护），界面会提示用户到系统默认应用中确认。路由层优先使用自定义规则，其次才回退到 manifest.file_bindings。
+  - **布局**：文件历史栏的开启、方位、停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放五块功能的开启 / 关闭，修改立即刷新所有窗口。
+  - **文件关联**：每个功能（图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放）维护自己的扩展名列表，可输入新扩展名「添加」或点击 × 移除；添加时校验格式并拒绝跨功能冲突（同一扩展名只能属于一个功能）。添加后立即写入 `HKCU\Software\Classes` 的 ProgID（`OneSoft.Image/Text/Markdown/Archive`）、图标、`shell\open\command`（`"exe" "%1"`）、扩展名默认值与 `OpenWithProgids`，尝试删除 `Explorer\FileExts\.ext\UserChoice`，写入默认应用能力注册（`HKCU\Software\OneSoft\Capabilities` + `RegisteredApplications` + `Applications\OneSoft.exe`），并调用 `SHChangeNotify(SHCNE_ASSOCCHANGED)` 通知资源管理器刷新；原默认值备份到 settings.json，移除扩展名时恢复。若 UserChoice 未被清除（被 Windows 保护），界面会提示用户到系统默认应用中确认。路由层优先使用自定义规则，其次才回退到 manifest.file_bindings。
   - **主题设置**：`白天`（全局浅色壳层 + 文本 / Markdown 使用 manifest 纸面色彩）与 `暗黑`（全局 Argus 暗色，文本查看与 Markdown 阅读 / 编辑保持一致暗色），切换立即应用到所有窗口并持久化。
-  - **功能插件市场**：列出内置启用的四个插件（图像查看 / 文本编辑器 / Markdown / 压缩包）与规划中的插件（Office 查看、视频播放、文件下载、图片格式转换、哈希校验）。
+  - **功能插件市场**：列出内置启用的五个插件（图像查看 / 文本编辑器 / Markdown / 压缩包 / 媒体播放）与规划中的插件（Office 查看、文件下载、图片格式转换、哈希校验）。
   - **关于**：版本 v0.1.0 与产品说明。
 - **下拉菜单**：左键点击外部自动收起；菜单项直接打开设置窗口的对应页面（设置 → 文件关联，功能插件市场 → 插件市场页，关于 → 关于页）。
 
@@ -81,6 +81,15 @@ src/
 - 查看：条目列表（名称/大小/目录）+ 文本类内嵌预览（64 KiB 上限，截断标注）+ 图片内嵌预览（16 MiB 上限，超限提示解压后查看）。
 - 安全：`safe_rel_path` 拒绝绝对路径、`..`、盘符/冒号、非法字符、结尾空格/点、Windows 设备名（CON/PRN/AUX/NUL/COM1..）；拒绝重复路径（忽略大小写）；不创建任何符号/硬链接（跳过并计数）；ZIP/7z 解压前校验条目数（10,000）、单文件（1 GiB）、总大小（4 GiB）与压缩比（>200 且 >16 MiB 判为炸弹），流式写出时按实际字节再次限额；目标文件使用 `create_new`，拒绝覆盖已有文件。
 - 参考：[packwing](https://github.com/hivepaas/packwing) / hivepack 的格式覆盖与安全原则；实现上按体积约束选择了更小的独立 crate 组合。
+
+## 4.3 媒体播放功能（新增）
+
+- 参考主流开源播放器，采用 **mpv / libmpv** 作为播放内核（FFmpeg 负责多格式解封装与解码；硬件解码支持 D3D11VA 等，`--hwdec=auto-safe` 自动选择并在不可用时回退软件解码）。为控制主程序体积，`libmpv-2.dll` 不静态打包进 exe，而是运行时按顺序从 `ONESOFT_MPV_DLL`、exe 同级目录（含 `mpv/` 子目录）、`PATH` 动态加载（`libloading` + 手写最小 FFI，`src/media.rs`）；缺失时媒体视图显示明确提示，其余功能不受影响。
+- 渲染：`mpv_render_context` 使用 `sw`（软件渲染）后端，独立渲染线程按视频尺寸（长边上限 1920、保持宽高比、偶数对齐）调用 `mpv_render_context_render` 输出 `bgr0` 帧并补齐 alpha=255，经双缓冲 `FrameSlot` 发布最新帧号；UI 侧 16ms 轮询帧号变化，构造 GPUI `RenderImage`（BGRA）并用 `canvas + window.paint_image` 等比绘制，替换帧时调用 `window.drop_image` 释放旧图集条目。音频由 mpv 直接输出到系统声卡（无需额外音频库）。
+- 线程模型：事件线程循环 `mpv_wait_event` 处理 `FILE_LOADED / VIDEO_RECONFIG / AUDIO_RECONFIG / PROPERTY_CHANGE / END_FILE`，维护 `MediaSnapshot`（加载状态、暂停、进度、时长、音量、静音、分辨率、编解码器、`hwdec-current`、错误）并监听 `pause / time-pos / duration / volume / mute / hwdec-current / video-codec / audio-codec / width / height / eof-reached`；渲染线程只调用 `mpv_render_*` API，由 update 回调经 Condvar 唤醒；退出时先停渲染线程释放渲染上下文，再 `quit` 并回收事件线程，最后 `mpv_terminate_destroy`。
+- 软硬解切换：状态栏与播放栏显示实际解码器（如 `硬件解码 · d3d11va-copy` / `软件解码`）；工具栏「切换解码」或播放栏徽标在「自动（硬解优先）」与「强制软解」间切换。由于 mpv 的 `hwdec` 在解码器初始化时生效，切换时先 `set_property hwdec` 再重新 `loadfile` 当前文件（带 `start=当前位置,pause=是/否`），实测可在播放与暂停状态下从 `d3d11va-copy` 切到 `no` 并切回。
+- 视图交互：标题栏显示文件名；工具栏 `打开媒体 / 播放暂停 / 停止 / 切换解码 / 全屏`；画面区支持视频等比缩放绘制与纯音频占位卡；播放控制栏包含播放/暂停、停止、当前时间/总时长、点击跳转进度条、静音、音量 ±5、解码模式徽标、全屏；状态栏由 manifest 声明字段（分辨率、编码、解码器、时长）并展示切换提示。
+- 插件声明：`plugins/media/manifest.json` 绑定 mp4 / mkv / mov / avi / webm / flv / ts / m2ts / mpg / 3gp / rmvb 等视频与 mp3 / flac / wav / aac / m4a / ogg / opus / wma / ape / aiff / ac3 等音频扩展名，声明命令、工具栏与状态栏字段；文件关联新增 `OneSoft.Media`；旧版 settings.json 通过 `schema_version` 迁移自动补齐媒体默认关联规则（不覆盖用户已有占用）。
 
 ## 5. 构建与运行
 
@@ -132,6 +141,12 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 体积：release exe 由 30.3 MB 增至 36.7 MB（+6.4 MB，来自 hayro/vello_cpu 纯 Rust PDF 渲染栈）。
 - 发布包：`_outPut/20261216_onesoft-v0.2.0-win64.zip`（v0.1.0 包内 exe 正在运行被锁定，未覆盖）。
 
+### 媒体播放（2026-12-16 追加验证，纯无窗口测试）
+
+- 引擎单元测试（需设置 `ONESOFT_MPV_DLL`；未设置时自动跳过）：`render_dims_keeps_aspect_and_caps_size`、`mpv_decodes_generated_wav_audio`（临时生成 2s PCM WAV，验证加载 / 时长 / 音频编码 / 播放进度 / 音量 / 静音 / 停止暂停）、`mpv_decodes_video_frames_and_hw_toggle`（需 `ONESOFT_TEST_VIDEO` 指向 ffmpeg 生成的 2s H.264+AAC MP4；验证视频加载、BGRA 帧输出与 alpha 补齐、`hwdec-current` 从自动 `d3d11va-copy` 切到软件 `no` 再切回、暂停状态下切换仍保持暂停）。`cargo test` 共 14 项全部通过。
+- 测试环境：mpv-dev 预编译 `libmpv-2.dll`（shinchiro 20261210 build），DLL 体积 118 MB，不纳入 git，发布包随附于 `_outPut/20261216_onesoft-v0.3.0/`。
+- 未启动 GUI（遵守静默测试要求）；播放界面布局、视频绘制与进度条点击请用户运行发布包目视确认。
+
 ## 7. 已知限制 / 下一步
 
 - 工具栏上的快捷键（`Ctrl+O` / `R` / `Ctrl+E` 等）仅声明在 manifest，尚未接入 GPUI 动作键位绑定。
@@ -139,5 +154,6 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 文件关联写入 HKCU（Classes + 默认应用能力注册）并尽力清除 UserChoice、调用 SHChangeNotify；若被 Windows 的 UserChoice 保护机制拦截，界面会提示到系统默认应用中确认。移除扩展名可恢复关联前的 `.ext` 默认 ProgID 备份（已删除的 UserChoice 不可恢复，系统会回落到备份的默认程序）。
 - 插件市场目前为展示页（内置 3 个启用 + 规划中列表），安装 / 卸载第三方插件包待后续实现。
 - 悬浮文件历史栏使用固定尺寸与预设锚点位置，暂不支持拖拽移动 / 缩放。
-- 下一阶段：Office / 视频两个视图，以及插件包目录扫描 + 运行时加载。
+- 下一阶段：Office 视图、插件包目录扫描 + 运行时加载。
+- 媒体播放依赖同目录 `libmpv-2.dll`（不内置进 exe）；视频经软件渲染回读为 BGRA 帧（长边上限 1920），暂无播放列表 / 字幕 / 音轨切换 / 倍速 / 快捷键；`libmpv-2.dll` 来自开源 mpv 构建（GPL/LGPL），对外分发请遵循其许可证。
 - PDF：纯页面渲染浏览（缩放 / 旋转 / 设为壁纸）；不支持文本选择、表单、批注与加密 PDF；设为桌面壁纸仅 Windows。

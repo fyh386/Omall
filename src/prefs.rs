@@ -59,6 +59,7 @@ pub enum PanelId {
     Text,
     Markdown,
     Archive,
+    Media,
 }
 
 impl PanelId {
@@ -69,6 +70,7 @@ impl PanelId {
             PanelId::Text => "text",
             PanelId::Markdown => "markdown",
             PanelId::Archive => "archive",
+            PanelId::Media => "media",
         }
     }
 }
@@ -95,6 +97,8 @@ pub struct LayoutPrefs {
     pub markdown: PanelLayout,
     #[serde(default = "default_archive")]
     pub archive: PanelLayout,
+    #[serde(default = "default_media")]
+    pub media: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -105,6 +109,7 @@ impl Default for LayoutPrefs {
             text: default_text(),
             markdown: default_markdown(),
             archive: default_archive(),
+            media: default_media(),
         }
     }
 }
@@ -144,6 +149,13 @@ fn default_archive() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_media() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -153,6 +165,7 @@ impl LayoutPrefs {
             PanelId::Text => self.text,
             PanelId::Markdown => self.markdown,
             PanelId::Archive => self.archive,
+            PanelId::Media => self.media,
         }
     }
 
@@ -163,6 +176,7 @@ impl LayoutPrefs {
             PanelId::Text => &mut self.text,
             PanelId::Markdown => &mut self.markdown,
             PanelId::Archive => &mut self.archive,
+            PanelId::Media => &mut self.media,
         }
     }
 }
@@ -178,8 +192,12 @@ fn default_assoc_rules() -> Vec<AssocRule> {
     crate::assoc::default_rules()
 }
 
+const PREFS_SCHEMA: u32 = 2;
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Prefs {
+    #[serde(default)]
+    pub schema_version: u32,
     #[serde(default)]
     pub theme: ThemePref,
     #[serde(default = "default_assoc_rules")]
@@ -206,11 +224,28 @@ impl Prefs {
 
     pub fn load() -> Self {
         if let Ok(text) = std::fs::read_to_string(Self::file())
-            && let Ok(prefs) = serde_json::from_str::<Prefs>(&text)
+            && let Ok(mut prefs) = serde_json::from_str::<Prefs>(&text)
         {
+            if prefs.schema_version < PREFS_SCHEMA {
+                prefs.migrate();
+                prefs.save();
+            }
             return prefs;
         }
         Self::default()
+    }
+
+    /// 旧版本配置升级：补齐新增插件（媒体播放）的默认扩展名规则，不覆盖已有占用。
+    fn migrate(&mut self) {
+        for rule in default_assoc_rules()
+            .into_iter()
+            .filter(|r| r.feature == "media")
+        {
+            if !self.assoc_rules.iter().any(|r| r.ext == rule.ext) {
+                self.assoc_rules.push(rule);
+            }
+        }
+        self.schema_version = PREFS_SCHEMA;
     }
 
     pub fn save(&self) {
@@ -265,6 +300,7 @@ impl Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            schema_version: PREFS_SCHEMA,
             theme: ThemePref::default(),
             assoc_rules: default_assoc_rules(),
             previous_defaults: HashMap::new(),
@@ -295,6 +331,7 @@ mod tests {
         assert!(prefs.layout.text.enabled);
         assert!(prefs.layout.markdown.enabled);
         assert!(prefs.layout.archive.enabled);
+        assert!(prefs.layout.media.enabled);
         assert!(!prefs.assoc_rules.is_empty());
     }
 
@@ -326,5 +363,24 @@ mod tests {
         assert!(prefs.add_assoc_rule("", "image").is_err());
         assert!(prefs.remove_assoc_rule("image", "svg"));
         assert!(prefs.add_assoc_rule("svg", "text").is_ok());
+    }
+
+    #[test]
+    fn migration_adds_media_rules_without_overwriting_existing() {
+        let mut old: Prefs =
+            serde_json::from_str(r#"{"theme":"dark","assoc_rules":[]}"#).unwrap();
+        assert_eq!(old.schema_version, 0);
+        old.assoc_rules.push(AssocRule {
+            ext: "mp4".into(),
+            feature: "text".into(),
+        });
+        old.migrate();
+        assert_eq!(old.schema_version, PREFS_SCHEMA);
+        assert_eq!(
+            old.assoc_rules.iter().find(|r| r.ext == "mp4").unwrap().feature,
+            "text"
+        );
+        assert!(old.rules_for("media").contains(&"mkv".to_string()));
+        assert!(!old.rules_for("media").contains(&"mp4".to_string()));
     }
 }
