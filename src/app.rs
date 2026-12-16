@@ -254,8 +254,27 @@ impl OneSoft {
     }
 
     fn render_title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let _ = cx;
         let file_name = self.current_file_name();
+        let menu_fg = if self.menu_open {
+            theme::accent()
+        } else {
+            theme::ink2()
+        };
+        let menu_btn = div()
+            .id("title-menu-btn")
+            .w(px(46.))
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(self.menu_open, |d| d.bg(theme::accent().opacity(0.14)))
+            .hover(|s| s.bg(theme::hover_strong()))
+            .child(assets::icon(Icon::Menu, 15., menu_fg))
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.menu_open = !this.menu_open;
+                cx.notify();
+            }));
         div()
             .h(px(32.))
             .flex_shrink_0()
@@ -296,6 +315,7 @@ impl OneSoft {
                     .h_full()
                     .window_control_area(WindowControlArea::Drag),
             )
+            .child(menu_btn)
             .child(Self::caption_button("win-min", Icon::WinMin, WindowControlArea::Min, false))
             .child(if window.is_maximized() {
                 Self::caption_button("win-restore", Icon::WinMax, WindowControlArea::Max, false)
@@ -357,28 +377,6 @@ impl OneSoft {
             );
         }
 
-        let menu_fg = if self.menu_open {
-            theme::accent()
-        } else {
-            theme::ink()
-        };
-        let menu_btn = div()
-            .id("toolbar-menu-btn")
-            .w(px(32.))
-            .h(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .when(self.menu_open, |d| d.bg(theme::accent().opacity(0.14)))
-            .hover(|s| s.bg(theme::hover_strong()))
-            .child(assets::icon(Icon::Menu, 17., menu_fg))
-            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                this.menu_open = !this.menu_open;
-                cx.notify();
-            }));
-
         div()
             .h(px(44.))
             .flex_shrink_0()
@@ -389,14 +387,6 @@ impl OneSoft {
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
-            .child(menu_btn)
-            .child(
-                div()
-                    .w(px(1.))
-                    .h(px(16.))
-                    .mx(px(6.))
-                    .bg(theme::stroke()),
-            )
             .children(els)
             .child(div().flex_1())
             .child(
@@ -489,8 +479,8 @@ impl OneSoft {
                 div()
                     .id("menu-panel")
                     .absolute()
-                    .top(px(74.))
-                    .left(px(12.))
+                    .top(px(34.))
+                    .right(px(138.))
                     .w(px(228.))
                     .p(px(6.))
                     .rounded(px(10.))
