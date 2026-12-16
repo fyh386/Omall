@@ -66,6 +66,41 @@ pub(super) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
 }
 
 impl Omall {
+    fn file_row_icon(&mut self, entry: &FileEntry, size: f32) -> AnyElement {
+        if crate::views::is_image_ext(&entry.ext) {
+            if let Some(handle) = self.files.image_thumb(&entry.path) {
+                let box_size = size + 5.;
+                return div()
+                    .w(px(box_size))
+                    .h(px(box_size))
+                    .flex_shrink_0()
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .bg(theme::panel_bg())
+                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                    .into_any_element();
+            }
+        }
+        file_icon(entry, size)
+    }
+
+    fn file_large_icon(&mut self, entry: &FileEntry, size: f32) -> AnyElement {
+        if crate::views::is_image_ext(&entry.ext) {
+            if let Some(handle) = self.files.image_thumb(&entry.path) {
+                let box_size = size + 14.;
+                return div()
+                    .w(px(box_size))
+                    .h(px(box_size))
+                    .rounded(px(box_size * 0.24))
+                    .overflow_hidden()
+                    .bg(theme::panel_bg())
+                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                    .into_any_element();
+            }
+        }
+        large_file_icon(entry, size)
+    }
+
     fn files_row_click(
         &mut self,
         pane_idx: usize,
@@ -785,16 +820,27 @@ impl Omall {
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let accent = theme::accent();
-        let pane = &self.files.tabs[tab_i].panes[pane_idx];
-        let total = pane.entries.len();
+        let (total, top_row) = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (pane.entries.len(), pane.top_row)
+        };
         let rows = super::rows_from_height(vp_h, ROW_HEIGHT);
         let max_top = total.saturating_sub(rows);
-        let top = pane.top_row.min(max_top);
+        let top = top_row.min(max_top);
         let end = (top + rows).min(total);
+        let entries: Vec<FileEntry> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            pane.entries[top..end].to_vec()
+        };
+        let selected: Vec<bool> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (top..end).map(|i| pane.selected.contains(&i)).collect()
+        };
         let mut row_els: Vec<AnyElement> = Vec::new();
-        for i in top..end {
-            let entry = pane.entries[i].clone();
-            let is_sel = pane.selected.contains(&i);
+        for (offset, i) in (top..end).enumerate() {
+            let entry = entries[offset].clone();
+            let is_sel = selected[offset];
+            let icon_el = self.file_row_icon(&entry, 15.);
             let modified = super::format_relative_time(entry.modified);
             let size_text = if entry.is_dir {
                 String::new()
@@ -833,7 +879,7 @@ impl Omall {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(file_icon(&entry, 15.)),
+                            .child(icon_el),
                     )
                     .child(
                         div()
@@ -910,12 +956,23 @@ impl Omall {
     ) -> AnyElement {
         let ink = theme::ink();
         let accent = theme::accent();
-        let pane = &self.files.tabs[tab_i].panes[pane_idx];
-        let total = pane.entries.len();
+        let (total, h_col) = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (pane.entries.len(), pane.h_col)
+        };
         let rows = super::rows_from_height(vp_h, LIST_ROW_HEIGHT);
         let col_w = COLUMN_W;
         let cols_total = total.div_ceil(rows).max(1);
-        let start_col = pane.h_col.min(cols_total - 1);
+        let start_col = h_col.min(cols_total - 1);
+        let base = start_col * rows;
+        let entries: Vec<FileEntry> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            pane.entries[base..total].to_vec()
+        };
+        let selected: Vec<bool> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (base..total).map(|i| pane.selected.contains(&i)).collect()
+        };
         let mut cols: Vec<AnyElement> = Vec::new();
         for col in start_col..cols_total {
             let start = col * rows;
@@ -925,8 +982,9 @@ impl Omall {
             }
             let mut items: Vec<AnyElement> = Vec::new();
             for i in start..end {
-                let entry = pane.entries[i].clone();
-                let is_sel = pane.selected.contains(&i);
+                let entry = entries[i - base].clone();
+                let is_sel = selected[i - base];
+                let icon_el = self.file_row_icon(&entry, 13.);
                 let entry_click = entry.clone();
                                 items.push(
                     div()
@@ -941,7 +999,7 @@ impl Omall {
                         .cursor_pointer()
                         .when(is_sel, |d| d.bg(accent.opacity(0.14)))
                         .hover(move |s| s.bg(accent.opacity(0.08)))
-                        .child(file_icon(&entry, 13.))
+                        .child(icon_el)
                         .child(
                             div()
                                 .flex_1()
@@ -999,23 +1057,34 @@ impl Omall {
     ) -> AnyElement {
         let ink = theme::ink();
         let accent = theme::accent();
-        let pane = &self.files.tabs[tab_i].panes[pane_idx];
-        let total = pane.entries.len();
+        let (total, top_row) = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (pane.entries.len(), pane.top_row)
+        };
         let cols = ((vp_w - VP_PAD * 2.0) / ICON_CELL_W).floor().max(1.0) as usize;
         let rows_page = super::rows_from_height(vp_h, ICON_CELL_H);
         let total_rows = total.div_ceil(cols);
         let max_top = total_rows.saturating_sub(rows_page);
-        let top = pane.top_row.min(max_top);
+        let top = top_row.min(max_top);
         let start = top * cols;
         let end = ((top + rows_page) * cols).min(total);
+        let entries: Vec<FileEntry> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            pane.entries[start..end].to_vec()
+        };
+        let selected: Vec<bool> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (start..end).map(|idx| pane.selected.contains(&idx)).collect()
+        };
         let mut row_els: Vec<AnyElement> = Vec::new();
         let mut i = start;
         while i < end {
             let row_end = (i + cols).min(end);
             let mut cells: Vec<AnyElement> = Vec::new();
             for idx in i..row_end {
-                let entry = pane.entries[idx].clone();
-                let is_sel = pane.selected.contains(&idx);
+                let entry = entries[idx - start].clone();
+                let is_sel = selected[idx - start];
+                let icon_el = self.file_large_icon(&entry, 36.);
                 let entry_click = entry.clone();
                 cells.push(
                     div()
@@ -1031,7 +1100,7 @@ impl Omall {
                         .cursor_pointer()
                         .when(is_sel, |d| d.bg(accent.opacity(0.14)))
                         .hover(move |s| s.bg(accent.opacity(0.08)))
-                        .child(large_file_icon(&entry, 36.))
+                        .child(icon_el)
                         .child(
                             div()
                                 .max_w(px(ICON_CELL_W - 12.))
@@ -1086,14 +1155,17 @@ impl Omall {
         let accent = theme::accent();
         let line = theme::stroke();
         let card = theme::panel_bg();
-        let pane = &self.files.tabs[tab_i].panes[pane_idx];
-        let filtered: Vec<usize> = pane
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
-            .map(|(i, _)| i)
-            .collect();
+        let (filtered, top_row) = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            let filtered = pane
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
+                .map(|(i, _)| i)
+                .collect::<Vec<usize>>();
+            (filtered, pane.top_row)
+        };
         if filtered.is_empty() {
             return div()
                 .size_full()
@@ -1111,18 +1183,46 @@ impl Omall {
         let rows_page = super::rows_from_height(vp_h, PHOTO_CELL_H);
         let total_rows = filtered.len().div_ceil(cols);
         let max_top = total_rows.saturating_sub(rows_page);
-        let top = pane.top_row.min(max_top);
+        let top = top_row.min(max_top);
         let start_item = top * cols;
         let end_item = ((top + rows_page) * cols).min(filtered.len());
+        let visible: Vec<(usize, FileEntry, bool)> = {
+            let pane = &self.files.tabs[tab_i].panes[pane_idx];
+            (start_item..end_item)
+                .map(|fi| {
+                    let idx = filtered[fi];
+                    (idx, pane.entries[idx].clone(), pane.selected.contains(&idx))
+                })
+                .collect()
+        };
         let mut row_els: Vec<AnyElement> = Vec::new();
         let mut p = start_item;
         while p < end_item {
             let row_end = (p + cols).min(end_item);
             let mut cells: Vec<AnyElement> = Vec::new();
             for fi in p..row_end {
-                let idx = filtered[fi];
-                let entry = pane.entries[idx].clone();
-                let is_sel = pane.selected.contains(&idx);
+                let (idx, entry, is_sel) = {
+                    let (idx, entry, is_sel) = &visible[fi - start_item];
+                    (*idx, entry.clone(), *is_sel)
+                };
+                let thumb = if crate::views::is_image_ext(&entry.ext) {
+                    self.files.image_thumb(&entry.path)
+                } else {
+                    None
+                };
+                let preview_el: AnyElement = match thumb {
+                    Some(handle) => img(handle)
+                        .size_full()
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element(),
+                    None => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(large_file_icon(&entry, 42.))
+                        .into_any_element(),
+                };
                 let entry_click = entry.clone();
                 cells.push(
                     div()
@@ -1144,13 +1244,11 @@ impl Omall {
                                 .flex_1()
                                 .min_h_0()
                                 .rounded(px(7.))
+                                .overflow_hidden()
                                 .bg(card)
                                 .border_1()
                                 .border_color(line)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(large_file_icon(&entry, 42.)),
+                                .child(preview_el),
                         )
                         .child(
                             div()
@@ -1249,6 +1347,7 @@ impl Omall {
                     .is_some_and(|next| next == &entry.path);
                 let is_sel = is_current
                     && self.files.tabs[tab_i].panes[pane_idx].selected.contains(&ri);
+                let icon_el = self.file_row_icon(entry, 13.);
                 let entry_click = entry.clone();
                 let dir_for_click = entry.path.clone();
                 let is_dir = entry.is_dir;
@@ -1265,7 +1364,7 @@ impl Omall {
                         .cursor_pointer()
                         .when(is_sel || is_child_in_chain, |d| d.bg(accent.opacity(0.14)))
                         .hover(move |s| s.bg(soft))
-                        .child(file_icon(&entry_click, 13.))
+                        .child(icon_el)
                         .child(
                             div()
                                 .flex_1()

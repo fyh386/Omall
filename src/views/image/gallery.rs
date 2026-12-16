@@ -114,7 +114,7 @@ pub(super) fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
     an.cmp(&bn)
 }
 
-pub(super) fn make_thumbnail(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn make_thumbnail(path: &Path) -> Option<Vec<u8>> {
     let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let (w, h) = reader.into_dimensions().ok()?;
     if w == 0

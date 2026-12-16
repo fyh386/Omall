@@ -20,6 +20,7 @@ use crate::theme;
 mod gallery;
 use gallery::*;
 pub use gallery::{GalleryItem, ThumbState};
+pub(crate) use gallery::make_thumbnail;
 
 const PDF_RENDER_MAX_SIDE: f32 = 1600.0;
 const PDF_MAX_PAGES: usize = 2000;

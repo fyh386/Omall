@@ -22,6 +22,7 @@ pub(crate) mod preview;
 mod render;
 mod sidebar;
 mod status;
+mod thumbs;
 mod topbar;
 mod views;
 
@@ -282,6 +283,7 @@ pub struct FilesState {
     preview: preview::PreviewState,
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
+    image_thumbs: thumbs::ThumbCache,
     drives: Vec<DriveInfo>,
     pub(super) network_places: Vec<NetworkPlace>,
     drives_pending: Option<Receiver<(Vec<DriveInfo>, Vec<NetworkPlace>)>>,
@@ -458,6 +460,7 @@ impl FilesState {
             preview: preview::PreviewState::default(),
             preview_pending: None,
             preview_generation: 0,
+            image_thumbs: thumbs::ThumbCache::new(),
             drives: Vec::new(),
             network_places: Vec::new(),
             drives_pending: None,
@@ -501,6 +504,7 @@ impl FilesState {
             || self.drives_pending.is_some()
             || !self.tree_pending.is_empty()
             || !self.column_pending.is_empty()
+            || self.image_thumbs.is_pending()
     }
 
     pub(super) fn refresh_network(&mut self) {
@@ -779,6 +783,9 @@ impl FilesState {
 
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        if self.image_thumbs.poll() {
+            changed = true;
+        }
         let msg = self.pending.as_ref().map(|rx| rx.try_recv());
         match msg {
             Some(Ok(LoadMsg::Dir {
@@ -1054,6 +1061,7 @@ impl FilesState {
         self.path_editing = false;
         self.path_menu_open = false;
         self.context_menu = None;
+        self.image_thumbs.clear();
         if matches!(location, Location::RecycleBin) {
             self.view_mode = ViewMode::Details;
         }
