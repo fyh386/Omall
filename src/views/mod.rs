@@ -5,6 +5,7 @@ use gpui_kit::*;
 
 pub mod ai;
 pub mod archive;
+pub mod clean;
 pub mod download;
 pub mod files;
 pub mod image;

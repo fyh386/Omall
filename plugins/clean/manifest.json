@@ -1,0 +1,43 @@
+{
+  "manifest_version": "0.1",
+  "id": "omall.tool.clean",
+  "name": "系统清理",
+  "version": "1.0.0",
+  "description": "无需管理员权限的用户级系统清理：扫描并清理临时文件、浏览器缓存、AI 工具缓存、社交软件缓存、GPU 着色器缓存与崩溃转储。",
+  "icon": "icons/clean.svg",
+  "tab_icon": "icons/clean.svg",
+  "capabilities": ["fs.read:user", "fs.write:user"],
+  "file_bindings": [],
+  "commands": [
+    { "id": "clean.scan", "title": "扫描垃圾", "shortcut": "Ctrl+R" },
+    { "id": "clean.clean", "title": "清理所选", "shortcut": "Ctrl+Shift+Delete" }
+  ],
+  "menus": [
+    {
+      "slot": "viewer.toolbar",
+      "items": ["clean.scan", "clean.clean"]
+    }
+  ],
+  "settings": [],
+  "views": {
+    "main": {
+      "title": "系统清理",
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1"
+      },
+      "layout": {
+        "type": "stack",
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "clean_panel", "props": { "admin_required": false } }
+        ]
+      }
+    }
+  }
+}

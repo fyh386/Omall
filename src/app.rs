@@ -15,6 +15,7 @@ use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
 use crate::views::ai::AiState;
 use crate::views::archive::ArchiveState;
+use crate::views::clean::CleanState;
 use crate::views::download::DownloadState;
 use crate::views::files::FilesState;
 use crate::views::image::ImageView;
@@ -42,6 +43,7 @@ pub enum Tab {
     Download,
     Files,
     Ai,
+    Clean,
 }
 
 impl Tab {
@@ -56,7 +58,7 @@ impl Tab {
         Tab::Download,
     ];
     /// 插件市场的展示顺序。
-    pub const ALL: [Tab; 9] = [
+    pub const ALL: [Tab; 10] = [
         Tab::Image,
         Tab::Text,
         Tab::Markdown,
@@ -65,6 +67,7 @@ impl Tab {
         Tab::Media,
         Tab::Download,
         Tab::Ai,
+        Tab::Clean,
         Tab::Files,
     ];
 
@@ -79,6 +82,7 @@ impl Tab {
             Tab::Download => "download",
             Tab::Files => "files",
             Tab::Ai => "ai",
+            Tab::Clean => "clean",
         }
     }
 
@@ -93,6 +97,7 @@ impl Tab {
             "download" => Some(Tab::Download),
             "files" => Some(Tab::Files),
             "ai" => Some(Tab::Ai),
+            "clean" => Some(Tab::Clean),
             _ => None,
         }
     }
@@ -112,6 +117,7 @@ impl Tab {
             Tab::Download => Icon::Download,
             Tab::Files => Icon::Files,
             Tab::Ai => Icon::Ai,
+            Tab::Clean => Icon::Clean,
         }
     }
 
@@ -126,6 +132,7 @@ impl Tab {
             Tab::Download => PanelId::Download,
             Tab::Files => PanelId::Files,
             Tab::Ai => PanelId::Ai,
+            Tab::Clean => PanelId::Clean,
         }
     }
 
@@ -144,6 +151,7 @@ impl Tab {
             Tab::Download => &manifests.download,
             Tab::Files => &manifests.files,
             Tab::Ai => &manifests.ai,
+            Tab::Clean => &manifests.clean,
         }
     }
 }
@@ -195,6 +203,7 @@ pub struct Omall {
     pub download: DownloadState,
     pub files: FilesState,
     pub ai: AiState,
+    pub clean: CleanState,
     pub history: History,
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
@@ -278,6 +287,8 @@ fn command_icon(id: &str) -> Icon {
         "files.new_folder" => Icon::Files,
         "files.rename" => Icon::Edit,
         "files.delete" => Icon::Trash,
+        "clean.scan" => Icon::Refresh,
+        "clean.clean" => Icon::Trash,
         "ai.new" => Icon::Plus,
         "ai.settings" => Icon::Settings,
         _ => Icon::Open,
@@ -301,6 +312,7 @@ impl Omall {
         let media = MediaState::new(cx.global::<Prefs>().media_volume);
         let download = DownloadState::new(window, cx);
         let ai = AiState::new(window, cx);
+        let clean = CleanState::new();
         let arg_path = cli.path.clone();
         let arg_is_file = arg_path
             .as_ref()
@@ -453,6 +465,9 @@ impl Omall {
                     if this.ai.poll() {
                         changed = true;
                     }
+                    if this.clean.poll() {
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -477,6 +492,7 @@ impl Omall {
             download,
             files,
             ai,
+            clean,
             history: History::load(),
             history_hovered: false,
             image_focus,
@@ -620,7 +636,7 @@ impl Omall {
             Tab::Archive => self.archive.open(path.clone()),
             Tab::Media => self.media.open(path.clone(), window),
             Tab::Download => self.download.open_torrent(&path),
-            Tab::Files | Tab::Ai => {}
+            Tab::Files | Tab::Ai | Tab::Clean => {}
         }
         let label = path
             .file_name()
@@ -638,7 +654,7 @@ impl Omall {
     fn ensure_app_tab(&mut self, kind: Tab, path: Option<std::path::PathBuf>, label: String) -> u64 {
         if let Some(tab) = self.tabs.iter().find(|t| {
             t.kind == kind
-                && (matches!(kind, Tab::Files | Tab::Download | Tab::Ai) || t.path == path)
+                && (matches!(kind, Tab::Files | Tab::Download | Tab::Ai | Tab::Clean) || t.path == path)
         }) {
             return tab.id;
         }
@@ -712,7 +728,7 @@ impl Omall {
                     self.media.open(path.to_path_buf(), window);
                 }
             }
-            Tab::Download | Tab::Files | Tab::Ai => {}
+            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean => {}
         }
     }
 
@@ -781,6 +797,10 @@ impl Omall {
             }
             Tab::Ai => {
                 self.active = Tab::Ai;
+            }
+            Tab::Clean => {
+                self.clean.ensure_started();
+                self.active = Tab::Clean;
             }
             _ => {
                 let Some(path) = tab.path.clone() else {
@@ -856,6 +876,11 @@ impl Omall {
         self.activate_app_tab(id, window, cx);
     }
 
+    pub(crate) fn show_clean_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Clean, None, "系统清理".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
     fn current_file_name(&self) -> String {
         match self.active {
             Tab::Image => self.image.current().name.clone(),
@@ -867,6 +892,7 @@ impl Omall {
             Tab::Download => self.download.file_name.clone(),
             Tab::Files => self.files.file_name.clone(),
             Tab::Ai => self.ai.file_name.clone(),
+            Tab::Clean => self.clean.file_name.clone(),
         }
     }
 
@@ -882,6 +908,7 @@ impl Omall {
             || self.text.is_indexing()
             || self.download.is_active()
             || self.media.is_active()
+            || self.clean.is_active()
         {
             100
         } else {
@@ -1087,6 +1114,14 @@ impl Omall {
         match id {
             "ai.new" => {
                 self.ai.new_chat(window, cx);
+                cx.notify();
+            }
+            "clean.scan" => {
+                self.clean.start_scan();
+                cx.notify();
+            }
+            "clean.clean" => {
+                self.clean.request_clean();
                 cx.notify();
             }
             "ai.settings" => {
@@ -1633,6 +1668,27 @@ impl Omall {
         );
         rows.push(
             div()
+                .id("menu-clean")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Clean, 15., theme::ink2()))
+                .child("系统清理")
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.menu_open = false;
+                    this.show_clean_tab(window, cx);
+                }))
+                .into_any_element(),
+        );
+        rows.push(
+            div()
                 .id("menu-download")
                 .flex()
                 .items_center()
@@ -1844,6 +1900,7 @@ impl Omall {
             PanelId::Download => (self.manifests.download.name.clone(), Icon::Download),
             PanelId::Files => (self.manifests.files.name.clone(), Icon::Files),
             PanelId::Ai => (self.manifests.ai.name.clone(), Icon::Ai),
+            PanelId::Clean => (self.manifests.clean.name.clone(), Icon::Clean),
         };
         let mut header = div()
             .h(px(32.))
@@ -1931,6 +1988,7 @@ impl Omall {
             PanelId::Download => self.render_download(window, cx),
             PanelId::Files => self.render_files(window, cx),
             PanelId::Ai => self.render_ai(window, cx),
+            PanelId::Clean => self.render_clean(window, cx),
         };
         div()
             .size_full()
@@ -2036,6 +2094,7 @@ impl Render for Omall {
                 Tab::Download => self.render_download(window, cx),
                 Tab::Files => self.render_files(window, cx),
                 Tab::Ai => self.render_ai(window, cx),
+                Tab::Clean => self.render_clean(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

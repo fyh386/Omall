@@ -136,6 +136,7 @@ pub enum PanelId {
     Download,
     Files,
     Ai,
+    Clean,
 }
 
 impl PanelId {
@@ -151,6 +152,7 @@ impl PanelId {
             PanelId::Download => "download",
             PanelId::Files => "files",
             PanelId::Ai => "ai",
+            PanelId::Clean => "clean",
         }
     }
 }
@@ -187,6 +189,8 @@ pub struct LayoutPrefs {
     pub files: PanelLayout,
     #[serde(default = "default_ai")]
     pub ai: PanelLayout,
+    #[serde(default = "default_clean")]
+    pub clean: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -202,6 +206,7 @@ impl Default for LayoutPrefs {
             download: default_download(),
             files: default_files(),
             ai: default_ai(),
+            clean: default_clean(),
         }
     }
 }
@@ -276,6 +281,13 @@ fn default_ai() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_clean() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -290,6 +302,7 @@ impl LayoutPrefs {
             PanelId::Download => self.download,
             PanelId::Files => self.files,
             PanelId::Ai => self.ai,
+            PanelId::Clean => self.clean,
         }
     }
 
@@ -305,6 +318,7 @@ impl LayoutPrefs {
             PanelId::Download => &mut self.download,
             PanelId::Files => &mut self.files,
             PanelId::Ai => &mut self.ai,
+            PanelId::Clean => &mut self.clean,
         }
     }
 }

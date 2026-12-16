@@ -283,6 +283,7 @@ pub struct BuiltinManifests {
     pub download: Manifest,
     pub files: Manifest,
     pub ai: Manifest,
+    pub clean: Manifest,
 }
 
 static BUILTIN: std::sync::OnceLock<BuiltinManifests> = std::sync::OnceLock::new();
@@ -299,5 +300,6 @@ pub fn builtin() -> &'static BuiltinManifests {
         download: Manifest::load(include_str!("../plugins/download/manifest.json")),
         files: Manifest::load(include_str!("../plugins/files/manifest.json")),
         ai: Manifest::load(include_str!("../plugins/ai/manifest.json")),
+        clean: Manifest::load(include_str!("../plugins/clean/manifest.json")),
     })
 }

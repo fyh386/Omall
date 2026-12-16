@@ -10,6 +10,7 @@ mod encoding;
 mod files;
 mod fullscreen;
 mod assets;
+mod clean;
 mod history;
 mod instance;
 mod large_text;

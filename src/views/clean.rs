@@ -1,0 +1,737 @@
+//! 系统清理视图：展示用户级可清理分类，支持扫描、勾选、二次确认后清理。
+
+use std::collections::HashSet;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+use crate::app::Omall;
+use crate::assets::{self, Icon};
+use crate::clean::{self, CategoryResult};
+use crate::large_text;
+use crate::prefs::Prefs;
+use crate::theme;
+
+enum ScanEvent {
+    Category(CategoryResult),
+    Done,
+}
+
+pub struct CleanState {
+    pub file_name: String,
+    pub results: Vec<CategoryResult>,
+    pub scanning: bool,
+    pub cleaning: bool,
+    pub selected: HashSet<String>,
+    pub expanded: HashSet<String>,
+    pub confirm_clean: bool,
+    pub notice: Option<String>,
+    scanned_once: bool,
+    scan_rx: Option<Receiver<ScanEvent>>,
+    clean_rx: Option<Receiver<clean::CleanOutcome>>,
+}
+
+impl CleanState {
+    pub fn new() -> Self {
+        Self {
+            file_name: "系统清理".into(),
+            results: Vec::new(),
+            scanning: false,
+            cleaning: false,
+            selected: HashSet::new(),
+            expanded: HashSet::new(),
+            confirm_clean: false,
+            notice: None,
+            scanned_once: false,
+            scan_rx: None,
+            clean_rx: None,
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.scanning || self.cleaning
+    }
+
+    pub fn ensure_started(&mut self) {
+        if !self.scanned_once && !self.scanning {
+            self.start_scan();
+        }
+    }
+
+    pub fn start_scan(&mut self) {
+        if self.scanning || self.cleaning {
+            return;
+        }
+        self.scanned_once = true;
+        self.scanning = true;
+        self.results.clear();
+        self.selected.clear();
+        self.expanded.clear();
+        self.confirm_clean = false;
+        self.notice = None;
+        let (tx, rx) = mpsc::channel();
+        self.scan_rx = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("omall-clean-scan".into())
+            .spawn(move || {
+                let categories = clean::categories();
+                for rule in categories {
+                    let result = clean::scan_category(rule);
+                    if tx.send(ScanEvent::Category(result)).is_err() {
+                        return;
+                    }
+                }
+                let _ = tx.send(ScanEvent::Done);
+            });
+    }
+
+    pub fn request_clean(&mut self) {
+        if self.scanning || self.cleaning {
+            return;
+        }
+        if self.selected.is_empty() {
+            self.notice = Some("请先勾选要清理的分类".into());
+            return;
+        }
+        let has_targets = self
+            .results
+            .iter()
+            .any(|r| self.selected.contains(&r.key) && !r.targets.is_empty());
+        if !has_targets {
+            self.notice = Some("所选分类没有可清理项".into());
+            return;
+        }
+        self.notice = None;
+        self.confirm_clean = true;
+    }
+
+    pub fn cancel_clean(&mut self) {
+        self.confirm_clean = false;
+    }
+
+    pub fn start_clean(&mut self) {
+        if self.scanning || self.cleaning {
+            return;
+        }
+        self.confirm_clean = false;
+        let mut targets = Vec::new();
+        for result in &self.results {
+            if self.selected.contains(&result.key) {
+                targets.extend(result.targets.iter().cloned());
+            }
+        }
+        if targets.is_empty() {
+            self.notice = Some("所选分类没有可清理项".into());
+            return;
+        }
+        self.cleaning = true;
+        self.notice = None;
+        let (tx, rx) = mpsc::channel();
+        self.clean_rx = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("omall-clean-run".into())
+            .spawn(move || {
+                let outcome = clean::clean_targets(targets);
+                let _ = tx.send(outcome);
+            });
+    }
+
+    pub fn toggle_selected(&mut self, key: &str) {
+        if !self.selected.remove(key) {
+            self.selected.insert(key.to_string());
+        }
+        self.confirm_clean = false;
+    }
+
+    pub fn toggle_expanded(&mut self, key: &str) {
+        if !self.expanded.remove(key) {
+            self.expanded.insert(key.to_string());
+        }
+    }
+
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        let mut events: Vec<ScanEvent> = Vec::new();
+        let mut scan_disconnected = false;
+        if let Some(rx) = &self.scan_rx {
+            loop {
+                match rx.try_recv() {
+                    Ok(ev) => events.push(ev),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        scan_disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let mut scan_done = scan_disconnected;
+        for ev in events {
+            match ev {
+                ScanEvent::Category(result) => {
+                    if !self.results.iter().any(|r| r.key == result.key) {
+                        self.results.push(result);
+                        changed = true;
+                    }
+                }
+                ScanEvent::Done => {
+                    scan_done = true;
+                }
+            }
+        }
+        if scan_done && self.scanning {
+            self.scanning = false;
+            self.scan_rx = None;
+            self.results.sort_by(|a, b| b.total_size.cmp(&a.total_size));
+            changed = true;
+        }
+
+        let mut outcome = None;
+        let mut clean_disconnected = false;
+        if let Some(rx) = &self.clean_rx {
+            match rx.try_recv() {
+                Ok(o) => outcome = Some(o),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => clean_disconnected = true,
+            }
+        }
+        if let Some(o) = outcome {
+            self.clean_rx = None;
+            self.cleaning = false;
+            changed = true;
+            let summary = if o.failed > 0 {
+                format!(
+                    "已清理 {} 项（{} 个文件），释放 {}；{} 项因占用或无权限失败{}",
+                    o.removed_items,
+                    o.removed_files,
+                    large_text::format_size(o.freed_bytes),
+                    o.failed,
+                    o.first_error
+                        .as_ref()
+                        .map(|e| format!("（{e}）"))
+                        .unwrap_or_default()
+                )
+            } else {
+                format!(
+                    "已清理 {} 项（{} 个文件），释放 {}",
+                    o.removed_items,
+                    o.removed_files,
+                    large_text::format_size(o.freed_bytes)
+                )
+            };
+            self.start_scan();
+            self.notice = Some(summary);
+        } else if clean_disconnected && self.cleaning {
+            self.clean_rx = None;
+            self.cleaning = false;
+            self.notice = Some("清理线程意外退出".into());
+            changed = true;
+        }
+        changed
+    }
+}
+
+fn risk_label(risk: u8) -> &'static str {
+    match risk {
+        0 | 1 => "安全",
+        2 => "需谨慎",
+        _ => "较高风险",
+    }
+}
+
+impl Omall {
+    pub fn render_clean(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let manifest = &self.manifests.clean;
+        let style = cx.global::<Prefs>().style_for("clean", manifest.style());
+        let colors = theme::content_colors(&style);
+        let paper = colors.paper;
+        let ink = colors.ink;
+        let muted = colors.muted;
+        let accent = colors.accent;
+        let line = colors.line;
+        let softer = colors.softer;
+
+        let scanning = self.clean.scanning;
+        let cleaning = self.clean.cleaning;
+        let confirm_clean = self.clean.confirm_clean;
+        let results = self.clean.results.clone();
+        let selected = self.clean.selected.clone();
+        let expanded = self.clean.expanded.clone();
+        let notice = self.clean.notice.clone();
+
+        let total_size: u64 = results.iter().map(|r| r.total_size).sum();
+        let total_files: u64 = results.iter().map(|r| r.file_count).sum();
+        let selected_size: u64 = results
+            .iter()
+            .filter(|r| selected.contains(&r.key))
+            .map(|r| r.total_size)
+            .sum();
+        let selected_cats = results
+            .iter()
+            .filter(|r| selected.contains(&r.key))
+            .count();
+        let has_selected = selected_cats > 0 && !scanning && !cleaning;
+
+        let scan_btn = div()
+            .id("clean-scan-btn")
+            .h(px(30.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .bg(accent.opacity(0.14))
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(accent)
+            .hover(move |s| s.bg(accent.opacity(0.22)))
+            .child(assets::icon(Icon::Refresh, 14., accent))
+            .child(if scanning {
+                "正在扫描…"
+            } else if results.is_empty() {
+                "开始扫描"
+            } else {
+                "重新扫描"
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.clean.start_scan();
+                cx.notify();
+            }));
+
+        let clean_btn = div()
+            .id("clean-clean-btn")
+            .h(px(30.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(8.))
+            .when(has_selected, |d| d.cursor_pointer())
+            .bg(if has_selected {
+                accent.opacity(0.14)
+            } else {
+                softer
+            })
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if has_selected { accent } else { muted })
+            .when(has_selected, move |d| {
+                d.hover(move |s| s.bg(accent.opacity(0.22)))
+            })
+            .child(assets::icon(Icon::Trash, 14., if has_selected { accent } else { muted }))
+            .child(if cleaning {
+                "正在清理…".to_string()
+            } else if selected_cats > 0 {
+                format!(
+                    "清理所选（{} 类 / {}）",
+                    selected_cats,
+                    large_text::format_size(selected_size)
+                )
+            } else {
+                "清理所选".to_string()
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.clean.request_clean();
+                cx.notify();
+            }));
+
+        let summary = if scanning {
+            "正在扫描当前用户可写的缓存与临时目录…".to_string()
+        } else if results.is_empty() {
+            "尚未扫描".to_string()
+        } else {
+            format!(
+                "发现 {} 类可清理项，共 {} 个文件，{}",
+                results.len(),
+                total_files,
+                large_text::format_size(total_size)
+            )
+        };
+
+        let mut header_children: Vec<AnyElement> = Vec::new();
+        header_children.push(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .size(px(36.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(10.))
+                        .bg(accent.opacity(0.12))
+                        .child(assets::icon(Icon::Clean, 20., accent)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(ink)
+                                .child("系统清理"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(muted)
+                                .child("仅扫描当前用户可写目录（无需管理员权限），清理前会二次确认"),
+                        ),
+                )
+                .child(div().flex_1())
+                .child(scan_btn)
+                .child(clean_btn)
+                .into_any_element(),
+        );
+        header_children.push(
+            div()
+                .text_size(px(11.5))
+                .text_color(muted)
+                .child(summary)
+                .into_any_element(),
+        );
+
+        let mut list_children: Vec<AnyElement> = Vec::new();
+        if results.is_empty() && !scanning {
+            list_children.push(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.))
+                    .child(assets::icon(Icon::Clean, 40., muted))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(ink)
+                            .child("点击「开始扫描」检查可清理缓存"),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(520.))
+                            .text_size(px(11.5))
+                            .line_height(relative(1.6))
+                            .text_color(muted)
+                            .child("覆盖用户临时文件、浏览器缓存、AI 工具缓存、社交软件缓存、GPU 着色器缓存与崩溃转储；不会触碰聊天记录、登录状态与个人文件。"),
+                    )
+                    .into_any_element(),
+            );
+        }
+        for result in results.iter() {
+            let key = result.key.clone();
+            let key_check = key.clone();
+            let key_expand = key.clone();
+            let is_sel = selected.contains(&key);
+            let is_expanded = expanded.contains(&key);
+            let risk = risk_label(result.risk);
+            let risk_color = if result.risk <= 1 { theme::hex(0x16a34a) } else { theme::hex(0xd97706) };
+
+            let checkbox = div()
+                .id(SharedString::from(format!("clean-check-{key}")))
+                .w(px(18.))
+                .h(px(18.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if is_sel { accent } else { line })
+                .when(is_sel, move |d| d.bg(accent))
+                .cursor_pointer()
+                .when(is_sel, |d| {
+                    d.child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme::hex(0xffffff))
+                            .child("✓"),
+                    )
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    this.clean.toggle_selected(&key_check);
+                    cx.notify();
+                    cx.stop_propagation();
+                }));
+
+            let mut card = div()
+                .id(SharedString::from(format!("clean-cat-{key}")))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .px(px(12.))
+                .py(px(10.))
+                .rounded(px(9.))
+                .bg(theme::card())
+                .border_1()
+                .border_color(if is_sel { accent.opacity(0.55) } else { line })
+                .cursor_pointer()
+                .hover(move |s| s.bg(softer))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    this.clean.toggle_expanded(&key_expand);
+                    cx.notify();
+                }));
+
+            let header_row = div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(checkbox)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(7.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(ink)
+                                        .child(result.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .px(px(6.))
+                                        .py(px(1.))
+                                        .rounded_full()
+                                        .bg(risk_color.opacity(0.14))
+                                        .text_size(px(10.))
+                                        .text_color(risk_color)
+                                        .child(risk),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .line_height(relative(1.5))
+                                .text_color(muted)
+                                .child(result.description.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if result.total_size > 0 { ink } else { muted })
+                                .child(large_text::format_size(result.total_size)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(muted)
+                                .child(format!(
+                                    "{} 个文件 · {} 项",
+                                    result.file_count,
+                                    result.targets.len()
+                                )),
+                        ),
+                )
+                .child(assets::icon(
+                    if is_expanded {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    14.,
+                    muted,
+                ));
+            card = card.child(header_row);
+
+            if is_expanded {
+                let mut detail: Vec<AnyElement> = Vec::new();
+                let shown = result.targets.len().min(40);
+                for target in result.targets.iter().take(shown) {
+                    detail.push(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .h(px(24.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(10.5))
+                                    .text_color(ink)
+                                    .font_family(theme::FONT_MONO)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(target.path.to_string_lossy().into_owned()),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(10.5))
+                                    .text_color(muted)
+                                    .child(large_text::format_size(target.size)),
+                            )
+                            .into_any_element(),
+                    );
+                }
+                if result.targets.is_empty() {
+                    detail.push(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(muted)
+                            .child("未在当前用户目录找到该分类的缓存")
+                            .into_any_element(),
+                    );
+                } else if result.targets.len() > shown {
+                    detail.push(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(muted)
+                            .child(format!(
+                                "仅显示前 {shown} 项，共 {} 项目标；清理时会处理全部",
+                                result.targets.len()
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                card = card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .p(px(8.))
+                        .rounded(px(7.))
+                        .bg(softer)
+                        .children(detail),
+                );
+            }
+            list_children.push(card.into_any_element());
+        }
+
+        let mut children: Vec<AnyElement> = Vec::new();
+        children.push(div().flex().flex_col().gap(px(8.)).children(header_children).into_any_element());
+        if let Some(msg) = notice {
+            children.push(
+                div()
+                    .px(px(10.))
+                    .py(px(7.))
+                    .rounded(px(7.))
+                    .bg(accent.opacity(0.10))
+                    .text_size(px(11.5))
+                    .text_color(accent)
+                    .child(msg)
+                    .into_any_element(),
+            );
+        }
+        if confirm_clean {
+            children.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(12.))
+                    .py(px(9.))
+                    .rounded(px(8.))
+                    .bg(theme::hex(0xd97706).opacity(0.12))
+                    .border_1()
+                    .border_color(theme::hex(0xd97706).opacity(0.35))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.5))
+                            .text_color(ink)
+                            .child(format!(
+                                "将永久删除所选 {} 类目标（约 {}），删除后无法恢复，确认继续？",
+                                selected_cats,
+                                large_text::format_size(selected_size)
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("clean-confirm-yes")
+                            .h(px(28.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .bg(theme::hex(0xdc2626))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::hex(0xffffff))
+                            .hover(|s| s.opacity(0.86))
+                            .child("确认清理")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.clean.start_clean();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("clean-confirm-no")
+                            .h(px(28.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .bg(softer)
+                            .text_size(px(11.5))
+                            .text_color(ink)
+                            .hover(|s| s.bg(line))
+                            .child("取消")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.clean.cancel_clean();
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        children.push(
+            div()
+                .id("clean-list")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .children(list_children)
+                .into_any_element(),
+        );
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded(theme::radius_card())
+            .border_1()
+            .border_color(line)
+            .bg(paper)
+            .overflow_hidden()
+            .p(px(16.))
+            .gap(px(12.))
+            .children(children)
+            .into_any_element()
+    }
+}

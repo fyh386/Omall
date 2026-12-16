@@ -32,6 +32,7 @@ impl SettingsView {
             PanelId::Download => "文件下载",
             PanelId::Files => "文件管理",
             PanelId::Ai => "AI 对话",
+            PanelId::Clean => "系统清理",
         }
     }
 
@@ -47,6 +48,7 @@ impl SettingsView {
             PanelId::Download => "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头",
             PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 暂存架 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
             PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
+            PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
         }
     }
 
@@ -61,6 +63,7 @@ impl SettingsView {
                 | PanelId::Media
                 | PanelId::Download
                 | PanelId::Ai
+                | PanelId::Clean
         )
     }
 
@@ -149,6 +152,7 @@ impl SettingsView {
             PanelId::Download,
             PanelId::Files,
             PanelId::Ai,
+            PanelId::Clean,
         ] {
             cards.push(self.feature_card(
                 cx,
@@ -413,6 +417,7 @@ impl SettingsView {
                     |p, v| p.files_show_hidden = v,
                 ),
             ],
+            PanelId::Clean => Vec::new(),
             PanelId::Ai => {
                 let btn = action_btn("layout-ai-open-config".into(), "打开 AI 对话配置")
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {

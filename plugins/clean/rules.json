@@ -1,0 +1,118 @@
+{
+  "skip_names": [
+    "node_modules", "extensions", "plugins", "sessions", "projects", "workspace", "workspaces",
+    "worktrees", "bin", "bases", "sandbox_runtime", "WebStorage", "IndexedDB", "Local Storage",
+    "Session Storage", "Network", "Backups", "User", "ModularData", ".git", "vendor", "target",
+    "resources", "locales", "snapshots", "Service Worker", "Databases", "models", "model",
+    "checkpoints", "loras"
+  ],
+  "categories": [
+    {
+      "key": "temp",
+      "name": "用户临时文件",
+      "description": "当前用户的 TEMP / TMP 临时目录内容；被占用的文件会自动跳过。",
+      "risk": 1,
+      "mode": "contents",
+      "roots": ["%TEMP%", "%TMP%"]
+    },
+    {
+      "key": "crash",
+      "name": "崩溃转储与诊断",
+      "description": "用户级崩溃转储（CrashDumps）等诊断文件，不影响应用数据。",
+      "risk": 1,
+      "mode": "contents",
+      "roots": ["%LOCALAPPDATA%\\CrashDumps"]
+    },
+    {
+      "key": "shader",
+      "name": "GPU 着色器缓存",
+      "description": "DirectX / NVIDIA / AMD 着色器编译缓存，删除后首次运行应用时会自动重新生成。",
+      "risk": 1,
+      "mode": "contents",
+      "roots": [
+        "%LOCALAPPDATA%\\D3DSCache",
+        "%LOCALAPPDATA%\\NVIDIA\\DXCache",
+        "%LOCALAPPDATA%\\NVIDIA\\GLCache",
+        "%LOCALAPPDATA%\\AMD\\DxCache",
+        "%LOCALAPPDATA%\\AMD\\GLCache"
+      ]
+    },
+    {
+      "key": "browser",
+      "name": "浏览器缓存",
+      "description": "Chrome / Edge / Firefox / Brave / Opera / QQ浏览器 / 360浏览器 的网页与代码缓存（不含 Cookie、密码、书签与登录状态）。",
+      "risk": 2,
+      "mode": "whitelist",
+      "max_depth": 3,
+      "whitelist": ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "GPUPersistentCache", "cache2"],
+      "roots": [
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+        "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data",
+        "%APPDATA%\\Opera Software\\Opera Stable",
+        "%LOCALAPPDATA%\\Opera Software\\Opera Stable",
+        "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles",
+        "%APPDATA%\\Mozilla\\Firefox\\Profiles",
+        "%LOCALAPPDATA%\\Tencent\\QQBrowser\\User Data",
+        "%LOCALAPPDATA%\\360Chrome\\Chrome\\User Data",
+        "%LOCALAPPDATA%\\360ChromeX\\Chrome\\User Data"
+      ]
+    },
+    {
+      "key": "ai_tools",
+      "name": "AI 工具缓存",
+      "description": "Claude Code / Codex / Cursor / Trae / Windsurf / Continue / CodeBuddy / Gemini CLI / Doubao 等客户端缓存（仅匹配 Cache、日志、崩溃报告等明确缓存目录）。",
+      "risk": 2,
+      "mode": "whitelist",
+      "max_depth": 3,
+      "whitelist": ["Cache", "cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData", "CachedExtensions", "logs", "log", "Crashpad", "crash-reports", "ScriptCache", "tmp"],
+      "roots": [
+        "%USERPROFILE%\\.claude",
+        "%USERPROFILE%\\.cache\\claude",
+        "%USERPROFILE%\\.codex",
+        "%USERPROFILE%\\.cache\\codex-runtimes",
+        "%APPDATA%\\Cursor",
+        "%APPDATA%\\Trae",
+        "%APPDATA%\\Trae CN",
+        "%APPDATA%\\TRAE SOLO CN",
+        "%APPDATA%\\Windsurf",
+        "%USERPROFILE%\\.codeium",
+        "%USERPROFILE%\\.continue",
+        "%USERPROFILE%\\.codebuddy",
+        "%USERPROFILE%\\.gemini",
+        "%APPDATA%\\Antigravity",
+        "%APPDATA%\\kimi-desktop",
+        "%LOCALAPPDATA%\\Doubao",
+        "%APPDATA%\\WorkBuddy",
+        "%LOCALAPPDATA%\\WorkBuddy",
+        "%USERPROFILE%\\.workbuddy",
+        "%APPDATA%\\devin",
+        "%USERPROFILE%\\.devin"
+      ]
+    },
+    {
+      "key": "social",
+      "name": "社交软件缓存",
+      "description": "微信 / QQ / 钉钉 / 飞书 等聊天软件的临时缓存与日志（仅匹配明确的 Cache / Temp / Log 等目录名，不清理聊天记录、图片和接收文件）。",
+      "risk": 2,
+      "mode": "whitelist",
+      "max_depth": 4,
+      "whitelist": ["Cache", "cache", "Temp", "temp", "tmp", "Thumb", "thumb", "Thumbnails", "Log", "Logs", "logs", "log", "nt_temp", "webcache", "WebCache"],
+      "roots": [
+        "%USERPROFILE%\\Documents\\WeChat Files",
+        "%USERPROFILE%\\Documents\\xwechat_files",
+        "%USERPROFILE%\\Documents\\Tencent Files",
+        "%LOCALAPPDATA%\\Tencent\\QQ",
+        "%APPDATA%\\Tencent\\QQ",
+        "%APPDATA%\\DingTalk",
+        "%LOCALAPPDATA%\\DingTalk",
+        "%APPDATA%\\Alibaba\\DingTalk",
+        "%LOCALAPPDATA%\\LarkShell",
+        "%APPDATA%\\LarkShell",
+        "%LOCALAPPDATA%\\Feishu",
+        "%APPDATA%\\Telegram Desktop",
+        "%APPDATA%\\WhatsApp"
+      ]
+    }
+  ]
+}

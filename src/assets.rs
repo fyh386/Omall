@@ -68,6 +68,7 @@ icons![
     Magnet => "magnet",
     Files => "files",
     File => "file",
+    Clean => "clean",
     Up => "up",
     Refresh => "refresh",
     Trash => "trash",
