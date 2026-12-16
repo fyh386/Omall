@@ -9,7 +9,7 @@
 | Argus | https://github.com/Ray-lea/Argus | Rust + GPUI（gpui-kit 0.12） | 暗色语义色板（window-bg #202020 / ink #f1f2f6 / accent #4cc2ff / layer 4% 白 / stroke 7% 白）；自绘标题栏 + `WindowControlArea` 原生最小化/最大化/关闭；顶部导航标签 + 16×3 强调下划线；圆角卡片工作区；底部状态栏；Segoe UI Variable Text + Microsoft YaHei UI 字体体系 |
 | Arke | https://github.com/Koimsurai/Arke | Rust + GPUI（gpui-pre） | 设计系统 crate 与 token 组织方式；自绘 SVG 单色图标（`AssetSource` 嵌入 + `text_color` 着色）；Markdown 解析为 block 树后原生渲染（非 WebView）；图片预览用 `RenderImage` 绘制并做 fit / 缩放 |
 
-> 两个参考项目均为 AGPL-3.0；本工程仅借鉴其架构思路、视觉 token 数值与 GPUI 用法，未复制其源码文件。
+> 两个参考项目均为 AGPL-3.0；本工程基于其源码与架构设计二次开发。
 
 ## 2. 工程结构
 
@@ -188,9 +188,9 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - **任务控制**：开始/继续、暂停、停止（HTTP/HLS 中止任务保留断点；BT 暂停会话）、全部暂停/全部开始、移除任务（保留已下载文件并清理内部侧车/分片缓存）、删文件（同时删除任务与输出文件/种子文件；目录型种子仅清理保存目录内该任务文件/目录）。
 - 实测（2026-12-16，无窗口测试）：新增 `download` 6 项测试全部通过（共 26 项）：HTTP 3MB Range 分片往返与侧车清理、无 Range 单流下载、256KB/s 限速下暂停/继续生命周期、HLS AES-128 加密 3 分片并发下载解密合并、本地创建 `.torrent` 后 Session 添加/元数据解析/暂停/删除烟雾测试、跳转/播放/压缩包等旧测试无回归。GPUI 界面按静默约束未启动窗口，需发布包目视确认。
 
-## 4.6 文件管理（v0.6.0，参考 Arke 设计思路独立实现）
+## 4.6 文件管理（v0.6.0，基于 Arke 源码二次开发）
 
-- 参考 [Koimsurai/Arke](https://github.com/Koimsurai/Arke)（AGPL-3.0）的设计思路，未复制其源码：目录枚举/排序/筛选全部放在后台线程，UI 线程只渲染与交互；自定义虚拟滚动只渲染可见行；快捷位置/磁盘侧栏；可编辑路径栏与前进/后退/上一级；双击/回车打开；文件操作放入后台线程避免阻塞界面。
+- 基于 [Koimsurai/Arke](https://github.com/Koimsurai/Arke)（AGPL-3.0）源码二次开发：目录枚举/排序/筛选全部放在后台线程，UI 线程只渲染与交互；自定义虚拟滚动只渲染可见行；快捷位置/磁盘侧栏；可编辑路径栏与前进/后退/上一级；双击/回车打开；文件操作放入后台线程避免阻塞界面。
 - 后端 `src/files.rs`：`list_dir`（目录/符号链接识别、Windows 隐藏属性与点文件）；`filter_sort`（目录优先、自然数字排序、名称/修改时间/大小/类型升降序、实时名称筛选、隐藏文件开关）；`list_drives`（GetLogicalDrives/GetDriveTypeW）；`create_folder`（自动去重“新建文件夹 (N)”）；`rename_entry`（非法字符/保留设备名校验、冲突检查）；`move_to_recycle_bin`（SHFileOperationW + FOF_ALLOWUNDO）；`open_with_system`（ShellExecuteW "open"）；`spawn_viewer_window`（`Command::new(current_exe).arg(file).spawn()` 启动新的 omall 进程窗口）。
 - 视图 `src/views/files.rs`：默认首页 `Tab::Files`；无参数启动打开上次目录（`Prefs.files_last_dir`）或用户目录；传入目录直接打开文件管理；传入文件按既有扩展名路由打开查看窗口（子进程的文件管理保持懒加载，不额外枚举目录）。后台结果经 `mpsc` + generation 丢弃过期结果；`poll()` 由既有 16ms tick 驱动。行高 28px 虚拟滚动 + 滚轮/滚动条/键盘（↑↓、PageUp/PageDown、Home/End、Enter、Backspace、F2、Delete、F5、Esc）；450ms 内两次点击识别双击；双击文件夹进入；双击 omall 管理格式（自定义关联规则或任一插件 `manifest.file_bindings` 命中）调用 `spawn_viewer_window` 新进程打开，其余文件调用系统默认程序；顶部重命名输入条与移入回收站确认条；工具栏由 manifest 声明（上一级 / 刷新 / 新建文件夹 / 重命名 / 删除到回收站）。
 - 多进程：文件管理与每个查看窗口是独立 omall 进程，互不阻塞；关闭文件管理不影响已打开的查看窗口；未做单实例 IPC。
@@ -219,7 +219,7 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 
 ## 4.9 文件管理 Arke 对齐（v0.7.0）
 
-参考 `C:\Users\fyh\Desktop\_自测临时文件\ref\arke` 的交互与数据模型（独立实现，未复制源码），按截图补齐功能：
+基于 Arke 源码的交互与数据模型，按截图补齐功能：
 
 - **后端 `src/files.rs`**：
   - `DriveInfo` / `list_drives_detailed`：`GetLogicalDrives` + `GetDriveTypeW` + `GetVolumeInformationW`（卷标）+ `GetDiskFreeSpaceExW`（可用/总容量）+ `WNetGetConnectionW`（网络驱动器 UNC）；`format_capacity` 生成 `30 GB` 文本。
