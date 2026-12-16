@@ -203,3 +203,16 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 设计：蓝色对角渐变圆角方块（`#40CDFF → #2A84F6 → #1236A5`）+ 白色 / 冰蓝立体方块，与标题栏 brand 立方体呼应；中间 2048px 超采样绘制，LANCZOS 下采样生成 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256 多尺寸 `assets/onesoft.ico`。
 - 嵌入：`onesoft.rc` 声明 `101 ICON "assets/onesoft.ico"` 与 VERSIONINFO（0.6.1）；`build.rs` 查找 `RC` 环境变量或 Windows SDK `rc.exe` 编译为 `.lib` 并 `cargo:rustc-link-arg-bins` 链接进 exe（首次启动 rc.exe 在部分安全软件环境下短暂拒绝访问，重试最多 3 次）。
 - 验证：release exe `ExtractAssociatedIcon` 提取的图标与设计一致，`VersionInfo` 显示 FileVersion / ProductVersion = 0.6.1；`cargo test` 27 项通过。既有注册表 `DefaultIcon` 指向 `target\release\onesoft.exe,0`，重新编译后即生效；若资源管理器缓存旧图标，刷新或重启资源管理器，或在设置中重新应用关联。
+
+## 4.8 文件关联修复（v0.6.2）
+
+- 现象：图片查看 6 个扩展名只有 .webp 显示「已生效」，其余仍由系统照片打开；`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.jpg\UserChoice` 仍为 `AppX43hnxtbyyps62jhe9sqpdzxn1790zetc`（系统照片）。
+- 根因：
+  1. UserChoice 键带针对当前用户的拒绝写入 ACL，`delete_subkey_all`（RegDeleteTreeW）需要 KEY_ALL_ACCESS 权限，打开即失败且错误被忽略；只有只申请 DELETE 权限的 `delete_subkey`（RegDeleteKeyExW）能删除。
+  2. 对系统打包应用（ProgId 以 `AppX` 开头，如照片/记事本）的 UserChoice，Windows 会在首次关联解析后重新写回系统应用，程序无法静默替换，必须由用户在系统「默认应用」或打开方式弹窗中确认。
+  3. 能力注册 `Capabilities\FileAssociations` 与 `Applications\OneSoft.exe\SupportedTypes` 的值名缺少前导点（写成了 `jpg` 而非 `.jpg`），与 Windows 规范（对照 ImageGlass/WorkBuddy 注册）不符，导致 OneSoft 不能正确出现在系统「默认应用」列表。
+- 修复（`src/assoc.rs`、`src/settings.rs`）：
+  - 统一用 `delete_user_choice`（`delete_subkey`，失败再回退 `delete_subkey_all`）清理 UserChoice；对 AppX 系统占用的 UserChoice 不再尝试删除，返回未清除并保留原记录；`restore_ext_in` 仅删除指向 OneSoft 的 UserChoice，避免移除规则时误删其他应用的默认选择。
+  - 能力注册值名补上前导点，清理后重写 SupportedTypes，并为 `Applications\OneSoft.exe` 写入 `FriendlyAppName`。
+  - 新增 `open_default_apps_settings()`：Win11（build ≥ 22000）打开 `ms-settings:defaultapps?registeredAppUser=OneSoft`，Win10 打开 `ms-settings:defaultapps`；设置页新增「打开系统「默认应用」设置」按钮，「全部设为默认」遇到受保护格式时提示原因并自动打开系统设置引导用户确认。
+- 测试：新增 `assoc::tests::packaged_user_choice_is_kept_and_reported`（AppX UserChoice 保留、返回未清除、移除规则不误删），`cargo test` 共 28 项通过；实测 `.jpg` 存在 AppX UserChoice 时被判定为系统保护，删除普通 UserChoice 时 RegDeleteKeyExW 返回 0。

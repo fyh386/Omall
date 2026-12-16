@@ -678,7 +678,7 @@ impl SettingsView {
                                                     format!("已添加 .{ext} 并设为默认打开方式")
                                                 }
                                                 Some(Ok(false)) => format!(
-                                                    "已添加 .{ext}，但 Windows 仍保留旧的选择记录；如双击未生效请在系统默认应用中确认"
+                                                    "已添加 .{ext}，但该格式正由 Windows 系统应用（如照片）占用，系统不允许程序静默替换；请打开系统「默认应用」设置选择 OneSoft，或在双击弹窗中勾选「始终使用此应用」"
                                                 ),
                                                 Some(Err(e)) => {
                                                     format!("已添加 .{ext}，但写入默认关联失败：{e}")
@@ -748,9 +748,16 @@ impl SettingsView {
                         Ok((n, 0)) => {
                             format!("已把「{}」的 {n} 个格式设为默认打开方式", feat.title)
                         }
-                        Ok((n, w)) => format!(
-                            "已设置 {n} 个格式，其中 {w} 个 Windows 仍保留旧选择记录；如未生效请在系统默认应用中确认"
-                        ),
+                        Ok((n, w)) => {
+                            let ok = n.saturating_sub(w);
+                            let open_msg = match assoc::open_default_apps_settings() {
+                                Ok(()) => "已打开系统「默认应用」设置，请选择 OneSoft 并设为默认（Windows 10：底部「按应用设置默认值」→ OneSoft；Windows 11：在 OneSoft 页面点击「设置默认值」）".to_string(),
+                                Err(e) => format!("打开系统默认应用设置失败（{e}），请手动前往 设置 → 应用 → 默认应用 选择 OneSoft"),
+                            };
+                            format!(
+                                "已把 {ok} 个格式设为默认；另有 {w} 个格式正由系统应用（如照片）占用，Windows 不允许程序静默替换。{open_msg}"
+                            )
+                        }
                         Err(e) => format!("设置默认失败：{e}"),
                     };
                     if let Err(e) = caps {
@@ -831,13 +838,54 @@ impl SettingsView {
                 "文件关联",
                 "为每个功能自定义关联的扩展名；同一扩展名只能属于一个功能，冲突会被拒绝。",
             ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .id("assoc-open-system")
+                            .h(px(28.))
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .bg(theme::accent().opacity(0.14))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::accent())
+                            .hover(|s| s.bg(theme::accent().opacity(0.22)))
+                            .child("打开系统「默认应用」设置")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                let caps = assoc::refresh_capabilities(&this.prefs.assoc_rules);
+                                let mut msg = match assoc::open_default_apps_settings() {
+                                    Ok(()) => "已打开系统「默认应用」设置：Windows 10 在底部「按应用设置默认值」选择 OneSoft；Windows 11 在 OneSoft 页面点击「设置默认值」".to_string(),
+                                    Err(e) => format!("打开系统默认应用设置失败：{e}"),
+                                };
+                                if let Err(e) = caps {
+                                    msg.push_str(&format!("；刷新系统注册失败：{e}"));
+                                }
+                                this.message = Some(msg);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::ink2())
+                            .child("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换"),
+                    ),
+            )
             .children(cards)
             .child(
                 div()
                     .text_size(px(11.5))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 清理旧 UserChoice）并通知资源管理器刷新；如仍弹出「选择打开方式」，请选择 OneSoft 并勾选「始终使用此应用」。"),
+                    .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 OneSoft 并勾选「始终使用此应用」。"),
             );
         if let Some(msg) = &self.message {
             let is_err = msg.contains("失败") || msg.contains("冲突") || msg.contains("拒绝");

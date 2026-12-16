@@ -59,6 +59,9 @@ const CLASSES_BASE: &str = "Software\\Classes";
 const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
 const CAPABILITIES: &str = "Software\\OneSoft\\Capabilities";
 const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
+const APP_NAME: &str = "OneSoft";
+const WINDOWS_VERSION_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+const WINDOWS_11_BUILD: u32 = 22000;
 
 pub fn feature(key: &str) -> Option<&'static FeatureAssoc> {
     FEATURES.iter().find(|f| f.key == key)
@@ -129,6 +132,60 @@ fn notify_shell() {
     }
 }
 
+/// 系统打包应用（如系统照片）的默认关联会被 Windows 恢复，无法由程序静默替换。
+fn is_packaged_progid(prog_id: &str) -> bool {
+    prog_id.starts_with("AppX")
+}
+
+/// 删除 UserChoice 子键。该键对当前用户拒绝写入（SetValue），`KEY_ALL_ACCESS`
+/// 打开会失败；只申请 DELETE 权限的 `delete_subkey` 才能清掉。
+fn delete_user_choice(hkcu: &RegKey, uc_path: &str) -> std::io::Result<()> {
+    match hkcu.delete_subkey(uc_path) {
+        Ok(()) => Ok(()),
+        Err(err) => hkcu.delete_subkey_all(uc_path).map_err(|_| err),
+    }
+}
+
+fn windows_build() -> Option<u32> {
+    RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(WINDOWS_VERSION_KEY)
+        .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+        .ok()
+        .and_then(|v| v.parse().ok())
+}
+
+/// 打开 Windows「默认应用」设置页；Windows 11 直接定位到 OneSoft 的应用条目。
+pub fn open_default_apps_settings() -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let uri = if windows_build().is_some_and(|b| b >= WINDOWS_11_BUILD) {
+        format!("ms-settings:defaultapps?registeredAppUser={APP_NAME}")
+    } else {
+        "ms-settings:defaultapps".to_string()
+    };
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let file: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
+    let res = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if res as isize <= 32 {
+        Err(format!(
+            "无法打开系统默认应用设置（ShellExecute 错误码 {}）",
+            res as isize
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn write_progid_in(
     base: &str,
     feature: &FeatureAssoc,
@@ -192,9 +249,18 @@ fn associate_ext_in(
     let mut cleared = true;
     if let Some(uc_base) = uc_base {
         let uc_path = format!("{uc_base}\\.{ext}\\UserChoice");
-        if hkcu.open_subkey(&uc_path).is_ok() {
-            let _ = hkcu.delete_subkey_all(&uc_path);
-            cleared = hkcu.open_subkey(&uc_path).is_err();
+        if let Ok(uc) = hkcu.open_subkey(&uc_path) {
+            match uc.get_value::<String, _>("ProgId").ok().as_deref() {
+                Some(pid) if pid == feature.prog_id => {}
+                Some(pid) if is_packaged_progid(pid) => {
+                    cleared = false;
+                }
+                _ => {
+                    drop(uc);
+                    let _ = delete_user_choice(&hkcu, &uc_path);
+                    cleared = hkcu.open_subkey(&uc_path).is_err();
+                }
+            }
         }
     }
     let _ = write_progid_in(base, feature, exe_display, command);
@@ -231,7 +297,16 @@ fn restore_ext_in(
         }
     }
     if let Some(uc_base) = uc_base {
-        let _ = hkcu.delete_subkey_all(format!("{uc_base}\\.{ext}\\UserChoice"));
+        let uc_path = format!("{uc_base}\\.{ext}\\UserChoice");
+        let is_ours = hkcu
+            .open_subkey(&uc_path)
+            .ok()
+            .and_then(|uc| uc.get_value::<String, _>("ProgId").ok())
+            .as_deref()
+            == Some(feature.prog_id);
+        if is_ours {
+            let _ = delete_user_choice(&hkcu, &uc_path);
+        }
     }
     Ok(())
 }
@@ -334,7 +409,7 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     for rule in rules {
         if let Some(f) = feature(&rule.feature) {
-            let _ = fa.set_value(rule.ext.as_str(), &f.prog_id);
+            let _ = fa.set_value(format!(".{}", rule.ext).as_str(), &f.prog_id);
         }
     }
     let (ra, _) = hkcu
@@ -343,15 +418,20 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
     let _ = ra.set_value("OneSoft", &CAPABILITIES);
 
     let app_root = format!("{CLASSES_BASE}\\Applications\\OneSoft.exe");
+    if let Ok((app_key, _)) = hkcu.create_subkey(&app_root) {
+        let _ = app_key.set_value("FriendlyAppName", &APP_NAME);
+        let _ = app_key.set_value("ApplicationCompany", &APP_NAME);
+    }
     let (app_cmd, _) = hkcu
         .create_subkey(format!("{app_root}\\shell\\open\\command"))
         .map_err(|e| e.to_string())?;
     let _ = app_cmd.set_value("", &command);
+    let _ = hkcu.delete_subkey_all(format!("{app_root}\\SupportedTypes"));
     let (st, _) = hkcu
         .create_subkey(format!("{app_root}\\SupportedTypes"))
         .map_err(|e| e.to_string())?;
     for rule in rules {
-        let _ = st.set_value(rule.ext.as_str(), &"");
+        let _ = st.set_value(format!(".{}", rule.ext).as_str(), &"");
     }
 
     for f in FEATURES {
@@ -414,6 +494,49 @@ mod tests {
         let k = hkcu.open_subkey(format!("{base}\\.ospntest")).unwrap();
         assert_eq!(k.get_value::<String, _>("").unwrap(), "Other.App");
         assert!(previous.is_empty());
+
+        let _ = hkcu.delete_subkey_all(root);
+    }
+
+    #[test]
+    fn packaged_user_choice_is_kept_and_reported() {
+        let root = "Software\\OneSoftAssocTestAppX";
+        let base = "Software\\OneSoftAssocTestAppX\\Classes";
+        let uc = "Software\\OneSoftAssocTestAppX\\FileExts";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let _ = hkcu.delete_subkey_all(root);
+
+        let feature = FeatureAssoc {
+            key: "test",
+            title: "Test",
+            prog_id: "OneSoft.Test",
+            label: "OneSoft Test",
+        };
+        let (u, _) = hkcu
+            .create_subkey(format!("{uc}\\.ospx\\UserChoice"))
+            .unwrap();
+        u.set_value("ProgId", &"AppX123456").unwrap();
+
+        let mut previous = HashMap::new();
+        let cleared = associate_ext_in(
+            base,
+            Some(uc),
+            &feature,
+            "ospx",
+            "C:\\x\\OneSoft.exe",
+            "\"C:\\x\\OneSoft.exe\" \"%1\"",
+            &mut previous,
+        )
+        .unwrap();
+        assert!(!cleared);
+        let uc_key = hkcu.open_subkey(format!("{uc}\\.ospx\\UserChoice")).unwrap();
+        assert_eq!(
+            uc_key.get_value::<String, _>("ProgId").unwrap(),
+            "AppX123456"
+        );
+
+        restore_ext_in(base, Some(uc), &feature, "ospx", &mut previous).unwrap();
+        assert!(hkcu.open_subkey(format!("{uc}\\.ospx\\UserChoice")).is_ok());
 
         let _ = hkcu.delete_subkey_all(root);
     }
