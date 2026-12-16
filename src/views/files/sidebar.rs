@@ -62,8 +62,6 @@ impl OneSoft {
             .items_center()
             .gap(px(1.))
             .px(px(8.))
-            .child(assets::icon(Icon::Brand, 18., accent))
-            .child(div().w(px(4.)))
             .child(nav_btn("files-back", Icon::Prev, has_back).on_click(cx.listener(
                 |this, _: &ClickEvent, window, cx| {
                     this.files.last_click = None;

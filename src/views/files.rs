@@ -33,7 +33,9 @@ const ICON_CELL_H: f32 = 100.0;
 const PHOTO_CELL_W: f32 = 150.0;
 const PHOTO_CELL_H: f32 = 128.0;
 const COLUMN_W: f32 = 190.0;
-const PREVIEW_WIDTH: f32 = 360.0;
+const PREVIEW_DEFAULT_WIDTH: f32 = 420.0;
+const PREVIEW_MIN_WIDTH: f32 = 280.0;
+const PREVIEW_MAX_WIDTH: f32 = 760.0;
 const VP_PAD: f32 = 4.0;
 const DEFAULT_ROWS: usize = 30;
 const MAX_ROWS: usize = 300;
@@ -231,6 +233,8 @@ pub struct FilesState {
     generation: u64,
     view_mode: ViewMode,
     preview_open: bool,
+    preview_width: f32,
+    preview_drag_origin: Option<(f32, f32)>,
     preview: preview::PreviewState,
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
@@ -382,6 +386,8 @@ impl FilesState {
             generation: 0,
             view_mode: ViewMode::Details,
             preview_open: true,
+            preview_width: PREVIEW_DEFAULT_WIDTH,
+            preview_drag_origin: None,
             preview: preview::PreviewState::default(),
             preview_pending: None,
             preview_generation: 0,
@@ -502,6 +508,15 @@ impl FilesState {
 
     fn active_pane_index(&self) -> usize {
         self.active_tab().active_pane
+    }
+
+    fn preview_max_width(&self) -> f32 {
+        let root_w = self
+            .root_bounds
+            .get()
+            .map(|(_, _, w, _)| w)
+            .unwrap_or(1280.0);
+        (root_w - SIDEBAR_W - 320.0).clamp(PREVIEW_MIN_WIDTH, PREVIEW_MAX_WIDTH)
     }
 
     fn viewport_size(&self) -> (f32, f32) {

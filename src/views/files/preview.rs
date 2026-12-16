@@ -116,6 +116,70 @@ fn load_preview_data(path: &Path) -> PreviewLoaded {
     PreviewLoaded::None
 }
 
+#[derive(Clone)]
+pub(super) struct PreviewResizeDrag;
+
+struct PreviewResizeGhost;
+
+impl Render for PreviewResizeGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_0()
+    }
+}
+
+impl OneSoft {
+    pub(super) fn render_files_preview_resizer(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("files-preview-resizer")
+            .w(px(5.))
+            .h_full()
+            .flex_shrink_0()
+            .cursor(CursorStyle::ResizeColumn)
+            .bg(theme::stroke())
+            .hover(|s| s.bg(theme::accent().opacity(0.35)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                    this.files.preview_drag_origin =
+                        Some((ev.position.x.as_f32(), this.files.preview_width));
+                    cx.stop_propagation();
+                }),
+            )
+            .on_drag(PreviewResizeDrag, |_, _, _, cx| {
+                cx.new(|_| PreviewResizeGhost)
+            })
+            .on_drag_move(
+                cx.listener(|this, e: &DragMoveEvent<PreviewResizeDrag>, _window, cx| {
+                    let Some((origin_x, origin_w)) = this.files.preview_drag_origin else {
+                        return;
+                    };
+                    let max = this.files.preview_max_width();
+                    let next = (origin_w - (e.event.position.x.as_f32() - origin_x))
+                        .clamp(PREVIEW_MIN_WIDTH, max);
+                    if (next - this.files.preview_width).abs() > 0.5 {
+                        this.files.preview_width = next;
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.files.preview_drag_origin = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.files.preview_drag_origin = None;
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+}
+
 impl FilesState {
     pub(super) fn refresh_preview(&mut self) {
         if !self.preview_open || !matches!(self.active_pane().location, Location::Dir(_)) {
@@ -684,9 +748,13 @@ impl OneSoft {
         };
 
         let _ = accent;
+        let preview_width = self
+            .files
+            .preview_width
+            .clamp(PREVIEW_MIN_WIDTH, self.files.preview_max_width());
 
         div()
-            .w(px(PREVIEW_WIDTH))
+            .w(px(preview_width))
             .h_full()
             .flex_shrink_0()
             .flex()

@@ -50,12 +50,18 @@ impl OneSoft {
             None
         };
 
+        let preview_resizer = if show_preview {
+            Some(self.render_files_preview_resizer(cx))
+        } else {
+            None
+        };
         let content_row = div()
             .flex_1()
             .min_h_0()
             .w_full()
             .flex()
             .child(panes_area)
+            .when_some(preview_resizer, |d, r| d.child(r))
             .when_some(preview_el, |d, p| d.child(p));
 
         let status_bar = self.render_files_status_bar();
