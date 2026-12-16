@@ -1,0 +1,49 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.viewer.archive",
+  "name": "压缩包",
+  "version": "1.0.0",
+  "description": "查看、解压与新建压缩包：zip / 7z / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等。",
+  "icon": "icons/archive.svg",
+  "tab_icon": "icons/archive.svg",
+  "capabilities": ["fs.read:archive", "fs.write:extract"],
+  "file_bindings": [
+    {
+      "extensions": ["zip", "7z", "tar", "tgz", "gz", "txz", "xz", "tzst", "zst", "tbz2", "bz2"],
+      "view": "main",
+      "priority": 92
+    }
+  ],
+  "commands": [
+    { "id": "archive.open", "title": "打开压缩包", "shortcut": "Ctrl+O" },
+    { "id": "archive.extract_all", "title": "解压全部", "shortcut": "Ctrl+E" },
+    { "id": "archive.create", "title": "新建压缩包", "shortcut": "Ctrl+N" }
+  ],
+  "menus": [
+    { "slot": "viewer.toolbar", "items": ["archive.open", "archive.extract_all", "archive.create"] }
+  ],
+  "settings": [],
+  "views": {
+    "main": {
+      "title": "压缩包",
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1",
+        "editor_font": "Cascadia Code"
+      },
+      "layout": {
+        "type": "stack",
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "archive_viewer", "props": { "preview": true } },
+          { "type": "status_bar", "fields": ["format", "entries", "size"] }
+        ]
+      }
+    }
+  }
+}

@@ -29,9 +29,11 @@ src/
   app.rs                    壳层：标题栏（OneSoft | 文件名）、顶部工具菜单栏、下拉多功能菜单、打开设置窗口；命令行文件路径 → manifest.file_bindings 路由
   prefs.rs                  应用偏好持久化（%APPDATA%\OneSoft\settings.json）：主题、关联状态、原关联备份、面板布局
   assoc.rs                  Windows 文件关联（HKCU\Software\Classes 的 ProgID / 扩展名 / OpenWithProgids / 命令）
+  archive.rs                压缩包后端：格式识别、列表/预览、安全解压（路径/限额/压缩炸弹校验）、新建 ZIP
   history.rs                文件历史记录（程序同级目录 history.json，不可写回退 %APPDATA%\OneSoft）
   settings.rs               设置窗口：布局 / 文件关联 / 主题设置 / 功能插件市场 / 关于
   views/mod.rs              TextMeta 统计（行/列/字符/词）
+  views/archive.rs          压缩包视图：条目列表 + 文本/图片预览 + 状态栏
   views/image.rs            图像查看（深色沉浸）
   views/text.rs             文本编辑器（paper/light）
   views/markdown.rs         Markdown（大纲 + 阅读/编辑 + 衬线预览 + 解析器）
@@ -70,6 +72,14 @@ src/
 2. **文本编辑器（paper/light）**：顶部工具菜单栏（打开文本、保存）+ 全高 mono 编辑区（gpui-component `Textarea` / `TextareaState`，可编辑、光标定位）+ 状态栏（行/列、行数、字符、词、UTF-8、纯文本），输入时通过 `InputEvent::Change` 订阅刷新状态。
 3. **Markdown（paper/衬线）**：左大纲（段落标题按级别缩进，点击 `ScrollHandle::scroll_to_item` 定位到对应块）+ 右上 `阅读/编辑` 分段切换 + 衬线阅读预览（pulldown-cmark 解析为 Heading/Paragraph/Quote/Code/List/Rule/Table；行内粗体/斜体/行内代码用 `StyledText + TextRun` 渲染并正确折行）+ 状态栏（行列、词数、UTF-8、模式）。
 
+## 4.2 压缩包功能
+
+- 依赖选型（尽量小、纯 Rust、无 C 工具链）：`zip`（仅 deflate-flate2，无加密/ppmd/xz 等默认特性）、`sevenz-rust2`（关闭默认特性，仅开 deflate，LZMA/LZMA2 为内置）、`tar`、`flate2`（rust_backend）、`lzma-rust2`（xz）、`ruzstd`（zstd 解码）、`bzip2-rs`（bzip2 解码）。
+- 支持格式：`zip`、`7z`、`tar`、`tar.gz/.tgz`、`tar.xz/.txz`、`tar.zst/.tzst`、`tar.bz2/.tbz2` 与单文件 `gz / xz / zst / bz2`；新建压缩包目前输出 ZIP（Deflate 级别 6）。
+- 查看：条目列表（名称/大小/目录）+ 文本类内嵌预览（64 KiB 上限，截断标注）+ 图片内嵌预览（16 MiB 上限，超限提示解压后查看）。
+- 安全：`safe_rel_path` 拒绝绝对路径、`..`、盘符/冒号、非法字符、结尾空格/点、Windows 设备名（CON/PRN/AUX/NUL/COM1..）；拒绝重复路径（忽略大小写）；不创建任何符号/硬链接（跳过并计数）；ZIP/7z 解压前校验条目数（10,000）、单文件（1 GiB）、总大小（4 GiB）与压缩比（>200 且 >16 MiB 判为炸弹），流式写出时按实际字节再次限额；目标文件使用 `create_new`，拒绝覆盖已有文件。
+- 参考：[packwing](https://github.com/hivepaas/packwing) / hivepack 的格式覆盖与安全原则；实现上按体积约束选择了更小的独立 crate 组合。
+
 ## 5. 构建与运行
 
 ```bash
@@ -104,6 +114,15 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 文件历史栏顶部停靠 + 图像查看开启：顶部全宽历史条 + 下方图像主视图正常显示。
 - 截图：`_outPut/20261216_onesoft-history-top.png`、`_outPut/20261216_onesoft-history-right.png`。
 
+### 压缩包功能（2026-12-16 追加验证，纯无窗口测试）
+
+- 新增 `src/archive.rs` 单元测试 4 项，`cargo test` 共 7 项全部通过：
+  - ZIP 新建 → 列表 → 预览读取 → 解压往返；
+  - 路径穿越 / 绝对路径 / 盘符 / 设备名拒绝，反斜杠与中文路径放行；
+  - 重复条目（大小写不敏感）拒绝、目标已存在拒绝覆盖且不改动原文件；
+  - tar 列表/解压、tar.gz 列表/解压往返。
+- 未启动任何 GUI 窗口（遵守静默测试要求）；界面部分由编译与状态逻辑保证，待用户运行 exe 目视确认。
+
 ## 7. 已知限制 / 下一步
 
 - 工具栏上的快捷键（`Ctrl+O` / `R` / `Ctrl+E` 等）仅声明在 manifest，尚未接入 GPUI 动作键位绑定。
@@ -111,4 +130,4 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 文件关联写入 HKCU 并尽力清除 UserChoice；在 Windows 10/11 上如仍弹出「选择打开方式」，需选择 OneSoft 并勾选「始终使用此应用」。取消关联可恢复关联前的 `.ext` 默认 ProgID 备份（已删除的 UserChoice 不可恢复，系统会回落到备份的默认程序）。
 - 插件市场目前为展示页（内置 3 个启用 + 规划中列表），安装 / 卸载第三方插件包待后续实现。
 - 悬浮文件历史栏使用固定尺寸与预设锚点位置，暂不支持拖拽移动 / 缩放。
-- 下一阶段：Office / 视频 / 压缩包三个视图，以及插件包目录扫描 + 运行时加载。
+- 下一阶段：Office / 视频两个视图，以及插件包目录扫描 + 运行时加载。

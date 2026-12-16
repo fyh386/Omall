@@ -50,6 +50,8 @@ icons![
     Link => "link",
     History => "history",
     Layout => "layout",
+    Archive => "archive",
+    Extract => "extract",
 ];
 
 pub struct Assets;

@@ -9,6 +9,7 @@ use crate::manifest::{self, BuiltinManifests};
 use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
+use crate::views::archive::ArchiveState;
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::text::TextState;
@@ -18,6 +19,7 @@ pub enum Tab {
     Image,
     Text,
     Markdown,
+    Archive,
 }
 
 pub struct OneSoft {
@@ -26,6 +28,7 @@ pub struct OneSoft {
     pub image: ImageView,
     pub text: TextState,
     pub md: MarkdownState,
+    pub archive: ArchiveState,
     pub history: History,
     pub menu_open: bool,
     _subs: Vec<Subscription>,
@@ -71,7 +74,7 @@ pub fn apply_component_theme(window: &mut Window, cx: &mut App) {
 
 fn command_icon(id: &str) -> Icon {
     match id {
-        "image.open" | "text.open" | "md.open" => Icon::Open,
+        "image.open" | "text.open" | "md.open" | "archive.open" => Icon::Open,
         "image.prev" => Icon::Prev,
         "image.next" => Icon::Next,
         "image.zoom_out" => Icon::ZoomOut,
@@ -80,6 +83,8 @@ fn command_icon(id: &str) -> Icon {
         "image.fit" => Icon::Fit,
         "text.save" | "md.save" => Icon::Save,
         "md.toggle" => Icon::Edit,
+        "archive.extract_all" => Icon::Extract,
+        "archive.create" => Icon::Archive,
         _ => Icon::Open,
     }
 }
@@ -90,6 +95,7 @@ impl OneSoft {
         let image = ImageView::new();
         let text = TextState::new(window, cx);
         let md = MarkdownState::new(window, cx);
+        let archive = ArchiveState::new();
 
         let mut subs = Vec::new();
         let text_editor = text.editor.clone();
@@ -119,6 +125,7 @@ impl OneSoft {
             image,
             text,
             md,
+            archive,
             history: History::load(),
             menu_open: false,
             _subs: subs,
@@ -153,6 +160,7 @@ impl OneSoft {
             (&self.manifests.image, Tab::Image),
             (&self.manifests.text, Tab::Text),
             (&self.manifests.markdown, Tab::Markdown),
+            (&self.manifests.archive, Tab::Archive),
         ] {
             for binding in &manifest.file_bindings {
                 let matched = binding
@@ -169,11 +177,13 @@ impl OneSoft {
             Tab::Image => "image",
             Tab::Text => "text",
             Tab::Markdown => "markdown",
+            Tab::Archive => "archive",
         };
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
             Tab::Image => self.image.open_path(path.clone()),
             Tab::Text => self.text.open(path.clone(), window, cx),
+            Tab::Archive => self.archive.open(path.clone()),
         }
         self.active = tab;
         self.history.record(&path, kind);
@@ -184,10 +194,11 @@ impl OneSoft {
             Tab::Image => self.image.current().name.clone(),
             Tab::Text => self.text.file_name.clone(),
             Tab::Markdown => self.md.file_name.clone(),
+            Tab::Archive => self.archive.file_name.clone(),
         }
     }
 
-    fn handle_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn handle_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
             "image.open" => {
                 if let Some(path) = rfd::FileDialog::new()
@@ -231,6 +242,73 @@ impl OneSoft {
                     MdMode::Read => MdMode::Edit,
                     MdMode::Edit => MdMode::Read,
                 };
+            }
+            "archive.open" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        "压缩包",
+                        &[
+                            "zip", "7z", "tar", "tgz", "gz", "txz", "xz", "tzst", "zst", "tbz2",
+                            "bz2",
+                        ],
+                    )
+                    .pick_file()
+                {
+                    self.route_path(path, window, cx);
+                }
+            }
+            "archive.extract_all" => {
+                if let Some(path) = self.archive.path.clone() {
+                    if let Some(dest) = rfd::FileDialog::new()
+                        .set_title("选择解压目标文件夹")
+                        .pick_folder()
+                    {
+                        match crate::archive::extract(&path, &dest) {
+                            Ok(sum) => {
+                                let mut msg = format!(
+                                    "已解压 {} 个文件（{}）",
+                                    sum.files,
+                                    crate::views::format_size(
+                                        sum.bytes.min(usize::MAX as u64) as usize
+                                    )
+                                );
+                                if sum.skipped > 0 {
+                                    msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
+                                }
+                                self.archive.notice = Some(msg);
+                            }
+                            Err(e) => self.archive.notice = Some(format!("解压失败：{e}")),
+                        }
+                    }
+                } else {
+                    self.archive.notice = Some("请先打开一个压缩包".into());
+                }
+            }
+            "archive.create" => {
+                if let Some(files) = rfd::FileDialog::new()
+                    .set_title("选择要压缩的文件")
+                    .pick_files()
+                    && !files.is_empty()
+                    && let Some(mut out) = rfd::FileDialog::new()
+                        .add_filter("ZIP 压缩包", &["zip"])
+                        .set_file_name("archive.zip")
+                        .save_file()
+                {
+                    if out.extension().is_none() {
+                        out.set_extension("zip");
+                    }
+                    match crate::archive::create_zip(&out, &files) {
+                        Ok(sum) => {
+                            self.route_path(out, window, cx);
+                            self.archive.notice = Some(format!(
+                                "已创建压缩包（{} 个文件，{}）",
+                                sum.files,
+                                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+                            ));
+                        }
+                        Err(e) => self.archive.notice = Some(format!("创建失败：{e}")),
+                    }
+                }
             }
             _ => {}
         }
@@ -349,6 +427,7 @@ impl OneSoft {
             Tab::Image => (&self.manifests.image, Icon::Image),
             Tab::Text => (&self.manifests.text, Icon::Text),
             Tab::Markdown => (&self.manifests.markdown, Icon::Markdown),
+            Tab::Archive => (&self.manifests.archive, Icon::Archive),
         };
         let commands = manifest.toolbar_commands("viewer.toolbar");
         let title = manifest.name.clone();
@@ -546,6 +625,7 @@ impl OneSoft {
             let icon = match entry.kind.as_str() {
                 "image" => Icon::Image,
                 "markdown" => Icon::Markdown,
+                "archive" => Icon::Archive,
                 _ => Icon::Text,
             };
             let path = std::path::PathBuf::from(&entry.path);
@@ -633,6 +713,7 @@ impl OneSoft {
             PanelId::Image => (self.manifests.image.name.clone(), Icon::Image),
             PanelId::Text => (self.manifests.text.name.clone(), Icon::Text),
             PanelId::Markdown => (self.manifests.markdown.name.clone(), Icon::Markdown),
+            PanelId::Archive => (self.manifests.archive.name.clone(), Icon::Archive),
         };
         let mut header = div()
             .h(px(32.))
@@ -682,6 +763,7 @@ impl OneSoft {
             PanelId::Image => self.render_image(window, cx),
             PanelId::Text => self.render_text(window, cx),
             PanelId::Markdown => self.render_markdown(window, cx),
+            PanelId::Archive => self.render_archive(window, cx),
         };
         div()
             .size_full()
@@ -710,6 +792,7 @@ impl OneSoft {
             Tab::Image => (Icon::Image, self.manifests.image.name.clone()),
             Tab::Text => (Icon::Text, self.manifests.text.name.clone()),
             Tab::Markdown => (Icon::Markdown, self.manifests.markdown.name.clone()),
+            Tab::Archive => (Icon::Archive, self.manifests.archive.name.clone()),
         };
         div()
             .size_full()
@@ -782,12 +865,14 @@ impl Render for OneSoft {
             Tab::Image => layout.image.enabled,
             Tab::Text => layout.text.enabled,
             Tab::Markdown => layout.markdown.enabled,
+            Tab::Archive => layout.archive.enabled,
         };
         let center: AnyElement = if active_enabled {
             match self.active {
                 Tab::Image => self.render_image(window, cx),
                 Tab::Text => self.render_text(window, cx),
                 Tab::Markdown => self.render_markdown(window, cx),
+                Tab::Archive => self.render_archive(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

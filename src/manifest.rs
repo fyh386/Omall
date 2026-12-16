@@ -170,6 +170,7 @@ pub struct BuiltinManifests {
     pub image: Manifest,
     pub text: Manifest,
     pub markdown: Manifest,
+    pub archive: Manifest,
 }
 
 pub fn load_builtin() -> BuiltinManifests {
@@ -177,5 +178,6 @@ pub fn load_builtin() -> BuiltinManifests {
         image: Manifest::load(include_str!("../plugins/image/manifest.json")),
         text: Manifest::load(include_str!("../plugins/text/manifest.json")),
         markdown: Manifest::load(include_str!("../plugins/markdown/manifest.json")),
+        archive: Manifest::load(include_str!("../plugins/archive/manifest.json")),
     }
 }

@@ -58,6 +58,7 @@ pub enum PanelId {
     Image,
     Text,
     Markdown,
+    Archive,
 }
 
 impl PanelId {
@@ -67,6 +68,7 @@ impl PanelId {
             PanelId::Image => "image",
             PanelId::Text => "text",
             PanelId::Markdown => "markdown",
+            PanelId::Archive => "archive",
         }
     }
 }
@@ -91,6 +93,8 @@ pub struct LayoutPrefs {
     pub text: PanelLayout,
     #[serde(default = "default_markdown")]
     pub markdown: PanelLayout,
+    #[serde(default = "default_archive")]
+    pub archive: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -100,6 +104,7 @@ impl Default for LayoutPrefs {
             image: default_image(),
             text: default_text(),
             markdown: default_markdown(),
+            archive: default_archive(),
         }
     }
 }
@@ -132,6 +137,13 @@ fn default_markdown() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_archive() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -140,6 +152,7 @@ impl LayoutPrefs {
             PanelId::Image => self.image,
             PanelId::Text => self.text,
             PanelId::Markdown => self.markdown,
+            PanelId::Archive => self.archive,
         }
     }
 
@@ -149,6 +162,7 @@ impl LayoutPrefs {
             PanelId::Image => &mut self.image,
             PanelId::Text => &mut self.text,
             PanelId::Markdown => &mut self.markdown,
+            PanelId::Archive => &mut self.archive,
         }
     }
 }
@@ -228,6 +242,7 @@ mod tests {
         assert!(prefs.layout.image.enabled);
         assert!(prefs.layout.text.enabled);
         assert!(prefs.layout.markdown.enabled);
+        assert!(prefs.layout.archive.enabled);
     }
 
     #[test]

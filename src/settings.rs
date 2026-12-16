@@ -361,7 +361,7 @@ impl SettingsView {
             .into_any_element();
 
         // ---- 三个功能开关 ----
-        let features: [(PanelId, &'static str, &'static str); 3] = [
+        let features: [(PanelId, &'static str, &'static str); 4] = [
             (
                 PanelId::Image,
                 "图像查看",
@@ -376,6 +376,11 @@ impl SettingsView {
                 PanelId::Markdown,
                 "Markdown",
                 "大纲 + 阅读 / 编辑切换 + 衬线预览：打开 Markdown 时使用此功能",
+            ),
+            (
+                PanelId::Archive,
+                "压缩包",
+                "查看 / 解压 / 新建压缩包：zip、7z、tar、tar.gz、tar.xz、tar.zst、tar.bz2 等",
             ),
         ];
         let mut feature_cards: Vec<AnyElement> = Vec::new();
