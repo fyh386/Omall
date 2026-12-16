@@ -20,6 +20,9 @@ plugins/
   text/manifest.json        文本编辑器声明
   markdown/manifest.json    Markdown 声明
 assets/icons/*.svg          单色线框图标（GPUI 作为 mask 着色）
+assets/onesoft.ico          品牌图标（16–256 多尺寸 ICO）
+onesoft.rc                  Windows 资源脚本（图标 + VERSIONINFO）
+build.rs                    构建时用 Windows SDK rc.exe 编译资源并链接进 exe
 src/
   main.rs                   应用入口：gpui_kit application + with_assets + open_window
   theme.rs                  Argus 风格基准色 token 与字体常量
@@ -192,3 +195,11 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 视图 `src/views/files.rs`：默认首页 `Tab::Files`；无参数启动打开上次目录（`Prefs.files_last_dir`）或用户目录；传入目录直接打开文件管理；传入文件按既有扩展名路由打开查看窗口（子进程的文件管理保持懒加载，不额外枚举目录）。后台结果经 `mpsc` + generation 丢弃过期结果；`poll()` 由既有 16ms tick 驱动。行高 28px 虚拟滚动 + 滚轮/滚动条/键盘（↑↓、PageUp/PageDown、Home/End、Enter、Backspace、F2、Delete、F5、Esc）；450ms 内两次点击识别双击；双击文件夹进入；双击 OneSoft 管理格式（自定义关联规则或任一插件 `manifest.file_bindings` 命中）调用 `spawn_viewer_window` 新进程打开，其余文件调用系统默认程序；顶部重命名输入条与移入回收站确认条；工具栏由 manifest 声明（上一级 / 刷新 / 新建文件夹 / 重命名 / 删除到回收站）。
 - 多进程：文件管理与每个查看窗口是独立 OneSoft 进程，互不阻塞；关闭文件管理不影响已打开的查看窗口；未做单实例 IPC。
 - 测试：`files::tests::list_filter_sort_and_ops` 覆盖目录枚举、隐藏文件、自然排序、筛选、按大小排序、新建文件夹去重、重命名校验与磁盘枚举；`cargo test` 共 27 项通过。按静默约束未启动 GUI 窗口，界面与子进程启动需运行发布包目视确认。
+
+
+## 4.7 品牌图标（v0.6.1）
+
+- 原因：exe 此前未嵌入图标资源，文件关联 ProgID 的 `DefaultIcon` 虽指向 `"exe",0`，资源管理器只能显示系统通用图标。
+- 设计：蓝色对角渐变圆角方块（`#40CDFF → #2A84F6 → #1236A5`）+ 白色 / 冰蓝立体方块，与标题栏 brand 立方体呼应；中间 2048px 超采样绘制，LANCZOS 下采样生成 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256 多尺寸 `assets/onesoft.ico`。
+- 嵌入：`onesoft.rc` 声明 `101 ICON "assets/onesoft.ico"` 与 VERSIONINFO（0.6.1）；`build.rs` 查找 `RC` 环境变量或 Windows SDK `rc.exe` 编译为 `.lib` 并 `cargo:rustc-link-arg-bins` 链接进 exe（首次启动 rc.exe 在部分安全软件环境下短暂拒绝访问，重试最多 3 次）。
+- 验证：release exe `ExtractAssociatedIcon` 提取的图标与设计一致，`VersionInfo` 显示 FileVersion / ProductVersion = 0.6.1；`cargo test` 27 项通过。既有注册表 `DefaultIcon` 指向 `target\release\onesoft.exe,0`，重新编译后即生效；若资源管理器缓存旧图标，刷新或重启资源管理器，或在设置中重新应用关联。

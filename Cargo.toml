@@ -1,6 +1,6 @@
 [package]
 name = "onesoft"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.100"
 
@@ -33,6 +33,9 @@ url = "2"
 percent-encoding = "2"
 aes = "0.8"
 cbc = "0.1"
+
+[build-dependencies]
+embed-resource = "3.0"
 
 [profile.dev]
 opt-level = 1
