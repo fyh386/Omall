@@ -472,34 +472,7 @@ fn load_pptx(path: &Path) -> Result<PptxPreview, String> {
 
 /// 调用系统“打开方式”对话框，让用户选择本机 Office 编辑软件打开文件。
 pub fn open_as_with_editor(path: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    let verb: Vec<u16> = "openas\0".encode_utf16().collect();
-    let file: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let res = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if res as isize <= 32 {
-        Err(format!(
-            "无法打开系统「打开方式」对话框（错误码 {}）",
-            res as isize
-        ))
-    } else {
-        Ok(())
-    }
+    crate::files::shell_execute_async("openas", path.as_os_str())
 }
 
 #[cfg(test)]

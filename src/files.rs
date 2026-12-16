@@ -669,13 +669,18 @@ pub fn move_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
     Ok(paths.len())
 }
 
-/// 调用 Windows 默认程序打开文件（资源管理器/ShellExecuteW）。
-pub fn open_with_system(path: &Path) -> Result<(), String> {
+/// 在后台线程调用 ShellExecuteW 交给系统接管。
+/// 同步调用会进入嵌套消息泵，若发生在 GPUI 事件回调内会重入任务调度，
+/// 触发 App 借用 panic（0xc0000409），因此统一放到后台线程执行。
+pub fn shell_execute_async(verb: &str, target: &OsStr) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let verb: Vec<u16> = "open\0".encode_utf16().collect();
-    let file = wide_os_null(path.as_os_str());
-    let res = unsafe {
+    if target.is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    let verb = wide_null(verb);
+    let file = wide_os_null(target);
+    std::thread::spawn(move || unsafe {
         ShellExecuteW(
             ptr::null_mut(),
             verb.as_ptr(),
@@ -683,13 +688,14 @@ pub fn open_with_system(path: &Path) -> Result<(), String> {
             ptr::null(),
             ptr::null(),
             SW_SHOWNORMAL,
-        )
-    };
-    if res as isize <= 32 {
-        Err(format!("无法用系统默认程序打开（ShellExecute 错误码 {}）", res as isize))
-    } else {
-        Ok(())
-    }
+        );
+    });
+    Ok(())
+}
+
+/// 调用 Windows 默认程序打开文件（资源管理器/ShellExecuteW）。
+pub fn open_with_system(path: &Path) -> Result<(), String> {
+    shell_execute_async("open", path.as_os_str())
 }
 
 pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
@@ -941,25 +947,7 @@ pub fn delete_recycle_item(item: &RecycleItem) -> Result<(), String> {
 
 /// 用系统资源管理器打开指定位置（如回收站或“在文件夹中显示”）。
 pub fn open_in_explorer(target: &str) -> Result<(), String> {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let verb = wide_null("open");
-    let file = wide_os_null(OsStr::new(target));
-    let res = unsafe {
-        ShellExecuteW(
-            ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if res as isize <= 32 {
-        Err(format!("无法打开资源管理器（错误码 {}）", res as isize))
-    } else {
-        Ok(())
-    }
+    shell_execute_async("open", OsStr::new(target))
 }
 
 #[cfg(test)]

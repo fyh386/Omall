@@ -167,31 +167,15 @@ fn windows_build() -> Option<u32> {
 }
 
 /// 打开 Windows「默认应用」设置页；Windows 11 直接定位到 omall 的应用条目。
-/// ShellExecuteW 启动系统设置时可能进入嵌套消息泵，若在 GPUI 事件回调（App 已被可变借用）
-/// 内同步调用会重入任务调度并触发 App 借用 panic，因此放到后台线程执行。
+/// ShellExecuteW 启动系统设置可能进入嵌套消息泵，若在 GPUI 事件回调内同步调用
+/// 会重入任务调度并触发 App 借用 panic，因此统一走后台线程版本。
 pub fn open_default_apps_settings() {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
     let uri = if windows_build().is_some_and(|b| b >= WINDOWS_11_BUILD) {
         format!("ms-settings:defaultapps?registeredAppUser={APP_NAME}")
     } else {
         "ms-settings:defaultapps".to_string()
     };
-    std::thread::spawn(move || {
-        let verb: Vec<u16> = "open\0".encode_utf16().collect();
-        let file: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            );
-        }
-    });
+    let _ = crate::files::shell_execute_async("open", std::ffi::OsStr::new(&uri));
 }
 
 fn write_progid_in(
