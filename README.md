@@ -3,12 +3,12 @@
   <h1>omall</h1>
   <p><strong>Windows 装机必备的极简全家桶</strong><br />
   一个入口，装下所有小工具。</p>
-  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载</p>
+  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 系统清理 · AI 对话</p>
 
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="_outPut/20261216_omall-v0.21.0"><img src="https://img.shields.io/badge/version-0.21.0-2ea44f" alt="v0.21.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.21.0"><img src="https://img.shields.io/badge/version-0.21.0-2ea44f" alt="v0.21.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
@@ -89,26 +89,27 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 ### 文件与阅读
 
-- **文件管理**：Arke 风格整屏布局，左侧收藏夹 / 回收站 / 暂存架 / 此电脑 / 网络（映射驱动器与 Windows 网络位置，可刷新发现）/ 标签页；支持详细信息、列表、图标、分栏与照片视图，多选、批量复制移动、重命名、移入回收站、实时搜索与隐藏文件切换；右侧预览面板可预览图片、文本与 DOCX。
+- **文件管理**：Arke 风格整屏布局，左侧收藏夹 / 回收站 / 暂存架 / 此电脑 / 网络（映射驱动器与 Windows 网络位置，可刷新发现）/ 标签页；支持详细信息、列表、图标、分栏与照片视图，图片文件在各视图直接显示缩略图；多选、批量复制移动、重命名、移入回收站、实时搜索与隐藏文件切换；右侧预览面板可预览图片、文本与 DOCX。
 - **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图，滚轮可设为缩放或上一张 / 下一张，支持旋转、适应窗口与设为桌面壁纸。
 - **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑切换与衬线排版。
 - **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；DOCX 结构化标题 / 段落 / 列表 / 表格，XLSX 工作表网格，PPTX 幻灯片文本；预览内容支持鼠标拖选与 `Ctrl+C` 复制，也可交给本机 Office 编辑。
 - **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览、解压与新建 ZIP；列表右键可只解压所选文件或文件夹；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
-- **媒体播放**：基于 mpv / libmpv 全格式解码，硬件解码优先，可在播放中切换软解；支持进度、音量、静音与全屏。
+- **媒体播放**：基于 mpv / libmpv 全格式解码，硬件解码优先，可在播放中切换软解；支持外挂字幕、0.5x–2.0x 倍速、音量记忆与 Win32 真全屏（无边框覆盖整屏，F11 / Esc 退出）；缺失 `libmpv-2.dll` 时可在错误页从公开开源渠道下载驱动。
 
 ### 获取与系统集成
 
 - **文件下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。
-- **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）。
-- **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；标签支持拖拽排序、关闭与文本状态保留。
+- **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）；文本 / Markdown / Office / 压缩包 / 媒体 / 下载使用带格式小标的内嵌图标，图片不写默认图标，交由系统缩略图预览。
+- **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留。
 - **AI 对话（插件）**：支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；服务地址、模型与 API Key 在 设置 → AI 对话 配置，Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
-- **历史栏与主题**：文件历史可停靠在上 / 下 / 左 / 右或悬浮；白天暖纸与暗黑两套 token 覆盖文件管理、设置、查看器与编辑器。
+- **系统清理（插件）**：无需管理员权限的当前用户级清理，涵盖用户临时文件、崩溃转储、GPU 着色器缓存、浏览器缓存、AI 工具缓存（Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao 等）与社交软件缓存（微信 / QQ / 钉钉 / 飞书等）；仅按白名单目录名或临时目录内容扫描，二次确认后清理并报告失败项，分类规则外置在 `plugins/clean/rules.json`。
+- **功能开关与样式注入**：设置 → 功能开关中每个功能卡片可进入独立设置详情页，配置功能开关、布局宽度（历史栏 / 文件预览栏）与按功能样式注入（JSON 覆盖 manifest 样式 token，校验后即时生效）；白天暖纸与暗黑两套 token 覆盖文件管理、设置、查看器与编辑器。
 
 ## 快速开始
 
 ### 使用发布版
 
-1. 下载并解压 [`_outPut/20261216_omall-v0.21.0-win64.zip`](_outPut/20261216_omall-v0.21.0-win64.zip)。
+1. 从 [Releases](https://github.com/fyh386/Omall/releases/tag/v0.21.0) 下载并解压 `20261216_omall-v0.21.0-win64.zip`。
 2. 保持 `omall.exe` 与 `libmpv-2.dll` 在同一目录（不使用媒体播放时可删除 DLL）。
 3. 双击 `omall.exe` 默认打开文件管理。
 
@@ -123,7 +124,7 @@ omall.exe D:\video\demo.mp4             :: 媒体播放
 omall.exe D:\downloads\demo.torrent     :: 文件下载
 ```
 
-> 环境要求：Windows 10 / 11 x64，无需 .NET 或 WebView2。可通过环境变量 `OMALL_MPV_DLL` 指定其他位置的 `libmpv-2.dll`。
+> 环境要求：Windows 10 / 11 x64，无需 .NET 或 WebView2。可通过环境变量 `OMALL_MPV_DLL` 指定其他位置的 `libmpv-2.dll`；媒体驱动下载地址可用 `OMALL_MPV_DRIVER_URL` 覆盖。
 
 ### 从源码构建
 
@@ -200,7 +201,8 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 | 压缩 | `zip`、`sevenz-rust2`、`rar-reader`、`tar`、`flate2`、`lzma-rust2`、`ruzstd`、`bzip2-rs` |
 | 下载 | `reqwest`、`tokio`、`rustls`、`librqbit`、AES-CBC |
 | AI 对话 | OpenAI 兼容 / Anthropic / Gemini SSE、Windows DPAPI Key 加密 |
-| 系统集成 | `windows-sys`、`winreg`、Windows Shell / 文件关联 |
+| 系统清理 | 用户级目录扫描、白名单缓存目录匹配、二次确认清理（无需管理员权限） |
+| 系统集成 | `windows-sys`、`winreg`、Windows Shell / 文件关联 / 命名管道单实例 / Win32 真全屏 |
 
 ## 项目结构
 
@@ -208,25 +210,29 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 omall/
 ├─ plugins/                 # 内置功能声明（唯一配置来源）
 │  ├─ files/ image/ office/ text/ markdown/
-│  └─ archive/ media/ download/ ai/
+│  ├─ archive/ media/ download/ ai/
+│  └─ clean/                # 系统清理插件（manifest.json + rules.json 分类规则）
 ├─ assets/
 │  ├─ icons/                # 单色 SVG 图标
 │  ├─ screenshots/          # README 界面截图
-│  ├─ omall.ico             # 多尺寸 ICO
+│  ├─ omall*.ico            # 主图标与各格式资源管理器关联图标
 │  └─ omall-icon-256.png    # 品牌 PNG
 ├─ src/
 │  ├─ app.rs                # 标题栏、标签、工具菜单与命令分发
-│  ├─ settings.rs           # 功能开关 / 关联 / 主题 / 插件市场 / 关于
+│  ├─ settings.rs           # 功能开关详情页 / 关联 / 主题 / 插件市场 / 关于
 │  ├─ files.rs              # 文件管理后端
+│  ├─ clean.rs              # 系统清理扫描与删除后端
 │  ├─ ai.rs                 # AI 对话请求（三种主流格式 / SSE / DPAPI）
 │  ├─ archive.rs            # 压缩包后端
-│  ├─ media.rs              # libmpv 播放引擎
+│  ├─ media.rs              # libmpv 播放引擎与驱动下载
+│  ├─ instance.rs           # 单实例命名管道转发
+│  ├─ fullscreen.rs         # Win32 真全屏
 │  ├─ large_text.rs         # 大文本内存映射与稀疏索引
 │  ├─ download.rs           # HTTP / HLS / BT 下载引擎
 │  ├─ office.rs / docx.rs   # Office 预览解析
-│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai
+│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean
 ├─ _docs/                   # 设计思路与实现说明
-└─ _outPut/                 # 发布包
+└─ _outPut/                 # 本地发布包（不纳入 Git）
 ```
 
 ## 已知限制
@@ -242,6 +248,7 @@ omall/
 - **压缩包**：解压采用有界流式处理，不保留 Unix 权限 / 所有者；RAR 仅读取，不创建。
 - **媒体**：支持加载外挂字幕与 0.5x–2.0x 倍速，记住音量；暂不支持播放列表、多字幕/音轨切换；视频输出长边上限 1920。
 - **下载**：HTTP / HLS 支持代理、Cookie 与自定义请求头（BT 不经过该代理）；BT 依赖 DHT / Tracker / 公网 Peer，冷门资源不保证速度；HLS 不支持 DRM 与 SAMPLE-AES；限速为全局预设档位，暂不支持队列并发数与单任务限速。
+- **系统清理**：仅扫描当前用户可写目录，不包含需要管理员权限的系统级清理（Windows 更新缓存、Windows.old、Prefs、驱动、注册表与系统 Temp）；不清理聊天记录、登录状态与个人文件；被占用的文件可能清理失败并保留。
 - **AI 对话**：对话仅保存在当前会话内（不落盘）；当前以内置插件方式接入，第三方插件包的运行时安装 / 卸载尚未开放。
 - **插件市场**：当前为展示页，第三方插件包的安装 / 卸载尚未开放。
 
@@ -255,6 +262,7 @@ omall 建立在许多优秀开源项目之上：
 - [Ray-lea/Argus](https://github.com/Ray-lea/Argus) —— 视觉 token 与 GPUI 实践参考
 - [Koimsurai/Arke](https://github.com/Koimsurai/Arke) —— 文件管理交互与界面基于其源码二次开发
 - [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) —— 大文本极速打开与跳转思路
+- [Chunyu33/light-c](https://github.com/Chunyu33/light-c) —— 系统清理功能的清理分类与白名单设计参考（按其无管理员权限清理场景独立实现，未复制源码）
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) —— 媒体内核与 Windows 构建
 - [librqbit](https://github.com/ikatson/rqbit) —— 纯 Rust BitTorrent 内核
 - [hayro](https://crates.io/crates/hayro) —— PDF 页面渲染
@@ -272,7 +280,7 @@ omall 建立在许多优秀开源项目之上：
 - omall 代码采用 **AGPL-3.0** 开源，详见 [`LICENSE`](LICENSE)。
 - 文件管理功能基于 [Koimsurai/Arke](https://github.com/Koimsurai/Arke) 源码二次开发，原作者版权归其所有，同样遵循 AGPL-3.0。
 - 发布包附带的 `libmpv-2.dll` 属于 mpv / FFmpeg 构建产物，遵循 **GPL / LGPL**，不适用本仓库的 AGPL-3.0；再分发时请遵守对应许可证。
-- 文件管理、压缩解压、删除到回收站、下载、批量复制移动等操作会真实修改本机文件或网络数据，使用前请自行备份重要数据。
+- 文件管理、压缩解压、删除到回收站、下载、系统清理、批量复制移动等操作会真实修改本机文件或网络数据，使用前请自行备份重要数据。
 - 文件关联与默认打开方式会写入当前用户注册表（`HKCU\Software\Classes` 等）；omall 与 Microsoft、Windows、Zed、Arke、Argus、mpv、FFmpeg 等无隶属或赞助关系。
 - 下载功能仅提供传输工具，请确保下载内容、来源与用途符合当地法律法规、版权与目标站点条款。
 
