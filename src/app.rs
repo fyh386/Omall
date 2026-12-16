@@ -7,7 +7,7 @@ use crate::assets::{self, Icon};
 use crate::manifest::{self, BuiltinManifests};
 use crate::theme;
 use crate::views::image::ImageView;
-use crate::views::markdown::MarkdownState;
+use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::text::TextState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,6 +45,21 @@ pub fn install_theme(window: &mut Window, cx: &mut App) {
     theme.colors.accent_foreground = theme::hex(0x26231d);
     theme.font_family = theme::FONT_UI.to_string().into();
     theme.mono_font_family = theme::FONT_MONO.to_string().into();
+}
+
+fn command_icon(id: &str) -> Icon {
+    match id {
+        "image.open" | "text.open" | "md.open" => Icon::Open,
+        "image.prev" => Icon::Prev,
+        "image.next" => Icon::Next,
+        "image.zoom_out" => Icon::ZoomOut,
+        "image.zoom_in" => Icon::ZoomIn,
+        "image.rotate" => Icon::Rotate,
+        "image.fit" => Icon::Fit,
+        "text.save" | "md.save" => Icon::Save,
+        "md.toggle" => Icon::Edit,
+        _ => Icon::Open,
+    }
 }
 
 impl OneSoft {
@@ -128,6 +143,64 @@ impl OneSoft {
         this
     }
 
+    fn current_file_name(&self) -> String {
+        match self.active {
+            Tab::Image => self.image.current().name.clone(),
+            Tab::Text => self.text.file_name.clone(),
+            Tab::Markdown => self.md.file_name.clone(),
+        }
+    }
+
+    fn handle_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match id {
+            "image.open" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("图片", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
+                    .pick_file()
+                {
+                    self.image.open_path(path);
+                }
+            }
+            "image.prev" => self.image.prev(),
+            "image.next" => self.image.next(),
+            "image.zoom_out" => self.image.zoom_out(),
+            "image.zoom_in" => self.image.zoom_in(),
+            "image.rotate" => self.image.rotate_right(),
+            "image.fit" => self.image.fit(),
+            "text.open" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        "文本",
+                        &[
+                            "txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv", "md",
+                        ],
+                    )
+                    .pick_file()
+                {
+                    self.text.open(path, window, cx);
+                }
+            }
+            "text.save" => self.text.save(cx),
+            "md.open" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"])
+                    .pick_file()
+                {
+                    self.md.open(path, window, cx);
+                }
+            }
+            "md.save" => self.md.save(cx),
+            "md.toggle" => {
+                self.md.mode = match self.md.mode {
+                    MdMode::Read => MdMode::Edit,
+                    MdMode::Edit => MdMode::Read,
+                };
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn caption_button(
         id: &'static str,
         icon: Icon,
@@ -162,6 +235,7 @@ impl OneSoft {
 
     fn render_title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let _ = cx;
+        let file_name = self.current_file_name();
         div()
             .h(px(32.))
             .flex_shrink_0()
@@ -185,6 +259,19 @@ impl OneSoft {
             )
             .child(
                 div()
+                    .w(px(1.))
+                    .h(px(12.))
+                    .mx(px(10.))
+                    .bg(theme::white(0.14)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme::ink2())
+                    .child(file_name),
+            )
+            .child(
+                div()
                     .flex_1()
                     .h_full()
                     .window_control_area(WindowControlArea::Drag),
@@ -200,57 +287,51 @@ impl OneSoft {
             .child(Self::caption_button("win-close", Icon::WinClose, WindowControlArea::Close, true))
     }
 
-    fn render_nav_bar(&self, cx: &mut Context<Self>) -> Div {
-        let tabs = [
-            (Tab::Image, "图像查看", Icon::Image, "nav-image"),
-            (Tab::Text, "文本编辑器", Icon::Text, "nav-text"),
-            (Tab::Markdown, "Markdown", Icon::Markdown, "nav-markdown"),
-        ];
-        let mut tab_els: Vec<AnyElement> = Vec::new();
-        for (tab, label, icon, id) in tabs {
-            let active = self.active == tab;
-            tab_els.push(
+    /// 顶部工具菜单栏：根据当前打开的视图，渲染其 manifest 声明的工具栏命令。
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> Div {
+        let (manifest, tab_icon) = match self.active {
+            Tab::Image => (&self.manifests.image, Icon::Image),
+            Tab::Text => (&self.manifests.text, Icon::Text),
+            Tab::Markdown => (&self.manifests.markdown, Icon::Markdown),
+        };
+        let commands = manifest.toolbar_commands("viewer.toolbar");
+        let title = manifest.name.clone();
+        let version = manifest.version.clone();
+
+        let mut els: Vec<AnyElement> = Vec::new();
+        for cmd in commands {
+            if cmd.id == "md.toggle" {
+                continue;
+            }
+            let icon = command_icon(&cmd.id);
+            let label = cmd.title.clone();
+            let is_open = cmd.id.ends_with(".open");
+            let fg = if is_open { theme::accent() } else { theme::ink() };
+            let hover_bg = if is_open {
+                theme::accent().opacity(0.2)
+            } else {
+                theme::hover_strong()
+            };
+            let cmd_id = cmd.id.clone();
+            els.push(
                 div()
-                    .id(id)
-                    .relative()
-                    .h_full()
-                    .px(px(12.))
+                    .id(SharedString::from(format!("toolbar-{}", cmd.id)))
                     .flex()
                     .items_center()
-                    .gap(px(7.))
+                    .gap(px(6.))
+                    .h(px(30.))
+                    .px(px(10.))
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .rounded(px(4.))
-                    .text_size(px(13.))
-                    .text_color(if active { theme::ink() } else { theme::ink2() })
-                    .when(active, |d| d.font_weight(FontWeight::MEDIUM))
-                    .hover(|s| s.bg(theme::hover()).text_color(theme::ink()))
-                    .child(assets::icon(
-                        icon,
-                        15.,
-                        if active { theme::accent() } else { theme::ink3() },
-                    ))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(fg)
+                    .when(is_open, |d| d.bg(theme::accent().opacity(0.12)))
+                    .hover(move |s| s.bg(hover_bg))
+                    .child(assets::icon(icon, 15., fg))
                     .child(label)
-                    .when(active, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .bottom(px(1.))
-                                .left_0()
-                                .right_0()
-                                .flex()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .w(px(18.))
-                                        .h(px(3.))
-                                        .rounded_full()
-                                        .bg(theme::accent()),
-                                ),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.active = tab;
-                        cx.notify();
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.handle_command(&cmd_id, window, cx);
                     }))
                     .into_any_element(),
             );
@@ -261,49 +342,28 @@ impl OneSoft {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(2.))
+            .gap(px(4.))
             .px(px(12.))
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
-            .children(tab_els)
+            .children(els)
             .child(div().flex_1())
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(6.))
+                    .h(px(24.))
+                    .px(px(10.))
+                    .rounded_full()
+                    .bg(theme::layer())
+                    .child(assets::icon(tab_icon, 13., theme::accent()))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .h(px(24.))
-                            .px(px(10.))
-                            .rounded_full()
-                            .bg(theme::layer())
                             .text_size(px(11.5))
                             .text_color(theme::ink2())
-                            .child(
-                                div()
-                                    .w(px(6.))
-                                    .h(px(6.))
-                                    .rounded_full()
-                                    .bg(theme::accent()),
-                            )
-                            .child("声明式插件 · 3"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(24.))
-                            .px(px(10.))
-                            .rounded_full()
-                            .bg(theme::layer())
-                            .text_size(px(11.5))
-                            .text_color(theme::ink3())
-                            .child("v0.1.0"),
+                            .child(format!("{title} · v{version}")),
                     ),
             )
     }
@@ -312,7 +372,7 @@ impl OneSoft {
 impl Render for OneSoft {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.render_title_bar(window, cx);
-        let nav = self.render_nav_bar(cx);
+        let toolbar = self.render_toolbar(cx);
         let content = match self.active {
             Tab::Image => self.render_image(window, cx),
             Tab::Text => self.render_text(window, cx),
@@ -327,7 +387,7 @@ impl Render for OneSoft {
             .text_size(px(13.))
             .text_color(theme::ink())
             .child(title)
-            .child(nav)
+            .child(toolbar)
             .child(
                 div()
                     .flex_1()

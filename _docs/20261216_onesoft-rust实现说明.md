@@ -43,8 +43,10 @@ src/
 
 ## 4. 三个视图
 
-1. **图像查看（深色沉浸）**：工具栏（`image.open/prev/next/zoom_out/zoom_in/rotate/fit`）+ 居中画布（`canvas` + `window.paint_image` + `RenderImage`，按容器尺寸 fit × zoom，支持 25%–400%）+ 底部缩略图条 + 状态栏（文件名、尺寸、体积、缩放、序号）。支持打开本地图片（rfd，最大边 2400 重采样）、旋转（重编码 PNG 并同步缩略图）、切换示例图。
-2. **文本编辑器（paper/light）**：工具栏（打开文本、保存）+ 全高 mono 编辑区（gpui-component `Textarea` / `TextareaState`，可编辑、光标定位）+ 状态栏（行/列、行数、字符、词、UTF-8、纯文本），输入时通过 `InputEvent::Change` 订阅刷新状态。
+顶部区域分两层（对齐 Argus 风格）：**标题栏**（品牌 OneSoft + 分隔线 + 当前文件名 + 拖拽区 + 窗口按钮）与**工具菜单栏**（当前视图 manifest 声明的工具栏命令 + 右侧视图/版本胶囊）。不设视图 tab 分类——文件类型由双击/命令行路径经 `file_bindings` 自动判断，从工具栏「打开…」选其他文件即可切换对应视图。各视图卡片内不再有重复的文件信息/按钮行。
+
+1. **图像查看（深色沉浸）**：顶部工具菜单栏（`image.open/prev/next/zoom_out/zoom_in/rotate/fit`）+ 居中画布（`canvas` + `window.paint_image` + `RenderImage`，按容器尺寸 fit × zoom，支持 25%–400%）+ 底部缩略图条 + 状态栏（尺寸、体积、缩放、序号）。支持打开本地图片（rfd，最大边 2400 重采样）、旋转（重编码 PNG 并同步缩略图）、切换示例图。
+2. **文本编辑器（paper/light）**：顶部工具菜单栏（打开文本、保存）+ 全高 mono 编辑区（gpui-component `Textarea` / `TextareaState`，可编辑、光标定位）+ 状态栏（行/列、行数、字符、词、UTF-8、纯文本），输入时通过 `InputEvent::Change` 订阅刷新状态。
 3. **Markdown（paper/衬线）**：左大纲（段落标题按级别缩进，点击 `ScrollHandle::scroll_to_item` 定位到对应块）+ 右上 `阅读/编辑` 分段切换 + 衬线阅读预览（pulldown-cmark 解析为 Heading/Paragraph/Quote/Code/List/Rule/Table；行内粗体/斜体/行内代码用 `StyledText + TextRun` 渲染并正确折行）+ 状态栏（行列、词数、UTF-8、模式）。
 
 ## 5. 构建与运行
@@ -63,12 +65,10 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 
 - `cargo check` / `cargo build` 通过，0 warning。
 - 截图归档于 `_outPut/`：
-  - `20261216_onesoft-image.png`（默认图像查看）
-  - `20261216_onesoft-image-rotate.png`（旋转后 800×1200，缩略图同步）
+  - `20261216_onesoft-image.png`（图像查看：标题栏显示 `OneSoft | morning-mist.png`，工具菜单栏为图片命令）
   - `20261216_onesoft-text.png`（文本视图 + 状态栏统计）
   - `20261216_onesoft-markdown.png`（真实设计文档阅读视图：大纲 / 表格折行 / 引用 / 行内样式）
-  - `20261216_onesoft-markdown-edit.png`（编辑模式：mono 源码 + 光标行列更新）
-- 交互验证：缩放按钮 → 状态栏 `缩放 125%` 且画布放大；旋转 → 头部/状态栏尺寸由 `1200 × 800` 变 `800 × 1200`；标签切换正常；Markdown 点击「编辑」切换成功，点击编辑区后状态栏由 `行 1，列 1` 变为 `行 10，列 99`；命令行传 `.md` / `.json` 文件均正确路由到对应视图。
+- 交互验证：缩放按钮 → 状态栏 `缩放 125%` 且画布放大；旋转 → 尺寸由 `1200 × 800` 变 `800 × 1200` 且缩略图同步；Markdown 点击「编辑」切换成功（mono 源码模式），点击编辑区后状态栏由 `行 1，列 1` 变为 `行 10，列 99`；命令行传 `.md` / `.json` 文件均按 manifest.file_bindings 正确路由到对应视图并显示在标题栏。
 
 ## 7. 已知限制 / 下一步
 

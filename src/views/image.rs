@@ -6,7 +6,6 @@ use gpui_kit::*;
 use image::DynamicImage;
 
 use crate::app::OneSoft;
-use crate::assets::{self, Icon};
 use crate::manifest::Manifest;
 use crate::samples;
 use crate::theme;
@@ -146,65 +145,23 @@ fn build_item_with_size(
     }
 }
 
-fn command_icon(id: &str) -> Icon {
-    match id {
-        "image.open" => Icon::Open,
-        "image.prev" => Icon::Prev,
-        "image.next" => Icon::Next,
-        "image.zoom_out" => Icon::ZoomOut,
-        "image.zoom_in" => Icon::ZoomIn,
-        "image.rotate" => Icon::Rotate,
-        "image.fit" => Icon::Fit,
-        _ => Icon::Open,
-    }
-}
-
-fn toolbar_button(
-    id: String,
-    icon: Icon,
-    label: String,
-    fg: Hsla,
-    hover: Hsla,
-) -> Stateful<Div> {
-    div()
-        .id(SharedString::from(id))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(30.))
-        .px(px(9.))
-        .rounded(px(8.))
-        .cursor_pointer()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .hover(move |s| s.bg(hover))
-        .child(assets::icon(icon, 15., fg))
-        .child(label)
-}
-
 impl OneSoft {
     pub fn render_image(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest: &Manifest = &self.manifests.image;
         let style = manifest.style().clone();
-        let commands = manifest.toolbar_commands("viewer.toolbar");
         let fields = manifest.status_fields();
         let thumb_height = manifest
             .layout_prop("thumbnail_strip", "height")
             .and_then(|v| v.as_f64())
             .unwrap_or(64.) as f32;
-        let _ = manifest.layout_has("image_viewport");
-        let _ = manifest.layout_has("thumbnail_strip");
 
         let canvas_bg = theme::parse_hex(&style.canvas, theme::hex(0x0b0d12));
         let panel_bg = theme::parse_hex(&style.panel, theme::hex(0x14171e));
-        let ink = theme::parse_hex(&style.ink, theme::ink());
         let muted = theme::parse_hex(&style.muted, theme::ink2());
         let accent = theme::parse_hex(&style.accent, theme::accent());
         let line = theme::parse_hex(&style.line, theme::hex(0x252a35));
 
         let current = self.image.current();
-        let file_name = current.name.clone();
         let item_handle = current.handle.clone();
         let img_w = current.width as f32;
         let img_h = current.height as f32;
@@ -213,86 +170,6 @@ impl OneSoft {
         let zoom = self.image.zoom;
 
         let render_image = item_handle.clone().use_render_image(window, cx);
-
-        // ---- toolbar ----
-        let mut toolbar_buttons: Vec<AnyElement> = Vec::new();
-        for cmd in &commands {
-            let icon = command_icon(&cmd.id);
-            let label = cmd.title.clone();
-            let is_open = cmd.id == "image.open";
-            let (fg, hover) = if is_open {
-                (accent, accent.opacity(0.14))
-            } else {
-                (ink, theme::hover_strong())
-            };
-            let cmd_id = cmd.id.clone();
-            let btn = toolbar_button(
-                format!("image-tb-{}", cmd.id),
-                icon,
-                label,
-                fg,
-                hover,
-            )
-            .when(is_open, |d| d.bg(accent.opacity(0.12)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                match cmd_id.as_str() {
-                    "image.open" => {
-                        let picked = rfd::FileDialog::new()
-                            .add_filter(
-                                "图片",
-                                &["png", "jpg", "jpeg", "gif", "webp", "bmp"],
-                            )
-                            .pick_file();
-                        if let Some(path) = picked {
-                            this.image.open_path(path);
-                        }
-                    }
-                    "image.prev" => this.image.prev(),
-                    "image.next" => this.image.next(),
-                    "image.zoom_out" => this.image.zoom_out(),
-                    "image.zoom_in" => this.image.zoom_in(),
-                    "image.rotate" => this.image.rotate_right(),
-                    "image.fit" => this.image.fit(),
-                    _ => {}
-                }
-                let _ = window;
-                cx.notify();
-            }));
-            toolbar_buttons.push(btn.into_any_element());
-        }
-
-        let toolbar = div()
-            .h(px(46.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(14.))
-            .bg(panel_bg)
-            .border_b_1()
-            .border_color(line)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(assets::icon(Icon::Image, 16., accent))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ink)
-                            .child(file_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(muted)
-                            .child(format!("{img_w:.0} × {img_h:.0}")),
-                    ),
-            )
-            .child(div().flex_1())
-            .children(toolbar_buttons);
 
         // ---- canvas ----
         let canvas_el = canvas(
@@ -392,7 +269,6 @@ impl OneSoft {
         // ---- status bar ----
         let field_value = |field: &str| -> Option<String> {
             match field {
-                "name" => Some(file_name.clone()),
                 "dimensions" => Some(format!("{img_w:.0} × {img_h:.0}")),
                 "size" => Some(size_label.clone()),
                 "zoom" => Some(format!("缩放 {}%", (zoom * 100.).round() as i32)),
@@ -448,7 +324,6 @@ impl OneSoft {
             .border_color(line)
             .bg(canvas_bg)
             .overflow_hidden()
-            .child(toolbar)
             .child(canvas_area)
             .child(strip)
             .child(status_bar)

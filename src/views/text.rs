@@ -5,7 +5,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::app::OneSoft;
-use crate::assets::{self, Icon};
 use crate::samples;
 use crate::theme;
 use crate::views;
@@ -71,19 +70,10 @@ impl TextState {
     }
 }
 
-fn command_icon(id: &str) -> Icon {
-    match id {
-        "text.open" => Icon::Open,
-        "text.save" => Icon::Save,
-        _ => Icon::Open,
-    }
-}
-
 impl OneSoft {
     pub fn render_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.text;
         let style = manifest.style().clone();
-        let commands = manifest.toolbar_commands("viewer.toolbar");
         let fields = manifest.status_fields();
 
         let paper = theme::parse_hex(&style.paper, theme::hex(0xfaf7f0));
@@ -97,107 +87,10 @@ impl OneSoft {
             .clone()
             .unwrap_or_else(|| theme::FONT_MONO.to_string());
 
-        let file_name = self.text.file_name.clone();
         let notice = self.text.notice.clone();
         let value = self.text.editor.read(cx).value().to_string();
         let pos = self.text.editor.read(cx).cursor_position();
         let meta = views::compute_meta(&value, Some((pos.line, pos.character)));
-
-        let mut buttons: Vec<AnyElement> = Vec::new();
-        for cmd in &commands {
-            let icon = command_icon(&cmd.id);
-            let label = cmd.title.clone();
-            let is_open = cmd.id == "text.open";
-            let fg = if is_open { accent } else { ink };
-            let cmd_id = cmd.id.clone();
-            let btn = div()
-                .id(SharedString::from(format!("text-tb-{}", cmd.id)))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(30.))
-                .px(px(10.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
-                .when(is_open, |d| d.bg(accent.opacity(0.1)))
-                .hover(move |s| s.bg(theme::black(0.05)))
-                .child(assets::icon(icon, 15., fg))
-                .child(label)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    match cmd_id.as_str() {
-                        "text.open" => {
-                            let picked = rfd::FileDialog::new()
-                                .add_filter(
-                                    "文本",
-                                    &[
-                                        "txt", "log", "json", "xml", "yaml", "yml", "toml", "ini",
-                                        "csv", "md",
-                                    ],
-                                )
-                                .pick_file();
-                            if let Some(path) = picked {
-                                this.text.open(path, window, cx);
-                                cx.notify();
-                            }
-                        }
-                        "text.save" => {
-                            this.text.save(cx);
-                            cx.notify();
-                        }
-                        _ => {}
-                    }
-                }));
-            buttons.push(btn.into_any_element());
-        }
-
-        let toolbar = div()
-            .h(px(46.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(14.))
-            .bg(toolbar_bg)
-            .border_b_1()
-            .border_color(line)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(assets::icon(Icon::Text, 16., accent))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ink)
-                            .child(file_name),
-                    )
-                    .child(
-                        div()
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(theme::black(0.05))
-                            .text_size(px(11.))
-                            .text_color(muted)
-                            .child("纯文本"),
-                    ),
-            )
-            .child(div().flex_1())
-            .when_some(notice, |d, n| {
-                d.child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(accent)
-                        .mr(px(6.))
-                        .child(n),
-                )
-            })
-            .children(buttons);
 
         let editor = div()
             .flex_1()
@@ -212,7 +105,7 @@ impl OneSoft {
                     .w_full()
                     .h_full()
                     .px(px(22.))
-                    .py(px(16.))
+                    .py(px(18.))
                     .font_family(editor_family)
                     .text_size(px(13.5))
                     .line_height(relative(1.65))
@@ -252,7 +145,15 @@ impl OneSoft {
             .bg(toolbar_bg)
             .border_t_1()
             .border_color(line)
-            .children(status_items);
+            .children(status_items)
+            .when_some(notice, |d, n| {
+                d.child(div().flex_1()).child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(accent)
+                        .child(n),
+                )
+            });
 
         div()
             .size_full()
@@ -263,7 +164,6 @@ impl OneSoft {
             .border_color(line)
             .bg(paper)
             .overflow_hidden()
-            .child(toolbar)
             .child(editor)
             .child(status_bar)
             .into_any_element()

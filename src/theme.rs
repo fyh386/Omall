@@ -40,9 +40,7 @@ pub fn window_bg() -> Hsla { hex(0x202020) }
 pub fn layer() -> Hsla { white(0.035) }
 pub fn ink() -> Hsla { hex(0xf1f2f6) }
 pub fn ink2() -> Hsla { hex(0xa9adbb) }
-pub fn ink3() -> Hsla { hex(0x6f7384) }
 pub fn accent() -> Hsla { hex(0x4cc2ff) }
-pub fn hover() -> Hsla { white(0.045) }
 pub fn hover_strong() -> Hsla { white(0.08) }
 pub fn press() -> Hsla { white(0.03) }
 pub fn stroke() -> Hsla { white(0.07) }

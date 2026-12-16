@@ -426,20 +426,10 @@ fn inline_row(
         .into_any_element()
 }
 
-fn command_icon(id: &str) -> Icon {
-    match id {
-        "md.open" => Icon::Open,
-        "md.save" => Icon::Save,
-        "md.toggle" => Icon::Edit,
-        _ => Icon::Open,
-    }
-}
-
 impl OneSoft {
     pub fn render_markdown(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.markdown;
         let style = manifest.style().clone();
-        let commands = manifest.toolbar_commands("viewer.toolbar");
         let fields = manifest.status_fields();
         let sidebar_width = manifest
             .layout_prop("split", "sidebar_width")
@@ -474,7 +464,6 @@ impl OneSoft {
             .into();
         let code_bg = theme::black(0.055);
 
-        let file_name = self.md.file_name.clone();
         let notice = self.md.notice.clone();
         let mode = self.md.mode;
         let value = self.md.editor.read(cx).value().to_string();
@@ -482,97 +471,6 @@ impl OneSoft {
         let meta = views::compute_meta(&value, Some((pos.line, pos.character)));
         let parsed = parse_markdown(&value);
         let scroll_handle = self.md.scroll.clone();
-
-        // ---- toolbar ----
-        let mut buttons: Vec<AnyElement> = Vec::new();
-        for cmd in commands.iter().filter(|c| c.id != "md.toggle") {
-            let icon = command_icon(&cmd.id);
-            let label = cmd.title.clone();
-            let is_open = cmd.id == "md.open";
-            let fg = if is_open { accent } else { ink };
-            let cmd_id = cmd.id.clone();
-            let btn = div()
-                .id(SharedString::from(format!("md-tb-{}", cmd.id)))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(30.))
-                .px(px(10.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
-                .when(is_open, |d| d.bg(accent.opacity(0.1)))
-                .hover(move |s| s.bg(theme::black(0.05)))
-                .child(assets::icon(icon, 15., fg))
-                .child(label)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    match cmd_id.as_str() {
-                        "md.open" => {
-                            let picked = rfd::FileDialog::new()
-                                .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"])
-                                .pick_file();
-                            if let Some(path) = picked {
-                                this.md.open(path, window, cx);
-                                cx.notify();
-                            }
-                        }
-                        "md.save" => {
-                            this.md.save(cx);
-                            cx.notify();
-                        }
-                        _ => {}
-                    }
-                }));
-            buttons.push(btn.into_any_element());
-        }
-
-        let toolbar = div()
-            .h(px(46.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(14.))
-            .bg(toolbar_bg)
-            .border_b_1()
-            .border_color(line)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(assets::icon(Icon::Markdown, 16., accent))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ink)
-                            .child(file_name),
-                    )
-                    .child(
-                        div()
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(theme::black(0.05))
-                            .text_size(px(11.))
-                            .text_color(muted)
-                            .child("Markdown"),
-                    ),
-            )
-            .child(div().flex_1())
-            .when_some(notice, |d, n| {
-                d.child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(accent)
-                        .mr(px(6.))
-                        .child(n),
-                )
-            })
-            .children(buttons);
 
         // ---- outline sidebar ----
         let mut outline_rows: Vec<AnyElement> = Vec::new();
@@ -1006,7 +904,15 @@ impl OneSoft {
             .bg(toolbar_bg)
             .border_t_1()
             .border_color(line)
-            .children(status_items);
+            .children(status_items)
+            .when_some(notice, |d, n| {
+                d.child(div().flex_1()).child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(accent)
+                        .child(n),
+                )
+            });
 
         div()
             .size_full()
@@ -1017,7 +923,6 @@ impl OneSoft {
             .border_color(line)
             .bg(paper)
             .overflow_hidden()
-            .child(toolbar)
             .child(
                 div()
                     .flex_1()
