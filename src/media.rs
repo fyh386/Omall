@@ -2,12 +2,16 @@
 //! 通过 render API 软件后端输出 BGRA 帧供 GPUI 绘制，音频由 mpv 直接输出到系统。
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+
+use futures_util::StreamExt;
 
 /// 软件渲染输出帧的最大边长，避免超大视频占用过多 CPU / 内存。
 const RENDER_MAX_SIDE: f64 = 1920.0;
@@ -32,6 +36,14 @@ const RENDER_PARAM_SW_FORMAT: c_int = 18;
 const RENDER_PARAM_SW_STRIDE: c_int = 19;
 const RENDER_PARAM_SW_POINTER: c_int = 20;
 const RENDER_UPDATE_FRAME: u64 = 1;
+
+/// 驱动获取渠道：mpv 官方 Windows 构建（shinchiro/mpv-winbuild-cmake，GPL / LGPL 开源发布）。
+/// 可用环境变量 OMALL_MPV_DRIVER_URL 覆盖（多个地址用 `;` 分隔）。
+const DRIVER_URL_ENV: &str = "OMALL_MPV_DRIVER_URL";
+const DRIVER_DEFAULT_URL: &str = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z";
+const DRIVER_ARCHIVE_ENTRY: &str = "libmpv-2.dll";
+const DRIVER_CONNECT_TIMEOUT_SECS: u64 = 15;
+const DRIVER_READ_TIMEOUT_SECS: u64 = 60;
 
 const PROP_PAUSE: u64 = 1;
 const PROP_TIME_POS: u64 = 2;
@@ -216,10 +228,147 @@ impl MpvLib {
 }
 
 fn mpv_lib() -> Result<&'static MpvLib, String> {
-    static LIB: OnceLock<Result<MpvLib, String>> = OnceLock::new();
-    LIB.get_or_init(MpvLib::load)
-        .as_ref()
-        .map_err(|e| e.clone())
+    // 加载失败不缓存：用户下载驱动后可直接重试。
+    static LIB: OnceLock<MpvLib> = OnceLock::new();
+    if let Some(lib) = LIB.get() {
+        return Ok(lib);
+    }
+    let loaded = MpvLib::load()?;
+    Ok(LIB.get_or_init(|| loaded))
+}
+
+fn driver_urls() -> Vec<String> {
+    match std::env::var(DRIVER_URL_ENV) {
+        Ok(raw) if !raw.trim().is_empty() => raw
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => vec![DRIVER_DEFAULT_URL.to_string()],
+    }
+}
+
+/// 从公网开源渠道下载 libmpv-2.dll 并写入 omall.exe 同目录，返回驱动路径。
+pub fn download_driver(progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("无法定位 omall.exe：{e}"))?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| "无法定位 omall.exe 所在目录".to_string())?
+        .to_path_buf();
+    let pid = std::process::id();
+    let archive = std::env::temp_dir().join(format!("omall-mpv-driver-{pid}.7z"));
+    let result = (|| -> Result<PathBuf, String> {
+        let mut last_err = String::new();
+        let mut ok = false;
+        for url in driver_urls() {
+            progress(0, 0);
+            match download_to_file(&url, &archive, progress) {
+                Ok(()) => {
+                    ok = true;
+                    break;
+                }
+                Err(e) => last_err = e,
+            }
+        }
+        if !ok {
+            return Err(format!("下载失败：{last_err}"));
+        }
+        let target = dir.join(DRIVER_ARCHIVE_ENTRY);
+        let staged = dir.join(format!(".libmpv-2.dll.tmp-{pid}"));
+        if let Err(e) = extract_driver_dll(&archive, &staged) {
+            let _ = std::fs::remove_file(&staged);
+            return Err(e);
+        }
+        if let Err(e) = std::fs::rename(&staged, &target) {
+            let _ = std::fs::remove_file(&staged);
+            return Err(format!("写入失败（{}）：{e}", target.display()));
+        }
+        Ok(target)
+    })();
+    let _ = std::fs::remove_file(&archive);
+    result
+}
+
+fn extract_driver_dll(archive: &Path, staged: &Path) -> Result<(), String> {
+    let mut reader = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty())
+        .map_err(|e| format!("解压失败：{e}"))?;
+    let mut found = false;
+    let mut expected = 0u64;
+    let mut write_err: Option<String> = None;
+    let scanned = reader.for_each_entries(|entry, data| {
+        if entry.name.replace('\\', "/") != DRIVER_ARCHIVE_ENTRY {
+            return Ok(true);
+        }
+        found = true;
+        expected = entry.size;
+        let mut file = match File::create(staged) {
+            Ok(f) => f,
+            Err(e) => {
+                write_err = Some(format!("写入失败（{}）：{e}", staged.display()));
+                return Err(sevenz_rust2::Error::from(std::io::Error::other("写入驱动失败")));
+            }
+        };
+        if let Err(e) = std::io::copy(data, &mut file) {
+            write_err = Some(format!("解压写入失败：{e}"));
+            return Err(sevenz_rust2::Error::from(e));
+        }
+        Ok(true)
+    });
+    if let Some(msg) = write_err {
+        return Err(msg);
+    }
+    scanned.map_err(|e| format!("解压失败：{e}"))?;
+    if !found {
+        return Err("压缩包内未找到 libmpv-2.dll".into());
+    }
+    let written = std::fs::metadata(staged)
+        .map_err(|e| format!("读取解压结果失败：{e}"))?
+        .len();
+    if expected > 0 && written != expected {
+        return Err(format!("解压数据不完整：{written}/{expected} 字节"));
+    }
+    Ok(())
+}
+
+fn download_to_file(
+    url: &str,
+    dest: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("创建下载运行时失败：{e}"))?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("omall/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(DRIVER_CONNECT_TIMEOUT_SECS))
+            .read_timeout(Duration::from_secs(DRIVER_READ_TIMEOUT_SECS))
+            .build()
+            .map_err(|e| format!("创建客户端失败：{e}"))?;
+        let resp = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| format!("连接失败：{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status().as_u16()));
+        }
+        let total = resp.content_length().unwrap_or(0);
+        let mut file = File::create(dest).map_err(|e| format!("创建临时文件失败：{e}"))?;
+        let mut stream = resp.bytes_stream();
+        let mut done = 0u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| format!("下载中断：{e}"))?;
+            file.write_all(&chunk)
+                .map_err(|e| format!("写入临时文件失败：{e}"))?;
+            done += chunk.len() as u64;
+            progress(done, total);
+        }
+        file.flush().map_err(|e| format!("写入临时文件失败：{e}"))?;
+        Ok(())
+    })
 }
 
 fn error_text(lib: &MpvLib, code: c_int) -> String {
@@ -1095,6 +1244,24 @@ mod tests {
         assert_eq!(render_dims(1920, 1080), (1920, 1080));
         let (w, h) = render_dims(1000, 563);
         assert!(w <= 1000 && h <= 564);
+    }
+
+    /// 需要设置 OMALL_TEST_DRIVER_DOWNLOAD=1 时运行（联网）：验证从公网渠道下载并解出 libmpv-2.dll。
+    #[test]
+    fn downloads_driver_from_public_channel() {
+        if std::env::var_os("OMALL_TEST_DRIVER_DOWNLOAD").is_none() {
+            return;
+        }
+        let mut ticks = 0u32;
+        let dll = download_driver(&mut |_, _| ticks += 1).unwrap();
+        assert!(dll.is_file(), "driver not written: {}", dll.display());
+        let size = std::fs::metadata(&dll).unwrap().len();
+        assert!(size > 50 * 1024 * 1024, "driver too small: {size}");
+        assert!(ticks > 0);
+        let engine = MediaEngine::create(true);
+        assert!(engine.is_ok(), "engine load failed: {:?}", engine.err());
+        drop(engine);
+        let _ = std::fs::remove_file(&dll);
     }
 
     #[test]

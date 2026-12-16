@@ -17,6 +17,11 @@ use crate::theme;
 
 const MEDIA_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 
+enum DriverEvent {
+    Progress(u64, u64),
+    Done(Result<PathBuf, String>),
+}
+
 pub struct MediaState {
     pub path: Option<PathBuf>,
     pub file_name: String,
@@ -31,6 +36,11 @@ pub struct MediaState {
     pub default_software: bool,
     last_seq: u64,
     progress_bounds: Rc<Cell<Option<(f32, f32)>>>,
+    /// 驱动缺失标记：驱动下载期间/失败后仍保留在错误页。
+    needs_driver: bool,
+    driver_download: Option<Receiver<DriverEvent>>,
+    driver_progress: Option<(u64, u64)>,
+    driver_retry: bool,
 }
 
 impl MediaState {
@@ -48,6 +58,10 @@ impl MediaState {
             default_software: false,
             last_seq: 0,
             progress_bounds: Rc::new(Cell::new(None)),
+            needs_driver: false,
+            driver_download: None,
+            driver_progress: None,
+            driver_retry: false,
         }
     }
 
@@ -59,6 +73,7 @@ impl MediaState {
             .unwrap_or_else(|| "媒体文件".into());
         self.error = None;
         self.notice = None;
+        self.needs_driver = false;
         self.last_snapshot = MediaSnapshot::default();
         self.last_seq = 0;
         if let Some(old) = self.frame_image.take() {
@@ -122,10 +137,12 @@ impl MediaState {
             Some(Ok(Ok(engine))) => {
                 self.pending = None;
                 self.engine = Some(engine);
+                self.needs_driver = false;
                 changed = true;
             }
             Some(Ok(Err(e))) => {
                 self.pending = None;
+                self.needs_driver = e.contains("libmpv-2.dll");
                 self.error = Some(e);
                 changed = true;
             }
@@ -142,6 +159,51 @@ impl MediaState {
                 changed = true;
             }
             None => {}
+        }
+        let mut driver_progress = None;
+        let mut driver_done: Option<Result<PathBuf, String>> = None;
+        let mut driver_disconnected = false;
+        if let Some(rx) = &self.driver_download {
+            loop {
+                match rx.try_recv() {
+                    Ok(DriverEvent::Progress(done, total)) => driver_progress = Some((done, total)),
+                    Ok(DriverEvent::Done(result)) => {
+                        driver_done = Some(result);
+                        break;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        driver_disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(p) = driver_progress {
+            if self.driver_progress != Some(p) {
+                self.driver_progress = Some(p);
+                changed = true;
+            }
+        }
+        if let Some(result) = driver_done {
+            self.driver_download = None;
+            self.driver_progress = None;
+            changed = true;
+            match result {
+                Ok(_) => {
+                    self.error = None;
+                    self.needs_driver = false;
+                    self.driver_retry = true;
+                }
+                Err(e) => {
+                    self.error = Some(format!("下载驱动失败：{e}"));
+                }
+            }
+        } else if driver_disconnected {
+            self.driver_download = None;
+            self.driver_progress = None;
+            self.error = Some("下载驱动失败：后台线程意外退出".into());
+            changed = true;
         }
         let Some(engine) = &self.engine else {
             return changed;
@@ -163,7 +225,59 @@ impl MediaState {
     }
 
     pub fn is_active(&self) -> bool {
-        self.pending.is_some() || self.engine.is_some()
+        self.pending.is_some() || self.engine.is_some() || self.driver_download.is_some()
+    }
+
+    pub fn needs_driver(&self) -> bool {
+        self.needs_driver
+    }
+
+    pub fn is_downloading_driver(&self) -> bool {
+        self.driver_download.is_some()
+    }
+
+    pub fn driver_button_label(&self) -> String {
+        if self.driver_download.is_some() {
+            match self.driver_progress {
+                Some((done, total)) if total > 0 => {
+                    return format!("正在下载驱动 {}%", (done.min(total) * 100 / total));
+                }
+                Some((done, _)) if done > 0 => {
+                    return format!("正在下载驱动 {:.1} MB", done as f64 / (1024.0 * 1024.0));
+                }
+                _ => return "正在下载驱动…".into(),
+            }
+        }
+        "下载驱动".into()
+    }
+
+    pub fn take_driver_retry(&mut self) -> bool {
+        std::mem::take(&mut self.driver_retry)
+    }
+
+    pub fn start_driver_download(&mut self) {
+        if self.driver_download.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("omall-media-driver".into())
+            .spawn(move || {
+                let result = crate::media::download_driver(&mut |done, total| {
+                    let _ = tx.send(DriverEvent::Progress(done, total));
+                });
+                let _ = tx.send(DriverEvent::Done(result));
+            });
+        match spawned {
+            Ok(_) => {
+                self.driver_download = Some(rx);
+                self.driver_progress = Some((0, 0));
+                self.error = Some("未找到 libmpv-2.dll，正在从公网开源渠道下载播放引擎驱动…".into());
+            }
+            Err(e) => {
+                self.error = Some(format!("启动驱动下载线程失败：{e}"));
+            }
+        }
     }
 
     pub fn stop_if_playing(&self) {
@@ -294,6 +408,12 @@ fn decoder_status(snap: &MediaSnapshot) -> String {
 impl Omall {
     pub fn render_media(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.media.sync_frame(window);
+        if self.media.take_driver_retry()
+            && let Some(path) = self.media.path.clone()
+        {
+            self.media.open(path, window);
+            self.media.notice = Some("驱动已下载，正在重新加载媒体".into());
+        }
         let manifest: &Manifest = &self.manifests.media;
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
@@ -382,6 +502,13 @@ impl Omall {
             .child(div().flex_1());
 
         if let Some(err) = error {
+            let needs_driver = self.media.needs_driver();
+            let downloading = self.media.is_downloading_driver();
+            let button_label: String = if needs_driver {
+                self.media.driver_button_label()
+            } else {
+                "打开媒体".to_string()
+            };
             let open_btn = div()
                 .id("media-error-open")
                 .mt(px(4.))
@@ -395,11 +522,20 @@ impl Omall {
                 .text_size(px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(accent)
-                .hover(move |s| s.bg(accent.opacity(0.22)))
-                .child("打开媒体")
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.handle_command("media.open", window, cx);
-                }));
+                .when(!downloading, move |s| {
+                    s.hover(move |s| s.bg(accent.opacity(0.22)))
+                })
+                .child(button_label)
+                .when(!downloading, |d| {
+                    d.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        if this.media.needs_driver() {
+                            this.media.start_driver_download();
+                        } else {
+                            this.handle_command("media.open", window, cx);
+                        }
+                        cx.notify();
+                    }))
+                });
             let inner = div()
                 .flex_1()
                 .min_h_0()
