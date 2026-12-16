@@ -11,6 +11,7 @@ mod history;
 mod large_text;
 mod manifest;
 mod media;
+mod office;
 mod prefs;
 mod samples;
 mod settings;

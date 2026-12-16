@@ -68,6 +68,7 @@ icons![
     Up => "up",
     Refresh => "refresh",
     Trash => "trash",
+    Office => "office",
     Home => "home",
     Pin => "pin",
     Shelf => "shelf",

@@ -17,7 +17,7 @@ use crate::large_text;
 use crate::prefs::Prefs;
 use crate::theme;
 
-mod preview;
+pub(crate) mod preview;
 mod views;
 
 const SIDEBAR_W: f32 = 224.0;
@@ -1796,6 +1796,7 @@ impl OneSoft {
                 "image" => Some("image"),
                 "text" => Some("text"),
                 "markdown" => Some("markdown"),
+                "office" => Some("office"),
                 "archive" => Some("archive"),
                 "media" => Some("media"),
                 "download" => Some("download"),
@@ -1806,6 +1807,7 @@ impl OneSoft {
             ("image", &self.manifests.image),
             ("text", &self.manifests.text),
             ("markdown", &self.manifests.markdown),
+            ("office", &self.manifests.office),
             ("archive", &self.manifests.archive),
             ("media", &self.manifests.media),
             ("download", &self.manifests.download),
@@ -3567,7 +3569,7 @@ impl OneSoft {
                 } else {
                     if let Some(feat) = feature {
                         let label = match feat {
-                            "image" => "使用 OneSoft 查看",
+                            "image" | "office" => "使用 OneSoft 查看",
                             "text" | "markdown" => "使用 OneSoft 编辑",
                             "media" => "使用 OneSoft 播放",
                             "download" => "使用 OneSoft 下载",

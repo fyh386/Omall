@@ -307,3 +307,10 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - 媒体播放白天分支同样使用 `card` 画布 + `window_bg` 控制栏/状态栏 + 全局 ink/muted/accent/stroke，悬停高亮改为 `black(0.06)`；暗黑保持原 manifest 深色画布与白色叠层。
   - 压缩包图片预览背景暗黑保持 `#0f1116`，白天改为 `theme::window_bg()`；文件管理、设置、下载、历史栏与文本/Markdown 自动继承统一 token。
 - 验证：`cargo check` 无警告；`cargo test` 38 项全部通过；按静默约束未启动可见 GUI，白天/暗黑配色请在发布包中目视确认。
+
+## 4.17 Office 查看独立插件与系统编辑器联动（v0.13.0）
+
+- 独立插件/视图：新增 `plugins/office/manifest.json`（id `onesoft.viewer.office`，file_bindings 绑定 `doc/docx/xls/xlsx/ppt/pptx`，priority 96，工具栏命令 `office.open`「打开 Office 文件」与 `office.edit`「编辑」，状态栏 format/size，纸面淡黄主题 token）；`manifest::BuiltinManifests` 增加 `office`；新增 `Icon::Office`；`Tab::Office`、`OneSoft.office: OfficeState`、`PanelId::Office` 全部接入路由 / 标题栏 / 工具栏 / 功能面板 / 历史图标 / 功能关闭提示；`Prefs` 新增 `LayoutPrefs.office`（默认开启）与 `office_font_scale_percent`（默认 100，可选 90/100/110/120），`PREFS_SCHEMA` 升至 4，旧配置迁移补入 Office 默认关联规则且不覆盖已有占用；`assoc::FEATURES` 增加 Office 能力与资源管理器右键「使用 OneSoft 查看」，`refresh_capabilities` 自动注册 `.doc/.docx/.xls/.xlsx/.ppt/.pptx` 右键动词；文件管理器 `onesoft_feature_for`、右键菜单与文件图标同步支持 Office。
+- 预览解析 `src/office.rs`：`OfficeDoc::{Docx, Xlsx, Pptx, Legacy}`；DOCX 复用 `docx::load`；XLSX 通过 zip 读取 `xl/sharedStrings.xml`、`xl/workbook.xml`、`xl/_rels/workbook.xml.rels` 定位首个工作表，解析行/单元格（共享字符串 s / 内联字符串 inlineStr / 数值 v），限制 100 行 × 24 列；PPTX 枚举 `ppt/slides/slideN.xml` 按序号排序，提取 `<a:p>` 段落内 `<a:t>` 文本，限制 80 页；旧版二进制 doc/xls/ppt 返回 Legacy 提示。`open_as_with_editor` 使用 `ShellExecuteW("openas", path)` 调用 Windows「打开方式」对话框选择本机 Office 编辑软件（避免 ShellExecute 默认打开在 OneSoft 自身关联时循环）。
+- 视图 `src/views/office.rs`：空/错误/旧版格式占位页；DOCX 页面卡片复用 `views::files::preview::render_docx`（新增 `font_scale` 参数）；XLSX 带列标/行号的可横向滚动网格；PPTX 纵向幻灯片文本卡片；底部状态栏显示格式/大小/提示；菜单栏按钮由 manifest 自动渲染，点击「编辑」调用 `open_as_with_editor` 并提示。
+- 测试：新增 `office::tests::parses_minimal_xlsx_grid` 与 `parses_minimal_pptx_slides`（zip + 最小 XML 构造表格/幻灯片并校验解析结果）；`cargo check` 无警告；`cargo test` 共 40 项全部通过；按静默约束未启动可见 GUI，Office 界面与「编辑」打开方式需发布包目视确认。

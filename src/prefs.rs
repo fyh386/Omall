@@ -75,6 +75,7 @@ pub enum PanelId {
     Image,
     Text,
     Markdown,
+    Office,
     Archive,
     Media,
     Download,
@@ -88,6 +89,7 @@ impl PanelId {
             PanelId::Image => "image",
             PanelId::Text => "text",
             PanelId::Markdown => "markdown",
+            PanelId::Office => "office",
             PanelId::Archive => "archive",
             PanelId::Media => "media",
             PanelId::Download => "download",
@@ -116,6 +118,8 @@ pub struct LayoutPrefs {
     pub text: PanelLayout,
     #[serde(default = "default_markdown")]
     pub markdown: PanelLayout,
+    #[serde(default = "default_office")]
+    pub office: PanelLayout,
     #[serde(default = "default_archive")]
     pub archive: PanelLayout,
     #[serde(default = "default_media")]
@@ -133,6 +137,7 @@ impl Default for LayoutPrefs {
             image: default_image(),
             text: default_text(),
             markdown: default_markdown(),
+            office: default_office(),
             archive: default_archive(),
             media: default_media(),
             download: default_download(),
@@ -166,6 +171,13 @@ fn default_markdown() -> PanelLayout {
     PanelLayout {
         enabled: true,
         side: DockSide::Right,
+        mode: PanelMode::Docked,
+    }
+}
+fn default_office() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
         mode: PanelMode::Docked,
     }
 }
@@ -205,6 +217,7 @@ impl LayoutPrefs {
             PanelId::Image => self.image,
             PanelId::Text => self.text,
             PanelId::Markdown => self.markdown,
+            PanelId::Office => self.office,
             PanelId::Archive => self.archive,
             PanelId::Media => self.media,
             PanelId::Download => self.download,
@@ -218,6 +231,7 @@ impl LayoutPrefs {
             PanelId::Image => &mut self.image,
             PanelId::Text => &mut self.text,
             PanelId::Markdown => &mut self.markdown,
+            PanelId::Office => &mut self.office,
             PanelId::Archive => &mut self.archive,
             PanelId::Media => &mut self.media,
             PanelId::Download => &mut self.download,
@@ -237,7 +251,7 @@ fn default_assoc_rules() -> Vec<AssocRule> {
     crate::assoc::default_rules()
 }
 
-const PREFS_SCHEMA: u32 = 3;
+const PREFS_SCHEMA: u32 = 4;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Prefs {
@@ -269,6 +283,8 @@ pub struct Prefs {
     pub media_software_decode: bool,
     #[serde(default)]
     pub files_show_hidden: bool,
+    #[serde(default = "default_office_scale")]
+    pub office_font_scale_percent: u16,
 }
 
 fn default_text_threshold_kb() -> u32 {
@@ -277,6 +293,10 @@ fn default_text_threshold_kb() -> u32 {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_office_scale() -> u16 {
+    100
 }
 
 impl Global for Prefs {}
@@ -310,7 +330,7 @@ impl Prefs {
     fn migrate(&mut self) {
         for rule in default_assoc_rules()
             .into_iter()
-            .filter(|r| r.feature == "media" || r.feature == "download")
+            .filter(|r| r.feature == "media" || r.feature == "download" || r.feature == "office")
         {
             if !self.assoc_rules.iter().any(|r| r.ext == rule.ext) {
                 self.assoc_rules.push(rule);
@@ -385,6 +405,7 @@ impl Default for Prefs {
             archive_preview_enabled: default_true(),
             media_software_decode: false,
             files_show_hidden: false,
+            office_font_scale_percent: default_office_scale(),
         }
     }
 }
@@ -410,6 +431,7 @@ mod tests {
         assert!(prefs.layout.image.enabled);
         assert!(prefs.layout.text.enabled);
         assert!(prefs.layout.markdown.enabled);
+        assert!(prefs.layout.office.enabled);
         assert!(prefs.layout.archive.enabled);
         assert!(prefs.layout.media.enabled);
         assert!(prefs.layout.download.enabled);
@@ -467,5 +489,8 @@ mod tests {
         assert!(old.rules_for("media").contains(&"mkv".to_string()));
         assert!(!old.rules_for("media").contains(&"mp4".to_string()));
         assert!(old.rules_for("download").contains(&"torrent".to_string()));
+        assert!(old.rules_for("office").contains(&"docx".to_string()));
+        assert!(old.rules_for("office").contains(&"xlsx".to_string()));
+        assert!(old.rules_for("office").contains(&"pptx".to_string()));
     }
 }

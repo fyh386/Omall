@@ -36,6 +36,12 @@ pub const FEATURES: &[FeatureAssoc] = &[
         label: "OneSoft Markdown",
     },
     FeatureAssoc {
+        key: "office",
+        title: "Office 查看",
+        prog_id: "OneSoft.Office",
+        label: "OneSoft Office",
+    },
+    FeatureAssoc {
         key: "archive",
         title: "压缩包",
         prog_id: "OneSoft.Archive",
@@ -93,6 +99,7 @@ pub fn default_rules() -> Vec<AssocRule> {
         ("image", &builtin.image),
         ("text", &builtin.text),
         ("markdown", &builtin.markdown),
+        ("office", &builtin.office),
         ("archive", &builtin.archive),
         ("media", &builtin.media),
         ("download", &builtin.download),
@@ -394,7 +401,7 @@ pub fn is_ext_associated(feature: &FeatureAssoc, ext: &str) -> bool {
 /// 刷新 Windows「默认应用」能力注册（RegisteredApplications + Capabilities + Applications）。
 fn open_verb_label(feature_key: &str) -> &'static str {
     match feature_key {
-        "image" => "使用 OneSoft 查看",
+        "image" | "office" => "使用 OneSoft 查看",
         "text" | "markdown" => "使用 OneSoft 编辑",
         "media" => "使用 OneSoft 播放",
         "download" => "使用 OneSoft 下载",

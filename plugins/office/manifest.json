@@ -1,0 +1,47 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.viewer.office",
+  "name": "Office 查看",
+  "version": "1.0.0",
+  "description": "Office 文档预览：DOCX / XLSX / PPTX 内嵌查看；菜单栏「编辑」按钮通过系统「打开方式」选择本机 Office 编辑软件打开，旧版 DOC / XLS / PPT 可交给系统 Office。",
+  "icon": "icons/office.svg",
+  "tab_icon": "icons/office.svg",
+  "capabilities": ["fs.read:office"],
+  "file_bindings": [
+    { "extensions": ["doc", "docx", "xls", "xlsx", "ppt", "pptx"], "view": "main", "priority": 96 }
+  ],
+  "commands": [
+    { "id": "office.open", "title": "打开 Office 文件", "shortcut": "Ctrl+O" },
+    { "id": "office.edit", "title": "编辑", "shortcut": "Ctrl+E" }
+  ],
+  "menus": [
+    { "slot": "viewer.toolbar", "items": ["office.open", "office.edit"] }
+  ],
+  "settings": [
+    { "key": "font_scale", "label": "预览字号", "type": "number", "default": 100 }
+  ],
+  "views": {
+    "main": {
+      "title": "Office 查看",
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1",
+        "editor_font": "Cascadia Code"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "office_viewer", "props": { "preview": true } },
+          { "type": "status_bar", "fields": ["format", "size"] }
+        ]
+      }
+    }
+  }
+}

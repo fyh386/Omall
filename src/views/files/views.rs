@@ -23,7 +23,7 @@ fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
         }
         "pdf" => (Icon::Read, theme::hex(0xdc2626)),
         "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "wps" => {
-            (Icon::Text, theme::hex(0x2563eb))
+            (Icon::Office, theme::hex(0x2563eb))
         }
         "exe" | "msi" | "bat" | "cmd" => (Icon::Chip, theme::hex(0x0284c7)),
         "torrent" | "m3u8" | "crdownload" => (Icon::Download, theme::hex(0x16a34a)),

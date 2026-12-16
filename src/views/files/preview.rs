@@ -248,7 +248,14 @@ fn rich_text(spans: &[Span], size: f32, color: Hsla, family: SharedString) -> An
         .into_any_element()
 }
 
-fn render_docx(blocks: &[Block], ink: Hsla, ink2: Hsla, line: Hsla, card: Hsla) -> AnyElement {
+pub(crate) fn render_docx(
+    blocks: &[Block],
+    ink: Hsla,
+    ink2: Hsla,
+    line: Hsla,
+    card: Hsla,
+    font_scale: f32,
+) -> AnyElement {
     let family: SharedString = theme::FONT_UI.into();
     let mut els: Vec<AnyElement> = Vec::new();
     for block in blocks {
@@ -266,8 +273,8 @@ fn render_docx(blocks: &[Block], ink: Hsla, ink2: Hsla, line: Hsla, card: Hsla) 
                 }
                 els.push(
                     div()
-                        .pt(px(mt))
-                        .child(rich_text(&full_spans, size, ink, family.clone()))
+                        .pt(px(mt * font_scale))
+                        .child(rich_text(&full_spans, size * font_scale, ink, family.clone()))
                         .into_any_element(),
                 );
             }
@@ -276,7 +283,7 @@ fn render_docx(blocks: &[Block], ink: Hsla, ink2: Hsla, line: Hsla, card: Hsla) 
                 if !has_text {
                     els.push(div().h(px(4.)).into_any_element());
                 } else {
-                    els.push(rich_text(spans, 12.5, ink, family.clone()));
+                    els.push(rich_text(spans, 12.5 * font_scale, ink, family.clone()));
                 }
             }
             Block::ListItem { depth, spans } => {
@@ -288,7 +295,7 @@ fn render_docx(blocks: &[Block], ink: Hsla, ink2: Hsla, line: Hsla, card: Hsla) 
                         .pl(px(6. + *depth as f32 * 14.))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(px(12.5 * font_scale))
                                 .line_height(relative(1.65))
                                 .text_color(ink2)
                                 .child("•"),
@@ -297,7 +304,7 @@ fn render_docx(blocks: &[Block], ink: Hsla, ink2: Hsla, line: Hsla, card: Hsla) 
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(rich_text(spans, 12.5, ink, family.clone())),
+                                .child(rich_text(spans, 12.5 * font_scale, ink, family.clone())),
                         )
                         .into_any_element(),
                 );
@@ -316,7 +323,7 @@ fn render_docx(blocks: &[Block], ink: Hsla, ink2: Hsla, line: Hsla, card: Hsla) 
                                 .px(px(7.))
                                 .py(px(5.))
                                 .when(ci + 1 < ncols, |d| d.border_r_1().border_color(line))
-                                .child(rich_text(cell, 11.0, ink2, family.clone()))
+                                .child(rich_text(cell, 11.0 * font_scale, ink2, family.clone()))
                                 .into_any_element(),
                         );
                     }
@@ -468,7 +475,7 @@ impl OneSoft {
                     )
                     .into_any_element(),
                 PreviewData::Docx(blocks) => {
-                    render_docx(&blocks, ink, ink2, line, theme::panel_bg())
+                    render_docx(&blocks, ink, ink2, line, theme::panel_bg(), 1.0)
                 }
                 PreviewData::Text { text, mono } => div()
                     .p(px(12.))

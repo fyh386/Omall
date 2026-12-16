@@ -499,6 +499,31 @@ impl SettingsView {
             vec![Self::setting_row("打开默认模式", md_controls)],
         ));
 
+        // ---- Office 查看 ----
+        let mut office_controls: Vec<AnyElement> = Vec::new();
+        for (label, pct, id) in [
+            ("小", 90u16, "layout-office-90"),
+            ("标准", 100, "layout-office-100"),
+            ("大", 110, "layout-office-110"),
+            ("特大", 120, "layout-office-120"),
+        ] {
+            let active = prefs.office_font_scale_percent == pct;
+            office_controls.push(
+                Self::seg_btn(id.to_string(), label, active)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        this.apply_prefs_change(cx, |p| p.office_font_scale_percent = pct);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        cards.push(self.feature_card(
+            cx,
+            PanelId::Office,
+            "Office 查看",
+            "DOCX / XLSX / PPTX 内嵌预览；菜单栏「编辑」调用系统「打开方式」选择本机 Office 编辑软件（DOC / XLS / PPT 交给系统 Office）",
+            vec![Self::setting_row("预览字号", office_controls)],
+        ));
+
         // ---- 压缩包 ----
         let mut arc_controls: Vec<AnyElement> = Vec::new();
         for (label, on, id) in [
@@ -1189,7 +1214,7 @@ impl SettingsView {
         let _ = cx;
         let builtin = manifest::load_builtin();
         let mut cards: Vec<AnyElement> = Vec::new();
-        let enabled: [(Icon, &str, String, &str); 7] = [
+        let enabled: [(Icon, &str, String, &str); 8] = [
             (
                 Icon::Image,
                 &builtin.image.name,
@@ -1207,6 +1232,12 @@ impl SettingsView {
                 &builtin.markdown.name,
                 builtin.markdown.version.clone(),
                 &builtin.markdown.description,
+            ),
+            (
+                Icon::Office,
+                &builtin.office.name,
+                builtin.office.version.clone(),
+                &builtin.office.description,
             ),
             (
                 Icon::Archive,
@@ -1243,8 +1274,7 @@ impl SettingsView {
                 true,
             ));
         }
-        let planned: [(Icon, &str, &str); 3] = [
-            (Icon::Text, "Office 查看", "文字 / 表格 / 演示一站式预览"),
+        let planned: [(Icon, &str, &str); 2] = [
             (Icon::Image, "图片格式转换", "PNG / JPEG / WebP 互转，本地完成"),
             (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),
         ];

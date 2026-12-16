@@ -17,6 +17,7 @@ use crate::views::files::FilesState;
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
+use crate::views::office::OfficeState;
 use crate::views::text::TextState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,7 @@ pub enum Tab {
     Image,
     Text,
     Markdown,
+    Office,
     Archive,
     Media,
     Download,
@@ -36,6 +38,7 @@ pub struct OneSoft {
     pub image: ImageView,
     pub text: TextState,
     pub md: MarkdownState,
+    pub office: OfficeState,
     pub archive: ArchiveState,
     pub media: MediaState,
     pub download: DownloadState,
@@ -88,7 +91,8 @@ pub fn apply_component_theme(window: &mut Window, cx: &mut App) {
 
 fn command_icon(id: &str) -> Icon {
     match id {
-        "image.open" | "text.open" | "md.open" | "archive.open" => Icon::Open,
+        "image.open" | "text.open" | "md.open" | "office.open" | "archive.open" => Icon::Open,
+        "office.edit" => Icon::Edit,
         "image.prev" => Icon::Prev,
         "image.next" => Icon::Next,
         "image.zoom_out" => Icon::ZoomOut,
@@ -123,6 +127,7 @@ impl OneSoft {
         let image = ImageView::new();
         let text = TextState::new(window, cx);
         let md = MarkdownState::new(window, cx);
+        let office = OfficeState::new();
         let archive = ArchiveState::new();
         let media = MediaState::new();
         let download = DownloadState::new(window, cx);
@@ -278,6 +283,7 @@ impl OneSoft {
             image,
             text,
             md,
+            office,
             archive,
             media,
             download,
@@ -323,6 +329,7 @@ impl OneSoft {
             (&self.manifests.image, Tab::Image),
             (&self.manifests.text, Tab::Text),
             (&self.manifests.markdown, Tab::Markdown),
+            (&self.manifests.office, Tab::Office),
             (&self.manifests.archive, Tab::Archive),
             (&self.manifests.media, Tab::Media),
             (&self.manifests.download, Tab::Download),
@@ -346,6 +353,7 @@ impl OneSoft {
                 "image" => Some(Tab::Image),
                 "text" => Some(Tab::Text),
                 "markdown" => Some(Tab::Markdown),
+                "office" => Some(Tab::Office),
                 "archive" => Some(Tab::Archive),
                 "media" => Some(Tab::Media),
                 "download" => Some(Tab::Download),
@@ -358,6 +366,7 @@ impl OneSoft {
             Tab::Image => "image",
             Tab::Text => "text",
             Tab::Markdown => "markdown",
+            Tab::Office => "office",
             Tab::Archive => "archive",
             Tab::Media => "media",
             Tab::Download => "download",
@@ -365,6 +374,7 @@ impl OneSoft {
         };
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
+            Tab::Office => self.office.open(path.clone()),
             Tab::Image => self.image.open_path(path.clone()),
             Tab::Text => self.text.open(path.clone(), window, cx),
             Tab::Archive => self.archive.open(path.clone()),
@@ -381,6 +391,7 @@ impl OneSoft {
             Tab::Image => self.image.current().name.clone(),
             Tab::Text => self.text.file_name.clone(),
             Tab::Markdown => self.md.file_name.clone(),
+            Tab::Office => self.office.file_name.clone(),
             Tab::Archive => self.archive.file_name.clone(),
             Tab::Media => self.media.file_name.clone(),
             Tab::Download => self.download.file_name.clone(),
@@ -468,6 +479,31 @@ impl OneSoft {
                     MdMode::Read => MdMode::Edit,
                     MdMode::Edit => MdMode::Read,
                 };
+            }
+            "office.open" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        "Office 文档",
+                        &["doc", "docx", "xls", "xlsx", "ppt", "pptx"],
+                    )
+                    .pick_file()
+                {
+                    self.route_path(path, window, cx);
+                }
+            }
+            "office.edit" => {
+                if let Some(path) = self.office.path.clone() {
+                    match crate::office::open_as_with_editor(&path) {
+                        Ok(()) => {
+                            self.office.notice = Some(
+                                "已打开系统「打开方式」，请选择本机 Office 编辑软件".into(),
+                            )
+                        }
+                        Err(e) => self.office.notice = Some(e),
+                    }
+                } else {
+                    self.office.notice = Some("请先打开一个 Office 文件".into());
+                }
             }
             "archive.open" => {
                 if let Some(path) = rfd::FileDialog::new()
@@ -668,6 +704,7 @@ impl OneSoft {
             Tab::Image => (&self.manifests.image, Icon::Image),
             Tab::Text => (&self.manifests.text, Icon::Text),
             Tab::Markdown => (&self.manifests.markdown, Icon::Markdown),
+            Tab::Office => (&self.manifests.office, Icon::Office),
             Tab::Archive => (&self.manifests.archive, Icon::Archive),
             Tab::Media => (&self.manifests.media, Icon::Media),
             Tab::Download => (&self.manifests.download, Icon::Download),
@@ -917,6 +954,7 @@ impl OneSoft {
             let icon = match entry.kind.as_str() {
                 "image" => Icon::Image,
                 "markdown" => Icon::Markdown,
+                "office" => Icon::Office,
                 "archive" => Icon::Archive,
                 "media" => Icon::Media,
                 "download" => Icon::Download,
@@ -1008,6 +1046,7 @@ impl OneSoft {
             PanelId::Image => (self.manifests.image.name.clone(), Icon::Image),
             PanelId::Text => (self.manifests.text.name.clone(), Icon::Text),
             PanelId::Markdown => (self.manifests.markdown.name.clone(), Icon::Markdown),
+            PanelId::Office => (self.manifests.office.name.clone(), Icon::Office),
             PanelId::Archive => (self.manifests.archive.name.clone(), Icon::Archive),
             PanelId::Media => (self.manifests.media.name.clone(), Icon::Media),
             PanelId::Download => (self.manifests.download.name.clone(), Icon::Download),
@@ -1061,6 +1100,7 @@ impl OneSoft {
             PanelId::Image => self.render_image(window, cx),
             PanelId::Text => self.render_text(window, cx),
             PanelId::Markdown => self.render_markdown(window, cx),
+            PanelId::Office => self.render_office(window, cx),
             PanelId::Archive => self.render_archive(window, cx),
             PanelId::Media => self.render_media(window, cx),
             PanelId::Download => self.render_download(window, cx),
@@ -1093,6 +1133,7 @@ impl OneSoft {
             Tab::Image => (Icon::Image, self.manifests.image.name.clone()),
             Tab::Text => (Icon::Text, self.manifests.text.name.clone()),
             Tab::Markdown => (Icon::Markdown, self.manifests.markdown.name.clone()),
+            Tab::Office => (Icon::Office, self.manifests.office.name.clone()),
             Tab::Archive => (Icon::Archive, self.manifests.archive.name.clone()),
             Tab::Media => (Icon::Media, self.manifests.media.name.clone()),
             Tab::Download => (Icon::Download, self.manifests.download.name.clone()),
@@ -1169,6 +1210,7 @@ impl Render for OneSoft {
             Tab::Image => layout.image.enabled,
             Tab::Text => layout.text.enabled,
             Tab::Markdown => layout.markdown.enabled,
+            Tab::Office => layout.office.enabled,
             Tab::Archive => layout.archive.enabled,
             Tab::Media => layout.media.enabled,
             Tab::Download => layout.download.enabled,
@@ -1179,6 +1221,7 @@ impl Render for OneSoft {
                 Tab::Image => self.render_image(window, cx),
                 Tab::Text => self.render_text(window, cx),
                 Tab::Markdown => self.render_markdown(window, cx),
+                Tab::Office => self.render_office(window, cx),
                 Tab::Archive => self.render_archive(window, cx),
                 Tab::Media => self.render_media(window, cx),
                 Tab::Download => self.render_download(window, cx),
