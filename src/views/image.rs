@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -7,8 +9,9 @@ use gpui_kit::*;
 use image::DynamicImage;
 
 use crate::app::OneSoft;
+use crate::assets::{self, Icon};
 use crate::manifest::Manifest;
-use crate::prefs::Prefs;
+use crate::prefs::{ImageWheelMode, Prefs};
 use crate::samples;
 use crate::theme;
 
@@ -38,6 +41,11 @@ pub struct ImageView {
     pub zoom: f32,
     pub path: Option<PathBuf>,
     pub notice: Option<String>,
+    pub drag_hover: bool,
+    pub drop_paths: Vec<PathBuf>,
+    pub context_menu: Option<(f32, f32)>,
+    pub wheel_accum: f32,
+    pub canvas_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
 }
 
 impl ImageView {
@@ -52,6 +60,11 @@ impl ImageView {
             zoom: 1.0,
             path: None,
             notice: None,
+            drag_hover: false,
+            drop_paths: Vec::new(),
+            context_menu: None,
+            wheel_accum: 0.0,
+            canvas_bounds: Rc::new(Cell::new(None)),
         }
     }
 
@@ -208,6 +221,63 @@ impl ImageView {
         self.path = Some(path);
     }
 
+    pub fn drop_entered(&mut self, paths: Vec<PathBuf>) {
+        self.drag_hover = true;
+        self.drop_paths = paths;
+        self.context_menu = None;
+    }
+
+    pub fn clear_drop(&mut self) {
+        self.drag_hover = false;
+        self.drop_paths.clear();
+    }
+
+    /// 拖入文件后打开：仅接受图片与 PDF，返回成功打开的路径列表。
+    pub fn drop_submit(&mut self) -> Vec<PathBuf> {
+        let paths = std::mem::take(&mut self.drop_paths);
+        self.drag_hover = false;
+        let mut opened = Vec::new();
+        let mut skipped = 0usize;
+        for p in paths {
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let supported = p.is_file()
+                && matches!(
+                    ext.as_str(),
+                    "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "pdf"
+                );
+            if !supported {
+                skipped += 1;
+                continue;
+            }
+            let before = self.items.len();
+            self.open_path(p.clone());
+            if self.items.len() > before {
+                opened.push(p);
+            } else {
+                skipped += 1;
+            }
+        }
+        if !opened.is_empty() {
+            self.notice = Some(if skipped > 0 {
+                format!(
+                    "已通过拖拽打开 {} 个文件，忽略 {} 个不支持的文件",
+                    opened.len(),
+                    skipped
+                )
+            } else {
+                format!("已通过拖拽打开 {} 个文件", opened.len())
+            });
+        } else if skipped > 0 {
+            self.notice =
+                Some("仅支持拖入图片（png / jpg / jpeg / gif / webp / bmp）或 PDF 文件".into());
+        }
+        opened
+    }
+
     /// 将当前显示的图片（含 PDF 当前页）导出为 PNG 并设为 Windows 桌面壁纸。
     pub fn set_wallpaper(&mut self) -> Result<(), String> {
         self.ensure_rendered(self.active);
@@ -329,17 +399,43 @@ fn set_windows_wallpaper(path: &std::path::Path) -> Result<(), String> {
 }
 
 impl OneSoft {
+    fn set_image_wheel_mode(&mut self, mode: ImageWheelMode, cx: &mut Context<Self>) {
+        let mut prefs = cx.global::<Prefs>().clone();
+        prefs.image_wheel_mode = mode;
+        prefs.save();
+        cx.set_global(prefs);
+        self.image.context_menu = None;
+        self.image.notice = Some(format!("已设置：{}", mode.label()));
+        cx.notify();
+    }
+
     pub fn render_image(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.image.ensure_rendered(self.image.active);
         let manifest: &Manifest = &self.manifests.image;
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
+        let dark = theme::is_dark();
 
-        let canvas_bg = theme::parse_hex(&style.canvas, theme::hex(0x0b0d12));
-        let panel_bg = theme::parse_hex(&style.panel, theme::hex(0x14171e));
-        let muted = theme::parse_hex(&style.muted, theme::ink2());
-        let accent = theme::parse_hex(&style.accent, theme::accent());
-        let line = theme::parse_hex(&style.line, theme::hex(0x252a35));
+        // 暗黑主题保持沉浸深色；白天主题跟随全局浅色样式（不再固定黑底）。
+        let (canvas_bg, panel_bg, ink, muted, accent, line) = if dark {
+            (
+                theme::parse_hex(&style.canvas, theme::hex(0x0b0d12)),
+                theme::parse_hex(&style.panel, theme::hex(0x14171e)),
+                theme::parse_hex(&style.ink, theme::ink()),
+                theme::parse_hex(&style.muted, theme::ink2()),
+                theme::parse_hex(&style.accent, theme::accent()),
+                theme::parse_hex(&style.line, theme::hex(0x252a35)),
+            )
+        } else {
+            (
+                theme::window_bg(),
+                theme::card(),
+                theme::ink(),
+                theme::ink2(),
+                theme::accent(),
+                theme::stroke(),
+            )
+        };
 
         let notice = self.image.notice.clone();
         let current = self.image.current();
@@ -349,13 +445,63 @@ impl OneSoft {
         let size_label = current.size_label.clone();
         let index_label = format!("{} / {}", self.image.active + 1, self.image.items.len());
         let zoom = self.image.zoom;
+        let drag_hover = self.image.drag_hover;
+        let context_menu = self.image.context_menu;
+        let current_wheel = cx.global::<Prefs>().image_wheel_mode;
 
         let render_image = item_handle.clone().use_render_image(window, cx);
+        let entity = cx.entity();
+        let bounds_cell = self.image.canvas_bounds.clone();
 
         // ---- canvas ----
         let canvas_el = canvas(
             |_, _, _| (),
             move |bounds, _, window, _cx| {
+                bounds_cell.set(Some((
+                    bounds.origin.x.as_f32(),
+                    bounds.origin.y.as_f32(),
+                    bounds.size.width.as_f32(),
+                    bounds.size.height.as_f32(),
+                )));
+
+                // 外部文件拖入：在绘制阶段注册窗口级 FileDropEvent 监听
+                let entity = entity.clone();
+                window.on_mouse_event(move |event: &FileDropEvent, phase, _window, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    match event {
+                        FileDropEvent::Entered { paths, .. } => {
+                            let ps = paths.paths().to_vec();
+                            let _ = entity.update(cx, |this, cx| {
+                                this.image.drop_entered(ps);
+                                cx.notify();
+                            });
+                        }
+                        FileDropEvent::Submit { .. } => {
+                            let _ = entity.update(cx, |this, cx| {
+                                let opened = this.image.drop_submit();
+                                if !opened.is_empty() {
+                                    this.active = crate::app::Tab::Image;
+                                    for p in &opened {
+                                        this.history.record(p, "image");
+                                    }
+                                }
+                                cx.notify();
+                            });
+                        }
+                        FileDropEvent::Exited | FileDropEvent::Ended => {
+                            let _ = entity.update(cx, |this, cx| {
+                                if this.image.drag_hover || !this.image.drop_paths.is_empty() {
+                                    this.image.clear_drop();
+                                    cx.notify();
+                                }
+                            });
+                        }
+                        FileDropEvent::Pending { .. } => {}
+                    }
+                });
+
                 let Some(render) = render_image.clone() else {
                     return;
                 };
@@ -396,6 +542,62 @@ impl OneSoft {
             .w_full()
             .bg(canvas_bg)
             .overflow_hidden()
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
+                let delta_y = match ev.delta {
+                    ScrollDelta::Lines(p) => p.y,
+                    ScrollDelta::Pixels(p) => p.y.as_f32() / 48.0,
+                };
+                this.image.wheel_accum += delta_y;
+                if this.image.wheel_accum.abs() < 1.0 {
+                    return;
+                }
+                let dir = this.image.wheel_accum.signum();
+                this.image.wheel_accum = 0.0;
+                match cx.global::<Prefs>().image_wheel_mode {
+                    ImageWheelMode::Zoom => {
+                        if dir > 0.0 {
+                            this.image.zoom_in();
+                        } else {
+                            this.image.zoom_out();
+                        }
+                    }
+                    ImageWheelMode::PrevNext => {
+                        if dir > 0.0 {
+                            this.image.prev();
+                        } else {
+                            this.image.next();
+                        }
+                    }
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                    let pos = this
+                        .image
+                        .canvas_bounds
+                        .get()
+                        .map(|(ox, oy, w, h)| {
+                            let x = (ev.position.x.as_f32() - ox).clamp(4.0, (w - 228.0).max(4.0));
+                            let y = (ev.position.y.as_f32() - oy).clamp(4.0, (h - 150.0).max(4.0));
+                            (x, y)
+                        })
+                        .unwrap_or((16.0, 16.0));
+                    this.image.context_menu = Some(pos);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                    if this.image.context_menu.is_some() {
+                        this.image.context_menu = None;
+                        cx.notify();
+                    }
+                }),
+            )
             .child(canvas_el);
 
         // ---- status bar ----
@@ -450,8 +652,140 @@ impl OneSoft {
             .child(div().flex_1())
             .children(right_fields);
 
+        let soft = if dark {
+            theme::white(0.06)
+        } else {
+            theme::black(0.055)
+        };
+        let menu_row = |id: &'static str, label: String, checked: bool, fg: Hsla| {
+            let row = div()
+                .id(id)
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(fg)
+                .hover(move |s| s.bg(soft))
+                .child(
+                    div()
+                        .w(px(12.))
+                        .flex_shrink_0()
+                        .text_size(px(11.5))
+                        .text_color(accent)
+                        .child(if checked { "✓" } else { "" }),
+                )
+                .child(label);
+            row
+        };
+        let menu = context_menu.map(|(mx, my)| {
+            div()
+                .id("image-context-menu")
+                .absolute()
+                .left(px(mx))
+                .top(px(my))
+                .w(px(220.))
+                .p(px(5.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .rounded(px(9.))
+                .bg(panel_bg)
+                .border_1()
+                .border_color(line)
+                .child(
+                    div()
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(10.5))
+                        .text_color(muted)
+                        .child("滚轮操作"),
+                )
+                .child(
+                    menu_row(
+                        "image-wheel-zoom",
+                        ImageWheelMode::Zoom.label().to_string(),
+                        current_wheel == ImageWheelMode::Zoom,
+                        ink,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.set_image_wheel_mode(ImageWheelMode::Zoom, cx);
+                    })),
+                )
+                .child(
+                    menu_row(
+                        "image-wheel-nav",
+                        ImageWheelMode::PrevNext.label().to_string(),
+                        current_wheel == ImageWheelMode::PrevNext,
+                        ink,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.set_image_wheel_mode(ImageWheelMode::PrevNext, cx);
+                    })),
+                )
+                .child(div().h(px(1.)).bg(line).my(px(2.)))
+                .child(
+                    menu_row("image-menu-fit", "适应窗口".into(), false, ink).on_click(
+                        cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.image.fit();
+                            this.image.context_menu = None;
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .into_any_element()
+        });
+
+        let drop_overlay = if drag_hover {
+            Some(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(canvas_bg.opacity(0.88))
+                    .child(
+                        div()
+                            .px(px(26.))
+                            .py(px(18.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(accent)
+                            .bg(panel_bg)
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(assets::icon(Icon::Image, 30., accent))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(ink)
+                                    .child("松开鼠标打开图片"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(muted)
+                                    .child("支持 png / jpg / jpeg / gif / webp / bmp / pdf"),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .rounded(theme::radius_card())
@@ -461,6 +795,8 @@ impl OneSoft {
             .overflow_hidden()
             .child(canvas_area)
             .child(status_bar)
+            .when_some(drop_overlay, |d, o| d.child(o))
+            .when_some(menu, |d, m| d.child(m))
             .into_any_element()
     }
 }
@@ -469,6 +805,7 @@ impl OneSoft {
 #[cfg(test)]
 mod tests {
     use super::{pdf_page_count, render_pdf_page};
+    use super::ImageView;
 
     fn minimal_pdf() -> Vec<u8> {
         let content = "BT /F1 24 Tf 20 40 Td (Hello) Tj ET";
@@ -512,6 +849,30 @@ mod tests {
         assert_eq!(pdf_page_count(&path).unwrap(), 1);
         let img = render_pdf_page(&path, 0).unwrap();
         assert_eq!((img.width(), img.height()), (500, 250));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drop_opens_supported_image_and_skips_others() {
+        let dir = std::env::temp_dir().join(format!("onesoft_img_drop_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png_path = dir.join("drop.png");
+        let img = image::DynamicImage::new_rgba8(4, 3);
+        std::fs::write(&png_path, crate::samples::encode_png(&img)).unwrap();
+        let txt_path = dir.join("note.txt");
+        std::fs::write(&txt_path, b"not an image").unwrap();
+
+        let mut view = ImageView::new();
+        let before = view.items.len();
+        view.drop_entered(vec![png_path.clone(), txt_path]);
+        assert!(view.drag_hover);
+        let opened = view.drop_submit();
+        assert_eq!(opened, vec![png_path]);
+        assert_eq!(view.items.len(), before + 1);
+        assert!(!view.drag_hover);
+        assert!(view.drop_paths.is_empty());
+        assert!(view.notice.as_deref().unwrap_or("").contains("忽略 1 个"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

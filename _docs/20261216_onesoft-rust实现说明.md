@@ -242,3 +242,10 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 后端 `src/archive.rs`：新增 `ArchiveItem`、`normalize_segments`（兼容 `/` 与 `\`、忽略空段/`.`）、`normalize_dir`、`list_children(doc, current_dir)`：从扁平 `EntryInfo` 列表聚合出当前目录的直接子项；对仅存在深层文件（如 `root/a/b/deep.txt`）而无显式目录条目的归档自动推导隐式文件夹；目录优先、名称不区分大小写排序；文件保留原始 `index` 供 `read_entry_capped` 预览读取，目录保留显式目录条目 index（可空）。
 - 视图 `src/views/archive.rs`：`ArchiveState` 增加 `current_dir`（根为空串，带尾部 `/`）与以归档内路径为键的 `selected`；`open` 重置到根目录；`select_item` 按目录/文件生成预览；`enter_dir` / `jump_dir` / `go_up` 管理目录切换。列表行只显示直接子项的基本名（目录带 `/`），使用 `on_mouse_down` 的 `click_count >= 2` 双击文件夹进入、单击选中预览；列表头新增「上一级」按钮（根目录置灰）、可点击面包屑（归档文件名 → 各级目录）以及当前目录项数，空目录显示提示；状态栏 `selected` 改为当前选中归档内路径。
 - 测试：新增 `archive::tests::lists_archive_children_by_directory_without_full_paths` 覆盖根目录、子目录、隐式目录、显式空目录与不存在目录；`cargo test` 共 34 项通过；`cargo build --release` 通过。
+
+## 4.11 图像查看拖拽、滚轮行为与白天主题（v0.8.0）
+
+- 拖拽打开：`src/views/image.rs` 在 canvas 绘制阶段通过 `Window::on_mouse_event` 注册窗口级 `FileDropEvent` 监听（仅图像查看激活时注册），`Entered` 记录拖入路径并显示「松开鼠标打开图片」遮罩，`Submit` 调用 `ImageView::drop_submit`：过滤存在的 png/jpg/jpeg/gif/webp/bmp/pdf 文件，逐个 `open_path`（PDF 仍按页懒加载），记录到文件历史并汇总提示（忽略不支持文件数量）；`Exited`/`Ended` 清除悬停状态。
+- 右键滚轮模式：`Prefs` 新增持久化字段 `image_wheel_mode: ImageWheelMode { Zoom | PrevNext }`（serde 默认 Zoom，旧 settings.json 自动兼容）。画布 `on_mouse_down(Right)` 记录 canvas 内局部坐标并弹出右键菜单：`滚轮：缩放图片` / `滚轮：上一张 / 下一张`（带 ✓ 选中标记）与「适应窗口」，点击后保存 Prefs 并提示。画布 `on_scroll` 按滚动方向与累积阈值（行/像素归一，阈值 1 行）执行对应动作：缩放模式上滚放大/下滚缩小；翻页模式上滚上一张/下滚下一张（沿用 prev/next 的页循环与重置缩放逻辑）。
+- 白天主题修复：原 `render_image` 无论主题都用 manifest 的 `canvas:#0b0d12`、`panel:#14171e` 等深色值；现按 `theme::is_dark()` 分支：暗黑主题保持原沉浸深色，白天主题改用全局浅色 token（`window_bg` 画布、`card` 面板、`ink/ink2/accent/stroke`），右键菜单、拖拽遮罩与状态栏同步使用当前主题色。
+- 测试：新增 `views::image::tests::drop_opens_supported_image_and_skips_others`（构造临时 PNG + 非图片，校验 `drop_entered`/`drop_submit` 仅打开支持文件并清理状态）；`cargo test` 共 35 项通过；`cargo check` 无警告。

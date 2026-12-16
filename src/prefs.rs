@@ -7,6 +7,23 @@ use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageWheelMode {
+    #[default]
+    Zoom,
+    PrevNext,
+}
+
+impl ImageWheelMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            ImageWheelMode::Zoom => "滚轮：缩放图片",
+            ImageWheelMode::PrevNext => "滚轮：上一张 / 下一张",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemePref {
     Light,
@@ -240,6 +257,8 @@ pub struct Prefs {
     pub files_last_dir: Option<String>,
     #[serde(default)]
     pub files_shelf: Vec<String>,
+    #[serde(default)]
+    pub image_wheel_mode: ImageWheelMode,
 }
 
 impl Global for Prefs {}
@@ -342,6 +361,7 @@ impl Default for Prefs {
             download_dir: None,
             files_last_dir: None,
             files_shelf: Vec::new(),
+            image_wheel_mode: ImageWheelMode::default(),
         }
     }
 }
