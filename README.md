@@ -1,13 +1,13 @@
 # OneSoft 轻桌面
 
-> **主打极简全家桶：一个应用替代 Windows 上的一堆小软件。**
+> **Windows 装机必备的极简全家桶：装这一个应用，替代 Windows 上的一堆小软件。**
 > 文件管理、看图、看 PDF、听音乐看视频、读文档、改文本、读 Markdown、解压、下载（HTTP / 磁力 / 种子 / m3u8）……把零碎小工具收进一个轻量入口，不用再为每个小需求安装一整套软件。
 
 ![OneSoft 主界面与多功能菜单](_outPut/20261216_onesoft-menu.png)
 
 ## 为什么做 OneSoft
 
-Windows 上的小需求总是对应一整套软件：
+**目标：做一台新电脑装完系统后，第一个装上的「装机必备」小工具。** Windows 上的小需求总是对应一整套软件：
 
 - 为看一张图装一个看图王，为解一个压缩包装一个压缩管家
 - 为读一份文档装一整套办公套件，为改一行字装一个重型编辑器
@@ -188,21 +188,60 @@ OneSoft/
 - 文件关联写入当前用户注册表（Classes + Capabilities/RegisteredApplications + 通知 Shell 刷新）；Windows 10/11 会保护系统应用（如「照片」）的 UserChoice 默认记录，不允许程序静默替换：此时点「全部设为默认」会自动打开系统「默认应用」设置，请在「按应用设置默认值 → OneSoft」或双击弹窗中勾选「始终使用此应用」完成确认；点击设置页「打开系统「默认应用」设置」也可随时进入
 
 
-## 设计参考
+## 致谢开源项目
 
-视觉与工程思路参考了两个开源 Rust + GPUI 桌面项目（仅借鉴思路、视觉 token 与 GPUI 用法，未复制源码）：
+OneSoft 站在许多优秀开源项目的肩膀上。以下按用途致谢（仅列出最主要的项目，完整依赖版本见 `Cargo.lock`）：
 
-- [Ray-lea/Argus](https://github.com/Ray-lea/Argus) — 现代 Windows 任务管理器，Rust + GPUI
-- [Koimsurai/Arke](https://github.com/Koimsurai/Arke) — 高性能 Windows 文件管理器（AGPL-3.0）；文件管理功能参考其“后台枚举 / 虚拟滚动 / 快捷位置 / 极速打开”的设计思路独立实现，未复制源码
-- [librqbit](https://github.com/ikatson/rqbit) — 纯 Rust BitTorrent 库（文件下载的磁力 / 种子内核，Apache-2.0）
-- [aria2](https://aria2.github.io/) — 多连接 HTTP Range 分片下载思路参考
-- [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) — 开源媒体播放内核与解码库（媒体播放功能通过 `libmpv-2.dll` 动态调用，遵循其 GPL/LGPL 许可）
+**界面框架与设计参考**
+
+- [Zed GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) / `gpui-pre` / `gpui-component` / `gpui-kit`（Apache-2.0）—— 原生 GPU 界面框架组件，OneSoft 的窗口、输入、渲染基础
+- [Ray-lea/Argus](https://github.com/Ray-lea/Argus) —— 现代 Windows 任务管理器（Rust + GPUI），参考其视觉 token、暗黑配色与 GPUI 用法
+- [Koimsurai/Arke](https://github.com/Koimsurai/Arke)（AGPL-3.0）—— 高性能 Windows 文件管理器，参考其后台枚举 / 虚拟滚动 / 快捷位置 / 极速打开 / 文件管理交互与界面组织思路；**仅借鉴思路独立实现，未复制其源码**
+- [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) —— 大文本极速打开与跳转思路参考（内存映射 + 稀疏行索引）
+- [hivepaas/packwing](https://github.com/hivepaas/packwing) —— 图片压缩/解压参考方向之一（实际压缩/解压基于 Rust 生态库独立实现）
+
+**媒体播放**
+
+- [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) —— 媒体播放内核与解码库（通过随包分发的 `libmpv-2.dll` 动态加载，遵循其 GPL/LGPL 许可）
+- [libmpv Windows builds（shinchiro）](https://github.com/shinchiro/mpv-winbuild-cmake) —— 预编译 `libmpv-2.dll` 来源
+
+**文件下载**
+
+- [librqbit](https://github.com/ikatson/rqbit)（Apache-2.0）—— 纯 Rust BitTorrent 库（磁力 / `.torrent` 内核）
+- [aria2](https://aria2.github.io/)（GPL-2.0+）—— 多连接 HTTP Range 分片下载思路参考
+
+**文档、压缩、图像与网络**
+
+- [hayro](https://crates.io/crates/hayro)（Apache-2.0 / MIT）—— PDF 页面渲染
+- `image`（MIT / Apache-2.0）—— 图片编解码
+- `zip`（MIT）、`sevenz-rust2`（Apache-2.0）、`tar`、`flate2`、`lzma-rust2`、`ruzstd`、`bzip2-rs` —— 压缩包读写与解压
+- `reqwest`、`tokio`、`rustls`、`url`、`aes`、`cbc` —— HTTP/HLS 下载与网络传输
+- `pulldown-cmark`（MIT）—— Markdown 解析
+- `windows-sys`（MIT / Apache-2.0）、`winreg` —— Windows 系统 API 与注册表 / 文件关联
+- `serde` / `serde_json`、`memmap2`、`memchr`、`rfd`、`time`、`libloading`、`anyhow`、`percent-encoding`、`embed-resource` —— 序列化、内存映射、文件对话框、时间、动态加载与资源嵌入
+
+**特别感谢 Rust 语言、Cargo 生态与 crates.io 上所有无偿维护开源库的作者与贡献者。**
 
 更多设计细节见：
 
 - [`_docs/20261216_onesoft-设计思路.md`](_docs/20261216_onesoft-设计思路.md)
 - [`_docs/20261216_onesoft-rust实现说明.md`](_docs/20261216_onesoft-rust实现说明.md)
 
+## 免责声明
+
+1. **按“现状”提供**：OneSoft 以 MIT 协议开源，**不提供任何明示或暗示的担保**，包括但不限于适销性、特定用途适用性、不侵权及无错误运行；使用本软件的风险由使用者自行承担。
+2. **数据安全**：文件管理、压缩解压、删除到回收站、下载、批量复制移动等操作会真实修改本机文件或网络数据。**请在使用前自行备份重要数据**；因误操作、程序缺陷、系统异常、断电或第三方软件冲突造成的数据丢失、损坏或泄露，作者与贡献者不承担责任。
+3. **系统设置**：文件关联、默认打开方式与图标等会写入当前用户注册表（`HKCU\Software\Classes` 等）并调用 Windows Shell 通知；请在了解影响后使用，并通过设置内「移除 / 恢复原关联」或系统「默认应用」还原。OneSoft 为独立开源项目，与 Microsoft、Windows、Zed、Arke、Argus、mpv、FFmpeg 等无隶属、赞助或官方关联，相关名称与商标归各自权利人所有。
+4. **第三方组件与下载内容**：随包附带的 `libmpv-2.dll` 及所有第三方 Rust 依赖由其各自作者提供，遵循各自许可证；请遵守对应许可证要求。文件下载功能仅提供传输工具，**使用者应自行确保下载内容、来源与用途符合当地法律法规、版权及目标站点条款**，不得用于侵权、违法或规避 DRM/访问控制的行为；因使用第三方链接、BT/磁力资源或第三方软件造成的任何损失，作者不承担责任。
+5. **无网络服务承诺**：OneSoft 本身不提供、不运营任何在线服务，也不收集用户遥测；依赖的第三方协议、Tracker、站点或系统组件可能随时变化，功能可用性不作保证。
+
+## 开源协议
+
+- **OneSoft 自身源代码**：采用 **MIT License** 开源，详见根目录 [`LICENSE`](LICENSE)（Copyright © 2026 OneSoft contributors）。
+- **随发布包附带的 `libmpv-2.dll`**：属于 mpv / FFmpeg 构建产物，遵循其 **GPL / LGPL** 许可证，**不适用 MIT 协议**；对外再分发时请遵守对应许可证及源码获取要求。
+- **第三方 Rust 依赖**：各自遵循其 crate 声明的许可证（主要为 MIT / Apache-2.0 等），完整依赖与版本锁定见 `Cargo.lock`，许可信息可查阅各 crate 的 `Cargo.toml` / LICENSE。
+- **参考项目说明**：[Koimsurai/Arke](https://github.com/Koimsurai/Arke) 采用 AGPL-3.0；OneSoft 仅参考其产品交互与功能思路，文件管理等功能为独立编写，未包含、未链接也未修改 Arke 源代码。若未来引入任何第三方源码，将按对应许可证单独声明。
+
 ---
 
-**OneSoft — 把臃肿的软件，收进一个轻桌面。**
+**OneSoft — Windows 装机必备，把臃肿的软件，收进一个轻桌面。**
