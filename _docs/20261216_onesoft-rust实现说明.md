@@ -26,7 +26,10 @@ src/
   assets.rs                 Icon 枚举 + AssetSource 嵌入 SVG
   manifest.rs               manifest schema（serde）与读取辅助（toolbar/status_fields/layout）
   samples.rs                3 张程序生成的示例图 + 文本/Markdown 示例文档
-  app.rs                    壳层：标题栏、导航标签、标签路由；命令行文件路径 → manifest.file_bindings 路由
+  app.rs                    壳层：标题栏（OneSoft | 文件名）、顶部工具菜单栏、下拉多功能菜单、打开设置窗口；命令行文件路径 → manifest.file_bindings 路由
+  prefs.rs                  应用偏好持久化（%APPDATA%\OneSoft\settings.json）：主题、关联状态、原关联备份
+  assoc.rs                  Windows 文件关联（HKCU\Software\Classes 的 ProgID / 扩展名 / OpenWithProgids / 命令）
+  settings.rs               设置窗口：文件关联 / 主题设置 / 功能插件市场 / 关于
   views/mod.rs              TextMeta 统计（行/列/字符/词）
   views/image.rs            图像查看（深色沉浸）
   views/text.rs             文本编辑器（paper/light）
@@ -41,9 +44,20 @@ src/
 - **界面配置**：`views.main.layout` 描述组件树（`toolbar / image_viewport / thumbnail_strip / code_editor / outline / tabs / markdown_preview / status_bar`），`status_bar.fields` 决定状态栏字段与顺序。
 - **风格 token**：`views.main.style` 声明 `surface / canvas / paper / ink / muted / accent / line / preview_font / editor_font`，宿主用 `theme::parse_hex` 解析后传入对应渲染器。每个视图因此拥有独立的配色与字体。
 
-## 4. 三个视图
+## 4. 顶部区域、菜单与设置窗口
 
-顶部区域分两层（对齐 Argus 风格）：**标题栏**（品牌 OneSoft + 分隔线 + 当前文件名 + 拖拽区 + 窗口按钮）与**工具菜单栏**（当前视图 manifest 声明的工具栏命令 + 右侧视图/版本胶囊）。不设视图 tab 分类——文件类型由双击/命令行路径经 `file_bindings` 自动判断，从工具栏「打开…」选其他文件即可切换对应视图。各视图卡片内不再有重复的文件信息/按钮行。
+- **标题栏**：`OneSoft │ 当前文件名`（打开文件后自动更新）+ 拖拽区 + 窗口按钮。
+- **工具菜单栏**：最左为最小化多功能菜单按钮（下拉含 设置 / 功能插件市场 / 关于），分隔线后是当前视图 manifest 声明的工具栏命令，右侧为视图名称与版本胶囊。不设视图 tab 分类——文件类型由双击/命令行路径经 `file_bindings` 自动判断，从工具栏「打开…」选其他文件即可切换对应视图。
+- **设置窗口**（点击菜单「设置」弹出独立新窗口，左侧导航切换四个页面）：
+  - **文件关联**：图片 / 文本 / Markdown 三组格式，可一键「设为默认打开方式」或「取消关联」。关联时在 `HKCU\Software\Classes` 写入 ProgID（`OneSoft.Image/Text/Markdown`）、图标、`shell\open\command`（`"exe" "%1"`）、扩展名默认值与 `OpenWithProgids`，并尽力清除旧的 UserChoice；原默认值备份到 settings.json，取消关联时恢复。
+  - **主题设置**：`白天`（全局浅色壳层 + 文本 / Markdown 使用 manifest 纸面色彩）与 `暗黑`（全局 Argus 暗色，文本查看与 Markdown 阅读 / 编辑保持一致暗色），切换立即应用到所有窗口并持久化。
+  - **功能插件市场**：列出内置启用的三个插件与规划中的插件（Office 查看、视频播放、压缩解压、文件下载、图片格式转换、哈希校验、PDF 阅读）。
+  - **关于**：版本 v0.1.0 与产品说明。
+- **下拉菜单**：左键点击外部自动收起；菜单项直接打开设置窗口的对应页面（设置 → 文件关联，功能插件市场 → 插件市场页，关于 → 关于页）。
+
+## 4.1 三个视图
+
+配色由 manifest.style 与当前主题共同决定：暗黑主题下文本 / Markdown 切到暗色内容配色（纸面 #17191d、墨迹 #e7e9ef、强调 #4cc2ff），白天主题使用 manifest 声明的暖纸面配色（#faf7f0 / #26231d / #b45309）；图像查看保持 manifest 声明的深色沉浸画布。
 
 1. **图像查看（深色沉浸）**：顶部工具菜单栏（`image.open/prev/next/zoom_out/zoom_in/rotate/fit`）+ 居中画布（`canvas` + `window.paint_image` + `RenderImage`，按容器尺寸 fit × zoom，支持 25%–400%）+ 底部缩略图条 + 状态栏（尺寸、体积、缩放、序号）。支持打开本地图片（rfd，最大边 2400 重采样）、旋转（重编码 PNG 并同步缩略图）、切换示例图。
 2. **文本编辑器（paper/light）**：顶部工具菜单栏（打开文本、保存）+ 全高 mono 编辑区（gpui-component `Textarea` / `TextareaState`，可编辑、光标定位）+ 状态栏（行/列、行数、字符、词、UTF-8、纯文本），输入时通过 `InputEvent::Change` 订阅刷新状态。
@@ -66,13 +80,19 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - `cargo check` / `cargo build` 通过，0 warning。
 - 截图归档于 `_outPut/`：
   - `20261216_onesoft-image.png`（图像查看：标题栏显示 `OneSoft | morning-mist.png`，工具菜单栏为图片命令）
-  - `20261216_onesoft-text.png`（文本视图 + 状态栏统计）
-  - `20261216_onesoft-markdown.png`（真实设计文档阅读视图：大纲 / 表格折行 / 引用 / 行内样式）
+  - `20261216_onesoft-menu.png`（左侧多功能下拉菜单：设置 / 功能插件市场 / 关于）
+  - `20261216_onesoft-settings-associations.png`（设置 · 文件关联，暗色）
+  - `20261216_onesoft-settings-theme-dark.png` / `...-theme-light.png`（主题设置 · 暗黑 / 白天）
+  - `20261216_onesoft-settings-market.png` / `...-about.png`（插件市场 / 关于）
+  - `20261216_onesoft-markdown-dark.png` / `...-markdown-light.png`（暗黑与白天主题下的 Markdown）
+  - `20261216_onesoft-text-dark.png`（暗黑主题下的文本编辑器）
+  - `20261216_onesoft-image-light.png`（白天主题下的主窗口）
 - 交互验证：缩放按钮 → 状态栏 `缩放 125%` 且画布放大；旋转 → 尺寸由 `1200 × 800` 变 `800 × 1200` 且缩略图同步；Markdown 点击「编辑」切换成功（mono 源码模式），点击编辑区后状态栏由 `行 1，列 1` 变为 `行 10，列 99`；命令行传 `.md` / `.json` 文件均按 manifest.file_bindings 正确路由到对应视图并显示在标题栏。
 
 ## 7. 已知限制 / 下一步
 
 - 工具栏上的快捷键（`Ctrl+O` / `R` / `Ctrl+E` 等）仅声明在 manifest，尚未接入 GPUI 动作键位绑定。
 - 文本/Markdown 行号栏未做；图片双击放大未接线（按钮已可用）；保存首次会弹保存对话框。
-- 样式 token 目前是 hex，后续可扩展为与 Argus 一致的 rgba/semantic token。
+- 文件关联写入 HKCU 并尽力清除 UserChoice；在 Windows 10/11 上如仍弹出「选择打开方式」，需选择 OneSoft 并勾选「始终使用此应用」。取消关联可恢复关联前的 `.ext` 默认 ProgID 备份（已删除的 UserChoice 不可恢复，系统会回落到备份的默认程序）。
+- 插件市场目前为展示页（内置 3 个启用 + 规划中列表），安装 / 卸载第三方插件包待后续实现。
 - 下一阶段：Office / 视频 / 压缩包三个视图，以及插件包目录扫描 + 运行时加载。

@@ -3,6 +3,7 @@
   "id": "onesoft.editor.text",
   "name": "文本编辑器",
   "version": "1.0.0",
+  "description": "纸面风格的全高文本编辑器，等宽字体与实时行列 / 字数统计。",
   "icon": "icons/text.svg",
   "tab_icon": "icons/text.svg",
   "capabilities": ["fs.read:text/*", "fs.write:text/*"],

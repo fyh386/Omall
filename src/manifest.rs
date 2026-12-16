@@ -13,6 +13,8 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     #[serde(default)]
+    pub description: String,
+    #[serde(default)]
     pub icon: String,
     #[serde(default)]
     pub capabilities: Vec<String>,

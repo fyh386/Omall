@@ -1,10 +1,22 @@
-//! Argus 风格基准 token（取自 Argus resources/theme.json 暗色语义色）。
+//! Argus 风格基准 token：支持「暗黑（全局暗色）/ 白天（纸面浅色 + 暖纸内容）」两套主题。
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::{Hsla, Pixels, Rgba, px};
 
 pub const FONT_UI: &str = "Segoe UI Variable Text";
 pub const FONT_MONO: &str = "Cascadia Code";
 pub const FONT_SERIF: &str = "Georgia";
+
+static DARK: AtomicBool = AtomicBool::new(true);
+
+pub fn is_dark() -> bool {
+    DARK.load(Ordering::Relaxed)
+}
+
+pub fn set_dark(dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
+}
 
 pub fn hex(v: u32) -> Hsla {
     Rgba {
@@ -35,17 +47,90 @@ pub fn parse_hex(s: &str, fallback: Hsla) -> Hsla {
     fallback
 }
 
-// Argus dark chrome tokens
-pub fn window_bg() -> Hsla { hex(0x202020) }
-pub fn layer() -> Hsla { white(0.035) }
-pub fn ink() -> Hsla { hex(0xf1f2f6) }
-pub fn ink2() -> Hsla { hex(0xa9adbb) }
-pub fn accent() -> Hsla { hex(0x4cc2ff) }
-pub fn hover_strong() -> Hsla { white(0.08) }
-pub fn press() -> Hsla { white(0.03) }
-pub fn stroke() -> Hsla { white(0.07) }
+// ---- 全局壳层 token（随主题切换）----
+
+pub fn window_bg() -> Hsla {
+    if is_dark() { hex(0x202020) } else { hex(0xf3f3f3) }
+}
+pub fn card() -> Hsla {
+    if is_dark() { hex(0x27282c) } else { hex(0xffffff) }
+}
+pub fn panel_bg() -> Hsla {
+    if is_dark() { hex(0x2b2c31) } else { hex(0xffffff) }
+}
+pub fn layer() -> Hsla {
+    if is_dark() { white(0.035) } else { white(0.65) }
+}
+pub fn ink() -> Hsla {
+    if is_dark() { hex(0xf1f2f6) } else { hex(0x1b1c22) }
+}
+pub fn ink2() -> Hsla {
+    if is_dark() { hex(0xa9adbb) } else { hex(0x5b5f6d) }
+}
+pub fn accent() -> Hsla {
+    if is_dark() { hex(0x4cc2ff) } else { hex(0x0067c0) }
+}
+pub fn hover_strong() -> Hsla {
+    if is_dark() { white(0.08) } else { black(0.06) }
+}
+pub fn press() -> Hsla {
+    if is_dark() { white(0.03) } else { black(0.07) }
+}
+pub fn stroke() -> Hsla {
+    if is_dark() { white(0.07) } else { black(0.075) }
+}
+pub fn stroke_strong() -> Hsla {
+    if is_dark() { white(0.12) } else { black(0.14) }
+}
 pub fn danger() -> Hsla { hex(0xc42b1c) }
 pub fn danger_press() -> Hsla { hex(0xa8251a) }
 pub fn danger_ink() -> Hsla { hex(0xffffff) }
 
 pub fn radius_card() -> Pixels { px(12.) }
+
+/// 文本 / Markdown 等内容区内联配色：暗黑主题统一暗色；白天主题使用 manifest 声明的纸面配色。
+pub struct ContentColors {
+    pub paper: Hsla,
+    pub toolbar: Hsla,
+    pub ink: Hsla,
+    pub muted: Hsla,
+    pub accent: Hsla,
+    pub line: Hsla,
+    pub code_bg: Hsla,
+    pub soft: Hsla,
+    pub softer: Hsla,
+    pub active_tab: Hsla,
+    pub hover_text: Hsla,
+}
+
+pub fn content_colors(style: &crate::manifest::ViewStyle) -> ContentColors {
+    if is_dark() {
+        ContentColors {
+            paper: hex(0x17191d),
+            toolbar: hex(0x121418),
+            ink: hex(0xe7e9ef),
+            muted: hex(0x8d94a4),
+            accent: hex(0x4cc2ff),
+            line: hex(0x272a33),
+            code_bg: white(0.06),
+            soft: white(0.06),
+            softer: white(0.035),
+            active_tab: hex(0x262a33),
+            hover_text: hex(0xf1f2f6),
+        }
+    } else {
+        ContentColors {
+            paper: parse_hex(&style.paper, hex(0xfaf7f0)),
+            toolbar: parse_hex(&style.toolbar, hex(0xf3eee3)),
+            ink: parse_hex(&style.ink, hex(0x26231d)),
+            muted: parse_hex(&style.muted, hex(0x8c8475)),
+            accent: parse_hex(&style.accent, hex(0xb45309)),
+            line: parse_hex(&style.line, hex(0xe6dfd1)),
+            code_bg: black(0.055),
+            soft: black(0.05),
+            softer: black(0.035),
+            active_tab: hex(0xffffff),
+            hover_text: hex(0x4a4438),
+        }
+    }
+}

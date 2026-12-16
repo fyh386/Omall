@@ -41,6 +41,13 @@ icons![
     WinMin => "win_min",
     WinMax => "win_max",
     WinClose => "win_close",
+    Menu => "menu",
+    Settings => "settings",
+    Store => "store",
+    Info => "info",
+    Sun => "sun",
+    Moon => "moon",
+    Link => "link",
 ];
 
 pub struct Assets;

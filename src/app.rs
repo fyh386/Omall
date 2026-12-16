@@ -5,6 +5,7 @@ use gpui_kit::*;
 
 use crate::assets::{self, Icon};
 use crate::manifest::{self, BuiltinManifests};
+use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
@@ -23,26 +24,44 @@ pub struct OneSoft {
     pub image: ImageView,
     pub text: TextState,
     pub md: MarkdownState,
+    pub menu_open: bool,
     _subs: Vec<Subscription>,
 }
 
-/// GPUI Component 的输入组件主题切到纸面浅色，供文本/Markdown 编辑器使用。
-pub fn install_theme(window: &mut Window, cx: &mut App) {
-    Theme::change(ThemeMode::Light, Some(window), cx);
+/// 同步 GPUI Component 的输入组件主题（Textarea 等）到当前全局主题。
+pub fn apply_component_theme(window: &mut Window, cx: &mut App) {
+    let dark = theme::is_dark();
+    Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
     let theme = Theme::global_mut(cx);
-    theme.colors.background = theme::hex(0xfaf7f0);
-    theme.colors.foreground = theme::hex(0x26231d);
-    theme.colors.primary = theme::hex(0xb45309);
-    theme.colors.primary_foreground = theme::hex(0xffffff);
-    theme.colors.border = theme::hex(0xe6dfd1);
-    theme.colors.muted = theme::hex(0xf3eee3);
-    theme.colors.muted_foreground = theme::hex(0x8c8475);
-    theme.colors.input = theme::hex(0xffffff);
-    theme.colors.ring = theme::hex(0xb45309);
-    theme.colors.secondary = theme::hex(0xf3eee3);
-    theme.colors.secondary_foreground = theme::hex(0x26231d);
-    theme.colors.accent = theme::hex(0xede6d8);
-    theme.colors.accent_foreground = theme::hex(0x26231d);
+    if dark {
+        theme.colors.background = theme::hex(0x17191d);
+        theme.colors.foreground = theme::hex(0xe7e9ef);
+        theme.colors.primary = theme::hex(0x4cc2ff);
+        theme.colors.primary_foreground = theme::hex(0x00213b);
+        theme.colors.border = theme::hex(0x272a33);
+        theme.colors.muted = theme::hex(0x20232a);
+        theme.colors.muted_foreground = theme::hex(0x8d94a4);
+        theme.colors.input = theme::hex(0x1d2026);
+        theme.colors.ring = theme::hex(0x4cc2ff);
+        theme.colors.secondary = theme::hex(0x22252c);
+        theme.colors.secondary_foreground = theme::hex(0xe7e9ef);
+        theme.colors.accent = theme::hex(0x262a33);
+        theme.colors.accent_foreground = theme::hex(0xe7e9ef);
+    } else {
+        theme.colors.background = theme::hex(0xfaf7f0);
+        theme.colors.foreground = theme::hex(0x26231d);
+        theme.colors.primary = theme::hex(0xb45309);
+        theme.colors.primary_foreground = theme::hex(0xffffff);
+        theme.colors.border = theme::hex(0xe6dfd1);
+        theme.colors.muted = theme::hex(0xf3eee3);
+        theme.colors.muted_foreground = theme::hex(0x8c8475);
+        theme.colors.input = theme::hex(0xffffff);
+        theme.colors.ring = theme::hex(0xb45309);
+        theme.colors.secondary = theme::hex(0xf3eee3);
+        theme.colors.secondary_foreground = theme::hex(0x26231d);
+        theme.colors.accent = theme::hex(0xede6d8);
+        theme.colors.accent_foreground = theme::hex(0x26231d);
+    }
     theme.font_family = theme::FONT_UI.to_string().into();
     theme.mono_font_family = theme::FONT_MONO.to_string().into();
 }
@@ -97,6 +116,7 @@ impl OneSoft {
             image,
             text,
             md,
+            menu_open: false,
             _subs: subs,
         };
 
@@ -262,7 +282,7 @@ impl OneSoft {
                     .w(px(1.))
                     .h(px(12.))
                     .mx(px(10.))
-                    .bg(theme::white(0.14)),
+                    .bg(theme::stroke_strong()),
             )
             .child(
                 div()
@@ -337,6 +357,28 @@ impl OneSoft {
             );
         }
 
+        let menu_fg = if self.menu_open {
+            theme::accent()
+        } else {
+            theme::ink()
+        };
+        let menu_btn = div()
+            .id("toolbar-menu-btn")
+            .w(px(32.))
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .when(self.menu_open, |d| d.bg(theme::accent().opacity(0.14)))
+            .hover(|s| s.bg(theme::hover_strong()))
+            .child(assets::icon(Icon::Menu, 17., menu_fg))
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.menu_open = !this.menu_open;
+                cx.notify();
+            }));
+
         div()
             .h(px(44.))
             .flex_shrink_0()
@@ -347,6 +389,14 @@ impl OneSoft {
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
+            .child(menu_btn)
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(px(16.))
+                    .mx(px(6.))
+                    .bg(theme::stroke()),
+            )
             .children(els)
             .child(div().flex_1())
             .child(
@@ -367,6 +417,94 @@ impl OneSoft {
                     ),
             )
     }
+
+    fn open_settings(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        tab: SettingsTab,
+    ) {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(860.), px(600.)), cx)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("OneSoft 设置".into()),
+                ..Default::default()
+            }),
+            window_min_size: Some(size(px(760.), px(520.))),
+            ..Default::default()
+        };
+        let _ = gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| SettingsView::new(window, cx, tab))
+        });
+    }
+
+    fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let items = [
+            (SettingsTab::Associations, "设置", Icon::Settings, "menu-settings"),
+            (SettingsTab::Market, "功能插件市场", Icon::Store, "menu-market"),
+            (SettingsTab::About, "关于", Icon::Info, "menu-about"),
+        ];
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (tab, label, icon, id) in items {
+            rows.push(
+                div()
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(34.))
+                    .px(px(10.))
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(theme::ink())
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(assets::icon(icon, 15., theme::ink2()))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.menu_open = false;
+                        this.open_settings(window, cx, tab);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .id("menu-backdrop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    if this.menu_open {
+                        this.menu_open = false;
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .id("menu-panel")
+                    .absolute()
+                    .top(px(74.))
+                    .left(px(12.))
+                    .w(px(228.))
+                    .p(px(6.))
+                    .rounded(px(10.))
+                    .bg(theme::panel_bg())
+                    .border_1()
+                    .border_color(theme::stroke_strong())
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(rows),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for OneSoft {
@@ -380,6 +518,7 @@ impl Render for OneSoft {
         };
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(theme::window_bg())
@@ -396,5 +535,6 @@ impl Render for OneSoft {
                     .pb(px(12.))
                     .child(content),
             )
+            .when(self.menu_open, |d| d.child(self.render_menu(cx)))
     }
 }

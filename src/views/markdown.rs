@@ -446,12 +446,13 @@ impl OneSoft {
             })
             .unwrap_or_else(|| vec!["阅读".into(), "编辑".into()]);
 
-        let paper = theme::parse_hex(&style.paper, theme::hex(0xfaf7f0));
-        let toolbar_bg = theme::parse_hex(&style.toolbar, theme::hex(0xf3eee3));
-        let ink = theme::parse_hex(&style.ink, theme::hex(0x26231d));
-        let muted = theme::parse_hex(&style.muted, theme::hex(0x8c8475));
-        let accent = theme::parse_hex(&style.accent, theme::hex(0xb45309));
-        let line = theme::parse_hex(&style.line, theme::hex(0xe6dfd1));
+        let colors = theme::content_colors(&style);
+        let paper = colors.paper;
+        let toolbar_bg = colors.toolbar;
+        let ink = colors.ink;
+        let muted = colors.muted;
+        let accent = colors.accent;
+        let line = colors.line;
         let serif: SharedString = style
             .preview_font
             .clone()
@@ -462,7 +463,11 @@ impl OneSoft {
             .clone()
             .unwrap_or_else(|| theme::FONT_MONO.to_string())
             .into();
-        let code_bg = theme::black(0.055);
+        let code_bg = colors.code_bg;
+        let soft_bg = colors.soft;
+        let softer_bg = colors.softer;
+        let active_tab_bg = colors.active_tab;
+        let hover_text = colors.hover_text;
 
         let notice = self.md.notice.clone();
         let mode = self.md.mode;
@@ -504,8 +509,8 @@ impl OneSoft {
                     .cursor_pointer()
                     .text_size(px(12.5))
                     .text_color(if selected { accent } else { ink })
-                    .when(selected, |d| d.bg(theme::black(0.05)))
-                    .hover(move |s| s.bg(theme::black(0.04)))
+                    .when(selected, |d| d.bg(soft_bg))
+                    .hover(move |s| s.bg(softer_bg))
                     .child(
                         div()
                             .overflow_hidden()
@@ -572,8 +577,8 @@ impl OneSoft {
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active { ink } else { muted })
-                    .when(active, |d| d.bg(theme::hex(0xffffff)).border_1().border_color(line))
-                    .when(!active, |d| d.hover(|s| s.text_color(theme::hex(0x4a4438))))
+                    .when(active, |d| d.bg(active_tab_bg).border_1().border_color(line))
+                    .when(!active, |d| d.hover(move |s| s.text_color(hover_text)))
                     .child(assets::icon(icon, 13., if active { accent } else { muted }))
                     .child(label.clone())
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -599,7 +604,7 @@ impl OneSoft {
                     .gap(px(2.))
                     .p(px(2.))
                     .rounded(px(8.))
-                    .bg(theme::black(0.05))
+                    .bg(soft_bg)
                     .children(tab_els),
             )
             .child(div().flex_1())
@@ -783,7 +788,7 @@ impl OneSoft {
                                 .w_full()
                                 .border_b_1()
                                 .border_color(line)
-                                .when(is_head, |d| d.bg(theme::black(0.035)));
+                                .when(is_head, |d| d.bg(softer_bg));
                             for c in cells {
                                 row = row.child(
                                     div()

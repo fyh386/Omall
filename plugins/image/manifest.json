@@ -3,6 +3,7 @@
   "id": "onesoft.viewer.image",
   "name": "图像查看",
   "version": "1.0.0",
+  "description": "打开即看，支持缩放、旋转与本地大图，深色沉浸式画布。",
   "icon": "icons/image.svg",
   "tab_icon": "icons/image.svg",
   "capabilities": ["fs.read:image/*"],

@@ -1,0 +1,728 @@
+//! 设置窗口：文件关联 / 主题 / 功能插件市场 / 关于。
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+use crate::app;
+use crate::assoc;
+use crate::assets::{self, Icon};
+use crate::manifest;
+use crate::prefs::{Prefs, ThemePref};
+use crate::theme;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Associations,
+    Theme,
+    Market,
+    About,
+}
+
+pub struct SettingsView {
+    pub tab: SettingsTab,
+    pub prefs: Prefs,
+    pub message: Option<String>,
+}
+
+impl SettingsView {
+    pub fn new(_window: &mut Window, cx: &mut Context<Self>, tab: SettingsTab) -> Self {
+        let prefs = cx.global::<Prefs>().clone();
+        Self {
+            tab,
+            prefs,
+            message: None,
+        }
+    }
+
+    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> Div {
+        let items = [
+            (SettingsTab::Associations, "文件关联", Icon::Link),
+            (SettingsTab::Theme, "主题", Icon::Sun),
+            (SettingsTab::Market, "功能插件市场", Icon::Store),
+            (SettingsTab::About, "关于", Icon::Info),
+        ];
+        let mut nav: Vec<AnyElement> = Vec::new();
+        for (tab, label, icon) in items {
+            let active = self.tab == tab;
+            nav.push(
+                div()
+                    .id(SharedString::from(format!("settings-nav-{label}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .h(px(34.))
+                    .px(px(10.))
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(if active { theme::ink() } else { theme::ink2() })
+                    .when(active, |d| {
+                        d.bg(theme::accent().opacity(0.14))
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(assets::icon(
+                        icon,
+                        15.,
+                        if active { theme::accent() } else { theme::ink2() },
+                    ))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        this.tab = tab;
+                        this.message = None;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .w(px(196.))
+            .h_full()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .px(px(12.))
+            .py(px(14.))
+            .bg(theme::window_bg())
+            .border_r_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .pb(px(14.))
+                    .child(assets::icon(Icon::Brand, 18., theme::accent()))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme::ink())
+                            .child("OneSoft"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::ink2())
+                            .child("设置"),
+                    ),
+            )
+            .children(nav)
+            .child(div().flex_1())
+            .child(
+                div()
+                    .px(px(8.))
+                    .text_size(px(11.))
+                    .text_color(theme::ink2())
+                    .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+            )
+    }
+
+    fn page_header(title: &'static str, desc: &'static str) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::ink())
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme::ink2())
+                    .child(desc),
+            )
+    }
+
+    fn render_associations(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let mut cards: Vec<AnyElement> = Vec::new();
+        for group in assoc::GROUPS {
+            let associated = assoc::is_associated(group);
+            let exts: Vec<AnyElement> = group
+                .exts
+                .iter()
+                .map(|ext| {
+                    div()
+                        .px(px(7.))
+                        .py(px(2.))
+                        .rounded(px(5.))
+                        .bg(theme::hover_strong())
+                        .font_family(theme::FONT_MONO)
+                        .text_size(px(11.))
+                        .text_color(theme::ink2())
+                        .child(format!(".{ext}"))
+                        .into_any_element()
+                })
+                .collect();
+
+            let (btn_bg, btn_fg, btn_label) = if associated {
+                (
+                    theme::hover_strong(),
+                    theme::ink(),
+                    "取消关联".to_string(),
+                )
+            } else {
+                (
+                    theme::accent().opacity(0.14),
+                    theme::accent(),
+                    "设为默认打开方式".to_string(),
+                )
+            };
+            let btn_hover = if associated {
+                theme::stroke_strong()
+            } else {
+                theme::accent().opacity(0.22)
+            };
+
+            cards.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .p(px(16.))
+                    .rounded(px(10.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(7.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_size(px(14.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme::ink())
+                                            .child(group.title),
+                                    )
+                                    .child(
+                                        div()
+                                            .px(px(8.))
+                                            .py(px(2.))
+                                            .rounded_full()
+                                            .bg(if associated {
+                                                theme::accent().opacity(0.14)
+                                            } else {
+                                                theme::hover_strong()
+                                            })
+                                            .text_size(px(11.))
+                                            .text_color(if associated {
+                                                theme::accent()
+                                            } else {
+                                                theme::ink2()
+                                            })
+                                            .child(if associated { "已关联" } else { "未关联" }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::ink2())
+                                    .child(group.desc),
+                            )
+                            .child(div().flex().flex_wrap().gap(px(6.)).children(exts)),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("assoc-btn-{}", group.key)))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .h(px(32.))
+                            .px(px(12.))
+                            .rounded(px(8.))
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(btn_fg)
+                            .bg(btn_bg)
+                            .hover(move |s| s.bg(btn_hover))
+                            .child(btn_label)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                let mut prefs = cx.global::<Prefs>().clone();
+                                let mut prevs = prefs.previous_defaults.clone();
+                                let result = if assoc::is_associated(group) {
+                                    let r = assoc::unassociate(group, &mut prevs);
+                                    if r.is_ok() {
+                                        prefs.associated.insert(group.key.to_string(), false);
+                                    }
+                                    r.map(|_| format!("已取消「{}」文件关联", group.title))
+                                } else {
+                                    let r = assoc::associate(group, &mut prevs);
+                                    if r.is_ok() {
+                                        prefs
+                                            .associated
+                                            .insert(group.key.to_string(), true);
+                                    }
+                                    r.map(|_| {
+                                        format!("已关联「{}」文件，双击即可用 OneSoft 打开", group.title)
+                                    })
+                                };
+                                prefs.previous_defaults = prevs;
+                                prefs.save();
+                                cx.set_global(prefs.clone());
+                                this.prefs = prefs;
+                                this.message = Some(match result {
+                                    Ok(m) => m,
+                                    Err(e) => format!("操作失败：{e}"),
+                                });
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(Self::page_header(
+                "关联文件类型",
+                "设置后 OneSoft 成为这些文件类型的默认打开程序，双击文件即可直接在本软件中打开。",
+            ))
+            .children(cards)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme::ink2())
+                    .child("说明：关联写入当前用户注册表（HKCU\\Software\\Classes）。若 Windows 仍弹出「选择打开方式」，请选择 OneSoft 并勾选「始终使用此应用」。"),
+            );
+        if let Some(msg) = &self.message {
+            let color = if msg.contains("失败") {
+                theme::danger()
+            } else {
+                theme::accent()
+            };
+            page = page.child(div().text_size(px(12.)).text_color(color).child(msg.clone()));
+        }
+        page.into_any_element()
+    }
+
+    fn render_theme(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.prefs.theme;
+        let options = [
+            (
+                ThemePref::Light,
+                "白天",
+                "全局采用暖纸面浅色样式，内联文本查看与 Markdown 阅读 / 编辑为截图的纸面色彩。",
+                Icon::Sun,
+            ),
+            (
+                ThemePref::Dark,
+                "暗黑",
+                "全局采用 Argus 暗色样式，文本查看与 Markdown 编辑同样保持暗色一致。",
+                Icon::Moon,
+            ),
+        ];
+        let mut cards: Vec<AnyElement> = Vec::new();
+        for (pref, title, desc, icon) in options {
+            let selected = current == pref;
+            let is_light = pref == ThemePref::Light;
+            let (pv_bg, pv_ink, pv_muted, pv_accent) = if is_light {
+                (
+                    theme::hex(0xfaf7f0),
+                    theme::hex(0x26231d),
+                    theme::hex(0xc9c0b0),
+                    theme::hex(0xb45309),
+                )
+            } else {
+                (
+                    theme::hex(0x17191d),
+                    theme::hex(0xe7e9ef),
+                    theme::hex(0x4a5060),
+                    theme::hex(0x4cc2ff),
+                )
+            };
+            let preview = div()
+                .w_full()
+                .h(px(104.))
+                .rounded(px(8.))
+                .bg(pv_bg)
+                .border_1()
+                .border_color(theme::stroke())
+                .p(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .child(
+                    div()
+                        .w(px(98.))
+                        .h(px(9.))
+                        .rounded_full()
+                        .bg(pv_ink),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(5.))
+                        .rounded_full()
+                        .bg(pv_muted),
+                )
+                .child(
+                    div()
+                        .w(px(170.))
+                        .h(px(5.))
+                        .rounded_full()
+                        .bg(pv_muted),
+                )
+                .child(
+                    div()
+                        .w(px(64.))
+                        .h(px(6.))
+                        .rounded_full()
+                        .bg(pv_accent),
+                );
+
+            cards.push(
+                div()
+                    .id(SharedString::from(if is_light {
+                        "theme-light"
+                    } else {
+                        "theme-dark"
+                    }))
+                    .w(px(286.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .p(px(14.))
+                    .rounded(px(12.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(if selected {
+                        theme::accent()
+                    } else {
+                        theme::stroke()
+                    })
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(theme::accent()))
+                    .child(preview)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(assets::icon(icon, 16., theme::accent()))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::ink())
+                                    .child(title),
+                            )
+                            .child(div().flex_1())
+                            .when(selected, |d| {
+                                d.child(
+                                    div()
+                                        .px(px(8.))
+                                        .py(px(2.))
+                                        .rounded_full()
+                                        .bg(theme::accent().opacity(0.14))
+                                        .text_size(px(11.))
+                                        .text_color(theme::accent())
+                                        .child("当前使用"),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(relative(1.7))
+                            .text_color(theme::ink2())
+                            .child(desc),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        let mut prefs = cx.global::<Prefs>().clone();
+                        prefs.theme = pref;
+                        prefs.save();
+                        theme::set_dark(prefs.theme == ThemePref::Dark);
+                        cx.set_global(prefs.clone());
+                        this.prefs = prefs;
+                        app::apply_component_theme(window, cx);
+                        cx.refresh_windows();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(Self::page_header(
+                "主题设置",
+                "切换后立即生效并同步到所有窗口。",
+            ))
+            .child(div().flex().gap(px(14.)).children(cards))
+            .into_any_element()
+    }
+
+    fn render_market(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let _ = cx;
+        let builtin = manifest::load_builtin();
+        let mut cards: Vec<AnyElement> = Vec::new();
+        let enabled: [(Icon, &str, String, &str); 3] = [
+            (
+                Icon::Image,
+                &builtin.image.name,
+                builtin.image.version.clone(),
+                &builtin.image.description,
+            ),
+            (
+                Icon::Text,
+                &builtin.text.name,
+                builtin.text.version.clone(),
+                &builtin.text.description,
+            ),
+            (
+                Icon::Markdown,
+                &builtin.markdown.name,
+                builtin.markdown.version.clone(),
+                &builtin.markdown.description,
+            ),
+        ];
+        for (icon, name, version, desc) in enabled {
+            cards.push(Self::market_card(
+                icon,
+                name,
+                &format!("v{version}"),
+                desc,
+                "已启用",
+                true,
+            ));
+        }
+        let planned: [(Icon, &str, &str); 7] = [
+            (Icon::Text, "Office 查看", "文字 / 表格 / 演示一站式预览"),
+            (Icon::Image, "视频播放", "倍速、音量、全屏，原生播放"),
+            (Icon::Brand, "压缩解压", "先预览压缩包内容再解压"),
+            (Icon::Store, "文件下载", "多任务下载，进度与暂停恢复"),
+            (Icon::Image, "图片格式转换", "PNG / JPEG / WebP 互转，本地完成"),
+            (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),
+            (Icon::Markdown, "PDF 阅读", "本地 PDF 即开即读"),
+        ];
+        for (icon, name, desc) in planned {
+            cards.push(Self::market_card(icon, name, "", desc, "规划中", false));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(Self::page_header(
+                "功能插件市场",
+                "所有工具以声明式插件接入：功能注册、文件类型与界面风格均由 manifest 声明。",
+            ))
+            .children(cards)
+            .into_any_element()
+    }
+
+    fn market_card(
+        icon: Icon,
+        name: &str,
+        version: &str,
+        desc: &str,
+        tag: &str,
+        enabled: bool,
+    ) -> AnyElement {
+        let tag_bg = if enabled {
+            theme::accent().opacity(0.14)
+        } else {
+            theme::hover_strong()
+        };
+        let tag_fg = if enabled {
+            theme::accent()
+        } else {
+            theme::ink2()
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .p(px(14.))
+            .rounded(px(10.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .w(px(38.))
+                    .h(px(38.))
+                    .flex_shrink_0()
+                    .rounded(px(10.))
+                    .bg(theme::accent().opacity(0.14))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(assets::icon(icon, 18., theme::accent())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::ink())
+                            .child(name.to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::ink2())
+                            .child(desc.to_string()),
+                    ),
+            )
+            .when(!version.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme::ink2())
+                        .child(version.to_string()),
+                )
+            })
+            .child(
+                div()
+                    .px(px(9.))
+                    .py(px(3.))
+                    .rounded_full()
+                    .bg(tag_bg)
+                    .text_size(px(11.))
+                    .text_color(tag_fg)
+                    .child(tag.to_string()),
+            )
+            .into_any_element()
+    }
+
+    fn render_about(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let _ = cx;
+        let bullets = [
+            "Rust + GPUI 原生绘制，不使用 WebView2",
+            "单文件绿色运行，无运行时依赖",
+            "插件以 manifest 声明命令、文件绑定、界面配置与风格 token",
+            "本地优先：文件默认留在本机",
+            "视觉基准参考 Argus / Arke 的开源实现思路",
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
+            .pt(px(26.))
+            .child(
+                div()
+                    .w(px(64.))
+                    .h(px(64.))
+                    .rounded(px(18.))
+                    .bg(theme::accent().opacity(0.14))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(assets::icon(Icon::Brand, 32., theme::accent())),
+            )
+            .child(
+                div()
+                    .text_size(px(22.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::ink())
+                    .child("OneSoft"),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme::ink2())
+                    .child(concat!(
+                        "v",
+                        env!("CARGO_PKG_VERSION"),
+                        " · 一个入口，装下所有小工具"
+                    )),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .w(px(520.))
+                    .max_w_full()
+                    .p(px(16.))
+                    .rounded(px(10.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .children(bullets.iter().map(|b| {
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .mt(px(7.))
+                                    .w(px(5.))
+                                    .h(px(5.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(theme::accent()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .line_height(relative(1.7))
+                                    .text_color(theme::ink2())
+                                    .child((*b).to_string()),
+                            )
+                            .into_any_element()
+                    })),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.tab {
+            SettingsTab::Associations => self.render_associations(cx),
+            SettingsTab::Theme => self.render_theme(cx),
+            SettingsTab::Market => self.render_market(cx),
+            SettingsTab::About => self.render_about(cx),
+        };
+        div()
+            .size_full()
+            .flex()
+            .bg(theme::window_bg())
+            .font_family(theme::FONT_UI)
+            .text_size(px(13.))
+            .text_color(theme::ink())
+            .child(self.render_sidebar(cx))
+            .child(
+                div()
+                    .id("settings-content")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .p(px(26.))
+                    .child(content),
+            )
+    }
+}

@@ -76,12 +76,13 @@ impl OneSoft {
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
 
-        let paper = theme::parse_hex(&style.paper, theme::hex(0xfaf7f0));
-        let toolbar_bg = theme::parse_hex(&style.toolbar, theme::hex(0xf3eee3));
-        let ink = theme::parse_hex(&style.ink, theme::hex(0x26231d));
-        let muted = theme::parse_hex(&style.muted, theme::hex(0x8c8475));
-        let accent = theme::parse_hex(&style.accent, theme::hex(0xb45309));
-        let line = theme::parse_hex(&style.line, theme::hex(0xe6dfd1));
+        let colors = theme::content_colors(&style);
+        let paper = colors.paper;
+        let toolbar_bg = colors.toolbar;
+        let ink = colors.ink;
+        let muted = colors.muted;
+        let accent = colors.accent;
+        let line = colors.line;
         let editor_family: String = style
             .editor_font
             .clone()
