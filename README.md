@@ -1,0 +1,173 @@
+# OneSoft 轻桌面
+
+> **主打极简全家桶：一个应用替代 Windows 上的一堆小软件。**
+> 看图、读文档、改文本、读 Markdown、解压、下载、搜索……把零碎小工具收进一个轻量入口，不用再为每个小需求安装一整套软件。
+
+![OneSoft 主界面与多功能菜单](_outPut/20261216_onesoft-menu.png)
+
+## 为什么做 OneSoft
+
+Windows 上的小需求总是对应一整套软件：
+
+- 为看一张图装一个看图王，为解一个压缩包装一个压缩管家
+- 为读一份文档装一整套办公套件，为改一行字装一个重型编辑器
+- 软件越装越多，电脑越来越臃肿，其实 80% 的时间只用到每个软件 10% 的功能
+
+OneSoft 的思路是**极简外壳 + 按需插件**：
+
+- **一个入口**：所有格式都关联到同一个程序，双击按文件类型自动切换视图
+- **插件化**：功能以插件形式接入，用不到的不装；插件在 `manifest.json` 中声明功能注册与界面配置
+- **原生轻量**：Rust + GPUI 原生绘制，**不使用 WebView2**，单文件绿色运行，无运行时依赖
+- **本地优先**：文件默认留在本机，主题与设置保存在 `%APPDATA%\OneSoft\settings.json`
+
+## 特性（v0.1.0）
+
+### 已实现
+
+| 能力 | 说明 |
+| --- | --- |
+| 🖼 图像查看 | 深色沉浸画布：打开即看、缩放（25%–400%）、旋转、适应窗口、底部缩略图条、状态栏（尺寸 / 体积 / 缩放 / 序号） |
+| 📝 文本编辑器 | 全高等宽编辑区，实时状态栏：行 / 列、行数、字符数、词数、UTF-8、语法类型；支持打开 / 保存本地文件 |
+| 📖 Markdown | 左侧大纲（点击标题定位）+ 右侧「阅读 / 编辑」切换 + 衬线阅读预览（标题 / 引用 / 列表 / 表格 / 代码块 / 行内样式）+ 状态栏 |
+| 🧭 统一文件路由 | `plugins/*/manifest.json` 的 `file_bindings` 声明扩展名与优先级，命令行 / 系统关联传入文件路径后自动进入对应视图 |
+| 🪟 极简外壳 | 标题栏显示 `OneSoft │ 当前文件名`，最小化按钮左侧为多功能菜单；工具菜单栏随当前文件类型自动切换 |
+| ⚙️ 设置窗口 | 文件关联（写入当前用户注册表，可关联 / 取消关联并恢复原关联）、主题设置、功能插件市场、关于 |
+| 🌗 双主题 | **暗黑**：全局 Argus 暗色，文本查看与 Markdown 编辑同样为暗色；**白天**：全局浅色 + 暖纸面阅读样式 |
+| 🧩 声明式插件 | 每个插件的命令、工具栏顺序、状态栏字段、界面布局与配色 token 都在 manifest 中声明 |
+
+### 规划中
+
+| 插件 | 说明 |
+| --- | --- |
+| Office 查看 | 文字 / 表格 / 演示一站式预览 |
+| 视频播放 | 倍速、音量、全屏，原生播放 |
+| 压缩解压 | 先预览压缩包内容再解压 |
+| 文件下载 | 多任务下载，进度与暂停恢复 |
+| 图片格式转换 | PNG / JPEG / WebP 互转，本地完成 |
+| 音频播放 | 本地音频播放与频谱可视化 |
+| 白板便签 / 哈希校验 / PDF 阅读 | 轻量小工具与本地 PDF 查看 |
+
+## 快速开始
+
+### 使用发布版
+
+1. 下载并解压 `20261216_onesoft-v0.1.0-win64.zip`（位于 `_outPut/`）。
+2. 直接双击 `OneSoft.exe` 打开示例图像视图；或把文件拖到 exe 上 / 命令行传入路径：
+
+```bat
+OneSoft.exe D:\pictures\demo.png     REM 图像查看
+OneSoft.exe D:\notes\readme.md       REM Markdown
+OneSoft.exe D:\logs\app.log          REM 文本编辑器
+```
+
+3. 右上角最小化按钮左侧的菜单按钮 → **设置**：
+   - **文件关联**：把图片 / 文本 / Markdown 设为默认打开方式，之后双击文件即用 OneSoft 打开；
+   - **主题设置**：在「暗黑 / 白天」之间即时切换；
+   - 查看**功能插件市场**与**关于**。
+
+> 环境要求：Windows 10 / 11 x64。单文件运行，不需要 .NET、WebView2 等额外组件。
+
+### 从源码构建
+
+```bash
+# 需要 Rust 1.100+（x86_64-pc-windows-msvc）
+cargo build --release
+# 产物：target/release/onesoft.exe
+```
+
+调试运行：
+
+```bash
+cargo run -- target/debug/onesoft.exe          # 默认打开示例图
+cargo run -- path/to/file.md                   # 按扩展名路由到 Markdown 视图
+cargo test assoc                               # 文件关联（隔离注册表键）单元测试
+```
+
+## 插件声明示例
+
+一个插件只写 `manifest.json`（功能注册 + 界面配置 + 风格），宿主统一渲染：
+
+```json
+{
+  "id": "onesoft.viewer.image",
+  "name": "图像查看",
+  "version": "1.0.0",
+  "file_bindings": [
+    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp"], "view": "main", "priority": 100 }
+  ],
+  "commands": [
+    { "id": "image.open", "title": "打开图片", "shortcut": "Ctrl+O" },
+    { "id": "image.zoom_in", "title": "放大", "shortcut": "Ctrl+=" },
+    { "id": "image.rotate", "title": "向右旋转", "shortcut": "R" }
+  ],
+  "menus": [
+    { "slot": "viewer.toolbar", "items": ["image.open", "image.prev", "image.next", "image.zoom_out", "image.zoom_in", "image.rotate", "image.fit"] }
+  ],
+  "views": {
+    "main": {
+      "style": { "surface": "dark", "canvas": "#0b0d12", "accent": "#4cc2ff", "ink": "#eef1f6" },
+      "layout": {
+        "type": "stack",
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "image_viewport", "props": { "fit": "contain" } },
+          { "type": "thumbnail_strip", "props": { "height": 64 } },
+          { "type": "status_bar", "fields": ["dimensions", "size", "zoom", "index"] }
+        ]
+      }
+    }
+  }
+}
+```
+
+- **功能注册**：`commands`、`menus[slot]` 决定工具栏按钮及顺序
+- **文件路由**：`file_bindings`（扩展名 + priority）是唯一的路由来源
+- **界面与风格**：`views.main.layout` 描述组件树，`views.main.style` 提供该视图的配色 token
+
+## 项目结构
+
+```
+OneSoft/
+├─ plugins/                 内置插件声明（唯一配置来源）
+│  ├─ image/manifest.json       图像查看
+│  ├─ text/manifest.json        文本编辑器
+│  └─ markdown/manifest.json    Markdown
+├─ assets/icons/            单色线框 SVG 图标（GPUI 作为 mask 着色）
+├─ src/
+│  ├─ main.rs               入口：gpui-kit application / 窗口 / 偏好初始化
+│  ├─ app.rs                标题栏、工具菜单栏、下拉菜单、窗口管理、命令分发
+│  ├─ settings.rs           设置窗口（文件关联 / 主题 / 插件市场 / 关于）
+│  ├─ assoc.rs              Windows 文件关联（HKCU\Software\Classes）
+│  ├─ prefs.rs              偏好持久化（%APPDATA%\OneSoft\settings.json）
+│  ├─ manifest.rs           manifest schema 与读取辅助
+│  ├─ theme.rs              Argus 风格 token（暗黑 / 白天 / 内容区配色）
+│  ├─ assets.rs             图标枚举与 AssetSource
+│  ├─ samples.rs            示例图生成与示例文档
+│  └─ views/                三个视图：image / text / markdown
+├─ _docs/                   设计思路与实现说明
+└─ _outPut/                 发布包（zip/exe）与界面截图
+```
+
+## 已知限制
+
+- manifest 中声明的快捷键（`Ctrl+O`、`R`、`Ctrl+E` 等）尚未接入键盘绑定
+- 文本 / Markdown 暂无行号栏；图片双击放大未接入
+- Office / 视频 / 压缩包等视图仍在规划中；插件市场目前为展示页，第三方插件包安装 / 卸载待后续实现
+- 文件关联写入当前用户注册表并尽力清除旧的 UserChoice；若 Windows 仍弹出「选择打开方式」，请选择 OneSoft 并勾选「始终使用此应用」
+- 系统默认程序注册表关联目前需要手动在「设置 → 文件关联」中开启
+
+## 设计参考
+
+视觉与工程思路参考了两个开源 Rust + GPUI 桌面项目（仅借鉴思路、视觉 token 与 GPUI 用法，未复制源码）：
+
+- [Ray-lea/Argus](https://github.com/Ray-lea/Argus) — 现代 Windows 任务管理器，Rust + GPUI
+- [Koimsurai/Arke](https://github.com/Koimsurai/Arke) — 高性能 Windows 文件管理器，Rust + GPUI
+
+更多设计细节见：
+
+- [`_docs/20261216_onesoft-设计思路.md`](_docs/20261216_onesoft-设计思路.md)
+- [`_docs/20261216_onesoft-rust实现说明.md`](_docs/20261216_onesoft-rust实现说明.md)
+
+---
+
+**OneSoft — 把臃肿的软件，收进一个轻桌面。**
