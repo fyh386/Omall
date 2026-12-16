@@ -1,0 +1,54 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.viewer.image",
+  "name": "图像查看",
+  "version": "1.0.0",
+  "icon": "icons/image.svg",
+  "tab_icon": "icons/image.svg",
+  "capabilities": ["fs.read:image/*"],
+  "file_bindings": [
+    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp"], "view": "main", "priority": 100 }
+  ],
+  "commands": [
+    { "id": "image.open", "title": "打开图片", "shortcut": "Ctrl+O" },
+    { "id": "image.prev", "title": "上一张", "shortcut": "Left" },
+    { "id": "image.next", "title": "下一张", "shortcut": "Right" },
+    { "id": "image.zoom_out", "title": "缩小", "shortcut": "Ctrl+-" },
+    { "id": "image.zoom_in", "title": "放大", "shortcut": "Ctrl+=" },
+    { "id": "image.rotate", "title": "向右旋转", "shortcut": "R" },
+    { "id": "image.fit", "title": "适应窗口", "shortcut": "0" }
+  ],
+  "menus": [
+    {
+      "slot": "viewer.toolbar",
+      "items": ["image.open", "image.prev", "image.next", "image.zoom_out", "image.zoom_in", "image.rotate", "image.fit"]
+    }
+  ],
+  "settings": [
+    { "key": "double_click_zoom", "label": "双击放大 / 还原", "type": "boolean", "default": true }
+  ],
+  "views": {
+    "main": {
+      "title": "图像查看",
+      "style": {
+        "surface": "dark",
+        "canvas": "#0b0d12",
+        "panel": "#14171e",
+        "ink": "#eef1f6",
+        "muted": "#8b93a5",
+        "accent": "#4cc2ff",
+        "line": "#252a35"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "image_viewport", "props": { "fit": "contain", "double_click_zoom": true } },
+          { "type": "thumbnail_strip", "props": { "height": 64 } },
+          { "type": "status_bar", "fields": ["name", "dimensions", "size", "zoom", "index"] }
+        ]
+      }
+    }
+  }
+}

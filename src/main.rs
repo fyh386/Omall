@@ -1,0 +1,36 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod assets;
+mod manifest;
+mod samples;
+mod theme;
+mod views;
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+fn main() {
+    gpui_kit::application()
+        .with_assets(assets::Assets)
+        .run(|cx: &mut App| {
+            gpui_kit::init(cx);
+            let bounds = WindowBounds::centered(None, size(px(1280.), px(840.)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(bounds),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("OneSoft".into()),
+                    appears_transparent: true,
+                    ..Default::default()
+                }),
+                window_min_size: Some(size(px(1000.), px(640.))),
+                window_background: WindowBackgroundAppearance::Opaque,
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                app::install_theme(window, cx);
+                cx.new(|cx| app::OneSoft::new(window, cx))
+            })
+            .expect("failed to open OneSoft window");
+        });
+}

@@ -1,0 +1,47 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.editor.text",
+  "name": "文本编辑器",
+  "version": "1.0.0",
+  "icon": "icons/text.svg",
+  "tab_icon": "icons/text.svg",
+  "capabilities": ["fs.read:text/*", "fs.write:text/*"],
+  "file_bindings": [
+    { "extensions": ["txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv"], "view": "main", "priority": 90 }
+  ],
+  "commands": [
+    { "id": "text.open", "title": "打开文本", "shortcut": "Ctrl+O" },
+    { "id": "text.save", "title": "保存", "shortcut": "Ctrl+S" }
+  ],
+  "menus": [
+    { "slot": "viewer.toolbar", "items": ["text.open", "text.save"] }
+  ],
+  "settings": [
+    { "key": "tab_size", "label": "缩进空格数", "type": "number", "default": 2 },
+    { "key": "soft_wrap", "label": "自动换行", "type": "boolean", "default": true }
+  ],
+  "views": {
+    "main": {
+      "title": "文本编辑器",
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1",
+        "editor_font": "Cascadia Code"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "code_editor", "props": { "language": "plain", "wrap": true, "tab_size": 2 } },
+          { "type": "status_bar", "fields": ["cursor", "lines", "chars", "words", "encoding", "syntax"] }
+        ]
+      }
+    }
+  }
+}

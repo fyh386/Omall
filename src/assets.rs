@@ -1,0 +1,80 @@
+use std::borrow::Cow;
+
+use gpui_kit::{AssetSource, Hsla, IntoElement, Pixels, SharedString, Styled as _, Svg, svg};
+
+macro_rules! icons {
+    ($($variant:ident => $name:literal),* $(,)?) => {
+        const ICONS: &[(&str, &[u8])] = &[
+            $(($name, include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
+        ];
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Icon {
+            $($variant),*
+        }
+
+        impl Icon {
+            pub const fn path(self) -> &'static str {
+                match self {
+                    $(Icon::$variant => concat!("icons/", $name, ".svg")),*
+                }
+            }
+        }
+    };
+}
+
+icons![
+    Brand => "brand",
+    Image => "image",
+    Text => "text",
+    Markdown => "markdown",
+    Open => "open",
+    Save => "save",
+    Prev => "prev",
+    Next => "next",
+    ZoomOut => "zoom_out",
+    ZoomIn => "zoom_in",
+    Rotate => "rotate",
+    Fit => "fit",
+    Read => "read",
+    Edit => "edit",
+    WinMin => "win_min",
+    WinMax => "win_max",
+    WinClose => "win_close",
+];
+
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        let name = path
+            .strip_prefix("icons/")
+            .and_then(|p| p.strip_suffix(".svg"));
+        Ok(name.and_then(|name| {
+            ICONS
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, bytes)| Cow::Borrowed(*bytes))
+        }))
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        Ok(ICONS
+            .iter()
+            .map(|(n, _)| SharedString::from(format!("icons/{n}.svg")))
+            .filter(|p| p.starts_with(path))
+            .collect())
+    }
+}
+
+pub fn icon(icon: Icon, size: f32, color: Hsla) -> Svg {
+    svg()
+        .path(icon.path())
+        .w(Pixels::from(size))
+        .h(Pixels::from(size))
+        .text_color(color)
+}
+
+pub fn _into(icon: Icon, size: f32, color: Hsla) -> impl IntoElement {
+    self::icon(icon, size, color)
+}
