@@ -1,0 +1,107 @@
+//! 文件历史记录：保存在程序同级目录的 history.json（不可写时回退到 %APPDATA%\OneSoft）。
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::prefs::Prefs;
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct HistoryEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: String,
+    pub opened_at: u64,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, Debug)]
+pub struct History {
+    #[serde(default)]
+    pub entries: Vec<HistoryEntry>,
+}
+
+impl History {
+    /// 程序同级目录下的 history.json；若已有历史在 %APPDATA% 回退路径则沿用后者。
+    fn sibling_file() -> Option<PathBuf> {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("history.json")))
+    }
+
+    fn fallback_file() -> PathBuf {
+        Prefs::dir().join("history.json")
+    }
+
+    pub fn load() -> Self {
+        if let Some(path) = Self::sibling_file()
+            && let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(history) = serde_json::from_str(&text)
+        {
+            return history;
+        }
+        if let Ok(text) = std::fs::read_to_string(Self::fallback_file())
+            && let Ok(history) = serde_json::from_str(&text)
+        {
+            return history;
+        }
+        Self::default()
+    }
+
+    pub fn save(&self) {
+        let Ok(text) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        if let Some(path) = Self::sibling_file()
+            && std::fs::write(&path, &text).is_ok()
+        {
+            return;
+        }
+        let fallback = Self::fallback_file();
+        if let Some(dir) = fallback.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(fallback, text);
+    }
+
+    pub fn record(&mut self, path: &Path, kind: &str) {
+        let path_str = path.to_string_lossy().to_string();
+        self.entries.retain(|e| e.path != path_str);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path_str.clone());
+        let opened_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.entries.insert(
+            0,
+            HistoryEntry {
+                name,
+                path: path_str,
+                kind: kind.to_string(),
+                opened_at,
+            },
+        );
+        self.entries.truncate(50);
+        self.save();
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.save();
+    }
+
+    pub fn format_time(secs: u64) -> String {
+        let fmt = time::format_description::parse_borrowed::<2>("[year]-[month]-[day] [hour]:[minute]")
+            .expect("valid time format");
+        let Ok(utc) = time::OffsetDateTime::from_unix_timestamp(secs as i64) else {
+            return String::new();
+        };
+        let offset = time::OffsetDateTime::now_local()
+            .map(|now| now.offset())
+            .unwrap_or(time::UtcOffset::UTC);
+        utc.to_offset(offset).format(&fmt).unwrap_or_default()
+    }
+}

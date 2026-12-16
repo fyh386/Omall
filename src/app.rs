@@ -4,7 +4,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::assets::{self, Icon};
+use crate::history::History;
 use crate::manifest::{self, BuiltinManifests};
+use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
 use crate::views::image::ImageView;
@@ -24,6 +26,7 @@ pub struct OneSoft {
     pub image: ImageView,
     pub text: TextState,
     pub md: MarkdownState,
+    pub history: History,
     pub menu_open: bool,
     _subs: Vec<Subscription>,
 }
@@ -116,6 +119,7 @@ impl OneSoft {
             image,
             text,
             md,
+            history: History::load(),
             menu_open: false,
             _subs: subs,
         };
@@ -123,44 +127,56 @@ impl OneSoft {
         // 单文件默认程序：命令行传入的文件路径由 manifest.file_bindings 按扩展名 + priority 路由。
         if let Some(path) = std::env::args().nth(1).map(std::path::PathBuf::from) {
             if path.is_file() {
-                let ext = path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                let mut best: Option<(i32, Tab)> = None;
-                for (manifest, tab) in [
-                    (&this.manifests.image, Tab::Image),
-                    (&this.manifests.text, Tab::Text),
-                    (&this.manifests.markdown, Tab::Markdown),
-                ] {
-                    for binding in &manifest.file_bindings {
-                        let matched = binding
-                            .extensions
-                            .iter()
-                            .any(|e| e.eq_ignore_ascii_case(&ext));
-                        if matched && best.is_none_or(|(p, _)| binding.priority > p) {
-                            best = Some((binding.priority, tab));
-                        }
-                    }
-                }
-                match best.map(|(_, tab)| tab).unwrap_or(Tab::Text) {
-                    Tab::Markdown => {
-                        this.md.open(path, window, cx);
-                        this.active = Tab::Markdown;
-                    }
-                    Tab::Image => {
-                        this.image.open_path(path);
-                        this.active = Tab::Image;
-                    }
-                    Tab::Text => {
-                        this.text.open(path, window, cx);
-                        this.active = Tab::Text;
-                    }
-                }
+                this.route_path(path, window, cx);
             }
         }
         this
+    }
+
+    /// 按 manifest.file_bindings 路由文件到对应视图，并记录到文件历史。
+    pub fn route_path(
+        &mut self,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !path.is_file() {
+            return;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let mut best: Option<(i32, Tab)> = None;
+        for (manifest, tab) in [
+            (&self.manifests.image, Tab::Image),
+            (&self.manifests.text, Tab::Text),
+            (&self.manifests.markdown, Tab::Markdown),
+        ] {
+            for binding in &manifest.file_bindings {
+                let matched = binding
+                    .extensions
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(&ext));
+                if matched && best.is_none_or(|(p, _)| binding.priority > p) {
+                    best = Some((binding.priority, tab));
+                }
+            }
+        }
+        let tab = best.map(|(_, tab)| tab).unwrap_or(Tab::Text);
+        let kind = match tab {
+            Tab::Image => "image",
+            Tab::Text => "text",
+            Tab::Markdown => "markdown",
+        };
+        match tab {
+            Tab::Markdown => self.md.open(path.clone(), window, cx),
+            Tab::Image => self.image.open_path(path.clone()),
+            Tab::Text => self.text.open(path.clone(), window, cx),
+        }
+        self.active = tab;
+        self.history.record(&path, kind);
     }
 
     fn current_file_name(&self) -> String {
@@ -178,7 +194,7 @@ impl OneSoft {
                     .add_filter("图片", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
                     .pick_file()
                 {
-                    self.image.open_path(path);
+                    self.route_path(path, window, cx);
                 }
             }
             "image.prev" => self.image.prev(),
@@ -197,7 +213,7 @@ impl OneSoft {
                     )
                     .pick_file()
                 {
-                    self.text.open(path, window, cx);
+                    self.route_path(path, window, cx);
                 }
             }
             "text.save" => self.text.save(cx),
@@ -206,7 +222,7 @@ impl OneSoft {
                     .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"])
                     .pick_file()
                 {
-                    self.md.open(path, window, cx);
+                    self.route_path(path, window, cx);
                 }
             }
             "md.save" => self.md.save(cx),
@@ -430,7 +446,7 @@ impl OneSoft {
 
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let items = [
-            (SettingsTab::Associations, "设置", Icon::Settings, "menu-settings"),
+            (SettingsTab::Layout, "设置", Icon::Settings, "menu-settings"),
             (SettingsTab::Market, "功能插件市场", Icon::Store, "menu-market"),
             (SettingsTab::About, "关于", Icon::Info, "menu-about"),
         ];
@@ -495,18 +511,428 @@ impl OneSoft {
             )
             .into_any_element()
     }
+
+    fn render_history_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.history.entries.is_empty() {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .rounded(px(10.))
+                .bg(theme::layer())
+                .border_1()
+                .border_color(theme::stroke())
+                .child(assets::icon(Icon::History, 26., theme::ink2()))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(theme::ink())
+                        .child("还没有打开记录"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::ink2())
+                        .child("打开文件后会出现在这里"),
+                )
+                .into_any_element();
+        }
+        let entries = self.history.entries.clone();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let icon = match entry.kind.as_str() {
+                "image" => Icon::Image,
+                "markdown" => Icon::Markdown,
+                _ => Icon::Text,
+            };
+            let path = std::path::PathBuf::from(&entry.path);
+            let time = History::format_time(entry.opened_at);
+            rows.push(
+                div()
+                    .id(SharedString::from(format!("history-item-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .px(px(8.))
+                    .py(px(7.))
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(assets::icon(icon, 15., theme::accent()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::ink())
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(entry.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(theme::ink2())
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(entry.path.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(10.))
+                            .text_color(theme::ink2())
+                            .child(time),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if path.is_file() {
+                            this.route_path(path.clone(), window, cx);
+                            cx.notify();
+                        }
+                    }))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .id("history-scroll")
+            .size_full()
+            .rounded(px(10.))
+            .bg(theme::layer())
+            .border_1()
+            .border_color(theme::stroke())
+            .overflow_y_scroll()
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn render_panel(
+        &mut self,
+        id: PanelId,
+        elevated: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (title, icon): (String, Icon) = match id {
+            PanelId::History => ("文件历史".to_string(), Icon::History),
+            PanelId::Image => (self.manifests.image.name.clone(), Icon::Image),
+            PanelId::Text => (self.manifests.text.name.clone(), Icon::Text),
+            PanelId::Markdown => (self.manifests.markdown.name.clone(), Icon::Markdown),
+        };
+        let mut header = div()
+            .h(px(32.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .px(px(12.))
+            .bg(if elevated {
+                theme::panel_bg()
+            } else {
+                theme::window_bg()
+            })
+            .border_b_1()
+            .border_color(theme::stroke())
+            .child(assets::icon(icon, 14., theme::ink2()))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink2())
+                    .child(title),
+            )
+            .child(div().flex_1());
+        if id == PanelId::History {
+            header = header.child(
+                div()
+                    .id("history-clear")
+                    .px(px(8.))
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(theme::ink2())
+                    .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                    .child("清空")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.history.clear();
+                        cx.notify();
+                    })),
+            );
+        }
+        let body: AnyElement = match id {
+            PanelId::History => self.render_history_body(cx),
+            PanelId::Image => self.render_image(window, cx),
+            PanelId::Text => self.render_text(window, cx),
+            PanelId::Markdown => self.render_markdown(window, cx),
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(if elevated {
+                theme::stroke_strong()
+            } else {
+                theme::stroke()
+            })
+            .bg(if elevated {
+                theme::panel_bg()
+            } else {
+                theme::window_bg()
+            })
+            .overflow_hidden()
+            .child(header)
+            .child(div().flex_1().min_h_0().p(px(8.)).child(body))
+            .into_any_element()
+    }
+
+    fn render_overview(&self, cx: &mut Context<Self>) -> AnyElement {
+        let file = self.current_file_name();
+        let panel = match self.active {
+            Tab::Image => self.manifests.image.name.clone(),
+            Tab::Text => self.manifests.text.name.clone(),
+            Tab::Markdown => self.manifests.markdown.name.clone(),
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(10.))
+            .rounded(px(12.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .w(px(56.))
+                    .h(px(56.))
+                    .rounded(px(16.))
+                    .bg(theme::accent().opacity(0.14))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(assets::icon(Icon::Brand, 28., theme::accent())),
+            )
+            .child(
+                div()
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::ink())
+                    .child("工作台"),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme::ink2())
+                    .child(format!("当前文件「{file}」正在「{panel}」面板中显示")),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme::ink2())
+                    .child("可在 设置 → 布局 中启用 / 关闭各功能面板，并选择上 / 下 / 左 / 右停靠或悬浮"),
+            )
+            .child(
+                div()
+                    .id("overview-open-layout")
+                    .mt(px(6.))
+                    .h(px(32.))
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .bg(theme::accent().opacity(0.14))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::accent())
+                    .hover(|s| s.bg(theme::accent().opacity(0.22)))
+                    .child("打开布局设置")
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.open_settings(window, cx, SettingsTab::Layout);
+                    })),
+            )
+            .into_any_element()
+    }
 }
+
 
 impl Render for OneSoft {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.render_title_bar(window, cx);
         let toolbar = self.render_toolbar(cx);
-        let content = match self.active {
-            Tab::Image => self.render_image(window, cx),
-            Tab::Text => self.render_text(window, cx),
-            Tab::Markdown => self.render_markdown(window, cx),
+        let layout = cx.global::<Prefs>().layout;
+
+        let mut top: Vec<PanelId> = Vec::new();
+        let mut bottom: Vec<PanelId> = Vec::new();
+        let mut left: Vec<PanelId> = Vec::new();
+        let mut right: Vec<PanelId> = Vec::new();
+        let mut floats: Vec<(PanelId, DockSide)> = Vec::new();
+        for id in PanelId::ALL {
+            let cfg = layout.panel(id);
+            if !cfg.enabled {
+                continue;
+            }
+            if cfg.mode == PanelMode::Floating {
+                floats.push((id, cfg.side));
+            } else {
+                match cfg.side {
+                    DockSide::Top => top.push(id),
+                    DockSide::Bottom => bottom.push(id),
+                    DockSide::Left => left.push(id),
+                    DockSide::Right => right.push(id),
+                }
+            }
+        }
+
+        let left_strip = if left.is_empty() {
+            None
+        } else {
+            let thickness = if left.iter().any(|id| !matches!(id, PanelId::History)) {
+                400.
+            } else {
+                260.
+            };
+            let mut els: Vec<AnyElement> = Vec::new();
+            for id in left {
+                let el = self.render_panel(id, false, window, cx);
+                els.push(div().flex_1().min_h_0().child(el).into_any_element());
+            }
+            Some(
+                div()
+                    .w(px(thickness))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .children(els),
+            )
         };
-        div()
+        let right_strip = if right.is_empty() {
+            None
+        } else {
+            let thickness = if right.iter().any(|id| !matches!(id, PanelId::History)) {
+                400.
+            } else {
+                260.
+            };
+            let mut els: Vec<AnyElement> = Vec::new();
+            for id in right {
+                let el = self.render_panel(id, false, window, cx);
+                els.push(div().flex_1().min_h_0().child(el).into_any_element());
+            }
+            Some(
+                div()
+                    .w(px(thickness))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .children(els),
+            )
+        };
+        let top_strip = if top.is_empty() {
+            None
+        } else {
+            let mut els: Vec<AnyElement> = Vec::new();
+            for id in top {
+                let el = self.render_panel(id, false, window, cx);
+                els.push(div().flex_1().min_w_0().h_full().child(el).into_any_element());
+            }
+            Some(
+                div()
+                    .w_full()
+                    .h(px(250.))
+                    .flex_shrink_0()
+                    .flex()
+                    .gap(px(8.))
+                    .children(els),
+            )
+        };
+        let bottom_strip = if bottom.is_empty() {
+            None
+        } else {
+            let mut els: Vec<AnyElement> = Vec::new();
+            for id in bottom {
+                let el = self.render_panel(id, false, window, cx);
+                els.push(div().flex_1().min_w_0().h_full().child(el).into_any_element());
+            }
+            Some(
+                div()
+                    .w_full()
+                    .h(px(250.))
+                    .flex_shrink_0()
+                    .flex()
+                    .gap(px(8.))
+                    .children(els),
+            )
+        };
+
+        let active_panel = match self.active {
+            Tab::Image => PanelId::Image,
+            Tab::Text => PanelId::Text,
+            Tab::Markdown => PanelId::Markdown,
+        };
+        let center: AnyElement = if layout.panel(active_panel).enabled {
+            self.render_overview(cx)
+        } else {
+            match self.active {
+                Tab::Image => self.render_image(window, cx),
+                Tab::Text => self.render_text(window, cx),
+                Tab::Markdown => self.render_markdown(window, cx),
+            }
+        };
+
+        let mut middle_children: Vec<AnyElement> = Vec::new();
+        if let Some(strip) = top_strip {
+            middle_children.push(strip.into_any_element());
+        }
+        middle_children.push(div().flex_1().min_h_0().child(center).into_any_element());
+        if let Some(strip) = bottom_strip {
+            middle_children.push(strip.into_any_element());
+        }
+        let middle = div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(middle_children);
+
+        let mut content_children: Vec<AnyElement> = Vec::new();
+        if let Some(strip) = left_strip {
+            content_children.push(strip.into_any_element());
+        }
+        content_children.push(middle.into_any_element());
+        if let Some(strip) = right_strip {
+            content_children.push(strip.into_any_element());
+        }
+
+        let mut root = div()
             .size_full()
             .relative()
             .flex()
@@ -523,8 +949,34 @@ impl Render for OneSoft {
                     .min_h_0()
                     .px(px(12.))
                     .pb(px(12.))
-                    .child(content),
-            )
-            .when(self.menu_open, |d| d.child(self.render_menu(cx)))
+                    .flex()
+                    .gap(px(8.))
+                    .children(content_children),
+            );
+
+        for (i, (id, side)) in floats.into_iter().enumerate() {
+            let el = self.render_panel(id, true, window, cx);
+            let (w, h) = match id {
+                PanelId::History => (px(280.), px(340.)),
+                _ => (px(500.), px(360.)),
+            };
+            let base = div().absolute().w(w).h(h);
+            let pos = match side {
+                DockSide::Top => base
+                    .top(px(66. + i as f32 * 24.))
+                    .left(px(280. + i as f32 * 24.)),
+                DockSide::Bottom => base
+                    .bottom(px(24. + i as f32 * 24.))
+                    .left(px(280. + i as f32 * 24.)),
+                DockSide::Left => base
+                    .left(px(20. + i as f32 * 24.))
+                    .top(px(92. + i as f32 * 24.)),
+                DockSide::Right => base
+                    .right(px(20. + i as f32 * 24.))
+                    .top(px(92. + i as f32 * 24.)),
+            };
+            root = root.child(pos.child(el));
+        }
+        root.when(self.menu_open, |d| d.child(self.render_menu(cx)))
     }
 }

@@ -7,11 +7,12 @@ use crate::app;
 use crate::assoc;
 use crate::assets::{self, Icon};
 use crate::manifest;
-use crate::prefs::{Prefs, ThemePref};
+use crate::prefs::{DockSide, PanelId, PanelMode, Prefs, ThemePref};
 use crate::theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
+    Layout,
     Associations,
     Theme,
     Market,
@@ -36,6 +37,7 @@ impl SettingsView {
 
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> Div {
         let items = [
+            (SettingsTab::Layout, "布局", Icon::Layout),
             (SettingsTab::Associations, "文件关联", Icon::Link),
             (SettingsTab::Theme, "主题", Icon::Sun),
             (SettingsTab::Market, "功能插件市场", Icon::Store),
@@ -139,6 +141,280 @@ impl SettingsView {
                     .text_color(theme::ink2())
                     .child(desc),
             )
+    }
+
+
+    fn render_layout(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let layout = cx.global::<Prefs>().layout;
+        let panels: [(PanelId, &'static str, &'static str); 4] = [
+            (
+                PanelId::History,
+                "文件历史",
+                "已打开文件的历史记录；数据保存在程序同级目录 history.json，点击条目可重新打开",
+            ),
+            (
+                PanelId::Image,
+                "图像查看",
+                "独立图像查看面板：缩放、旋转、适应窗口",
+            ),
+            (
+                PanelId::Text,
+                "文本编辑器",
+                "独立文本编辑器面板：打开 / 保存与实时统计",
+            ),
+            (
+                PanelId::Markdown,
+                "Markdown",
+                "独立 Markdown 面板：大纲、阅读 / 编辑与衬线预览",
+            ),
+        ];
+        let mut cards: Vec<AnyElement> = Vec::new();
+        for (pid, name, desc) in panels {
+            let cfg = layout.panel(pid);
+
+            let mut side_btns: Vec<AnyElement> = Vec::new();
+            for side in [
+                DockSide::Top,
+                DockSide::Bottom,
+                DockSide::Left,
+                DockSide::Right,
+            ] {
+                let active = cfg.side == side;
+                side_btns.push(
+                    div()
+                        .id(SharedString::from(format!(
+                            "layout-side-{}-{}",
+                            pid.key(),
+                            side.label()
+                        )))
+                        .px(px(10.))
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .text_color(if active {
+                            theme::accent()
+                        } else {
+                            theme::ink2()
+                        })
+                        .when(active, |d| {
+                            d.bg(theme::accent().opacity(0.14))
+                                .font_weight(FontWeight::MEDIUM)
+                        })
+                        .hover(|s| s.bg(theme::hover_strong()))
+                        .child(side.label())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            let mut prefs = cx.global::<Prefs>().clone();
+                            prefs.layout.panel_mut(pid).side = side;
+                            prefs.save();
+                            cx.set_global(prefs.clone());
+                            this.prefs = prefs;
+                            cx.refresh_windows();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+
+            let mut mode_btns: Vec<AnyElement> = Vec::new();
+            for mode in [PanelMode::Docked, PanelMode::Floating] {
+                let active = cfg.mode == mode;
+                mode_btns.push(
+                    div()
+                        .id(SharedString::from(format!(
+                            "layout-mode-{}-{}",
+                            pid.key(),
+                            mode.label()
+                        )))
+                        .px(px(10.))
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .text_color(if active {
+                            theme::accent()
+                        } else {
+                            theme::ink2()
+                        })
+                        .when(active, |d| {
+                            d.bg(theme::accent().opacity(0.14))
+                                .font_weight(FontWeight::MEDIUM)
+                        })
+                        .hover(|s| s.bg(theme::hover_strong()))
+                        .child(mode.label())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            let mut prefs = cx.global::<Prefs>().clone();
+                            prefs.layout.panel_mut(pid).mode = mode;
+                            prefs.save();
+                            cx.set_global(prefs.clone());
+                            this.prefs = prefs;
+                            cx.refresh_windows();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+
+            let enabled = cfg.enabled;
+            let (toggle_bg, toggle_fg, toggle_label) = if enabled {
+                (theme::hover_strong(), theme::ink(), "关闭")
+            } else {
+                (theme::accent().opacity(0.14), theme::accent(), "开启")
+            };
+
+            cards.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .p(px(14.))
+                    .rounded(px(10.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(9.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme::ink())
+                                            .child(name.to_string()),
+                                    )
+                                    .child(
+                                        div()
+                                            .px(px(8.))
+                                            .py(px(2.))
+                                            .rounded_full()
+                                            .bg(if enabled {
+                                                theme::accent().opacity(0.14)
+                                            } else {
+                                                theme::hover_strong()
+                                            })
+                                            .text_size(px(11.))
+                                            .text_color(if enabled {
+                                                theme::accent()
+                                            } else {
+                                                theme::ink2()
+                                            })
+                                            .child(if enabled { "已开启" } else { "未开启" }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::ink2())
+                                    .child(desc),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(18.))
+                                    .flex_wrap()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.5))
+                                                    .text_color(theme::ink2())
+                                                    .child("方位"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(2.))
+                                                    .children(side_btns),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.5))
+                                                    .text_color(theme::ink2())
+                                                    .child("模式"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(2.))
+                                                    .children(mode_btns),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("layout-toggle-{}", pid.key())))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .h(px(32.))
+                            .px(px(14.))
+                            .rounded(px(8.))
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(toggle_fg)
+                            .bg(toggle_bg)
+                            .hover(|s| s.opacity(0.85))
+                            .child(toggle_label)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                let mut prefs = cx.global::<Prefs>().clone();
+                                let panel = prefs.layout.panel_mut(pid);
+                                panel.enabled = !panel.enabled;
+                                prefs.save();
+                                cx.set_global(prefs.clone());
+                                this.prefs = prefs;
+                                cx.refresh_windows();
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(Self::page_header(
+                "界面布局",
+                "每个功能面板都可以开启 / 关闭，并选择停靠在 上 / 下 / 左 / 右 或悬浮在对应方位；修改立即生效。",
+            ))
+            .children(cards)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(relative(1.7))
+                    .text_color(theme::ink2())
+                    .child("当前文件对应的功能面板开启时，文件会在该面板中显示，中间区域显示工作台；未开启时，当前文件直接显示在中间主区域。"),
+            )
+            .into_any_element()
     }
 
     fn render_associations(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -701,6 +977,7 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.tab {
+            SettingsTab::Layout => self.render_layout(cx),
             SettingsTab::Associations => self.render_associations(cx),
             SettingsTab::Theme => self.render_theme(cx),
             SettingsTab::Market => self.render_market(cx),

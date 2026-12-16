@@ -16,7 +16,6 @@ pub struct ImageItem {
     pub height: u32,
     pub size_label: String,
     pub handle: Arc<Image>,
-    pub thumb: Arc<Image>,
     pub data: DynamicImage,
 }
 
@@ -43,13 +42,6 @@ impl ImageView {
 
     pub fn current(&self) -> &ImageItem {
         &self.items[self.active]
-    }
-
-    pub fn select(&mut self, index: usize) {
-        if index < self.items.len() {
-            self.active = index;
-            self.zoom = 1.0;
-        }
     }
 
     pub fn prev(&mut self) {
@@ -129,18 +121,12 @@ fn build_item_with_size(
     let png = samples::encode_png(&data);
     let size_label = size_label.unwrap_or_else(|| crate::views::format_size(png.len()));
     let handle = Arc::new(Image::from_bytes(ImageFormat::Png, png));
-    let thumb_img = samples::thumbnail(&data, 160);
-    let thumb = Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        samples::encode_png(&thumb_img),
-    ));
     ImageItem {
         name,
         width,
         height,
         size_label,
         handle,
-        thumb,
         data,
     }
 }
@@ -150,15 +136,10 @@ impl OneSoft {
         let manifest: &Manifest = &self.manifests.image;
         let style = manifest.style().clone();
         let fields = manifest.status_fields();
-        let thumb_height = manifest
-            .layout_prop("thumbnail_strip", "height")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(64.) as f32;
 
         let canvas_bg = theme::parse_hex(&style.canvas, theme::hex(0x0b0d12));
         let panel_bg = theme::parse_hex(&style.panel, theme::hex(0x14171e));
         let muted = theme::parse_hex(&style.muted, theme::ink2());
-        let accent = theme::parse_hex(&style.accent, theme::accent());
         let line = theme::parse_hex(&style.line, theme::hex(0x252a35));
 
         let current = self.image.current();
@@ -216,55 +197,6 @@ impl OneSoft {
             .bg(canvas_bg)
             .overflow_hidden()
             .child(canvas_el);
-
-        // ---- thumbnails ----
-        let mut thumbs: Vec<AnyElement> = Vec::new();
-        for (i, item) in self.image.items.iter().enumerate() {
-            let active = i == self.image.active;
-            let thumb = item.thumb.clone();
-            thumbs.push(
-                div()
-                    .id(SharedString::from(format!("image-thumb-{i}")))
-                    .w(px(78.))
-                    .h(px(thumb_height - 16.))
-                    .rounded(px(7.))
-                    .overflow_hidden()
-                    .cursor_pointer()
-                    .border_1()
-                    .border_color(if active { accent } else { line })
-                    .when(active, |d| d.bg(theme::white(0.06)))
-                    .hover(move |s| s.border_color(theme::white(0.3)))
-                    .child(
-                        img(thumb)
-                            .size_full()
-                            .object_fit(ObjectFit::Cover),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.image.select(i);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        let strip = div()
-            .h(px(thumb_height))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(14.))
-            .bg(panel_bg)
-            .border_t_1()
-            .border_color(line)
-            .children(thumbs)
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(muted)
-                    .child("点击缩略图切换"),
-            );
 
         // ---- status bar ----
         let field_value = |field: &str| -> Option<String> {
@@ -325,7 +257,6 @@ impl OneSoft {
             .bg(canvas_bg)
             .overflow_hidden()
             .child(canvas_area)
-            .child(strip)
             .child(status_bar)
             .into_any_element()
     }

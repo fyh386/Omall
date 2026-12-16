@@ -80,10 +80,6 @@ pub fn encode_png(image: &DynamicImage) -> Vec<u8> {
     cursor.into_inner()
 }
 
-pub fn thumbnail(image: &DynamicImage, max_side: u32) -> DynamicImage {
-    image.thumbnail(max_side, max_side)
-}
-
 fn clamp_u8(v: f32) -> u8 {
     v.round().clamp(0., 255.) as u8
 }

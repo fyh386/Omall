@@ -3,6 +3,7 @@
 mod app;
 mod assoc;
 mod assets;
+mod history;
 mod manifest;
 mod prefs;
 mod samples;

@@ -46,7 +46,6 @@
         "children": [
           { "type": "toolbar", "slot": "viewer.toolbar" },
           { "type": "image_viewport", "props": { "fit": "contain", "double_click_zoom": true } },
-          { "type": "thumbnail_strip", "props": { "height": 64 } },
           { "type": "status_bar", "fields": ["dimensions", "size", "zoom", "index"] }
         ]
       }

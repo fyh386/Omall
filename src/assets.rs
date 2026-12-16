@@ -48,6 +48,8 @@ icons![
     Sun => "sun",
     Moon => "moon",
     Link => "link",
+    History => "history",
+    Layout => "layout",
 ];
 
 pub struct Assets;
