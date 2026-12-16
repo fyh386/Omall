@@ -515,28 +515,8 @@ impl OneSoft {
                                     let Some(render) = render.clone() else {
                                         return;
                                     };
-                                    let bw = bounds.size.width.as_f32();
-                                    let bh = bounds.size.height.as_f32();
-                                    if bw <= 1. || bh <= 1. {
-                                        return;
-                                    }
-                                    let pad = 8.0;
-                                    let scale = ((bw - pad * 2.) / img_w)
-                                        .min((bh - pad * 2.) / img_h)
-                                        .max(0.01);
-                                    let dw = img_w * scale;
-                                    let dh = img_h * scale;
-                                    let ox = bounds.left() + px((bw - dw) / 2.);
-                                    let oy = bounds.top() + px((bh - dh) / 2.);
-                                    let img_bounds =
-                                        Bounds::new(point(ox, oy), size(px(dw), px(dh)));
-                                    let _ = window.paint_image(
-                                        bounds,
-                                        img_bounds,
-                                        Corners::all(px(4.)),
-                                        render,
-                                        0,
-                                        false,
+                                    crate::views::paint_fitted_image(
+                                        window, bounds, render, img_w, img_h, 8.0, 1.0, 4.0,
                                     );
                                 },
                             )

@@ -1,0 +1,366 @@
+use super::*;
+
+impl SettingsView {
+    pub(super) fn render_associations(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let mut cards: Vec<AnyElement> = Vec::new();
+        for f in assoc::FEATURES {
+            let fkey = f.key;
+            let exts = self.prefs.rules_for(fkey);
+            let total = exts.len();
+            let linked = exts.iter().filter(|e| assoc::is_ext_associated(f, e)).count();
+
+            let mut chips: Vec<AnyElement> = Vec::new();
+            for ext in &exts {
+                let ext_rm = ext.clone();
+                let is_linked = assoc::is_ext_associated(f, ext);
+                chips.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(3.))
+                        .h(px(26.))
+                        .pl(px(9.))
+                        .pr(px(4.))
+                        .rounded(px(6.))
+                        .bg(if is_linked {
+                            theme::accent().opacity(0.14)
+                        } else {
+                            theme::hover_strong()
+                        })
+                        .child(
+                            div()
+                                .font_family(theme::FONT_MONO)
+                                .text_size(px(11.5))
+                                .text_color(if is_linked {
+                                    theme::accent()
+                                } else {
+                                    theme::ink2()
+                                })
+                                .child(format!(".{ext}")),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("assoc-rm-{fkey}-{ext}")))
+                                .w(px(18.))
+                                .h(px(18.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(4.))
+                                .cursor_pointer()
+                                .text_size(px(13.))
+                                .text_color(theme::ink2())
+                                .hover(|s| {
+                                    s.bg(theme::hover_strong()).text_color(theme::ink())
+                                })
+                                .child("×")
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                    let mut prefs = cx.global::<Prefs>().clone();
+                                    let mut prevs = prefs.previous_defaults.clone();
+                                    prefs.remove_assoc_rule(fkey, &ext_rm);
+                                    let restore = assoc::feature(fkey)
+                                        .map(|feat| assoc::restore_ext(feat, &ext_rm, &mut prevs));
+                                    prefs.previous_defaults = prevs;
+                                    let caps = assoc::refresh_capabilities(&prefs.assoc_rules);
+                                    prefs.save();
+                                    cx.set_global(prefs.clone());
+                                    this.prefs = prefs;
+                                    let mut msg = match restore {
+                                        Some(Ok(())) => format!("已移除 .{ext_rm} 并恢复原关联"),
+                                        Some(Err(e)) => format!("已移除 .{ext_rm}，但恢复原关联失败：{e}"),
+                                        None => format!("已移除 .{ext_rm}"),
+                                    };
+                                    if let Err(e) = caps {
+                                        msg.push_str(&format!("；刷新系统注册失败：{e}"));
+                                    }
+                                    this.message = Some(msg);
+                                    cx.refresh_windows();
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element(),
+                );
+            }
+
+            let input_entity = self
+                .assoc_inputs
+                .iter()
+                .find(|(k, _)| *k == fkey)
+                .map(|(_, e)| e.clone());
+            let mut input_area: Vec<AnyElement> = Vec::new();
+            if let Some(state) = input_entity {
+                let state_for_add = state.clone();
+                input_area.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .w(px(150.))
+                                .child(
+                                    Input::new(&state)
+                                        .appearance(false)
+                                        .bordered(true)
+                                        .h(px(30.))
+                                        .px(px(8.))
+                                        .text_size(px(12.)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("assoc-add-{fkey}")))
+                                .h(px(30.))
+                                .px(px(11.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(7.))
+                                .cursor_pointer()
+                                .bg(theme::accent().opacity(0.14))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::accent())
+                                .hover(|s| s.bg(theme::accent().opacity(0.22)))
+                                .child("添加")
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    let raw = state_for_add.read(cx).value().to_string();
+                                    let mut prefs = cx.global::<Prefs>().clone();
+                                    match prefs.add_assoc_rule(&raw, fkey) {
+                                        Err(e) => {
+                                            this.message = Some(e);
+                                        }
+                                        Ok(ext) => {
+                                            let mut prevs = prefs.previous_defaults.clone();
+                                            let res = assoc::feature(fkey).map(|feat| {
+                                                assoc::associate_ext(feat, &ext, &mut prevs)
+                                            });
+                                            prefs.previous_defaults = prevs;
+                                            let caps =
+                                                assoc::refresh_capabilities(&prefs.assoc_rules);
+                                            prefs.save();
+                                            cx.set_global(prefs.clone());
+                                            this.prefs = prefs;
+                                            state_for_add.update(cx, |s, cx| {
+                                                s.set_value("", window, cx)
+                                            });
+                                            let mut msg = match res {
+                                                Some(Ok(true)) => {
+                                                    format!("已添加 .{ext} 并设为默认打开方式")
+                                                }
+                                                Some(Ok(false)) => format!(
+                                                    "已添加 .{ext}，但该格式正由 Windows 系统应用（如照片）占用，系统不允许程序静默替换；请打开系统「默认应用」设置选择 OneSoft，或在双击弹窗中勾选「始终使用此应用」"
+                                                ),
+                                                Some(Err(e)) => {
+                                                    format!("已添加 .{ext}，但写入默认关联失败：{e}")
+                                                }
+                                                None => format!("已添加 .{ext}"),
+                                            };
+                                            if let Err(e) = caps {
+                                                msg.push_str(&format!("；刷新系统注册失败：{e}"));
+                                            }
+                                            this.message = Some(msg);
+                                        }
+                                    }
+                                    cx.refresh_windows();
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element(),
+                );
+            }
+
+            let badge_text = if total == 0 {
+                "未配置格式".to_string()
+            } else {
+                format!("已生效 {linked}/{total}")
+            };
+            let apply_btn = div()
+                .id(SharedString::from(format!("assoc-apply-{fkey}")))
+                .h(px(28.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .flex_shrink_0()
+                .bg(if total > 0 {
+                    theme::accent().opacity(0.14)
+                } else {
+                    theme::hover_strong()
+                })
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if total > 0 {
+                    theme::accent()
+                } else {
+                    theme::ink2()
+                })
+                .child("全部设为默认")
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    let Some(feat) = assoc::feature(fkey) else {
+                        return;
+                    };
+                    let mut prefs = cx.global::<Prefs>().clone();
+                    let exts_now = prefs.rules_for(fkey);
+                    if exts_now.is_empty() {
+                        this.message = Some(format!("「{}」尚未配置任何扩展名", feat.title));
+                        cx.notify();
+                        return;
+                    }
+                    let mut prevs = prefs.previous_defaults.clone();
+                    let res = assoc::associate_exts(feat, &exts_now, &mut prevs);
+                    prefs.previous_defaults = prevs;
+                    let caps = assoc::refresh_capabilities(&prefs.assoc_rules);
+                    prefs.save();
+                    cx.set_global(prefs.clone());
+                    this.prefs = prefs;
+                    let mut msg = match res {
+                        Ok((n, 0)) => {
+                            format!("已把「{}」的 {n} 个格式设为默认打开方式", feat.title)
+                        }
+                        Ok((n, w)) => {
+                            let ok = n.saturating_sub(w);
+                            assoc::open_default_apps_settings();
+                            format!(
+                                "已把 {ok} 个格式设为默认；另有 {w} 个格式正由系统应用（如照片）占用，Windows 不允许程序静默替换。已打开系统「默认应用」设置，请选择 OneSoft 并设为默认（Windows 10：底部「按应用设置默认值」→ OneSoft；Windows 11：在 OneSoft 页面点击「设置默认值」）"
+                            )
+                        }
+                        Err(e) => format!("设置默认失败：{e}"),
+                    };
+                    if let Err(e) = caps {
+                        msg.push_str(&format!("；刷新系统注册失败：{e}"));
+                    }
+                    this.message = Some(msg);
+                    cx.refresh_windows();
+                    cx.notify();
+                }));
+
+            cards.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .p(px(14.))
+                    .rounded(px(10.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::ink())
+                                    .child(f.title),
+                            )
+                            .child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(2.))
+                                    .rounded_full()
+                                    .bg(if linked > 0 {
+                                        theme::accent().opacity(0.14)
+                                    } else {
+                                        theme::hover_strong()
+                                    })
+                                    .text_size(px(11.))
+                                    .text_color(if linked > 0 {
+                                        theme::accent()
+                                    } else {
+                                        theme::ink2()
+                                    })
+                                    .child(badge_text),
+                            )
+                            .child(div().flex_1())
+                            .child(apply_btn),
+                    )
+                    .child(div().flex().flex_wrap().gap(px(6.)).children(chips))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .flex_wrap()
+                            .children(input_area)
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::ink2())
+                                    .child("输入扩展名（如 webp），添加后立即设为默认；点击 × 移除并恢复原关联"),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(Self::page_header(
+                "文件关联",
+                "为每个功能自定义关联的扩展名；同一扩展名只能属于一个功能，冲突会被拒绝。",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .id("assoc-open-system")
+                            .h(px(28.))
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .bg(theme::accent().opacity(0.14))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::accent())
+                            .hover(|s| s.bg(theme::accent().opacity(0.22)))
+                            .child("打开系统「默认应用」设置")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                let caps = assoc::refresh_capabilities(&this.prefs.assoc_rules);
+                                assoc::open_default_apps_settings();
+                                let mut msg = "已打开系统「默认应用」设置：Windows 10 在底部「按应用设置默认值」选择 OneSoft；Windows 11 在 OneSoft 页面点击「设置默认值」".to_string();
+                                if let Err(e) = caps {
+                                    msg.push_str(&format!("；刷新系统注册失败：{e}"));
+                                }
+                                this.message = Some(msg);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::ink2())
+                            .child("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换"),
+                    ),
+            )
+            .children(cards)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(relative(1.7))
+                    .text_color(theme::ink2())
+                    .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 OneSoft 并勾选「始终使用此应用」。"),
+            );
+        if let Some(msg) = &self.message {
+            let is_err = msg.contains("失败") || msg.contains("冲突") || msg.contains("拒绝");
+            let color = if is_err {
+                theme::danger()
+            } else {
+                theme::accent()
+            };
+            page = page.child(div().text_size(px(12.)).text_color(color).child(msg.clone()));
+        }
+        page.into_any_element()
+    }
+}

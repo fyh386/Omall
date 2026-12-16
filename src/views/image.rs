@@ -17,12 +17,17 @@ use crate::prefs::{ImageWheelMode, Prefs};
 use crate::samples;
 use crate::theme;
 
+mod gallery;
+use gallery::*;
+pub use gallery::{GalleryItem, ThumbState};
+
 const PDF_RENDER_MAX_SIDE: f32 = 1600.0;
 const PDF_MAX_PAGES: usize = 2000;
 /// 同级图片目录面板展示的图片扩展名（与 image 插件 file_bindings 对齐，不含 PDF）。
 const GALLERY_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 const THUMB_MAX_W: u32 = 160;
 const THUMB_MAX_H: u32 = 120;
+const THUMB_CACHE_LIMIT: usize = 128;
 const GALLERY_PANEL_W: f32 = 236.0;
 /// 缩略图预检上限：超大图不整图解码，避免内存暴涨。
 const THUMB_MAX_SOURCE_SIDE: u32 = 12000;
@@ -30,31 +35,8 @@ const THUMB_MAX_SOURCE_PIXELS: u64 = 80_000_000;
 /// 主图显示长边上限（与原先同步打开时一致）。
 const IMAGE_MAX_DISPLAY_SIDE: u32 = 2400;
 
-#[derive(Clone)]
-pub struct GalleryItem {
-    pub path: PathBuf,
-    pub name: String,
-    pub thumb: ThumbState,
-}
 
-#[derive(Clone)]
-pub enum ThumbState {
-    Loading,
-    Ready(Arc<Image>),
-    Failed,
-}
 
-enum ThumbMsg {
-    Ready {
-        generation: u64,
-        path: PathBuf,
-        png: Vec<u8>,
-    },
-    Failed {
-        generation: u64,
-        path: PathBuf,
-    },
-}
 
 struct LoadedImage {
     png: Vec<u8>,
@@ -71,7 +53,7 @@ struct ImageLoadedMsg {
 }
 
 struct PdfProbeMsg {
-    generation: u64,
+    index: usize,
     path: PathBuf,
     result: Result<usize, String>,
 }
@@ -82,30 +64,8 @@ struct PdfPageMsg {
     result: Result<LoadedImage, String>,
 }
 
-fn supported_image_ext(ext: &str) -> bool {
-    GALLERY_IMAGE_EXTS.contains(&ext)
-}
 
-fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
-    let an = a.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let bn = b.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    an.cmp(&bn)
-}
 
-fn make_thumbnail(path: &Path) -> Option<Vec<u8>> {
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    let (w, h) = reader.into_dimensions().ok()?;
-    if w == 0
-        || h == 0
-        || w.max(h) > THUMB_MAX_SOURCE_SIDE
-        || (w as u64).saturating_mul(h as u64) > THUMB_MAX_SOURCE_PIXELS
-    {
-        return None;
-    }
-    let img = image::ImageReader::open(path).ok()?.decode().ok()?;
-    let thumb = img.thumbnail(THUMB_MAX_W, THUMB_MAX_H);
-    Some(samples::encode_png(&thumb))
-}
 
 fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
     let img = image::open(path).map_err(|e| format!("无法解码该图片文件：{e}"))?;
@@ -179,7 +139,6 @@ pub struct ImageView {
     samples_loaded: bool,
     image_queue: VecDeque<(usize, PathBuf)>,
     image_pending: Option<Receiver<ImageLoadedMsg>>,
-    pdf_probe_generation: u64,
     pdf_probe_pending: Option<Receiver<PdfProbeMsg>>,
     pdf_generation: u64,
     pdf_pending: Option<Receiver<PdfPageMsg>>,
@@ -205,7 +164,6 @@ impl ImageView {
             samples_loaded: false,
             image_queue: VecDeque::new(),
             image_pending: None,
-            pdf_probe_generation: 0,
             pdf_probe_pending: None,
             pdf_generation: 0,
             pdf_pending: None,
@@ -273,6 +231,12 @@ impl ImageView {
             self.items[index].rendered = true;
             return;
         };
+        // 切页时取消上一页仍在加载的占位状态，避免旧页永远停在 loading。
+        for (i, it) in self.items.iter_mut().enumerate() {
+            if i != index && it.pdf.is_some() && it.loading {
+                it.loading = false;
+            }
+        }
         self.items[index].loading = true;
         self.pdf_generation += 1;
         let generation = self.pdf_generation;
@@ -331,6 +295,7 @@ impl ImageView {
         };
         self.gallery_active = Some(index);
         self.zoom = 1.0;
+        self.request_thumbnail(index);
         if let Some(i) = self
             .items
             .iter()
@@ -366,12 +331,17 @@ impl ImageView {
                     path,
                     png,
                 } => {
+                    let mut updated = false;
                     if generation == self.thumb_generation
                         && let Some(item) = self.gallery.iter_mut().find(|g| g.path == path)
                     {
                         item.thumb =
                             ThumbState::Ready(Arc::new(Image::from_bytes(ImageFormat::Png, png)));
                         changed = true;
+                        updated = true;
+                    }
+                    if updated {
+                        self.enforce_thumb_cache_limit();
                     }
                 }
                 ThumbMsg::Failed { generation, path } => {
@@ -427,16 +397,21 @@ impl ImageView {
         let probe_msg = self.pdf_probe_pending.as_ref().map(|rx| rx.try_recv());
         match probe_msg {
             Some(Ok(PdfProbeMsg {
-                generation,
+                index,
                 path,
                 result,
             })) => {
                 self.pdf_probe_pending = None;
-                if generation == self.pdf_probe_generation {
+                {
                     let start_idx = self
                         .items
-                        .iter()
-                        .position(|it| it.source_path.as_deref() == Some(path.as_path()) && it.loading && it.pdf.is_none());
+                        .get(index)
+                        .filter(|it| {
+                            it.source_path.as_deref() == Some(path.as_path())
+                                && it.loading
+                                && it.pdf.is_none()
+                        })
+                        .map(|_| index);
                     if let Some(start_idx) = start_idx {
                         match result {
                             Ok(total) if total > 0 => {
@@ -569,85 +544,6 @@ impl ImageView {
         changed
     }
 
-    fn load_gallery_for(&mut self, path: &Path) {
-        self.thumb_generation += 1;
-        let generation = self.thumb_generation;
-        self.thumb_pending = None;
-        let Some(dir) = path.parent() else {
-            self.gallery.clear();
-            self.gallery_active = None;
-            return;
-        };
-        let mut paths: Vec<PathBuf> = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for ent in rd.flatten() {
-                let p = ent.path();
-                if !ent.file_type().map(|t| t.is_file()).unwrap_or(false) {
-                    continue;
-                }
-                let ext = p
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if supported_image_ext(&ext) {
-                    paths.push(p);
-                }
-            }
-        }
-        paths.sort_by(|a, b| gallery_name_cmp(a, b));
-        let active = paths
-            .iter()
-            .position(|p| p.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy()));
-        self.gallery = paths
-            .iter()
-            .map(|p| GalleryItem {
-                name: p
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-                path: p.clone(),
-                thumb: ThumbState::Loading,
-            })
-            .collect();
-        self.gallery_active = active;
-        if paths.len() <= 1 {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        self.thumb_pending = Some(rx);
-        let _ = std::thread::Builder::new()
-            .name("onesoft-image-thumbs".into())
-            .spawn(move || {
-                for p in paths {
-                    match make_thumbnail(&p) {
-                        Some(png) => {
-                            if tx
-                                .send(ThumbMsg::Ready {
-                                    generation,
-                                    path: p,
-                                    png,
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                        None => {
-                            if tx
-                                .send(ThumbMsg::Failed {
-                                    generation,
-                                    path: p,
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    }
-                }
-            });
-    }
 
     pub fn zoom_in(&mut self) {
         self.zoom = (self.zoom * 1.25).min(4.0);
@@ -697,8 +593,6 @@ impl ImageView {
             self.gallery_active = None;
             self.thumb_generation += 1;
             self.thumb_pending = None;
-            self.pdf_probe_generation += 1;
-            let generation = self.pdf_probe_generation;
             let index = self.items.len();
             self.items.push(ImageItem {
                 name: file_name,
@@ -724,7 +618,7 @@ impl ImageView {
                 .spawn(move || {
                     let result = pdf_page_count(&probe_path);
                     let _ = tx.send(PdfProbeMsg {
-                        generation,
+                        index,
                         path: probe_path,
                         result,
                     });
@@ -1035,32 +929,7 @@ impl OneSoft {
                 let Some(render) = render_image.clone() else {
                     return;
                 };
-                if img_w <= 0. || img_h <= 0. {
-                    return;
-                }
-                let bw = bounds.size.width.as_f32();
-                let bh = bounds.size.height.as_f32();
-                if bw <= 1. || bh <= 1. {
-                    return;
-                }
-                let pad = 26.0;
-                let fit = ((bw - pad * 2.) / img_w)
-                    .min((bh - pad * 2.) / img_h)
-                    .max(0.01);
-                let scale = fit * zoom;
-                let dw = img_w * scale;
-                let dh = img_h * scale;
-                let ox = bounds.left() + px((bw - dw) / 2.);
-                let oy = bounds.top() + px((bh - dh) / 2.);
-                let img_bounds = Bounds::new(point(ox, oy), size(px(dw), px(dh)));
-                let _ = window.paint_image(
-                    bounds,
-                    img_bounds,
-                    Corners::all(px(6.)),
-                    render,
-                    0,
-                    false,
-                );
+                crate::views::paint_fitted_image(window, bounds, render, img_w, img_h, 26.0, zoom, 6.0);
             },
         )
         .size_full();
@@ -1548,6 +1417,40 @@ mod tests {
         assert!(!view.drag_hover);
         assert!(view.drop_paths.is_empty());
         assert!(view.notice.as_deref().unwrap_or("").contains("忽略 1 个"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn async_open_decodes_image_and_pdf_page() {
+        let dir = std::env::temp_dir().join(format!("onesoft_img_async_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png_path = dir.join("async.png");
+        let img = image::DynamicImage::new_rgba8(8, 6);
+        std::fs::write(&png_path, crate::samples::encode_png(&img)).unwrap();
+        let pdf_path = dir.join("async.pdf");
+        std::fs::write(&pdf_path, minimal_pdf()).unwrap();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut view = ImageView::new();
+        view.open_path(png_path);
+        assert!(view.current().loading);
+        while view.current().loading {
+            let _ = view.poll();
+            assert!(std::time::Instant::now() < deadline, "图片异步解码超时");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!((view.current().width, view.current().height), (8, 6));
+
+        view.open_path(pdf_path);
+        while view.current().pdf.is_none() || view.current().loading {
+            let _ = view.poll();
+            assert!(std::time::Instant::now() < deadline, "PDF 异步加载超时");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(view.items.iter().filter(|i| i.pdf.is_some()).count(), 1);
+        assert_eq!((view.current().width, view.current().height), (500, 250));
+        assert!(view.current().name.contains("第 1/1 页"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

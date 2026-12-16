@@ -322,3 +322,28 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 根因：点击回调在 GPUI 持有可变 `App` 借用期间同步调用 `assoc::open_default_apps_settings()` → `ShellExecuteW("open", "ms-settings:...")`；Shell 启动系统设置时进入嵌套消息泵，重入窗口中 `WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD` 调度，16ms 轮询任务再次尝试可变借用 `App` 触发 panic；事件回调经 `extern "system"` 窗口过程无法 unwind，转为 `abort`。
 - 修复：`assoc::open_default_apps_settings` 改为在后台线程中执行 `ShellExecuteW`（无返回值），设置页两处调用（「全部设为默认」「打开系统「默认应用」设置」）同步更新提示文案，不再在 GPUI 回调内同步进入 Shell 消息泵。
 - 验证：`cargo test` 40 项全部通过；`cargo check` 无警告；按静默约束未启动可见 GUI 触发点击，需发布包目视确认点击「全部设为默认」不再闪退。
+
+## 4.19 代码瘦身与性能优化（v0.14.0）
+
+- 基线（阶段 0）：v0.13.1 release exe 50,386,432 字节（~48.05 MiB），`cargo test` 44 项通过，`cargo check` 0 警告。
+- 阶段 1（构建与依赖瘦身）：
+  - `Cargo.toml` 新增 `[profile.release]`：`lto = "thin"`、`codegen-units = 1`、`strip = "symbols"`、`panic = "abort"`；保留 `opt-level = 3` 以避免解码/解压核心路径回退。
+  - `gpui-kit` 关闭默认特性，仅启用 `gpui-pre` + `component`（去除非 Windows 的 `x11`/`web-threads` 与未使用的 `assets`）；`reqwest` 移除未使用的 `json` 特性。
+  - 结果：release exe **32,457,216 字节（~30.95 MiB）**，较基线下降 **35.6%**；完整 clean release 构建约 7 分 44 秒，增量 release 约 2 分 41 秒；`libmpv-2.dll` 仍外置。
+- 阶段 2（消除 UI 线程阻塞）：
+  - 压缩包：`ArchiveState::open` 在后台线程 `archive::list`，选中条目预览（读取 + 图片解码/PNG 编码）后台执行并带 generation token 丢弃过期结果；`extract_archive_dialog` 改为后台解压并轮询 notice；渲染新增「正在读取压缩包 / 正在生成预览」占位。
+  - 图像：`open_path` 仅压入占位条目，图片解码/缩放/PNG 编码进入后台顺序队列；PDF 页数探测与页面渲染后台化；切页/关闭取消旧 loading 状态；拖入多图按队列顺序加载；示例图延迟到首次进入图像视图时生成；缩略图预检尺寸（长边 > 12000 或像素 > 8000 万跳过整图解码），缩略图缓存上限 128 张按距当前选中项淘汰、激活时按需重建。
+  - 文件管理：启动/刷新时 `list_drives_detailed` 后台加载；目录树展开改为后台读取并显示「正在加载…」；分栏祖先目录读取改为后台缓存 `Rc<Vec<FileEntry>>` 并显示占位；`reveal_path` 异步选中逻辑保持。
+  - 启动优化：`assoc::refresh_capabilities` 增加当前 exe 路径 + 关联规则 FNV 指纹（`HKCU\Software\OneSoft\AssocFingerprint`），未变化跳过写注册表与 Shell 通知；启动改为 `refresh_capabilities_async` 后台执行，并用互斥锁串行化刷新。
+  - Markdown：使用与文本一致的大文件阈值（`text_large_threshold_kb`）限制超大文件加载并提示使用文本查看器只读模式。
+- 阶段 3（渲染与轮询）：
+  - 压缩包 `doc` 改 `Rc<ArchiveDoc>`、当前目录子项改 `Rc<Vec<ArchiveItem>>` 缓存，预览文本/名称改 `SharedString`；预览面板 `PreviewData::Docx` 改 `Arc<Vec<Block>>`、文本/消息改 `SharedString`；下载任务列表改 `Rc<Vec<DownloadTaskUi>>` + 管理器版本号跳过空闲整表快照；历史栏不再每帧克隆整份历史；文本/Markdown 缓存文本统计与 Markdown 解析结果（仅内容变化时重新解析）。
+  - 自适应 tick：媒体播放/CLI 延迟解压 16ms，文件后台操作 33ms，压缩包/图像/大文本索引/下载/媒体引擎 100ms，空闲 250ms（空闲唤醒次数由每秒约 62 次降至 4 次）；Markdown/文本/媒体/图像共用 `theme::view_colors` 沉浸式视图配色；预览图 fit/绘制统一为 `views::paint_fitted_image`。
+  - 按要求忽略「文件管理侧栏数据用 Rc/引用快照」一条，侧栏磁盘/目录树/标签页仍实时读取当前状态。
+- 阶段 4（拆分与去重）：
+  - `views/files.rs` 拆分出 `render.rs / sidebar.rs / topbar.rs / status.rs / context_menu.rs`，主文件 3805 → 1987 行；
+  - `settings.rs` 拆分出 `layout.rs / associations.rs / theme_page.rs / market.rs / about.rs`，主文件 1493 → 434 行；
+  - `download.rs` 拆分出 `http.rs / hls.rs / torrent.rs / persist.rs`，主文件 2656 → 1357 行；
+  - `views/image.rs` 拆分出 `gallery.rs` 图库/缩略图模块。
+  - 拆分后源码总行数约 26027（异步状态机与占位/取消/缓存逻辑新增约 2300 行，拆分本身为等价搬移）。
+- 验证：`cargo check` 0 警告；`cargo test` 共 **44 项全部通过**（新增压缩包异步打开/错误、图像异步解码与 PDF 页渲染、关联指纹测试）；按静默约束未启动可见 GUI，发布包界面与交互需目视确认。

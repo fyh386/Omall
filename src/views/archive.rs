@@ -148,8 +148,14 @@ impl ArchiveState {
         });
     }
 
+    fn cancel_preview(&mut self) {
+        self.preview_generation += 1;
+        self.preview_pending = None;
+    }
+
     pub fn select_item(&mut self, item: &ArchiveItem) {
         self.selected = Some(item.path.clone());
+        self.cancel_preview();
         let name: SharedString = item.name.clone().into();
         if item.is_dir {
             self.preview = Preview::Info {
@@ -185,9 +191,7 @@ impl ArchiveState {
             };
             return;
         }
-        self.preview_generation += 1;
         let token = self.preview_generation;
-        self.preview_pending = None;
         self.preview = Preview::Loading { name };
         let (tx, rx) = mpsc::channel();
         self.preview_pending = Some(rx);
@@ -200,16 +204,13 @@ impl ArchiveState {
     }
 
     pub fn enter_dir(&mut self, path: &str) {
-        self.current_dir = archive::normalize_dir(path);
-        self.selected = None;
-        self.preview = Preview::Empty;
-        self.notice = None;
-        self.refresh_dir_items();
+        self.jump_dir(path);
     }
 
     pub fn jump_dir(&mut self, path: &str) {
         self.current_dir = archive::normalize_dir(path);
         self.selected = None;
+        self.cancel_preview();
         self.preview = Preview::Empty;
         self.notice = None;
         self.refresh_dir_items();
@@ -1032,4 +1033,74 @@ fn fields_status(
             )
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ArchiveState, Preview};
+    use crate::archive;
+
+    fn wait_until(mut view: ArchiveState, done: impl Fn(&ArchiveState) -> bool) -> ArchiveState {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let _ = view.poll();
+            if done(&view) {
+                return view;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "压缩包后台任务未在超时内完成"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn async_open_and_preview_text_entry() {
+        let dir = std::env::temp_dir().join(format!(
+            "onesoft_archive_view_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("hello.txt");
+        std::fs::write(&src, b"hello oneSoft archive").unwrap();
+        let zip_path = dir.join("sample.zip");
+        archive::create_zip(&zip_path, &[src]).unwrap();
+
+        let mut view = ArchiveState::new();
+        view.open(zip_path);
+        assert!(view.loading);
+        let mut view = wait_until(view, |v| !v.loading && v.doc.is_some());
+        let items = view.current_items();
+        let item = items.iter().find(|i| i.name == "hello.txt").cloned().unwrap();
+        view.select_item(&item);
+        assert!(matches!(view.preview, Preview::Loading { .. }));
+        let view = wait_until(view, |v| matches!(v.preview, Preview::Text { .. }));
+        match &view.preview {
+            Preview::Text { text, .. } => {
+                assert!(text.contains("hello oneSoft archive"));
+            }
+            _ => unreachable!(),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn async_open_reports_invalid_archive_error() {
+        let dir = std::env::temp_dir().join(format!(
+            "onesoft_archive_bad_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join("bad.zip");
+        std::fs::write(&bad, b"not an archive").unwrap();
+
+        let mut view = ArchiveState::new();
+        view.open(bad);
+        let view = wait_until(view, |v| !v.loading && v.error.is_some());
+        assert!(view.error.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

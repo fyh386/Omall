@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use gpui_kit::*;
+
 pub mod archive;
 pub mod download;
 pub mod files;
@@ -59,4 +63,36 @@ pub fn format_size(bytes: usize) -> String {
     } else {
         format!("{bytes} B")
     }
+}
+
+
+/// 在画布 bounds 内按 Contain 方式居中绘制图片（含内边距与缩放倍率）。
+pub fn paint_fitted_image(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    render: Arc<RenderImage>,
+    img_w: f32,
+    img_h: f32,
+    pad: f32,
+    zoom: f32,
+    radius: f32,
+) {
+    if img_w <= 0. || img_h <= 0. {
+        return;
+    }
+    let bw = bounds.size.width.as_f32();
+    let bh = bounds.size.height.as_f32();
+    if bw <= 1. || bh <= 1. {
+        return;
+    }
+    let fit = ((bw - pad * 2.) / img_w)
+        .min((bh - pad * 2.) / img_h)
+        .max(0.01);
+    let scale = fit * zoom;
+    let dw = img_w * scale;
+    let dh = img_h * scale;
+    let ox = bounds.left() + px((bw - dw) / 2.);
+    let oy = bounds.top() + px((bh - dh) / 2.);
+    let img_bounds = Bounds::new(point(ox, oy), size(px(dw), px(dh)));
+    let _ = window.paint_image(bounds, img_bounds, Corners::all(px(radius)), render, 0, false);
 }
