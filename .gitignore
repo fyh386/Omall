@@ -1,6 +1,3 @@
 /target/
 *.pdb
-
-_outPut/20261216_omall-v0.1.0/
-_outPut/*.zip
-_outPut/20261216_omall-v0.*/
+_outPut/
