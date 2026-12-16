@@ -1,8 +1,9 @@
 use std::cell::Cell;
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -17,6 +18,53 @@ use crate::theme;
 
 const PDF_RENDER_MAX_SIDE: f32 = 1600.0;
 const PDF_MAX_PAGES: usize = 2000;
+/// 同级图片目录面板展示的图片扩展名（与 image 插件 file_bindings 对齐，不含 PDF）。
+const GALLERY_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+const THUMB_MAX_W: u32 = 160;
+const THUMB_MAX_H: u32 = 120;
+const GALLERY_PANEL_W: f32 = 236.0;
+
+#[derive(Clone)]
+pub struct GalleryItem {
+    pub path: PathBuf,
+    pub name: String,
+    pub thumb: ThumbState,
+}
+
+#[derive(Clone)]
+pub enum ThumbState {
+    Loading,
+    Ready(Arc<Image>),
+    Failed,
+}
+
+enum ThumbMsg {
+    Ready {
+        generation: u64,
+        path: PathBuf,
+        png: Vec<u8>,
+    },
+    Failed {
+        generation: u64,
+        path: PathBuf,
+    },
+}
+
+fn supported_image_ext(ext: &str) -> bool {
+    GALLERY_IMAGE_EXTS.contains(&ext)
+}
+
+fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
+    let an = a.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let bn = b.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    an.cmp(&bn)
+}
+
+fn make_thumbnail(path: &Path) -> Option<Vec<u8>> {
+    let img = image::open(path).ok()?;
+    let thumb = img.thumbnail(THUMB_MAX_W, THUMB_MAX_H);
+    Some(samples::encode_png(&thumb))
+}
 
 #[derive(Clone)]
 pub struct PdfRef {
@@ -33,6 +81,7 @@ pub struct ImageItem {
     pub data: DynamicImage,
     pub pdf: Option<PdfRef>,
     pub rendered: bool,
+    pub source_path: Option<PathBuf>,
 }
 
 pub struct ImageView {
@@ -46,6 +95,10 @@ pub struct ImageView {
     pub context_menu: Option<(f32, f32)>,
     pub wheel_accum: f32,
     pub canvas_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
+    pub gallery: Vec<GalleryItem>,
+    pub gallery_active: Option<usize>,
+    thumb_pending: Option<Receiver<ThumbMsg>>,
+    thumb_generation: u64,
 }
 
 impl ImageView {
@@ -65,6 +118,10 @@ impl ImageView {
             context_menu: None,
             wheel_accum: 0.0,
             canvas_bounds: Rc::new(Cell::new(None)),
+            gallery: Vec::new(),
+            gallery_active: None,
+            thumb_pending: None,
+            thumb_generation: 0,
         }
     }
 
@@ -110,6 +167,7 @@ impl ImageView {
                     data,
                     pdf: Some(pdf),
                     rendered: true,
+                    source_path: self.items[index].source_path.clone(),
                 };
             }
             Err(e) => {
@@ -119,16 +177,181 @@ impl ImageView {
         }
     }
 
+    fn gallery_nav_active(&self) -> bool {
+        self.gallery.len() > 1
+            && self.gallery_active.is_some()
+            && self.items.get(self.active).is_some_and(|i| i.pdf.is_none())
+    }
+
     pub fn prev(&mut self) {
+        if self.gallery_nav_active()
+            && let Some(idx) = self.gallery_active
+        {
+            let n = self.gallery.len();
+            let target = (idx + n - 1) % n;
+            self.activate_gallery(target);
+            return;
+        }
         let n = self.items.len();
         self.active = (self.active + n - 1) % n;
         self.zoom = 1.0;
     }
 
     pub fn next(&mut self) {
+        if self.gallery_nav_active()
+            && let Some(idx) = self.gallery_active
+        {
+            let n = self.gallery.len();
+            let target = (idx + 1) % n;
+            self.activate_gallery(target);
+            return;
+        }
         let n = self.items.len();
         self.active = (self.active + 1) % n;
         self.zoom = 1.0;
+    }
+
+    /// 点击同级目录缩略图或上一张/下一张时切换到目录中的图片。
+    pub fn activate_gallery(&mut self, index: usize) {
+        let Some(target) = self.gallery.get(index).map(|g| g.path.clone()) else {
+            return;
+        };
+        self.gallery_active = Some(index);
+        self.zoom = 1.0;
+        if let Some(i) = self
+            .items
+            .iter()
+            .position(|it| it.source_path.as_deref() == Some(target.as_path()))
+        {
+            self.active = i;
+            self.path = Some(target);
+            self.ensure_rendered(i);
+            self.notice = None;
+            return;
+        }
+        let _ = self.open_file_internal(target, false);
+    }
+
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        loop {
+            let msg = match self.thumb_pending.as_ref().map(|rx| rx.try_recv()) {
+                Some(Ok(m)) => Some(m),
+                Some(Err(TryRecvError::Empty)) => None,
+                Some(Err(TryRecvError::Disconnected)) => {
+                    self.thumb_pending = None;
+                    None
+                }
+                None => None,
+            };
+            let Some(msg) = msg else {
+                break;
+            };
+            match msg {
+                ThumbMsg::Ready {
+                    generation,
+                    path,
+                    png,
+                } => {
+                    if generation == self.thumb_generation
+                        && let Some(item) = self.gallery.iter_mut().find(|g| g.path == path)
+                    {
+                        item.thumb =
+                            ThumbState::Ready(Arc::new(Image::from_bytes(ImageFormat::Png, png)));
+                        changed = true;
+                    }
+                }
+                ThumbMsg::Failed { generation, path } => {
+                    if generation == self.thumb_generation
+                        && let Some(item) = self.gallery.iter_mut().find(|g| g.path == path)
+                    {
+                        item.thumb = ThumbState::Failed;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn load_gallery_for(&mut self, path: &Path) {
+        self.thumb_generation += 1;
+        let generation = self.thumb_generation;
+        self.thumb_pending = None;
+        let Some(dir) = path.parent() else {
+            self.gallery.clear();
+            self.gallery_active = None;
+            return;
+        };
+        let mut paths: Vec<PathBuf> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if !ent.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                    continue;
+                }
+                let ext = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if supported_image_ext(&ext) {
+                    paths.push(p);
+                }
+            }
+        }
+        paths.sort_by(|a, b| gallery_name_cmp(a, b));
+        let active = paths
+            .iter()
+            .position(|p| p.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy()));
+        self.gallery = paths
+            .iter()
+            .map(|p| GalleryItem {
+                name: p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                path: p.clone(),
+                thumb: ThumbState::Loading,
+            })
+            .collect();
+        self.gallery_active = active;
+        if paths.len() <= 1 {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.thumb_pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("onesoft-image-thumbs".into())
+            .spawn(move || {
+                for p in paths {
+                    match make_thumbnail(&p) {
+                        Some(png) => {
+                            if tx
+                                .send(ThumbMsg::Ready {
+                                    generation,
+                                    path: p,
+                                    png,
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        None => {
+                            if tx
+                                .send(ThumbMsg::Failed {
+                                    generation,
+                                    path: p,
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
     }
 
     pub fn zoom_in(&mut self) {
@@ -152,11 +375,17 @@ impl ImageView {
         let rotated = item.data.rotate90();
         let name = item.name.clone();
         let size = item.size_label.clone();
-        let rebuilt = build_item(name, rotated, Some(size));
+        let source = item.source_path.clone();
+        let mut rebuilt = build_item(name, rotated, Some(size));
+        rebuilt.source_path = source;
         *item = rebuilt;
     }
 
     pub fn open_path(&mut self, path: PathBuf) {
+        self.open_file_internal(path, true);
+    }
+
+    fn open_file_internal(&mut self, path: PathBuf, rescan_gallery: bool) -> bool {
         self.notice = None;
         let file_name = path
             .file_name()
@@ -168,6 +397,10 @@ impl ImageView {
             .map(|e| e.eq_ignore_ascii_case("pdf"))
             .unwrap_or(false);
         if is_pdf {
+            self.gallery.clear();
+            self.gallery_active = None;
+            self.thumb_generation += 1;
+            self.thumb_pending = None;
             match pdf_page_count(&path) {
                 Ok(total) if total > 0 => {
                     let total = total.min(PDF_MAX_PAGES);
@@ -186,6 +419,7 @@ impl ImageView {
                                 page,
                             }),
                             rendered: false,
+                            source_path: Some(path.clone()),
                         });
                     }
                     self.active = start;
@@ -195,15 +429,21 @@ impl ImageView {
                     if self.notice.is_none() {
                         self.notice = Some(format!("已打开 PDF：共 {total} 页"));
                     }
+                    return true;
                 }
-                Ok(_) => self.notice = Some("PDF 没有可显示的页面".into()),
-                Err(e) => self.notice = Some(format!("PDF 打开失败：{e}")),
+                Ok(_) => {
+                    self.notice = Some("PDF 没有可显示的页面".into());
+                    return false;
+                }
+                Err(e) => {
+                    self.notice = Some(format!("PDF 打开失败：{e}"));
+                    return false;
+                }
             }
-            return;
         }
         let Ok(img) = image::open(&path) else {
             self.notice = Some("无法解码该图片文件".into());
-            return;
+            return false;
         };
         let (w, h) = (img.width(), img.height());
         let data = if w.max(h) > 2400 {
@@ -214,11 +454,16 @@ impl ImageView {
         let size = std::fs::metadata(&path)
             .map(|m| views_format_size(m.len() as usize))
             .ok();
-        let item = build_item_with_size(file_name, data, w, h, size);
+        let mut item = build_item_with_size(file_name, data, w, h, size);
+        item.source_path = Some(path.clone());
         self.items.push(item);
         self.active = self.items.len() - 1;
         self.zoom = 1.0;
-        self.path = Some(path);
+        self.path = Some(path.clone());
+        if rescan_gallery {
+            self.load_gallery_for(&path);
+        }
+        true
     }
 
     pub fn drop_entered(&mut self, paths: Vec<PathBuf>) {
@@ -245,10 +490,7 @@ impl ImageView {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             let supported = p.is_file()
-                && matches!(
-                    ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "pdf"
-                );
+                && (supported_image_ext(&ext) || ext == "pdf");
             if !supported {
                 skipped += 1;
                 continue;
@@ -331,6 +573,7 @@ fn build_item_with_size(
         data,
         pdf: None,
         rendered: true,
+        source_path: None,
     }
 }
 
@@ -443,7 +686,15 @@ impl OneSoft {
         let img_w = current.width as f32;
         let img_h = current.height as f32;
         let size_label = current.size_label.clone();
-        let index_label = format!("{} / {}", self.image.active + 1, self.image.items.len());
+        let in_gallery = self.image.gallery.len() > 1
+            && self.image.gallery_active.is_some()
+            && current.pdf.is_none();
+        let index_label = if in_gallery {
+            let idx = self.image.gallery_active.unwrap_or(0);
+            format!("{} / {}", idx + 1, self.image.gallery.len())
+        } else {
+            format!("{} / {}", self.image.active + 1, self.image.items.len())
+        };
         let zoom = self.image.zoom;
         let drag_hover = self.image.drag_hover;
         let context_menu = self.image.context_menu;
@@ -538,8 +789,8 @@ impl OneSoft {
         let canvas_area = div()
             .id("image-canvas")
             .flex_1()
+            .min_w_0()
             .min_h_0()
-            .w_full()
             .bg(canvas_bg)
             .overflow_hidden()
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
@@ -657,6 +908,131 @@ impl OneSoft {
         } else {
             theme::black(0.055)
         };
+        let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 {
+            let mut rows: Vec<AnyElement> = Vec::new();
+            let gallery_len = self.image.gallery.len();
+            for (i, g) in self.image.gallery.iter().enumerate() {
+                let is_sel = self.image.gallery_active == Some(i);
+                let thumb: AnyElement = match &g.thumb {
+                    ThumbState::Ready(handle) => img(handle.clone())
+                        .w_full()
+                        .h_full()
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element(),
+                    ThumbState::Loading => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(assets::icon(Icon::Image, 18., muted))
+                        .into_any_element(),
+                    ThumbState::Failed => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(assets::icon(Icon::File, 18., muted))
+                        .into_any_element(),
+                };
+                rows.push(
+                    div()
+                        .id(SharedString::from(format!("image-gallery-{i}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .h(px(56.))
+                        .px(px(6.))
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
+                        .hover(move |s| s.bg(soft))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            this.image.activate_gallery(i);
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .w(px(68.))
+                                .h(px(48.))
+                                .flex_shrink_0()
+                                .rounded(px(4.))
+                                .overflow_hidden()
+                                .bg(canvas_bg)
+                                .border_1()
+                                .border_color(if is_sel { accent } else { line })
+                                .child(thumb),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(11.5))
+                                .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
+                                .text_color(if is_sel { ink } else { theme::ink2() })
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(g.name.clone()),
+                        )
+                        .into_any_element(),
+                );
+            }
+            Some(
+                div()
+                    .w(px(GALLERY_PANEL_W))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .bg(panel_bg)
+                    .border_l_1()
+                    .border_color(line)
+                    .child(
+                        div()
+                            .h(px(30.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px(px(10.))
+                            .border_b_1()
+                            .border_color(line)
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(muted)
+                                    .child(format!("同级图片目录（{gallery_len}）")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(muted)
+                                    .child(format!(
+                                        "{} / {}",
+                                        self.image.gallery_active.unwrap_or(0) + 1,
+                                        gallery_len
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("image-gallery-list")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .p(px(6.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .children(rows),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
         let menu_row = |id: &'static str, label: String, checked: bool, fg: Hsla| {
             let row = div()
                 .id(id)
@@ -783,6 +1159,14 @@ impl OneSoft {
             None
         };
 
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .child(canvas_area)
+            .when_some(gallery_panel, |d, p| d.child(p));
+
         div()
             .size_full()
             .relative()
@@ -793,7 +1177,7 @@ impl OneSoft {
             .border_color(line)
             .bg(canvas_bg)
             .overflow_hidden()
-            .child(canvas_area)
+            .child(body)
             .child(status_bar)
             .when_some(drop_overlay, |d, o| d.child(o))
             .when_some(menu, |d, m| d.child(m))
@@ -805,7 +1189,7 @@ impl OneSoft {
 #[cfg(test)]
 mod tests {
     use super::{pdf_page_count, render_pdf_page};
-    use super::ImageView;
+    use super::{ImageView, ThumbState};
 
     fn minimal_pdf() -> Vec<u8> {
         let content = "BT /F1 24 Tf 20 40 Td (Hello) Tj ET";
@@ -873,6 +1257,53 @@ mod tests {
         assert!(!view.drag_hover);
         assert!(view.drop_paths.is_empty());
         assert!(view.notice.as_deref().unwrap_or("").contains("忽略 1 个"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gallery_scans_siblings_switches_and_loads_thumbnails() {
+        let dir = std::env::temp_dir().join(format!("onesoft_img_gallery_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        let b = dir.join("b.png");
+        let txt = dir.join("c.txt");
+        std::fs::write(&a, crate::samples::encode_png(&image::DynamicImage::new_rgba8(8, 6))).unwrap();
+        std::fs::write(&b, crate::samples::encode_png(&image::DynamicImage::new_rgba8(6, 8))).unwrap();
+        std::fs::write(&txt, b"skip").unwrap();
+
+        let mut view = ImageView::new();
+        view.open_path(a.clone());
+        assert_eq!(view.gallery.len(), 2);
+        assert_eq!(view.gallery_active, Some(0));
+        assert_eq!(view.gallery[0].name, "a.png");
+        assert_eq!(view.gallery[1].name, "b.png");
+
+        view.next();
+        assert_eq!(view.gallery_active, Some(1));
+        assert_eq!(view.path.as_deref(), Some(b.as_path()));
+        assert_eq!(view.current().source_path.as_deref(), Some(b.as_path()));
+        view.prev();
+        assert_eq!(view.gallery_active, Some(0));
+        assert_eq!(view.path.as_deref(), Some(a.as_path()));
+
+        // 通过缩略图切换
+        view.activate_gallery(1);
+        assert_eq!(view.path.as_deref(), Some(b.as_path()));
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !view
+            .gallery
+            .iter()
+            .all(|g| matches!(g.thumb, ThumbState::Ready(_)))
+        {
+            let _ = view.poll();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "缩略图未在超时内生成"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

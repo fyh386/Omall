@@ -232,6 +232,9 @@ impl OneSoft {
                     if this.files.poll() {
                         changed = true;
                     }
+                    if this.image.poll() {
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }

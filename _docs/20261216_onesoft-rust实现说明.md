@@ -249,3 +249,11 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 右键滚轮模式：`Prefs` 新增持久化字段 `image_wheel_mode: ImageWheelMode { Zoom | PrevNext }`（serde 默认 Zoom，旧 settings.json 自动兼容）。画布 `on_mouse_down(Right)` 记录 canvas 内局部坐标并弹出右键菜单：`滚轮：缩放图片` / `滚轮：上一张 / 下一张`（带 ✓ 选中标记）与「适应窗口」，点击后保存 Prefs 并提示。画布 `on_scroll` 按滚动方向与累积阈值（行/像素归一，阈值 1 行）执行对应动作：缩放模式上滚放大/下滚缩小；翻页模式上滚上一张/下滚下一张（沿用 prev/next 的页循环与重置缩放逻辑）。
 - 白天主题修复：原 `render_image` 无论主题都用 manifest 的 `canvas:#0b0d12`、`panel:#14171e` 等深色值；现按 `theme::is_dark()` 分支：暗黑主题保持原沉浸深色，白天主题改用全局浅色 token（`window_bg` 画布、`card` 面板、`ink/ink2/accent/stroke`），右键菜单、拖拽遮罩与状态栏同步使用当前主题色。
 - 测试：新增 `views::image::tests::drop_opens_supported_image_and_skips_others`（构造临时 PNG + 非图片，校验 `drop_entered`/`drop_submit` 仅打开支持文件并清理状态）；`cargo test` 共 35 项通过；`cargo check` 无警告。
+
+## 4.12 图像同级目录缩略图（v0.9.0）
+
+- 数据模型 `src/views/image.rs`：`ImageItem` 新增 `source_path` 记录来源文件；新增 `GalleryItem { path, name, thumb: ThumbState }`、`ThumbState::{Loading, Ready(Arc<Image>), Failed}`；`ImageView` 新增 `gallery`、`gallery_active`、`thumb_pending`、`thumb_generation`。
+- 目录扫描：打开图片（`open_path` → `open_file_internal(..., true)`）成功后调用 `load_gallery_for`，读取同目录文件，按 `GALLERY_IMAGE_EXTS`（png/jpg/jpeg/gif/webp/bmp，与 image 插件绑定对齐）筛选并按文件名不区分大小写排序；匹配当前图片路径得到 `gallery_active`；打开 PDF 时清空图库。拖拽打开多文件或多个目录时，图库跟随最后打开的图片目录。
+- 缩略图后台生成：`load_gallery_for` 为新目录递增 `thumb_generation`、取消旧通道，启动 `onesoft-image-thumbs` 线程逐个 `image::open` + `thumbnail(160, 120)` + PNG 编码，经 mpsc 发送 `ThumbMsg::{Ready, Failed}`；`ImageView::poll()` 在应用 16ms tick 中接收（app.rs 新增 `this.image.poll()`），仅接受当前 generation 并把 `Arc<Image>` 写入对应 `GalleryItem`。
+- 交互与渲染：右侧固定 236px 的「同级图片目录（N）」面板（仅同级支持图片 >1 时显示），每行 68×48 缩略图（Loading/Failed 占位图标）+ 文件名，当前项 accent 高亮，点击调用 `activate_gallery(index)` 切换（已加载的 `source_path` 直接复用 `ImageItem`，未加载则 `open_file_internal(path, false)` 加载）；`prev()`/`next()` 在存在多个同级图片且当前非 PDF 页时按目录顺序循环切换，PDF 仍按原有页/项切换；状态栏索引在目录模式下显示 `目录位置 / 目录总数`。
+- 测试：新增 `views::image::tests::gallery_scans_siblings_switches_and_loads_thumbnails`（临时目录 a.png / b.png / c.txt：校验仅扫描 2 张图片、next/prev/activate_gallery 切换 source_path、等待后台缩略图全部 Ready）；`cargo test` 共 36 项通过；`cargo check` 无警告。
