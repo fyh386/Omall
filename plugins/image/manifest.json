@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.viewer.image",
+  "id": "omall.viewer.image",
   "name": "图像查看",
   "version": "1.2.0",
   "description": "打开即看，支持同级图片目录与缩略图面板、拖拽图片/PDF 到窗口打开、右键设置滚轮缩放或上一张下一张、缩放旋转、PDF 页面渲染与设为壁纸；白天主题跟随浅色背景。",

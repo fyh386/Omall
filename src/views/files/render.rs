@@ -1,6 +1,6 @@
 use super::*;
 
-impl OneSoft {
+impl Omall {
     pub fn render_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let bg = theme::window_bg();
         let card = theme::card();

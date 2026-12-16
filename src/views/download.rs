@@ -7,7 +7,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::download::{DownloadManager, TaskInfo, TaskKind, TaskStatus};
 use crate::large_text;
@@ -111,7 +111,7 @@ fn task_meta_text(info: &TaskInfo, speed: f64) -> String {
 }
 
 impl DownloadState {
-    pub fn new(window: &mut Window, cx: &mut Context<OneSoft>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(
                 "粘贴 http(s) 链接 / m3u8 视频链接 / magnet 磁力链接，或选择 .torrent 种子",
@@ -313,7 +313,7 @@ fn action_button(
     fg: Hsla,
     bg: Hsla,
     action: TaskAction,
-    cx: &mut Context<OneSoft>,
+    cx: &mut Context<Omall>,
 ) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("dl-{task_id}-{key}")))
@@ -364,7 +364,7 @@ fn action_button(
         }))
 }
 
-impl OneSoft {
+impl Omall {
     pub fn render_download(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.download;
         let style = manifest.style().clone();

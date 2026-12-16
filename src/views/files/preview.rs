@@ -127,7 +127,7 @@ impl Render for PreviewResizeGhost {
     }
 }
 
-impl OneSoft {
+impl Omall {
     pub(super) fn render_files_preview_resizer(&mut self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("files-preview-resizer")
@@ -222,7 +222,7 @@ impl FilesState {
         let (tx, rx) = mpsc::channel();
         self.preview_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-files-preview".into())
+            .name("omall-files-preview".into())
             .spawn(move || {
                 let data = load_preview_data(&path);
                 let _ = tx.send(PreviewMsg::Done {
@@ -455,7 +455,7 @@ fn preview_icon_btn(
         .child(assets::icon(icon, 14., color))
 }
 
-impl OneSoft {
+impl Omall {
     pub(super) fn render_files_preview(
         &mut self,
         window: &mut Window,

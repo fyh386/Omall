@@ -9,7 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::manifest::Manifest;
 use crate::media::{HwMode, MediaEngine, MediaSnapshot};
@@ -83,7 +83,7 @@ impl MediaState {
         let load_path = path.clone();
         let software = self.default_software;
         match std::thread::Builder::new()
-            .name("onesoft-media-open".into())
+            .name("omall-media-open".into())
             .spawn(move || {
                 let result = match MediaEngine::new() {
                     Ok(engine) => {
@@ -291,7 +291,7 @@ fn decoder_status(snap: &MediaSnapshot) -> String {
     }
 }
 
-impl OneSoft {
+impl Omall {
     pub fn render_media(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.media.sync_frame(window);
         let manifest: &Manifest = &self.manifests.media;

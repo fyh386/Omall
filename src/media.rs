@@ -156,7 +156,7 @@ impl MpvLib {
     fn load() -> Result<Self, String> {
         let mut tried: Vec<String> = Vec::new();
         let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Some(p) = std::env::var_os("ONESOFT_MPV_DLL") {
+        if let Some(p) = std::env::var_os("OMALL_MPV_DLL") {
             candidates.push(PathBuf::from(p));
         }
         if let Ok(exe) = std::env::current_exe()
@@ -186,7 +186,7 @@ impl MpvLib {
             tried.join("；")
         };
         Err(format!(
-            "未找到 libmpv-2.dll（请将其放在 OneSoft.exe 同目录，或设置环境变量 ONESOFT_MPV_DLL）。{detail}"
+            "未找到 libmpv-2.dll（请将其放在 omall.exe 同目录，或设置环境变量 OMALL_MPV_DLL）。{detail}"
         ))
     }
 
@@ -439,7 +439,7 @@ impl MediaEngine {
             let stopping = stopping.clone();
             let handle_addr = handle as usize;
             thread::Builder::new()
-                .name("onesoft-mpv-render".into())
+                .name("omall-mpv-render".into())
                 .spawn(move || {
                     render_thread_main(
                         lib,
@@ -488,7 +488,7 @@ impl MediaEngine {
             let stopping_ev = stopping.clone();
             let handle_addr = handle as usize;
             match thread::Builder::new()
-                .name("onesoft-mpv-events".into())
+                .name("omall-mpv-events".into())
                 .spawn(move || {
                     event_thread_main(lib, handle_addr as *mut MpvHandle, shared, stopping_ev);
                 }) {
@@ -1046,7 +1046,7 @@ mod tests {
     use std::time::Instant;
 
     fn dll_available() -> bool {
-        std::env::var_os("ONESOFT_MPV_DLL")
+        std::env::var_os("OMALL_MPV_DLL")
             .map(|p| PathBuf::from(p).is_file())
             .unwrap_or(false)
     }
@@ -1102,7 +1102,7 @@ mod tests {
         if !dll_available() {
             return;
         }
-        let dir = std::env::temp_dir().join(format!("onesoft_media_test_wav_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_media_test_wav_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("tone.wav");
@@ -1136,10 +1136,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 需要设置 ONESOFT_TEST_VIDEO 指向一个视频文件时运行，验证视频解码、帧输出与软硬解切换。
+    /// 需要设置 OMALL_TEST_VIDEO 指向一个视频文件时运行，验证视频解码、帧输出与软硬解切换。
     #[test]
     fn mpv_decodes_video_frames_and_hw_toggle() {
-        let Some(video) = std::env::var_os("ONESOFT_TEST_VIDEO").map(PathBuf::from) else {
+        let Some(video) = std::env::var_os("OMALL_TEST_VIDEO").map(PathBuf::from) else {
             return;
         };
         if !dll_available() || !video.is_file() {

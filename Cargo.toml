@@ -1,6 +1,6 @@
 [package]
-name = "onesoft"
-version = "0.19.0"
+name = "omall"
+version = "0.20.0"
 edition = "2024"
 rust-version = "1.100"
 

@@ -1031,7 +1031,7 @@ mod tests {
     use super::*;
 
     fn tmp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("onesoft_test_{name}"));
+        let dir = std::env::temp_dir().join(format!("omall_test_{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1041,7 +1041,7 @@ mod tests {
     fn create_list_preview_extract_roundtrip() {
         let dir = tmp_dir("roundtrip");
         let src = dir.join("hello.txt");
-        fs::write(&src, "hello onesoft").unwrap();
+        fs::write(&src, "hello Omall").unwrap();
         let zip_path = dir.join("pack.zip");
         let sum = create_zip(&zip_path, &[src]).unwrap();
         assert_eq!(sum.files, 1);
@@ -1051,12 +1051,12 @@ mod tests {
         assert_eq!(doc.entries.len(), 1);
         assert_eq!(doc.entries[0].name, "hello.txt");
         let data = read_entry_capped(&zip_path, 0, 1024).unwrap();
-        assert_eq!(data, b"hello onesoft");
+        assert_eq!(data, b"hello Omall");
 
         let out = dir.join("out");
         let ext = extract(&zip_path, &out).unwrap();
         assert_eq!(ext.files, 1);
-        assert_eq!(fs::read_to_string(out.join("hello.txt")).unwrap(), "hello onesoft");
+        assert_eq!(fs::read_to_string(out.join("hello.txt")).unwrap(), "hello Omall");
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.viewer.office",
+  "id": "omall.viewer.office",
   "name": "Office 查看",
   "version": "1.0.0",
   "description": "Office 文档预览：DOCX / XLSX / PPTX 内嵌查看；菜单栏「编辑」按钮通过系统「打开方式」选择本机 Office 编辑软件打开，旧版 DOC / XLS / PPT 可交给系统 Office。",

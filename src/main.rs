@@ -33,7 +33,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(bounds),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("OneSoft".into()),
+                    title: Some("omall".into()),
                     appears_transparent: true,
                     ..Default::default()
                 }),
@@ -43,8 +43,8 @@ fn main() {
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 app::apply_component_theme(window, cx);
-                cx.new(|cx| app::OneSoft::new(window, cx))
+                cx.new(|cx| app::Omall::new(window, cx))
             })
-            .expect("failed to open OneSoft window");
+            .expect("failed to open omall window");
         });
 }

@@ -1,4 +1,4 @@
-//! 文件历史记录：保存在程序同级目录的 history.json（不可写时回退到 %APPDATA%\OneSoft）。
+//! 文件历史记录：保存在程序同级目录的 history.json（不可写时回退到 %APPDATA%\omall）。
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

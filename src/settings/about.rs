@@ -25,14 +25,14 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(assets::icon(Icon::Brand, 32., theme::accent())),
+                    .child(img(assets::brand_image()).w(px(32.)).h(px(32.))),
             )
             .child(
                 div()
                     .text_size(px(22.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme::ink())
-                    .child("OneSoft"),
+                    .child("omall"),
             )
             .child(
                 div()

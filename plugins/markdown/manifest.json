@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.viewer.markdown",
+  "id": "omall.viewer.markdown",
   "name": "Markdown",
   "version": "1.0.0",
   "description": "左侧大纲 + 阅读 / 编辑切换的 Markdown 视图，衬线阅读预览。",

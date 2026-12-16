@@ -69,7 +69,7 @@ fn is_video_ext(ext: &str) -> bool {
     )
 }
 
-impl OneSoft {
+impl Omall {
     fn files_row_click(
         &mut self,
         pane_idx: usize,
@@ -376,7 +376,7 @@ impl OneSoft {
             .size_full()
         };
 
-        let scrolled = move |this: &mut OneSoft, delta_lines: f32| {
+        let scrolled = move |this: &mut Omall, delta_lines: f32| {
             let mode = this.files.view_mode;
             let (_, vp_h) = this.files.viewport_size();
             let row_h = this.files.row_height_for(mode);

@@ -21,56 +21,56 @@ pub const FEATURES: &[FeatureAssoc] = &[
     FeatureAssoc {
         key: "image",
         title: "图像查看",
-        prog_id: "OneSoft.Image",
-        label: "OneSoft 图片",
+        prog_id: "omall.Image",
+        label: "omall 图片",
     },
     FeatureAssoc {
         key: "text",
         title: "文本编辑器",
-        prog_id: "OneSoft.Text",
-        label: "OneSoft 文本",
+        prog_id: "omall.Text",
+        label: "omall 文本",
     },
     FeatureAssoc {
         key: "markdown",
         title: "Markdown",
-        prog_id: "OneSoft.Markdown",
-        label: "OneSoft Markdown",
+        prog_id: "omall.Markdown",
+        label: "omall Markdown",
     },
     FeatureAssoc {
         key: "office",
         title: "Office 查看",
-        prog_id: "OneSoft.Office",
-        label: "OneSoft Office",
+        prog_id: "omall.Office",
+        label: "omall Office",
     },
     FeatureAssoc {
         key: "archive",
         title: "压缩包",
-        prog_id: "OneSoft.Archive",
-        label: "OneSoft 压缩包",
+        prog_id: "omall.Archive",
+        label: "omall 压缩包",
     },
     FeatureAssoc {
         key: "media",
         title: "媒体播放",
-        prog_id: "OneSoft.Media",
-        label: "OneSoft 媒体",
+        prog_id: "omall.Media",
+        label: "omall 媒体",
     },
     FeatureAssoc {
         key: "download",
         title: "文件下载",
-        prog_id: "OneSoft.Download",
-        label: "OneSoft 下载",
+        prog_id: "omall.Download",
+        label: "omall 下载",
     },
 ];
 
 const CLASSES_BASE: &str = "Software\\Classes";
 const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
-const CAPABILITIES: &str = "Software\\OneSoft\\Capabilities";
+const CAPABILITIES: &str = "Software\\omall\\Capabilities";
 const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
 const SYSTEM_FILE_ASSOC: &str = "Software\\Classes\\SystemFileAssociations";
-const APP_NAME: &str = "OneSoft";
+const APP_NAME: &str = "omall";
 const WINDOWS_VERSION_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 const WINDOWS_11_BUILD: u32 = 22000;
-const APP_REG_KEY: &str = "Software\\OneSoft";
+const APP_REG_KEY: &str = "Software\\omall";
 const FINGERPRINT_VALUE: &str = "AssocFingerprint";
 static REFRESH_LOCK: Mutex<()> = Mutex::new(());
 
@@ -166,7 +166,7 @@ fn windows_build() -> Option<u32> {
         .and_then(|v| v.parse().ok())
 }
 
-/// 打开 Windows「默认应用」设置页；Windows 11 直接定位到 OneSoft 的应用条目。
+/// 打开 Windows「默认应用」设置页；Windows 11 直接定位到 omall 的应用条目。
 /// ShellExecuteW 启动系统设置时可能进入嵌套消息泵，若在 GPUI 事件回调（App 已被可变借用）
 /// 内同步调用会重入任务调度并触发 App 借用 panic，因此放到后台线程执行。
 pub fn open_default_apps_settings() {
@@ -319,7 +319,7 @@ fn restore_ext_in(
     Ok(())
 }
 
-/// 把扩展名设为 OneSoft 指定功能的默认打开方式；返回是否成功清除了旧的 UserChoice。
+/// 把扩展名设为 omall 指定功能的默认打开方式；返回是否成功清除了旧的 UserChoice。
 pub fn associate_ext(
     feature: &FeatureAssoc,
     ext: &str,
@@ -366,7 +366,7 @@ pub fn associate_exts(
     Ok((exts.len(), warnings))
 }
 
-/// 取消单个扩展名的 OneSoft 关联，恢复其原默认程序。
+/// 取消单个扩展名的 omall 关联，恢复其原默认程序。
 pub fn restore_ext(
     feature: &FeatureAssoc,
     ext: &str,
@@ -401,12 +401,12 @@ pub fn is_ext_associated(feature: &FeatureAssoc, ext: &str) -> bool {
 /// 刷新 Windows「默认应用」能力注册（RegisteredApplications + Capabilities + Applications）。
 fn open_verb_label(feature_key: &str) -> &'static str {
     match feature_key {
-        "image" | "office" => "使用 OneSoft 查看",
-        "text" | "markdown" => "使用 OneSoft 编辑",
-        "media" => "使用 OneSoft 播放",
-        "download" => "使用 OneSoft 下载",
-        "archive" => "使用 OneSoft 打开",
-        _ => "使用 OneSoft 打开",
+        "image" | "office" => "使用 omall 查看",
+        "text" | "markdown" => "使用 omall 编辑",
+        "media" => "使用 omall 播放",
+        "download" => "使用 omall 下载",
+        "archive" => "使用 omall 打开",
+        _ => "使用 omall 打开",
     }
 }
 
@@ -441,7 +441,7 @@ fn write_context_menu_in(
         hkcu,
         base,
         ext,
-        "OneSoftOpen",
+        "omallOpen",
         open_verb_label(feature_key),
         &open_cmd,
         exe_display,
@@ -452,14 +452,14 @@ fn write_context_menu_in(
             hkcu,
             base,
             ext,
-            "OneSoftExtract",
-            "使用 OneSoft 解压",
+            "omallExtract",
+            "使用 omall 解压",
             &extract_cmd,
             exe_display,
         )?;
     } else {
         let _ = hkcu.delete_subkey_all(format!(
-            "{base}\\.{ext}\\shell\\OneSoftExtract"
+            "{base}\\.{ext}\\shell\\omallExtract"
         ));
     }
     Ok(())
@@ -484,7 +484,7 @@ fn rules_fingerprint(exe_display: &str, rules: &[AssocRule]) -> String {
 /// 启动时后台刷新关联能力注册；指纹未变化直接跳过，不阻塞首帧。
 pub fn refresh_capabilities_async(rules: Vec<AssocRule>) {
     let _ = std::thread::Builder::new()
-        .name("onesoft-assoc-refresh".into())
+        .name("omall-assoc-refresh".into())
         .spawn(move || {
             let _ = refresh_capabilities(&rules);
         });
@@ -507,10 +507,10 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
     let (caps, _) = hkcu
         .create_subkey(CAPABILITIES)
         .map_err(|e| format!("写入能力注册失败：{e}"))?;
-    caps.set_value("", &"OneSoft").map_err(|e| e.to_string())?;
-    caps.set_value("ApplicationName", &"OneSoft")
+    caps.set_value("", &"omall").map_err(|e| e.to_string())?;
+    caps.set_value("ApplicationName", &"omall")
         .map_err(|e| e.to_string())?;
-    caps.set_value("ApplicationDescription", &"OneSoft 轻桌面")
+    caps.set_value("ApplicationDescription", &"omall 轻桌面")
         .map_err(|e| e.to_string())?;
     let (fa, _) = hkcu
         .create_subkey(format!("{CAPABILITIES}\\FileAssociations"))
@@ -523,9 +523,9 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
     let (ra, _) = hkcu
         .create_subkey(REGISTERED_APPS)
         .map_err(|e| format!("写入 RegisteredApplications 失败：{e}"))?;
-    let _ = ra.set_value("OneSoft", &CAPABILITIES);
+    let _ = ra.set_value("omall", &CAPABILITIES);
 
-    let app_root = format!("{CLASSES_BASE}\\Applications\\OneSoft.exe");
+    let app_root = format!("{CLASSES_BASE}\\Applications\\omall.exe");
     if let Ok((app_key, _)) = hkcu.create_subkey(&app_root) {
         let _ = app_key.set_value("FriendlyAppName", &APP_NAME);
         let _ = app_key.set_value("ApplicationCompany", &APP_NAME);
@@ -548,15 +548,15 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
         }
     }
 
-    // 为所有声明过的扩展名清理旧 OneSoft 右键动词，再按当前规则写入资源管理器右键菜单
+    // 为所有声明过的扩展名清理旧 omall 右键动词，再按当前规则写入资源管理器右键菜单
     let mut cleanup_exts: HashSet<String> = default_rules().into_iter().map(|r| r.ext).collect();
     for rule in rules {
         cleanup_exts.insert(rule.ext.clone());
     }
     for ext in cleanup_exts {
         let base = format!("{SYSTEM_FILE_ASSOC}\\.{ext}\\shell");
-        let _ = hkcu.delete_subkey_all(format!("{base}\\OneSoftOpen"));
-        let _ = hkcu.delete_subkey_all(format!("{base}\\OneSoftExtract"));
+        let _ = hkcu.delete_subkey_all(format!("{base}\\omallOpen"));
+        let _ = hkcu.delete_subkey_all(format!("{base}\\omallExtract"));
     }
     for rule in rules {
         if let Some(f) = feature(&rule.feature) {
@@ -582,17 +582,17 @@ mod tests {
 
     #[test]
     fn associate_and_restore_on_isolated_key() {
-        let root = "Software\\OneSoftAssocTest";
-        let base = "Software\\OneSoftAssocTest\\Classes";
-        let uc = "Software\\OneSoftAssocTest\\FileExts";
+        let root = "Software\\omallAssocTest";
+        let base = "Software\\omallAssocTest\\Classes";
+        let uc = "Software\\omallAssocTest\\FileExts";
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let _ = hkcu.delete_subkey_all(root);
 
         let feature = FeatureAssoc {
             key: "test",
             title: "Test",
-            prog_id: "OneSoft.Test",
-            label: "OneSoft Test",
+            prog_id: "omall.Test",
+            label: "omall Test",
         };
         let (k, _) = hkcu.create_subkey(format!("{base}\\.ospntest")).unwrap();
         k.set_value("", &"Other.App").unwrap();
@@ -608,18 +608,18 @@ mod tests {
             Some(uc),
             &feature,
             "ospntest",
-            "C:\\x\\OneSoft.exe",
-            "\"C:\\x\\OneSoft.exe\" \"%1\"",
+            "C:\\x\\omall.exe",
+            "\"C:\\x\\omall.exe\" \"%1\"",
             &mut previous,
         )
         .unwrap();
         assert!(cleared);
         let k = hkcu.open_subkey(format!("{base}\\.ospntest")).unwrap();
-        assert_eq!(k.get_value::<String, _>("").unwrap(), "OneSoft.Test");
+        assert_eq!(k.get_value::<String, _>("").unwrap(), "omall.Test");
         assert!(hkcu.open_subkey(format!("{uc}\\.ospntest\\UserChoice")).is_err());
         assert_eq!(previous.get("ospntest").cloned().flatten().as_deref(), Some("Other.App"));
         let cmd_key = hkcu
-            .open_subkey(format!("{base}\\OneSoft.Test\\shell\\open\\command"))
+            .open_subkey(format!("{base}\\omall.Test\\shell\\open\\command"))
             .unwrap();
         let cmd: String = cmd_key.get_value("").unwrap();
         assert!(cmd.contains("\"%1\""));
@@ -634,17 +634,17 @@ mod tests {
 
     #[test]
     fn packaged_user_choice_is_kept_and_reported() {
-        let root = "Software\\OneSoftAssocTestAppX";
-        let base = "Software\\OneSoftAssocTestAppX\\Classes";
-        let uc = "Software\\OneSoftAssocTestAppX\\FileExts";
+        let root = "Software\\omallAssocTestAppX";
+        let base = "Software\\omallAssocTestAppX\\Classes";
+        let uc = "Software\\omallAssocTestAppX\\FileExts";
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let _ = hkcu.delete_subkey_all(root);
 
         let feature = FeatureAssoc {
             key: "test",
             title: "Test",
-            prog_id: "OneSoft.Test",
-            label: "OneSoft Test",
+            prog_id: "omall.Test",
+            label: "omall Test",
         };
         let (u, _) = hkcu
             .create_subkey(format!("{uc}\\.ospx\\UserChoice"))
@@ -657,8 +657,8 @@ mod tests {
             Some(uc),
             &feature,
             "ospx",
-            "C:\\x\\OneSoft.exe",
-            "\"C:\\x\\OneSoft.exe\" \"%1\"",
+            "C:\\x\\omall.exe",
+            "\"C:\\x\\omall.exe\" \"%1\"",
             &mut previous,
         )
         .unwrap();
@@ -677,41 +677,41 @@ mod tests {
 
     #[test]
     fn writes_shell_context_verbs_for_archive_and_other_types() {
-        let root = "Software\\OneSoftAssocTestSFA";
+        let root = "Software\\omallAssocTestSFA";
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let _ = hkcu.delete_subkey_all(root);
 
-        write_context_menu_in(root, &hkcu, "zip", "archive", "C:\\x\\OneSoft.exe").unwrap();
+        write_context_menu_in(root, &hkcu, "zip", "archive", "C:\\x\\omall.exe").unwrap();
         let extract_cmd: String = hkcu
             .open_subkey(format!(
-                "{root}\\.zip\\shell\\OneSoftExtract\\command"
+                "{root}\\.zip\\shell\\omallExtract\\command"
             ))
             .unwrap()
             .get_value("")
             .unwrap();
-        assert_eq!(extract_cmd, "\"C:\\x\\OneSoft.exe\" --extract \"%1\"");
+        assert_eq!(extract_cmd, "\"C:\\x\\omall.exe\" --extract \"%1\"");
         let extract_label: String = hkcu
-            .open_subkey(format!("{root}\\.zip\\shell\\OneSoftExtract"))
+            .open_subkey(format!("{root}\\.zip\\shell\\omallExtract"))
             .unwrap()
             .get_value("MUIVerb")
             .unwrap();
-        assert_eq!(extract_label, "使用 OneSoft 解压");
+        assert_eq!(extract_label, "使用 omall 解压");
         let open_label: String = hkcu
-            .open_subkey(format!("{root}\\.zip\\shell\\OneSoftOpen"))
+            .open_subkey(format!("{root}\\.zip\\shell\\omallOpen"))
             .unwrap()
             .get_value("MUIVerb")
             .unwrap();
-        assert_eq!(open_label, "使用 OneSoft 打开");
+        assert_eq!(open_label, "使用 omall 打开");
 
-        write_context_menu_in(root, &hkcu, "png", "image", "C:\\x\\OneSoft.exe").unwrap();
+        write_context_menu_in(root, &hkcu, "png", "image", "C:\\x\\omall.exe").unwrap();
         let png_label: String = hkcu
-            .open_subkey(format!("{root}\\.png\\shell\\OneSoftOpen"))
+            .open_subkey(format!("{root}\\.png\\shell\\omallOpen"))
             .unwrap()
             .get_value("MUIVerb")
             .unwrap();
-        assert_eq!(png_label, "使用 OneSoft 查看");
+        assert_eq!(png_label, "使用 omall 查看");
         assert!(
-            hkcu.open_subkey(format!("{root}\\.png\\shell\\OneSoftExtract"))
+            hkcu.open_subkey(format!("{root}\\.png\\shell\\omallExtract"))
                 .is_err()
         );
         let _ = hkcu.delete_subkey_all(root);
@@ -720,17 +720,17 @@ mod tests {
     #[test]
     fn capability_fingerprint_changes_with_exe_or_rules() {
         let rules = default_rules();
-        let a = rules_fingerprint("C:\\a\\OneSoft.exe", &rules);
-        let b = rules_fingerprint("C:\\b\\OneSoft.exe", &rules);
+        let a = rules_fingerprint("C:\\a\\omall.exe", &rules);
+        let b = rules_fingerprint("C:\\b\\omall.exe", &rules);
         let mut changed = rules.clone();
         changed.push(AssocRule {
             ext: "ospfp".into(),
             feature: "text".into(),
         });
-        let c = rules_fingerprint("C:\\a\\OneSoft.exe", &changed);
+        let c = rules_fingerprint("C:\\a\\omall.exe", &changed);
         assert_ne!(a, b);
         assert_ne!(a, c);
-        assert_eq!(a, rules_fingerprint("C:\\a\\OneSoft.exe", &rules));
+        assert_eq!(a, rules_fingerprint("C:\\a\\omall.exe", &rules));
     }
 
     #[test]

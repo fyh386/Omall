@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "name": "招标文件编制双路线演示.mp4",
+      "path": "C:\\Users\\fyh\\Desktop\\视频\\招标文件编制双路线演示.mp4",
+      "kind": "text",
+      "opened_at": 1797394360
+    },
+    {
+      "name": "招必得升级改造（门户及配置后台）(2026.12.4).zip",
+      "path": "C:\\Users\\fyh\\Desktop\\招必得升级改造（门户及配置后台）(2026.12.4).zip",
+      "kind": "archive",
+      "opened_at": 1797392337
+    },
+    {
+      "name": "招必得招投标智能体平台-源码.zip",
+      "path": "C:\\Users\\fyh\\Desktop\\招必得招投标智能体平台-源码.zip",
+      "kind": "archive",
+      "opened_at": 1797392313
+    },
+    {
+      "name": "history.json",
+      "path": "G:\\OneSoft\\target\\release\\history.json",
+      "kind": "text",
+      "opened_at": 1797392252
+    },
+    {
+      "name": "使用说明.txt",
+      "path": "G:\\OneSoft\\_outPut\\20261216_onesoft-v0.1.0\\使用说明.txt",
+      "kind": "text",
+      "opened_at": 1797392109
+    },
+    {
+      "name": "20261216_onesoft-v0.1.0-win64.zip",
+      "path": "G:\\OneSoft\\_outPut\\20261216_onesoft-v0.1.0-win64.zip",
+      "kind": "archive",
+      "opened_at": 1797392093
+    }
+  ]
+}

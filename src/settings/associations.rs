@@ -152,7 +152,7 @@ impl SettingsView {
                                                     format!("已添加 .{ext} 并设为默认打开方式")
                                                 }
                                                 Some(Ok(false)) => format!(
-                                                    "已添加 .{ext}，但该格式正由 Windows 系统应用（如照片）占用，系统不允许程序静默替换；请打开系统「默认应用」设置选择 OneSoft，或在双击弹窗中勾选「始终使用此应用」"
+                                                    "已添加 .{ext}，但该格式正由 Windows 系统应用（如照片）占用，系统不允许程序静默替换；请打开系统「默认应用」设置选择 omall，或在双击弹窗中勾选「始终使用此应用」"
                                                 ),
                                                 Some(Err(e)) => {
                                                     format!("已添加 .{ext}，但写入默认关联失败：{e}")
@@ -226,7 +226,7 @@ impl SettingsView {
                             let ok = n.saturating_sub(w);
                             assoc::open_default_apps_settings();
                             format!(
-                                "已把 {ok} 个格式设为默认；另有 {w} 个格式正由系统应用（如照片）占用，Windows 不允许程序静默替换。已打开系统「默认应用」设置，请选择 OneSoft 并设为默认（Windows 10：底部「按应用设置默认值」→ OneSoft；Windows 11：在 OneSoft 页面点击「设置默认值」）"
+                                "已把 {ok} 个格式设为默认；另有 {w} 个格式正由系统应用（如照片）占用，Windows 不允许程序静默替换。已打开系统「默认应用」设置，请选择 omall 并设为默认（Windows 10：底部「按应用设置默认值」→ omall；Windows 11：在 omall 页面点击「设置默认值」）"
                             )
                         }
                         Err(e) => format!("设置默认失败：{e}"),
@@ -333,7 +333,7 @@ impl SettingsView {
                             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                 let caps = assoc::refresh_capabilities(&this.prefs.assoc_rules);
                                 assoc::open_default_apps_settings();
-                                let mut msg = "已打开系统「默认应用」设置：Windows 10 在底部「按应用设置默认值」选择 OneSoft；Windows 11 在 OneSoft 页面点击「设置默认值」".to_string();
+                                let mut msg = "已打开系统「默认应用」设置：Windows 10 在底部「按应用设置默认值」选择 omall；Windows 11 在 omall 页面点击「设置默认值」".to_string();
                                 if let Err(e) = caps {
                                     msg.push_str(&format!("；刷新系统注册失败：{e}"));
                                 }
@@ -377,7 +377,7 @@ impl SettingsView {
                     .text_size(px(11.5))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 OneSoft 并勾选「始终使用此应用」。"),
+                    .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 omall 并勾选「始终使用此应用」。"),
             );
         page.into_any_element()
     }

@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn decodes_gbk_text_file() {
-        let (gbk, _, _) = encoding_rs::GBK.encode("你好，OneSoft！\r\n第二行");
-        assert_eq!(decode_text(&gbk), "你好，OneSoft！\r\n第二行");
+        let (gbk, _, _) = encoding_rs::GBK.encode("你好，omall！\r\n第二行");
+        assert_eq!(decode_text(&gbk), "你好，omall！\r\n第二行");
     }
 }

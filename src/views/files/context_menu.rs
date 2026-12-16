@@ -1,6 +1,6 @@
 use super::*;
 
-impl OneSoft {
+impl Omall {
     pub(super) fn render_files_context_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let card = theme::panel_bg();
         let ink = theme::ink();
@@ -18,7 +18,7 @@ impl OneSoft {
         let feature = single
             .as_ref()
             .filter(|e| !e.is_dir)
-            .and_then(|e| self.onesoft_feature_for(&e.path, cx));
+            .and_then(|e| self.omall_feature_for(&e.path, cx));
 
         let item = |id: &'static str, label: String, is_danger: bool| {
             div()
@@ -77,15 +77,15 @@ impl OneSoft {
                 } else {
                     if let Some(feat) = feature {
                         let label = match feat {
-                            "image" | "office" => "使用 OneSoft 查看",
-                            "text" | "markdown" => "使用 OneSoft 编辑",
-                            "media" => "使用 OneSoft 播放",
-                            "download" => "使用 OneSoft 下载",
-                            _ => "使用 OneSoft 打开",
+                            "image" | "office" => "使用 omall 查看",
+                            "text" | "markdown" => "使用 omall 编辑",
+                            "media" => "使用 omall 播放",
+                            "download" => "使用 omall 下载",
+                            _ => "使用 omall 打开",
                         };
                         let e = entry.clone();
                         rows.push(
-                            item("files-ctx-onesoft-open", label.into(), false)
+                            item("files-ctx-omall-open", label.into(), false)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     this.files.context_menu = None;
                                     this.route_path(e.path.clone(), window, cx);
@@ -99,7 +99,7 @@ impl OneSoft {
                         );
                         if feat == "archive" {
                             rows.push(
-                                item("files-ctx-onesoft-extract", "使用 OneSoft 解压…".into(), false)
+                                item("files-ctx-omall-extract", "使用 omall 解压…".into(), false)
                                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                         this.files.context_menu = None;
                                         this.files.extract_archive_selected();

@@ -96,13 +96,13 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(assets::icon(Icon::Brand, 16., theme::accent()))
+                    .child(img(assets::brand_image()).w(px(16.)).h(px(16.)))
                     .child(
                         div()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
-                            .child("OneSoft"),
+                            .child("omall"),
                     ),
             )
             .child(

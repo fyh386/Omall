@@ -2,7 +2,7 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
-pub const SAMPLE_TEXT: &str = r#"OneSoft 轻桌面 · 文本编辑器
+pub const SAMPLE_TEXT: &str = r#"omall 轻桌面 · 文本编辑器
 ============================
 
 这是一份用于演示「文本编辑器」视图的示例文件。
@@ -23,13 +23,13 @@ pub const SAMPLE_TEXT: &str = r#"OneSoft 轻桌面 · 文本编辑器
 — 本地优先，数据留在本机 —
 "#;
 
-pub const SAMPLE_MARKDOWN: &str = r#"# OneSoft 轻桌面
+pub const SAMPLE_MARKDOWN: &str = r#"# omall 轻桌面
 
 > 把臃肿的软件，收进一个轻桌面。
 
-OneSoft 是系统里**唯一的文件默认查看程序**：所有文件格式都关联到它，双击后由**文件路由**判断类型，再交给对应插件，用插件声明的界面配置渲染出对应风格的视图。
+omall 是系统里**唯一的文件默认查看程序**：所有文件格式都关联到它，双击后由**文件路由**判断类型，再交给对应插件，用插件声明的界面配置渲染出对应风格的视图。
 
-## 为什么做 OneSoft
+## 为什么做 omall
 
 - 电脑越来越臃肿，每个小需求都对应一整套软件
 - 为看一张图装一个查看器，为解一个压缩包装一个管家
@@ -47,7 +47,7 @@ OneSoft 是系统里**唯一的文件默认查看程序**：所有文件格式�
 
 ```json
 {
-  "id": "onesoft.viewer.image",
+  "id": "omall.viewer.image",
   "commands": ["image.open", "image.zoom_in", "image.rotate"],
   "views": { "main": { "style": { "surface": "dark" } } }
 }

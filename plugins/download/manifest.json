@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.tool.download",
+  "id": "omall.tool.download",
   "name": "文件下载",
   "version": "1.1.0",
   "description": "HTTP 多连接分片、磁力/种子（BT）与 m3u8 视频并发分片下载，支持断点续传、限速、暂停/继续/停止、列表与文件删除；可从文件管理侧栏进入，已完成任务双击在内置文件管理中定位并选中。",

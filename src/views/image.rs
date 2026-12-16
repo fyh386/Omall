@@ -10,7 +10,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use image::DynamicImage;
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::manifest::Manifest;
 use crate::prefs::{ImageWheelMode, Prefs};
@@ -210,7 +210,7 @@ impl ImageView {
         self.image_pending = Some(rx);
         let load_path = path.clone();
         let _ = std::thread::Builder::new()
-            .name("onesoft-image-open".into())
+            .name("omall-image-open".into())
             .spawn(move || {
                 let result = load_image_file(&load_path);
                 let _ = tx.send(ImageLoadedMsg {
@@ -245,7 +245,7 @@ impl ImageView {
         let (tx, rx) = mpsc::channel();
         self.pdf_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-image-pdf".into())
+            .name("omall-image-pdf".into())
             .spawn(move || {
                 let result = load_pdf_page(&pdf.path, pdf.page);
                 let _ = tx.send(PdfPageMsg {
@@ -632,7 +632,7 @@ impl ImageView {
             self.pdf_probe_pending = Some(rx);
             let probe_path = path.clone();
             let _ = std::thread::Builder::new()
-                .name("onesoft-image-pdf-probe".into())
+                .name("omall-image-pdf-probe".into())
                 .spawn(move || {
                     let result = pdf_page_count(&probe_path);
                     let _ = tx.send(PdfProbeMsg {
@@ -843,7 +843,7 @@ fn set_windows_wallpaper(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-impl OneSoft {
+impl Omall {
     fn set_image_wheel_mode(&mut self, mode: ImageWheelMode, cx: &mut Context<Self>) {
         let mut prefs = cx.global::<Prefs>().clone();
         prefs.image_wheel_mode = mode;
@@ -1476,7 +1476,7 @@ mod tests {
 
     #[test]
     fn pdf_page_renders_to_bitmap() {
-        let dir = std::env::temp_dir().join("onesoft_test_pdf");
+        let dir = std::env::temp_dir().join("omall_test_pdf");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.pdf");
@@ -1489,7 +1489,7 @@ mod tests {
 
     #[test]
     fn drop_opens_supported_image_and_skips_others() {
-        let dir = std::env::temp_dir().join(format!("onesoft_img_drop_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_img_drop_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let png_path = dir.join("drop.png");
@@ -1513,7 +1513,7 @@ mod tests {
 
     #[test]
     fn async_open_decodes_image_and_pdf_page() {
-        let dir = std::env::temp_dir().join(format!("onesoft_img_async_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_img_async_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let png_path = dir.join("async.png");
@@ -1547,7 +1547,7 @@ mod tests {
 
     #[test]
     fn gallery_scans_siblings_switches_and_loads_thumbnails() {
-        let dir = std::env::temp_dir().join(format!("onesoft_img_gallery_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_img_gallery_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");

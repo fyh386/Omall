@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.viewer.archive",
+  "id": "omall.viewer.archive",
   "name": "压缩包",
   "version": "1.2.0",
   "description": "查看、解压与新建压缩包：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等；查看时按目录层级浏览，双击文件夹进入，支持上一级与面包屑返回。",

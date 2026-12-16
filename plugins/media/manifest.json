@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.viewer.media",
+  "id": "omall.viewer.media",
   "name": "媒体播放",
   "version": "1.0.0",
   "description": "基于 mpv 播放内核，支持常见音视频格式，硬件解码优先并支持软件解码。",

@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::archive::{self, ArchiveDoc, ArchiveItem, PreviewKind};
 use crate::assets::{self, Icon};
 use crate::prefs::Prefs;
@@ -130,7 +130,7 @@ impl ArchiveState {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-archive-open".into())
+            .name("omall-archive-open".into())
             .spawn(move || {
                 let result = archive::list(&path);
                 let _ = tx.send(LoadMsg::Loaded { token, result });
@@ -196,7 +196,7 @@ impl ArchiveState {
         let (tx, rx) = mpsc::channel();
         self.preview_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-archive-preview".into())
+            .name("omall-archive-preview".into())
             .spawn(move || {
                 let data = load_preview(&path, &entry, kind);
                 let _ = tx.send(PreviewMsg::Done { token, data });
@@ -232,7 +232,7 @@ impl ArchiveState {
         let (tx, rx) = mpsc::channel();
         self.op_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-archive-op".into())
+            .name("omall-archive-op".into())
             .spawn(move || {
                 let _ = tx.send(f());
             });
@@ -401,7 +401,7 @@ fn load_preview(path: &Path, entry: &archive::EntryInfo, kind: PreviewKind) -> P
     }
 }
 
-impl OneSoft {
+impl Omall {
     pub fn render_archive(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.archive;
         let style = manifest.style().clone();
@@ -1058,7 +1058,7 @@ mod tests {
     #[test]
     fn async_open_and_preview_text_entry() {
         let dir = std::env::temp_dir().join(format!(
-            "onesoft_archive_view_{}",
+            "omall_archive_view_{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1089,7 +1089,7 @@ mod tests {
     #[test]
     fn async_open_reports_invalid_archive_error() {
         let dir = std::env::temp_dir().join(format!(
-            "onesoft_archive_bad_{}",
+            "omall_archive_bad_{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);

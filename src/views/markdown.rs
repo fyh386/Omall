@@ -6,7 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::prefs::Prefs;
 use crate::assets::{self, Icon};
 use crate::samples;
@@ -33,7 +33,7 @@ pub struct MarkdownState {
 }
 
 impl MarkdownState {
-    pub fn new(window: &mut Window, cx: &mut Context<OneSoft>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
         let editor = cx.new(|cx| {
             let mut state = TextareaState::new(window, cx);
             state.set_value(samples::SAMPLE_MARKDOWN, window, cx);
@@ -41,7 +41,7 @@ impl MarkdownState {
         });
         Self {
             editor,
-            file_name: "onesoft-readme.md".into(),
+            file_name: "omall-readme.md".into(),
             path: None,
             mode: MdMode::Read,
             notice: None,
@@ -454,7 +454,7 @@ fn inline_row(
         .into_any_element()
 }
 
-impl OneSoft {
+impl Omall {
     pub fn render_markdown(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.markdown;
         let style = manifest.style().clone();

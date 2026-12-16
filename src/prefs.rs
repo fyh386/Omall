@@ -1,4 +1,4 @@
-//! 应用偏好（主题 / 自定义文件关联规则 / 原关联备份 / 面板布局）持久化到 %APPDATA%\OneSoft\settings.json。
+//! 应用偏好（主题 / 自定义文件关联规则 / 原关联备份 / 面板布局）持久化到 %APPDATA%\omall\settings.json。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -305,12 +305,33 @@ fn default_office_scale() -> u16 {
 
 impl Global for Prefs {}
 
+const LEGACY_APP_DIR: &str = "OneSoft";
+
 impl Prefs {
     pub fn dir() -> PathBuf {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("OneSoft")
+            .join("omall")
+    }
+
+    fn migrate_legacy_files() {
+        let Some(base) = std::env::var_os("APPDATA").map(PathBuf::from) else {
+            return;
+        };
+        let old = base.join(LEGACY_APP_DIR);
+        let new = Self::dir();
+        if old == new || !old.is_dir() {
+            return;
+        }
+        let _ = std::fs::create_dir_all(&new);
+        for name in ["settings.json", "history.json", "downloads.json"] {
+            let src = old.join(name);
+            let dst = new.join(name);
+            if src.is_file() && !dst.exists() {
+                let _ = std::fs::copy(src, dst);
+            }
+        }
     }
 
     pub fn file() -> PathBuf {
@@ -318,6 +339,7 @@ impl Prefs {
     }
 
     pub fn load() -> Self {
+        Self::migrate_legacy_files();
         if let Ok(text) = std::fs::read_to_string(Self::file())
             && let Ok(mut prefs) = serde_json::from_str::<Prefs>(&text)
         {

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::manifest::Manifest;
 use crate::office::{self, OfficeDoc, XlsxPreview};
@@ -69,7 +69,7 @@ fn col_name(mut idx: usize) -> String {
     chars.iter().rev().collect()
 }
 
-impl OneSoft {
+impl Omall {
     fn render_office_xlsx(&self, x: &XlsxPreview, colors: &theme::ContentColors) -> AnyElement {
         let page_bg = theme::layer();
         let ink = colors.ink;

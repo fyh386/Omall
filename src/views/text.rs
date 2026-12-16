@@ -7,7 +7,7 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::prefs::Prefs;
 use crate::large_text::{self, GotoExpr, LargeTextDoc};
 use crate::samples;
@@ -98,7 +98,7 @@ pub struct TextState {
 }
 
 impl TextState {
-    pub fn new(window: &mut Window, cx: &mut Context<OneSoft>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
         let editor = cx.new(|cx| {
             let mut state = TextareaState::new(window, cx);
             state.set_value(samples::SAMPLE_TEXT, window, cx);
@@ -112,7 +112,7 @@ impl TextState {
             cached_meta: views::TextMeta::default(),
             goto_input,
             large_focus,
-            file_name: "onesoft-notes.txt".into(),
+            file_name: "omall-notes.txt".into(),
             path: None,
             notice: None,
             large: None,
@@ -443,7 +443,7 @@ impl TextState {
     }
 }
 
-impl OneSoft {
+impl Omall {
     pub fn render_text(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.text.large.is_some() {
             return self.render_large_text(window, cx);
@@ -637,7 +637,7 @@ impl OneSoft {
         }
 
         // ---- 跳转栏 ----
-        let quick_btn = |id: &'static str, label: &'static str, expr: GotoExpr, cx: &mut Context<OneSoft>| -> AnyElement {
+        let quick_btn = |id: &'static str, label: &'static str, expr: GotoExpr, cx: &mut Context<Omall>| -> AnyElement {
             div()
                 .id(id)
                 .h(px(28.))

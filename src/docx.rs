@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn real_docx_probe() {
-        let Ok(path) = std::env::var("ONESOFT_REAL_DOCX") else {
+        let Ok(path) = std::env::var("OMALL_REAL_DOCX") else {
             return;
         };
         let blocks = load(Path::new(&path)).unwrap();

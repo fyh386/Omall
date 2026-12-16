@@ -45,7 +45,7 @@ const HLS_CONNECTIONS: usize = 8;
 const RETRIES: usize = 5;
 const RETRY_BASE_MS: u64 = 500;
 const MAX_PLAYLIST_BYTES: usize = 16 * 1024 * 1024;
-const USER_AGENT: &str = concat!("OneSoft/", env!("CARGO_PKG_VERSION"), " (download)");
+const USER_AGENT: &str = concat!("omall/", env!("CARGO_PKG_VERSION"), " (download)");
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -449,7 +449,7 @@ fn sidecar_path(output: &Path) -> PathBuf {
 }
 
 fn hls_temp_dir(save_dir: &Path, id: u64) -> PathBuf {
-    save_dir.join(format!(".onesoft_dl_{id}"))
+    save_dir.join(format!(".omall_dl_{id}"))
 }
 
 fn safe_delete(path: &Path, save_dir: &Path) {
@@ -509,7 +509,7 @@ impl DownloadManager {
         let next_id = loaded.next_id.max(max_id + 1).max(1);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
-            .thread_name("onesoft-download")
+            .thread_name("omall-download")
             .enable_all()
             .build()
             .ok();
@@ -1170,7 +1170,7 @@ mod tests {
 
     #[test]
     fn http_chunked_download_and_resume_sidecar() {
-        let dir = std::env::temp_dir().join(format!("onesoft_dl_http_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_dl_http_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let data: Vec<u8> = (0..3 * 1024 * 1024 + 12345).map(|i| (i % 251) as u8).collect();
@@ -1194,7 +1194,7 @@ mod tests {
 
     #[test]
     fn http_single_stream_without_range() {
-        let dir = std::env::temp_dir().join(format!("onesoft_dl_single_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_dl_single_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let data: Vec<u8> = vec![0x5a; 300 * 1024];
@@ -1211,7 +1211,7 @@ mod tests {
 
     #[test]
     fn pause_resume_and_speed_limit_lifecycle() {
-        let dir = std::env::temp_dir().join(format!("onesoft_dl_life_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_dl_life_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let data = vec![1u8; 4 * 1024 * 1024];
@@ -1246,7 +1246,7 @@ mod tests {
     #[test]
     fn hls_aes128_concurrent_download_merge() {
         use cbc::cipher::{BlockEncryptMut, KeyIvInit};
-        let dir = std::env::temp_dir().join(format!("onesoft_dl_hls_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_dl_hls_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let key = b"0123456789abcdef".to_vec();
@@ -1284,7 +1284,7 @@ mod tests {
         assert!(output.ends_with("video.ts"), "{}", output.display());
         let merged: Vec<u8> = seg_plain.concat();
         assert_eq!(fs::read(&output).unwrap(), merged);
-        assert!(!out_dir.join(format!(".onesoft_dl_{id}")).exists());
+        assert!(!out_dir.join(format!(".omall_dl_{id}")).exists());
         manager.delete_task(id, true).unwrap();
         manager.poll();
         assert!(!output.exists());
@@ -1297,7 +1297,7 @@ mod tests {
     fn torrent_file_add_pause_remove_smoke() {
         use librqbit::spawn_utils::BlockingSpawner;
         use librqbit::{CreateTorrentOptions, create_torrent};
-        let dir = std::env::temp_dir().join(format!("onesoft_dl_bt_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_dl_bt_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let src_file = dir.join("hello.txt");

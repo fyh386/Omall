@@ -10,7 +10,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::app::OneSoft;
+use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::files::{self, DriveInfo, FileEntry, RecycleItem, SortKey};
 use crate::large_text;
@@ -351,7 +351,7 @@ fn is_image_ext(ext: &str) -> bool {
 impl FilesState {
     pub fn new(
         window: &mut Window,
-        cx: &mut Context<OneSoft>,
+        cx: &mut Context<Omall>,
         auto_start: bool,
         initial_dir: Option<PathBuf>,
     ) -> Self {
@@ -442,7 +442,7 @@ impl FilesState {
         let (tx, rx) = mpsc::channel();
         self.drives_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-files-drives".into())
+            .name("omall-files-drives".into())
             .spawn(move || {
                 let _ = tx.send(files::list_drives_detailed());
             });
@@ -463,7 +463,7 @@ impl FilesState {
             self.column_pending.push(rx);
             let path = dir.to_path_buf();
             let _ = std::thread::Builder::new()
-                .name("onesoft-files-column".into())
+                .name("omall-files-column".into())
                 .spawn(move || {
                     let mut entries =
                         files::list_dir(&path, show_hidden).unwrap_or_default();
@@ -610,7 +610,7 @@ impl FilesState {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-files-list".into())
+            .name("omall-files-list".into())
             .spawn(move || {
                 let msg = match loc {
                     Location::Dir(path) => match files::list_dir(&path, true) {
@@ -654,7 +654,7 @@ impl FilesState {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-files-filter".into())
+            .name("omall-files-filter".into())
             .spawn(move || {
                 let entries = files::filter_sort(&raw, &query, sort, asc, show_hidden);
                 let _ = tx.send(LoadMsg::Filtered {
@@ -681,7 +681,7 @@ impl FilesState {
         self.op_pending = Some(rx);
         self.notice = None;
         let _ = std::thread::Builder::new()
-            .name("onesoft-files-op".into())
+            .name("omall-files-op".into())
             .spawn(move || {
                 let _ = tx.send(f());
             });
@@ -1735,7 +1735,7 @@ impl FilesState {
             self.tree_pending.push(rx);
             let p = path.to_path_buf();
             let _ = std::thread::Builder::new()
-                .name("onesoft-files-tree".into())
+                .name("omall-files-tree".into())
                 .spawn(move || {
                     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&p)
                         .map(|rd| {
@@ -1915,8 +1915,8 @@ impl FilesState {
     }
 }
 
-impl OneSoft {
-    pub(super) fn onesoft_feature_for(&self, path: &Path, cx: &App) -> Option<&'static str> {
+impl Omall {
+    pub(super) fn omall_feature_for(&self, path: &Path, cx: &App) -> Option<&'static str> {
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
@@ -1961,11 +1961,11 @@ impl OneSoft {
         None
     }
 
-    pub(super) fn is_onesoft_managed(&self, path: &Path, cx: &App) -> bool {
-        self.onesoft_feature_for(path, cx).is_some()
+    pub(super) fn is_omall_managed(&self, path: &Path, cx: &App) -> bool {
+        self.omall_feature_for(path, cx).is_some()
     }
 
-    /// 文件管理里双击/回车：回收站项目还原；文件夹进入；OneSoft 管理格式启动新进程窗口；其他交给系统默认程序。
+    /// 文件管理里双击/回车：回收站项目还原；文件夹进入；omall 管理格式在当前窗口新增标签页；其他交给系统默认程序。
     pub fn open_files_entry(
         &mut self,
         entry: &FileEntry,
@@ -1982,7 +1982,7 @@ impl OneSoft {
             cx.notify();
             return;
         }
-        if self.is_onesoft_managed(&entry.path, cx) {
+        if self.is_omall_managed(&entry.path, cx) {
             self.route_path(entry.path.clone(), window, cx);
             self.files.notice = Some(format!("已在标签页打开：{}", entry.name));
         } else {

@@ -1,6 +1,8 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::sync::Arc;
 
-use gpui_kit::{AssetSource, Hsla, IntoElement, Pixels, SharedString, Styled as _, Svg, svg};
+use gpui_kit::{AssetSource, Hsla, Image, ImageFormat, IntoElement, Pixels, SharedString, Styled as _, Svg, svg};
 
 macro_rules! icons {
     ($($variant:ident => $name:literal),* $(,)?) => {
@@ -129,4 +131,23 @@ pub fn icon(icon: Icon, size: f32, color: Hsla) -> Svg {
 
 pub fn _into(icon: Icon, size: f32, color: Hsla) -> impl IntoElement {
     self::icon(icon, size, color)
+}
+
+
+thread_local! {
+    static BRAND_IMAGE: RefCell<Option<Arc<Image>>> = const { RefCell::new(None) };
+}
+
+/// 彩色品牌位图（用于标题栏/关于页），从嵌入的 256px PNG 懒加载并缓存。
+pub fn brand_image() -> Arc<Image> {
+    BRAND_IMAGE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        slot.get_or_insert_with(|| {
+            Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../assets/omall-icon-256.png").to_vec(),
+            ))
+        })
+        .clone()
+    })
 }

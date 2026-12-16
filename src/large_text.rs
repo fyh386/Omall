@@ -120,7 +120,7 @@ impl LargeTextDoc {
         if len > 0 {
             let worker = doc.clone();
             thread::Builder::new()
-                .name("onesoft-text-index".into())
+                .name("omall-text-index".into())
                 .spawn(move || worker.index_loop())
                 .map_err(|e| format!("启动索引线程失败：{e}"))?;
         }
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn sparse_index_lookup_matches_file() {
-        let dir = std::env::temp_dir().join(format!("onesoft_large_text_idx_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_large_text_idx_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sample.log");
@@ -489,7 +489,7 @@ mod tests {
 
     #[test]
     fn giant_line_is_bounded_and_next_line_visible() {
-        let dir = std::env::temp_dir().join(format!("onesoft_large_text_giant_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_large_text_giant_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("giant.txt");
@@ -517,7 +517,7 @@ mod tests {
 
     #[test]
     fn percent_and_clamp_on_done_index() {
-        let dir = std::env::temp_dir().join(format!("onesoft_large_text_pct_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_large_text_pct_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("lines.txt");
@@ -541,10 +541,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 可选性能探针：设置 ONESOFT_TEST_LARGE_TEXT 指向大文件时运行。
+    /// 可选性能探针：设置 OMALL_TEST_LARGE_TEXT 指向大文件时运行。
     #[test]
     fn probe_configured_large_file() {
-        let Some(path) = std::env::var_os("ONESOFT_TEST_LARGE_TEXT") else {
+        let Some(path) = std::env::var_os("OMALL_TEST_LARGE_TEXT") else {
             return;
         };
         let path = std::path::PathBuf::from(path);

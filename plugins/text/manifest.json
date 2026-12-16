@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.1",
-  "id": "onesoft.editor.text",
+  "id": "omall.editor.text",
   "name": "文本编辑器",
   "version": "1.0.0",
   "description": "纸面风格文本编辑器：小文件可编辑，大文件自动进入只读虚拟滚动模式，极速打开与跳转。",

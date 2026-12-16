@@ -49,7 +49,7 @@ impl ImageView {
         let (tx, rx) = mpsc::channel();
         self.thumb_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-image-thumbs".into())
+            .name("omall-image-thumbs".into())
             .spawn(move || {
                 for p in paths {
                     match make_thumbnail(&p) {
@@ -174,7 +174,7 @@ impl ImageView {
         let (tx, rx) = mpsc::channel();
         self.thumb_pending = Some(rx);
         let _ = std::thread::Builder::new()
-            .name("onesoft-image-thumb-one".into())
+            .name("omall-image-thumb-one".into())
             .spawn(move || {
                 let msg = match make_thumbnail(&path) {
                     Some(png) => ThumbMsg::Ready {

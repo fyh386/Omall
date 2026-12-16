@@ -1,6 +1,6 @@
 use super::*;
 
-impl OneSoft {
+impl Omall {
     pub(super) fn render_files_status_bar(&self) -> AnyElement {
         let card = theme::card();
         let ink2 = theme::ink2();

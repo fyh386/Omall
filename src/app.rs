@@ -72,7 +72,7 @@ impl Render for AppTabDragGhost {
     }
 }
 
-pub struct OneSoft {
+pub struct Omall {
     pub manifests: BuiltinManifests,
     pub active: Tab,
     pub image: ImageView,
@@ -167,7 +167,7 @@ fn command_icon(id: &str) -> Icon {
     }
 }
 
-impl OneSoft {
+impl Omall {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let manifests = manifest::load_builtin();
         let image = ImageView::new();
@@ -201,7 +201,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &text_editor,
             window,
-            |_this: &mut OneSoft, _editor, event: &InputEvent, _window, cx| {
+            |_this: &mut Omall, _editor, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
@@ -211,7 +211,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &md_editor,
             window,
-            |_this: &mut OneSoft, _editor, event: &InputEvent, _window, cx| {
+            |_this: &mut Omall, _editor, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
@@ -221,7 +221,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &goto_input,
             window,
-            |this: &mut OneSoft, _input, event: &InputEvent, _window, cx| {
+            |this: &mut Omall, _input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.text.apply_goto(cx);
                     cx.notify();
@@ -232,7 +232,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &dl_input,
             window,
-            |this: &mut OneSoft, _input, event: &InputEvent, window, cx| {
+            |this: &mut Omall, _input, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.download.add_from_input(window, cx);
                     cx.notify();
@@ -243,7 +243,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &files_query,
             window,
-            |this: &mut OneSoft, input, event: &InputEvent, _window, cx| {
+            |this: &mut Omall, input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
                     let q = input.read(cx).value().to_string();
                     this.files.set_query(q);
@@ -255,7 +255,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &files_path,
             window,
-            |this: &mut OneSoft, input, event: &InputEvent, window, cx| {
+            |this: &mut Omall, input, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     let v = input.read(cx).value().to_string();
                     this.files.navigate_from_input(&v, window, cx);
@@ -267,7 +267,7 @@ impl OneSoft {
         subs.push(cx.subscribe_in(
             &files_rename,
             window,
-            |this: &mut OneSoft, _input, event: &InputEvent, _window, cx| {
+            |this: &mut Omall, _input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.files.confirm_rename(cx);
                     cx.notify();
@@ -282,7 +282,7 @@ impl OneSoft {
                 cx.background_executor()
                     .timer(Duration::from_millis(interval_ms))
                     .await;
-                let alive = this.update(cx, |this: &mut OneSoft, cx| {
+                let alive = this.update(cx, |this: &mut Omall, cx| {
                     let prefs_now = cx.global::<Prefs>().clone();
                     let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
                     if !prefs_now.layout.media.enabled {
@@ -377,7 +377,7 @@ impl OneSoft {
         if this.active == Tab::Image {
             this.image_focus.focus(window, cx);
         }
-        this.native_title = format!("OneSoft | {}", this.current_file_name());
+        this.native_title = format!("omall | {}", this.current_file_name());
         window.set_window_title(&this.native_title);
         this
     }
@@ -1172,13 +1172,13 @@ impl OneSoft {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(assets::icon(Icon::Brand, 16., theme::accent()))
+                    .child(img(assets::brand_image()).w(px(16.)).h(px(16.)))
                     .child(
                         div()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
-                            .child("OneSoft"),
+                            .child("omall"),
                     ),
             )
             .child(
@@ -1307,7 +1307,7 @@ impl OneSoft {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(900.), px(640.)), cx)),
             titlebar: Some(TitlebarOptions {
-                title: Some("OneSoft 设置".into()),
+                title: Some("omall 设置".into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
@@ -1739,9 +1739,9 @@ impl OneSoft {
     }
 }
 
-impl Render for OneSoft {
+impl Render for Omall {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let native_title = format!("OneSoft | {}", self.current_file_name());
+        let native_title = format!("omall | {}", self.current_file_name());
         if self.native_title != native_title {
             self.native_title = native_title;
             window.set_window_title(&self.native_title);
@@ -1782,7 +1782,7 @@ impl Render for OneSoft {
         // 不再叠加通用工具菜单栏与文件历史侧栏；其余查看器保留原有工具菜单栏与历史栏逻辑。
         if is_files {
             let root = div()
-                .id("onesoft-root-files")
+                .id("omall-root-files")
                 .size_full()
                 .relative()
                 .flex()
@@ -1856,7 +1856,7 @@ impl Render for OneSoft {
             .children(content_children);
 
         let mut root = div()
-            .id("onesoft-root")
+            .id("omall-root")
             .size_full()
             .relative()
             .flex()

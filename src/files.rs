@@ -1,5 +1,5 @@
 //! 文件管理后端：目录枚举、自然排序与筛选、磁盘容量/卷标、文件复制/移动/回收站、
-//! 回收站枚举与还原、调用系统默认程序或在新的 OneSoft 进程中打开文件。
+//! 回收站枚举与还原、调用系统默认程序，或交由上层在当前窗口标签页中打开文件。
 //! 参考 Arke（Koimsurai/Arke）的交互与数据结构思路，代码为独立实现。
 
 use std::cmp::Ordering;
@@ -968,7 +968,7 @@ mod tests {
 
     #[test]
     fn list_filter_sort_and_ops() {
-        let dir = std::env::temp_dir().join(format!("onesoft_files_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_files_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(dir.join("b_sub")).unwrap();
@@ -1016,7 +1016,7 @@ mod tests {
 
     #[test]
     fn copy_move_auto_rename_and_delete() {
-        let root = std::env::temp_dir().join(format!("onesoft_files_ops_{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("omall_files_ops_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let src = root.join("src");
         let dst = root.join("dst");

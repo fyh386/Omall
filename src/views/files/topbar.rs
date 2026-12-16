@@ -1,6 +1,6 @@
 use super::*;
 
-impl OneSoft {
+impl Omall {
     pub(super) fn render_files_topbar(
         &mut self,
         _window: &mut Window,

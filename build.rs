@@ -6,13 +6,13 @@ fn run_rc(rc: &PathBuf, out_lib: &PathBuf) -> std::io::Result<std::process::Outp
         .arg("/nologo")
         .arg("/fo")
         .arg(out_lib)
-        .arg("onesoft.rc")
+        .arg("omall.rc")
         .output()
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=onesoft.rc");
-    println!("cargo:rerun-if-changed=assets/onesoft.ico");
+    println!("cargo:rerun-if-changed=omall.rc");
+    println!("cargo:rerun-if-changed=assets/omall.ico");
     let rc: PathBuf = std::env::var_os("RC")
         .map(PathBuf::from)
         .or_else(|| embed_resource::find_windows_sdk_tool("rc.exe"))
@@ -20,7 +20,7 @@ fn main() {
         .components()
         .collect();
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("missing OUT_DIR"));
-    let out_lib = out_dir.join("onesoft_res.lib");
+    let out_lib = out_dir.join("omall_res.lib");
 
     // 首次启动 rc.exe 在部分安全软件环境下会短暂返回拒绝访问，重试即可
     let mut last_err = None;
