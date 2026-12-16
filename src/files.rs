@@ -111,6 +111,112 @@ pub struct DriveInfo {
     pub total: u64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkPlace {
+    pub label: String,
+    pub path: PathBuf,
+}
+
+/// 读取 Windows「网络位置」并解析 UNC 目标；与资源管理器 / Arke 的 NetHood 数据源一致。
+pub fn list_network_places() -> Vec<NetworkPlace> {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return Vec::new();
+    };
+    let root = PathBuf::from(appdata).join("Microsoft\\Windows\\Network Shortcuts");
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut out: Vec<NetworkPlace> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries.flatten() {
+        let folder = entry.path();
+        if !folder.is_dir() {
+            continue;
+        }
+        let lnk = folder.join("target.lnk");
+        let Some(target) = shortcut_unc_target(&lnk) else {
+            continue;
+        };
+        let key = target.to_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        let label = entry.file_name().to_string_lossy().to_string();
+        out.push(NetworkPlace {
+            label,
+            path: PathBuf::from(target),
+        });
+    }
+    out.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    out
+}
+
+/// 从 .lnk 中提取 `\\server\\share` 目标。快捷方式同时保存 UTF-16 与 ANSI 路径，
+/// 这里按两种编码扫描，避免为了几个网络位置引入完整 Shell COM。
+fn shortcut_unc_target(path: &Path) -> Option<String> {
+    const MAX_LNK: usize = 256 * 1024;
+    let bytes = fs::read(path).ok()?;
+    let bytes = &bytes[..bytes.len().min(MAX_LNK)];
+
+    let mut i = 0usize;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'\\' && bytes[i + 1] == 0 && bytes[i + 2] == b'\\' && bytes[i + 3] == 0 {
+            let mut units = Vec::new();
+            let mut j = i;
+            while j + 1 < bytes.len() && units.len() < 1024 {
+                let unit = u16::from_le_bytes([bytes[j], bytes[j + 1]]);
+                if unit == 0 {
+                    break;
+                }
+                units.push(unit);
+                j += 2;
+            }
+            if let Ok(text) = String::from_utf16(&units)
+                && is_unc_share(&text)
+            {
+                return Some(text);
+            }
+        }
+        i += 2;
+    }
+
+    let mut start = 0usize;
+    while start + 1 < bytes.len() {
+        if bytes[start] == b'\\' && bytes[start + 1] == b'\\' {
+            let end = bytes[start..]
+                .iter()
+                .position(|b| *b == 0)
+                .map(|n| start + n)
+                .unwrap_or(bytes.len());
+            let text = crate::encoding::decode_text(&bytes[start..end]);
+            let text = text.trim().to_string();
+            if is_unc_share(&text) {
+                return Some(text);
+            }
+        }
+        start += 1;
+    }
+    None
+}
+
+fn is_unc_share(text: &str) -> bool {
+    let t = text.trim().trim_end_matches(['\\', '/']);
+    let rest = t.strip_prefix("\\\\").or_else(|| t.strip_prefix("//"));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let mut parts = rest.split(['\\', '/']).filter(|p| !p.is_empty());
+    let Some(server) = parts.next() else {
+        return false;
+    };
+    let Some(share) = parts.next() else {
+        return false;
+    };
+    !server.is_empty()
+        && !share.is_empty()
+        && !t.chars().any(|c| c.is_control())
+}
+
 impl DriveInfo {
     pub fn display_name(&self) -> String {
         if self.kind.is_network() && self.label.is_empty() {
@@ -1068,6 +1174,25 @@ mod tests {
         assert!(!drives.is_empty());
         assert!(drives.iter().any(|d| d.total > 0));
         let _ = list_recycle_bin();
+    }
+
+    #[test]
+    fn parses_network_shortcut_targets() {
+        let root = std::env::temp_dir().join(format!("omall_net_lnk_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let lnk = root.join("target.lnk");
+        let unc = "\\\\nas\\docs";
+        let mut bytes = vec![0u8; 76];
+        for unit in unc.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[0, 0]);
+        fs::write(&lnk, bytes).unwrap();
+        assert_eq!(shortcut_unc_target(&lnk).as_deref(), Some(unc));
+        assert!(!is_unc_share("\\nas"));
+        assert!(is_unc_share("\\\\nas\\docs"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

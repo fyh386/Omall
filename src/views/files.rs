@@ -12,7 +12,7 @@ use gpui_kit::*;
 
 use crate::app::Omall;
 use crate::assets::{self, Icon};
-use crate::files::{self, DriveInfo, FileEntry, RecycleItem, SortKey};
+use crate::files::{self, DriveInfo, FileEntry, NetworkPlace, RecycleItem, SortKey};
 use crate::large_text;
 use crate::prefs::Prefs;
 use crate::theme;
@@ -242,7 +242,8 @@ pub struct FilesState {
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
     drives: Vec<DriveInfo>,
-    drives_pending: Option<Receiver<Vec<DriveInfo>>>,
+    pub(super) network_places: Vec<NetworkPlace>,
+    drives_pending: Option<Receiver<(Vec<DriveInfo>, Vec<NetworkPlace>)>>,
     recycle_lookup: HashMap<PathBuf, RecycleItem>,
     column_cache: HashMap<PathBuf, Rc<Vec<FileEntry>>>,
     column_pending: Vec<Receiver<ColumnMsg>>,
@@ -388,6 +389,7 @@ impl FilesState {
             preview_pending: None,
             preview_generation: 0,
             drives: Vec::new(),
+            network_places: Vec::new(),
             drives_pending: None,
             recycle_lookup: HashMap::new(),
             column_cache: HashMap::new(),
@@ -431,6 +433,10 @@ impl FilesState {
             || !self.column_pending.is_empty()
     }
 
+    pub(super) fn refresh_network(&mut self) {
+        self.load_drives_async();
+    }
+
     fn load_drives_async(&mut self) {
         if self.drives_pending.is_some() {
             return;
@@ -440,7 +446,9 @@ impl FilesState {
         let _ = std::thread::Builder::new()
             .name("omall-files-drives".into())
             .spawn(move || {
-                let _ = tx.send(files::list_drives_detailed());
+                let drives = files::list_drives_detailed();
+                let places = files::list_network_places();
+                let _ = tx.send((drives, places));
             });
     }
 
@@ -884,8 +892,9 @@ impl FilesState {
 
         if let Some(rx) = self.drives_pending.take() {
             match rx.try_recv() {
-                Ok(list) => {
-                    self.drives = list;
+                Ok((drives, places)) => {
+                    self.drives = drives;
+                    self.network_places = places;
                     changed = true;
                 }
                 Err(TryRecvError::Empty) => self.drives_pending = Some(rx),
