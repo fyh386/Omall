@@ -61,13 +61,6 @@ pub enum PanelId {
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 4] = [
-        PanelId::History,
-        PanelId::Image,
-        PanelId::Text,
-        PanelId::Markdown,
-    ];
-
     pub fn key(self) -> &'static str {
         match self {
             PanelId::History => "history",
@@ -120,21 +113,21 @@ fn default_history() -> PanelLayout {
 }
 fn default_image() -> PanelLayout {
     PanelLayout {
-        enabled: false,
+        enabled: true,
         side: DockSide::Top,
         mode: PanelMode::Docked,
     }
 }
 fn default_text() -> PanelLayout {
     PanelLayout {
-        enabled: false,
+        enabled: true,
         side: DockSide::Bottom,
         mode: PanelMode::Docked,
     }
 }
 fn default_markdown() -> PanelLayout {
     PanelLayout {
-        enabled: false,
+        enabled: true,
         side: DockSide::Right,
         mode: PanelMode::Docked,
     }
@@ -232,21 +225,22 @@ mod tests {
         assert!(prefs.layout.history.enabled);
         assert_eq!(prefs.layout.history.side, DockSide::Left);
         assert_eq!(prefs.layout.history.mode, PanelMode::Docked);
-        assert!(!prefs.layout.image.enabled);
-        assert_eq!(prefs.layout.image.side, DockSide::Top);
-        assert_eq!(prefs.layout.markdown.side, DockSide::Right);
+        assert!(prefs.layout.image.enabled);
+        assert!(prefs.layout.text.enabled);
+        assert!(prefs.layout.markdown.enabled);
     }
 
     #[test]
     fn layout_roundtrip() {
         let mut layout = LayoutPrefs::default();
-        layout.image.enabled = true;
-        layout.image.side = DockSide::Bottom;
-        layout.image.mode = PanelMode::Floating;
+        layout.history.side = DockSide::Bottom;
+        layout.history.mode = PanelMode::Floating;
+        layout.image.enabled = false;
         let json = serde_json::to_string(&layout).unwrap();
         let back: LayoutPrefs = serde_json::from_str(&json).unwrap();
-        assert!(back.image.enabled);
-        assert_eq!(back.image.side, DockSide::Bottom);
-        assert_eq!(back.image.mode, PanelMode::Floating);
+        assert_eq!(back.history.side, DockSide::Bottom);
+        assert_eq!(back.history.mode, PanelMode::Floating);
+        assert!(!back.image.enabled);
+        assert!(back.text.enabled);
     }
 }

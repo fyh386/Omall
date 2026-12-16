@@ -705,12 +705,11 @@ impl OneSoft {
             .into_any_element()
     }
 
-    fn render_overview(&self, cx: &mut Context<Self>) -> AnyElement {
-        let file = self.current_file_name();
-        let panel = match self.active {
-            Tab::Image => self.manifests.image.name.clone(),
-            Tab::Text => self.manifests.text.name.clone(),
-            Tab::Markdown => self.manifests.markdown.name.clone(),
+    fn render_disabled_feature(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (icon, name) = match self.active {
+            Tab::Image => (Icon::Image, self.manifests.image.name.clone()),
+            Tab::Text => (Icon::Text, self.manifests.text.name.clone()),
+            Tab::Markdown => (Icon::Markdown, self.manifests.markdown.name.clone()),
         };
         div()
             .size_full()
@@ -725,37 +724,31 @@ impl OneSoft {
             .border_color(theme::stroke())
             .child(
                 div()
-                    .w(px(56.))
-                    .h(px(56.))
-                    .rounded(px(16.))
-                    .bg(theme::accent().opacity(0.14))
+                    .w(px(52.))
+                    .h(px(52.))
+                    .rounded(px(15.))
+                    .bg(theme::hover_strong())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(assets::icon(Icon::Brand, 28., theme::accent())),
+                    .child(assets::icon(icon, 26., theme::ink2())),
             )
             .child(
                 div()
-                    .text_size(px(18.))
+                    .text_size(px(16.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme::ink())
-                    .child("工作台"),
+                    .child(format!("「{name}」功能已关闭")),
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(px(12.))
                     .text_color(theme::ink2())
-                    .child(format!("当前文件「{file}」正在「{panel}」面板中显示")),
+                    .child("可在 设置 → 布局 中重新开启该功能"),
             )
             .child(
                 div()
-                    .text_size(px(11.5))
-                    .text_color(theme::ink2())
-                    .child("可在 设置 → 布局 中启用 / 关闭各功能面板，并选择上 / 下 / 左 / 右停靠或悬浮"),
-            )
-            .child(
-                div()
-                    .id("overview-open-layout")
+                    .id("disabled-open-layout")
                     .mt(px(6.))
                     .h(px(32.))
                     .px(px(14.))
@@ -777,160 +770,79 @@ impl OneSoft {
     }
 }
 
-
 impl Render for OneSoft {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.render_title_bar(window, cx);
         let toolbar = self.render_toolbar(cx);
         let layout = cx.global::<Prefs>().layout;
+        let history_cfg = layout.history;
 
-        let mut top: Vec<PanelId> = Vec::new();
-        let mut bottom: Vec<PanelId> = Vec::new();
-        let mut left: Vec<PanelId> = Vec::new();
-        let mut right: Vec<PanelId> = Vec::new();
-        let mut floats: Vec<(PanelId, DockSide)> = Vec::new();
-        for id in PanelId::ALL {
-            let cfg = layout.panel(id);
-            if !cfg.enabled {
-                continue;
-            }
-            if cfg.mode == PanelMode::Floating {
-                floats.push((id, cfg.side));
-            } else {
-                match cfg.side {
-                    DockSide::Top => top.push(id),
-                    DockSide::Bottom => bottom.push(id),
-                    DockSide::Left => left.push(id),
-                    DockSide::Right => right.push(id),
-                }
-            }
-        }
-
-        let left_strip = if left.is_empty() {
-            None
-        } else {
-            let thickness = if left.iter().any(|id| !matches!(id, PanelId::History)) {
-                400.
-            } else {
-                260.
-            };
-            let mut els: Vec<AnyElement> = Vec::new();
-            for id in left {
-                let el = self.render_panel(id, false, window, cx);
-                els.push(div().flex_1().min_h_0().child(el).into_any_element());
-            }
-            Some(
-                div()
-                    .w(px(thickness))
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .children(els),
-            )
+        // 中间主区域：当前文件对应的功能视图；功能关闭时显示提示。
+        let active_enabled = match self.active {
+            Tab::Image => layout.image.enabled,
+            Tab::Text => layout.text.enabled,
+            Tab::Markdown => layout.markdown.enabled,
         };
-        let right_strip = if right.is_empty() {
-            None
-        } else {
-            let thickness = if right.iter().any(|id| !matches!(id, PanelId::History)) {
-                400.
-            } else {
-                260.
-            };
-            let mut els: Vec<AnyElement> = Vec::new();
-            for id in right {
-                let el = self.render_panel(id, false, window, cx);
-                els.push(div().flex_1().min_h_0().child(el).into_any_element());
-            }
-            Some(
-                div()
-                    .w(px(thickness))
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .children(els),
-            )
-        };
-        let top_strip = if top.is_empty() {
-            None
-        } else {
-            let mut els: Vec<AnyElement> = Vec::new();
-            for id in top {
-                let el = self.render_panel(id, false, window, cx);
-                els.push(div().flex_1().min_w_0().h_full().child(el).into_any_element());
-            }
-            Some(
-                div()
-                    .w_full()
-                    .h(px(250.))
-                    .flex_shrink_0()
-                    .flex()
-                    .gap(px(8.))
-                    .children(els),
-            )
-        };
-        let bottom_strip = if bottom.is_empty() {
-            None
-        } else {
-            let mut els: Vec<AnyElement> = Vec::new();
-            for id in bottom {
-                let el = self.render_panel(id, false, window, cx);
-                els.push(div().flex_1().min_w_0().h_full().child(el).into_any_element());
-            }
-            Some(
-                div()
-                    .w_full()
-                    .h(px(250.))
-                    .flex_shrink_0()
-                    .flex()
-                    .gap(px(8.))
-                    .children(els),
-            )
-        };
-
-        let active_panel = match self.active {
-            Tab::Image => PanelId::Image,
-            Tab::Text => PanelId::Text,
-            Tab::Markdown => PanelId::Markdown,
-        };
-        let center: AnyElement = if layout.panel(active_panel).enabled {
-            self.render_overview(cx)
-        } else {
+        let center: AnyElement = if active_enabled {
             match self.active {
                 Tab::Image => self.render_image(window, cx),
                 Tab::Text => self.render_text(window, cx),
                 Tab::Markdown => self.render_markdown(window, cx),
             }
+        } else {
+            self.render_disabled_feature(cx)
         };
 
-        let mut middle_children: Vec<AnyElement> = Vec::new();
-        if let Some(strip) = top_strip {
-            middle_children.push(strip.into_any_element());
-        }
-        middle_children.push(div().flex_1().min_h_0().child(center).into_any_element());
-        if let Some(strip) = bottom_strip {
-            middle_children.push(strip.into_any_element());
-        }
-        let middle = div()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .children(middle_children);
+        // 文件历史栏：可停靠在 上 / 下 / 左 / 右，或悬浮在对应方位。
+        let history_docked = history_cfg.enabled && history_cfg.mode == PanelMode::Docked;
+        let history_floating = history_cfg.enabled && history_cfg.mode == PanelMode::Floating;
 
+        let horizontal_history = matches!(history_cfg.side, DockSide::Top | DockSide::Bottom);
         let mut content_children: Vec<AnyElement> = Vec::new();
-        if let Some(strip) = left_strip {
-            content_children.push(strip.into_any_element());
+        if history_docked {
+            let history_el = self.render_panel(PanelId::History, false, window, cx);
+            if horizontal_history {
+                let strip = div()
+                    .w_full()
+                    .h(px(200.))
+                    .flex_shrink_0()
+                    .child(history_el)
+                    .into_any_element();
+                if history_cfg.side == DockSide::Top {
+                    content_children.push(strip);
+                    content_children.push(div().flex_1().min_h_0().child(center).into_any_element());
+                } else {
+                    content_children.push(div().flex_1().min_h_0().child(center).into_any_element());
+                    content_children.push(strip);
+                }
+            } else {
+                let strip = div()
+                    .w(px(260.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .child(history_el)
+                    .into_any_element();
+                if history_cfg.side == DockSide::Left {
+                    content_children.push(strip);
+                    content_children.push(div().flex_1().min_w_0().child(center).into_any_element());
+                } else {
+                    content_children.push(div().flex_1().min_w_0().child(center).into_any_element());
+                    content_children.push(strip);
+                }
+            }
+        } else {
+            content_children.push(div().flex_1().min_w_0().min_h_0().child(center).into_any_element());
         }
-        content_children.push(middle.into_any_element());
-        if let Some(strip) = right_strip {
-            content_children.push(strip.into_any_element());
-        }
+
+        let content = div()
+            .flex_1()
+            .min_h_0()
+            .px(px(12.))
+            .pb(px(12.))
+            .flex()
+            .gap(px(8.))
+            .when(horizontal_history && history_docked, |d| d.flex_col())
+            .children(content_children);
 
         let mut root = div()
             .size_full()
@@ -943,37 +855,21 @@ impl Render for OneSoft {
             .text_color(theme::ink())
             .child(title)
             .child(toolbar)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(12.))
-                    .pb(px(12.))
-                    .flex()
-                    .gap(px(8.))
-                    .children(content_children),
-            );
+            .child(content);
 
-        for (i, (id, side)) in floats.into_iter().enumerate() {
-            let el = self.render_panel(id, true, window, cx);
-            let (w, h) = match id {
-                PanelId::History => (px(280.), px(340.)),
-                _ => (px(500.), px(360.)),
+        if history_floating {
+            let el = self.render_panel(PanelId::History, true, window, cx);
+            let (w, h) = if horizontal_history {
+                (px(560.), px(240.))
+            } else {
+                (px(300.), px(380.))
             };
             let base = div().absolute().w(w).h(h);
-            let pos = match side {
-                DockSide::Top => base
-                    .top(px(66. + i as f32 * 24.))
-                    .left(px(280. + i as f32 * 24.)),
-                DockSide::Bottom => base
-                    .bottom(px(24. + i as f32 * 24.))
-                    .left(px(280. + i as f32 * 24.)),
-                DockSide::Left => base
-                    .left(px(20. + i as f32 * 24.))
-                    .top(px(92. + i as f32 * 24.)),
-                DockSide::Right => base
-                    .right(px(20. + i as f32 * 24.))
-                    .top(px(92. + i as f32 * 24.)),
+            let pos = match history_cfg.side {
+                DockSide::Top => base.top(px(66.)).left(px(280.)),
+                DockSide::Bottom => base.bottom(px(24.)).left(px(280.)),
+                DockSide::Left => base.left(px(20.)).top(px(92.)),
+                DockSide::Right => base.right(px(20.)).top(px(92.)),
             };
             root = root.child(pos.child(el));
         }

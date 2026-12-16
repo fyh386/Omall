@@ -146,127 +146,247 @@ impl SettingsView {
 
     fn render_layout(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let layout = cx.global::<Prefs>().layout;
-        let panels: [(PanelId, &'static str, &'static str); 4] = [
-            (
-                PanelId::History,
-                "文件历史",
-                "已打开文件的历史记录；数据保存在程序同级目录 history.json，点击条目可重新打开",
-            ),
+        let hcfg = layout.history;
+
+        // ---- 文件历史栏：方位 + 停靠/悬浮 ----
+        let mut side_btns: Vec<AnyElement> = Vec::new();
+        for side in [
+            DockSide::Top,
+            DockSide::Bottom,
+            DockSide::Left,
+            DockSide::Right,
+        ] {
+            let active = hcfg.side == side;
+            side_btns.push(
+                div()
+                    .id(SharedString::from(format!("layout-hist-side-{}", side.label())))
+                    .px(px(10.))
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .text_color(if active {
+                        theme::accent()
+                    } else {
+                        theme::ink2()
+                    })
+                    .when(active, |d| {
+                        d.bg(theme::accent().opacity(0.14))
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(side.label())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        let mut prefs = cx.global::<Prefs>().clone();
+                        prefs.layout.history.side = side;
+                        prefs.save();
+                        cx.set_global(prefs.clone());
+                        this.prefs = prefs;
+                        cx.refresh_windows();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let mut mode_btns: Vec<AnyElement> = Vec::new();
+        for mode in [PanelMode::Docked, PanelMode::Floating] {
+            let active = hcfg.mode == mode;
+            mode_btns.push(
+                div()
+                    .id(SharedString::from(format!("layout-hist-mode-{}", mode.label())))
+                    .px(px(10.))
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .text_color(if active {
+                        theme::accent()
+                    } else {
+                        theme::ink2()
+                    })
+                    .when(active, |d| {
+                        d.bg(theme::accent().opacity(0.14))
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(mode.label())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        let mut prefs = cx.global::<Prefs>().clone();
+                        prefs.layout.history.mode = mode;
+                        prefs.save();
+                        cx.set_global(prefs.clone());
+                        this.prefs = prefs;
+                        cx.refresh_windows();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let (h_bg, h_fg, h_label) = if hcfg.enabled {
+            (theme::hover_strong(), theme::ink(), "关闭")
+        } else {
+            (theme::accent().opacity(0.14), theme::accent(), "开启")
+        };
+
+        let history_card = div()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .p(px(14.))
+            .rounded(px(10.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::ink())
+                                    .child("文件历史栏"),
+                            )
+                            .child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(2.))
+                                    .rounded_full()
+                                    .bg(if hcfg.enabled {
+                                        theme::accent().opacity(0.14)
+                                    } else {
+                                        theme::hover_strong()
+                                    })
+                                    .text_size(px(11.))
+                                    .text_color(if hcfg.enabled {
+                                        theme::accent()
+                                    } else {
+                                        theme::ink2()
+                                    })
+                                    .child(if hcfg.enabled { "已开启" } else { "未开启" }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::ink2())
+                            .child("已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(18.))
+                            .flex_wrap()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(theme::ink2())
+                                            .child("方位"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(2.))
+                                            .children(side_btns),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(theme::ink2())
+                                            .child("模式"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(2.))
+                                            .children(mode_btns),
+                                    ),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("layout-toggle-history")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(32.))
+                    .px(px(14.))
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .flex_shrink_0()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(h_fg)
+                    .bg(h_bg)
+                    .hover(|s| s.opacity(0.85))
+                    .child(h_label)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        let mut prefs = cx.global::<Prefs>().clone();
+                        prefs.layout.history.enabled = !prefs.layout.history.enabled;
+                        prefs.save();
+                        cx.set_global(prefs.clone());
+                        this.prefs = prefs;
+                        cx.refresh_windows();
+                        cx.notify();
+                    })),
+            )
+            .into_any_element();
+
+        // ---- 三个功能开关 ----
+        let features: [(PanelId, &'static str, &'static str); 3] = [
             (
                 PanelId::Image,
                 "图像查看",
-                "独立图像查看面板：缩放、旋转、适应窗口",
+                "深色沉浸画布：打开图片时使用此功能",
             ),
             (
                 PanelId::Text,
                 "文本编辑器",
-                "独立文本编辑器面板：打开 / 保存与实时统计",
+                "纯文本编辑 + 实时统计：打开文本文件时使用此功能",
             ),
             (
                 PanelId::Markdown,
                 "Markdown",
-                "独立 Markdown 面板：大纲、阅读 / 编辑与衬线预览",
+                "大纲 + 阅读 / 编辑切换 + 衬线预览：打开 Markdown 时使用此功能",
             ),
         ];
-        let mut cards: Vec<AnyElement> = Vec::new();
-        for (pid, name, desc) in panels {
-            let cfg = layout.panel(pid);
-
-            let mut side_btns: Vec<AnyElement> = Vec::new();
-            for side in [
-                DockSide::Top,
-                DockSide::Bottom,
-                DockSide::Left,
-                DockSide::Right,
-            ] {
-                let active = cfg.side == side;
-                side_btns.push(
-                    div()
-                        .id(SharedString::from(format!(
-                            "layout-side-{}-{}",
-                            pid.key(),
-                            side.label()
-                        )))
-                        .px(px(10.))
-                        .h(px(26.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .text_size(px(11.5))
-                        .text_color(if active {
-                            theme::accent()
-                        } else {
-                            theme::ink2()
-                        })
-                        .when(active, |d| {
-                            d.bg(theme::accent().opacity(0.14))
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .hover(|s| s.bg(theme::hover_strong()))
-                        .child(side.label())
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            let mut prefs = cx.global::<Prefs>().clone();
-                            prefs.layout.panel_mut(pid).side = side;
-                            prefs.save();
-                            cx.set_global(prefs.clone());
-                            this.prefs = prefs;
-                            cx.refresh_windows();
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                );
-            }
-
-            let mut mode_btns: Vec<AnyElement> = Vec::new();
-            for mode in [PanelMode::Docked, PanelMode::Floating] {
-                let active = cfg.mode == mode;
-                mode_btns.push(
-                    div()
-                        .id(SharedString::from(format!(
-                            "layout-mode-{}-{}",
-                            pid.key(),
-                            mode.label()
-                        )))
-                        .px(px(10.))
-                        .h(px(26.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .text_size(px(11.5))
-                        .text_color(if active {
-                            theme::accent()
-                        } else {
-                            theme::ink2()
-                        })
-                        .when(active, |d| {
-                            d.bg(theme::accent().opacity(0.14))
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .hover(|s| s.bg(theme::hover_strong()))
-                        .child(mode.label())
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            let mut prefs = cx.global::<Prefs>().clone();
-                            prefs.layout.panel_mut(pid).mode = mode;
-                            prefs.save();
-                            cx.set_global(prefs.clone());
-                            this.prefs = prefs;
-                            cx.refresh_windows();
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                );
-            }
-
-            let enabled = cfg.enabled;
-            let (toggle_bg, toggle_fg, toggle_label) = if enabled {
+        let mut feature_cards: Vec<AnyElement> = Vec::new();
+        for (pid, name, desc) in features {
+            let enabled = layout.panel(pid).enabled;
+            let (t_bg, t_fg, t_label) = if enabled {
                 (theme::hover_strong(), theme::ink(), "关闭")
             } else {
                 (theme::accent().opacity(0.14), theme::accent(), "开启")
             };
-
-            cards.push(
+            feature_cards.push(
                 div()
                     .flex()
                     .items_center()
@@ -282,7 +402,7 @@ impl SettingsView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(9.))
+                            .gap(px(5.))
                             .child(
                                 div()
                                     .flex()
@@ -293,7 +413,7 @@ impl SettingsView {
                                             .text_size(px(13.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(theme::ink())
-                                            .child(name.to_string()),
+                                            .child(name),
                                     )
                                     .child(
                                         div()
@@ -311,7 +431,7 @@ impl SettingsView {
                                             } else {
                                                 theme::ink2()
                                             })
-                                            .child(if enabled { "已开启" } else { "未开启" }),
+                                            .child(if enabled { "已开启" } else { "已关闭" }),
                                     ),
                             )
                             .child(
@@ -319,51 +439,6 @@ impl SettingsView {
                                     .text_size(px(12.))
                                     .text_color(theme::ink2())
                                     .child(desc),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(18.))
-                                    .flex_wrap()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(theme::ink2())
-                                                    .child("方位"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(2.))
-                                                    .children(side_btns),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .child(
-                                                div()
-                                                    .text_size(px(11.5))
-                                                    .text_color(theme::ink2())
-                                                    .child("模式"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(2.))
-                                                    .children(mode_btns),
-                                            ),
-                                    ),
                             ),
                     )
                     .child(
@@ -379,10 +454,10 @@ impl SettingsView {
                             .flex_shrink_0()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(toggle_fg)
-                            .bg(toggle_bg)
+                            .text_color(t_fg)
+                            .bg(t_bg)
                             .hover(|s| s.opacity(0.85))
-                            .child(toggle_label)
+                            .child(t_label)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                 let mut prefs = cx.global::<Prefs>().clone();
                                 let panel = prefs.layout.panel_mut(pid);
@@ -404,15 +479,24 @@ impl SettingsView {
             .gap(px(14.))
             .child(Self::page_header(
                 "界面布局",
-                "每个功能面板都可以开启 / 关闭，并选择停靠在 上 / 下 / 左 / 右 或悬浮在对应方位；修改立即生效。",
+                "文件历史栏可选择挂在 上 / 下 / 左 / 右 四个方位并停靠或悬浮；图像、文本、Markdown 三块功能可分别开启 / 关闭。",
             ))
-            .children(cards)
+            .child(history_card)
+            .child(
+                div()
+                    .pt(px(4.))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink())
+                    .child("功能开关"),
+            )
+            .children(feature_cards)
             .child(
                 div()
                     .text_size(px(11.5))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("当前文件对应的功能面板开启时，文件会在该面板中显示，中间区域显示工作台；未开启时，当前文件直接显示在中间主区域。"),
+                    .child("修改立即生效并同步所有窗口；关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。"),
             )
             .into_any_element()
     }
