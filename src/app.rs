@@ -13,6 +13,7 @@ use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
 use crate::views::archive::ArchiveState;
 use crate::views::download::DownloadState;
+use crate::views::files::FilesState;
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
@@ -26,6 +27,7 @@ pub enum Tab {
     Archive,
     Media,
     Download,
+    Files,
 }
 
 pub struct OneSoft {
@@ -37,6 +39,7 @@ pub struct OneSoft {
     pub archive: ArchiveState,
     pub media: MediaState,
     pub download: DownloadState,
+    pub files: FilesState,
     pub history: History,
     pub menu_open: bool,
     _subs: Vec<Subscription>,
@@ -103,6 +106,11 @@ fn command_icon(id: &str) -> Icon {
         "download.open_torrent" => Icon::Magnet,
         "download.pause_all" => Icon::Pause,
         "download.resume_all" => Icon::Play,
+        "files.up" => Icon::Up,
+        "files.refresh" => Icon::Refresh,
+        "files.new_folder" => Icon::Files,
+        "files.rename" => Icon::Edit,
+        "files.delete" => Icon::Trash,
         _ => Icon::Open,
     }
 }
@@ -116,6 +124,16 @@ impl OneSoft {
         let archive = ArchiveState::new();
         let media = MediaState::new();
         let download = DownloadState::new(window, cx);
+        let arg_path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+        let arg_is_file = arg_path
+            .as_ref()
+            .map(|p| p.is_file())
+            .unwrap_or(false);
+        let arg_dir = arg_path
+            .as_ref()
+            .filter(|p| p.is_dir())
+            .cloned();
+        let files = FilesState::new(window, cx, !arg_is_file, arg_dir);
 
         let mut subs = Vec::new();
         let text_editor = text.editor.clone();
@@ -160,6 +178,41 @@ impl OneSoft {
                 }
             },
         ));
+        let files_query = files.query_input.clone();
+        subs.push(cx.subscribe_in(
+            &files_query,
+            window,
+            |this: &mut OneSoft, input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let q = input.read(cx).value().to_string();
+                    this.files.set_query(q);
+                    cx.notify();
+                }
+            },
+        ));
+        let files_path = files.path_input.clone();
+        subs.push(cx.subscribe_in(
+            &files_path,
+            window,
+            |this: &mut OneSoft, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let v = input.read(cx).value().to_string();
+                    this.files.navigate_from_input(&v, window, cx);
+                    cx.notify();
+                }
+            },
+        ));
+        let files_rename = files.rename_input.clone();
+        subs.push(cx.subscribe_in(
+            &files_rename,
+            window,
+            |this: &mut OneSoft, _input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.files.confirm_rename(cx);
+                    cx.notify();
+                }
+            },
+        ));
 
         // 16ms 轮询播放器状态 / 视频帧与大文本索引进度，有变化时触发重绘。
         let media_tick = cx.spawn(async move |this, cx| {
@@ -176,6 +229,9 @@ impl OneSoft {
                     if this.download.poll() {
                         changed = true;
                     }
+                    if this.files.poll() {
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -188,21 +244,22 @@ impl OneSoft {
 
         let mut this = Self {
             manifests,
-            active: Tab::Image,
+            active: Tab::Files,
             image,
             text,
             md,
             archive,
             media,
             download,
+            files,
             history: History::load(),
             menu_open: false,
             _subs: subs,
             _media_tick: media_tick,
         };
 
-        // 单文件默认程序：命令行传入的文件路径由 manifest.file_bindings 按扩展名 + priority 路由。
-        if let Some(path) = std::env::args().nth(1).map(std::path::PathBuf::from) {
+        // 无参数启动默认显示文件管理；传入目录直接打开该目录；传入文件则按已绑定格式打开查看窗口。
+        if let Some(path) = arg_path {
             if path.is_file() {
                 this.route_path(path, window, cx);
             }
@@ -268,6 +325,7 @@ impl OneSoft {
             Tab::Archive => "archive",
             Tab::Media => "media",
             Tab::Download => "download",
+            Tab::Files => "files",
         };
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
@@ -276,6 +334,7 @@ impl OneSoft {
             Tab::Archive => self.archive.open(path.clone()),
             Tab::Media => self.media.open(path.clone(), window),
             Tab::Download => self.download.open_torrent(&path),
+            Tab::Files => {}
         }
         self.active = tab;
         self.history.record(&path, kind);
@@ -289,6 +348,7 @@ impl OneSoft {
             Tab::Archive => self.archive.file_name.clone(),
             Tab::Media => self.media.file_name.clone(),
             Tab::Download => self.download.file_name.clone(),
+            Tab::Files => self.files.file_name.clone(),
         }
     }
 
@@ -440,6 +500,11 @@ impl OneSoft {
             }
             "download.pause_all" => self.download.manager.pause_all(),
             "download.resume_all" => self.download.manager.resume_all(),
+            "files.up" => self.files.go_up(window, cx),
+            "files.refresh" => self.files.refresh(),
+            "files.new_folder" => self.files.new_folder(),
+            "files.rename" => self.files.begin_rename(window, cx),
+            "files.delete" => self.files.begin_delete(),
             _ => {}
         }
         cx.notify();
@@ -560,6 +625,7 @@ impl OneSoft {
             Tab::Archive => (&self.manifests.archive, Icon::Archive),
             Tab::Media => (&self.manifests.media, Icon::Media),
             Tab::Download => (&self.manifests.download, Icon::Download),
+            Tab::Files => (&self.manifests.files, Icon::Files),
         };
         let commands = manifest.toolbar_commands("viewer.toolbar");
         let title = manifest.name.clone();
@@ -662,6 +728,29 @@ impl OneSoft {
             (SettingsTab::About, "关于", Icon::Info, "menu-about"),
         ];
         let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .id("menu-files")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Files, 15., theme::ink2()))
+                .child("文件管理")
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    this.menu_open = false;
+                    this.files.ensure_started();
+                    this.active = Tab::Files;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
         rows.push(
             div()
                 .id("menu-download")
@@ -783,6 +872,7 @@ impl OneSoft {
                 "archive" => Icon::Archive,
                 "media" => Icon::Media,
                 "download" => Icon::Download,
+                "files" => Icon::Files,
                 _ => Icon::Text,
             };
             let path = std::path::PathBuf::from(&entry.path);
@@ -873,6 +963,7 @@ impl OneSoft {
             PanelId::Archive => (self.manifests.archive.name.clone(), Icon::Archive),
             PanelId::Media => (self.manifests.media.name.clone(), Icon::Media),
             PanelId::Download => (self.manifests.download.name.clone(), Icon::Download),
+            PanelId::Files => (self.manifests.files.name.clone(), Icon::Files),
         };
         let mut header = div()
             .h(px(32.))
@@ -925,6 +1016,7 @@ impl OneSoft {
             PanelId::Archive => self.render_archive(window, cx),
             PanelId::Media => self.render_media(window, cx),
             PanelId::Download => self.render_download(window, cx),
+            PanelId::Files => self.render_files(window, cx),
         };
         div()
             .size_full()
@@ -956,6 +1048,7 @@ impl OneSoft {
             Tab::Archive => (Icon::Archive, self.manifests.archive.name.clone()),
             Tab::Media => (Icon::Media, self.manifests.media.name.clone()),
             Tab::Download => (Icon::Download, self.manifests.download.name.clone()),
+            Tab::Files => (Icon::Files, self.manifests.files.name.clone()),
         };
         div()
             .size_full()
@@ -1031,6 +1124,7 @@ impl Render for OneSoft {
             Tab::Archive => layout.archive.enabled,
             Tab::Media => layout.media.enabled,
             Tab::Download => layout.download.enabled,
+            Tab::Files => layout.files.enabled,
         };
         let center: AnyElement = if active_enabled {
             match self.active {
@@ -1040,6 +1134,7 @@ impl Render for OneSoft {
                 Tab::Archive => self.render_archive(window, cx),
                 Tab::Media => self.render_media(window, cx),
                 Tab::Download => self.render_download(window, cx),
+                Tab::Files => self.render_files(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

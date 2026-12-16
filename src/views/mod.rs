@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod download;
+pub mod files;
 pub mod image;
 pub mod markdown;
 pub mod media;

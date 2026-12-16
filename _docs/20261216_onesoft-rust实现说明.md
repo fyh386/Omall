@@ -184,3 +184,11 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - **限速与提高速率**：全局令牌桶（HTTP/HLS 共享配额）与 librqbit `session.ratelimits.download_bps` 同步；限速预设：不限 / 512KB / 1MB / 2MB / 5MB / 10MB 每秒（点击限速按钮循环切换）。借鉴 aria2/主流下载器：多连接 Range 分片、连接池与 keep-alive、分片粒度自适应、失败退避重试、大文件预分配、BT 开启 DHT/Tracker/入站监听提高 Peer 数量。
   - **任务控制**：开始/继续、暂停、停止（HTTP/HLS 中止任务保留断点；BT 暂停会话）、全部暂停/全部开始、移除任务（保留已下载文件并清理内部侧车/分片缓存）、删文件（同时删除任务与输出文件/种子文件；目录型种子仅清理保存目录内该任务文件/目录）。
 - 实测（2026-12-16，无窗口测试）：新增 `download` 6 项测试全部通过（共 26 项）：HTTP 3MB Range 分片往返与侧车清理、无 Range 单流下载、256KB/s 限速下暂停/继续生命周期、HLS AES-128 加密 3 分片并发下载解密合并、本地创建 `.torrent` 后 Session 添加/元数据解析/暂停/删除烟雾测试、跳转/播放/压缩包等旧测试无回归。GPUI 界面按静默约束未启动窗口，需发布包目视确认。
+
+## 4.6 文件管理（v0.6.0，参考 Arke 设计思路独立实现）
+
+- 参考 [Koimsurai/Arke](https://github.com/Koimsurai/Arke)（AGPL-3.0）的设计思路，未复制其源码：目录枚举/排序/筛选全部放在后台线程，UI 线程只渲染与交互；自定义虚拟滚动只渲染可见行；快捷位置/磁盘侧栏；可编辑路径栏与前进/后退/上一级；双击/回车打开；文件操作放入后台线程避免阻塞界面。
+- 后端 `src/files.rs`：`list_dir`（目录/符号链接识别、Windows 隐藏属性与点文件）；`filter_sort`（目录优先、自然数字排序、名称/修改时间/大小/类型升降序、实时名称筛选、隐藏文件开关）；`list_drives`（GetLogicalDrives/GetDriveTypeW）；`create_folder`（自动去重“新建文件夹 (N)”）；`rename_entry`（非法字符/保留设备名校验、冲突检查）；`move_to_recycle_bin`（SHFileOperationW + FOF_ALLOWUNDO）；`open_with_system`（ShellExecuteW "open"）；`spawn_viewer_window`（`Command::new(current_exe).arg(file).spawn()` 启动新的 OneSoft 进程窗口）。
+- 视图 `src/views/files.rs`：默认首页 `Tab::Files`；无参数启动打开上次目录（`Prefs.files_last_dir`）或用户目录；传入目录直接打开文件管理；传入文件按既有扩展名路由打开查看窗口（子进程的文件管理保持懒加载，不额外枚举目录）。后台结果经 `mpsc` + generation 丢弃过期结果；`poll()` 由既有 16ms tick 驱动。行高 28px 虚拟滚动 + 滚轮/滚动条/键盘（↑↓、PageUp/PageDown、Home/End、Enter、Backspace、F2、Delete、F5、Esc）；450ms 内两次点击识别双击；双击文件夹进入；双击 OneSoft 管理格式（自定义关联规则或任一插件 `manifest.file_bindings` 命中）调用 `spawn_viewer_window` 新进程打开，其余文件调用系统默认程序；顶部重命名输入条与移入回收站确认条；工具栏由 manifest 声明（上一级 / 刷新 / 新建文件夹 / 重命名 / 删除到回收站）。
+- 多进程：文件管理与每个查看窗口是独立 OneSoft 进程，互不阻塞；关闭文件管理不影响已打开的查看窗口；未做单实例 IPC。
+- 测试：`files::tests::list_filter_sort_and_ops` 覆盖目录枚举、隐藏文件、自然排序、筛选、按大小排序、新建文件夹去重、重命名校验与磁盘枚举；`cargo test` 共 27 项通过。按静默约束未启动 GUI 窗口，界面与子进程启动需运行发布包目视确认。

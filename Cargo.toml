@@ -1,6 +1,6 @@
 [package]
 name = "onesoft"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.100"
 
@@ -21,7 +21,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
 ruzstd = "0.9"
 bzip2-rs = "0.1"
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem"] }
 hayro = "0.10.0"
 libloading = "0.8"
 memmap2 = "0.9"

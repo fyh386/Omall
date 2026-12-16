@@ -173,6 +173,7 @@ pub struct BuiltinManifests {
     pub archive: Manifest,
     pub media: Manifest,
     pub download: Manifest,
+    pub files: Manifest,
 }
 
 pub fn load_builtin() -> BuiltinManifests {
@@ -183,5 +184,6 @@ pub fn load_builtin() -> BuiltinManifests {
         archive: Manifest::load(include_str!("../plugins/archive/manifest.json")),
         media: Manifest::load(include_str!("../plugins/media/manifest.json")),
         download: Manifest::load(include_str!("../plugins/download/manifest.json")),
+        files: Manifest::load(include_str!("../plugins/files/manifest.json")),
     }
 }

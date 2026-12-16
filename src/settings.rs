@@ -371,7 +371,7 @@ impl SettingsView {
             .into_any_element();
 
         // ---- 功能开关 ----
-        let features: [(PanelId, &'static str, &'static str); 6] = [
+        let features: [(PanelId, &'static str, &'static str); 7] = [
             (
                 PanelId::Image,
                 "图像查看",
@@ -401,6 +401,11 @@ impl SettingsView {
                 PanelId::Download,
                 "文件下载",
                 "HTTP 多连接分片、磁力/种子（BT）与 m3u8 视频下载：断点续传、限速、暂停/继续/停止与文件删除",
+            ),
+            (
+                PanelId::Files,
+                "文件管理",
+                "本地文件管理器（默认首页）：后台目录枚举 + 虚拟滚动 + 快捷位置，双击 OneSoft 格式在新窗口进程打开",
             ),
         ];
         let mut feature_cards: Vec<AnyElement> = Vec::new();
@@ -1009,7 +1014,7 @@ impl SettingsView {
         let _ = cx;
         let builtin = manifest::load_builtin();
         let mut cards: Vec<AnyElement> = Vec::new();
-        let enabled: [(Icon, &str, String, &str); 6] = [
+        let enabled: [(Icon, &str, String, &str); 7] = [
             (
                 Icon::Image,
                 &builtin.image.name,
@@ -1045,6 +1050,12 @@ impl SettingsView {
                 &builtin.download.name,
                 builtin.download.version.clone(),
                 &builtin.download.description,
+            ),
+            (
+                Icon::Files,
+                &builtin.files.name,
+                builtin.files.version.clone(),
+                &builtin.files.description,
             ),
         ];
         for (icon, name, version, desc) in enabled {

@@ -4,6 +4,7 @@ mod app;
 mod archive;
 mod assoc;
 mod download;
+mod files;
 mod assets;
 mod history;
 mod large_text;

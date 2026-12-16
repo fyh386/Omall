@@ -63,6 +63,11 @@ icons![
     Chip => "chip",
     Download => "download",
     Magnet => "magnet",
+    Files => "files",
+    File => "file",
+    Up => "up",
+    Refresh => "refresh",
+    Trash => "trash",
 ];
 
 pub struct Assets;

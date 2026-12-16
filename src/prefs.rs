@@ -61,6 +61,7 @@ pub enum PanelId {
     Archive,
     Media,
     Download,
+    Files,
 }
 
 impl PanelId {
@@ -73,6 +74,7 @@ impl PanelId {
             PanelId::Archive => "archive",
             PanelId::Media => "media",
             PanelId::Download => "download",
+            PanelId::Files => "files",
         }
     }
 }
@@ -103,6 +105,8 @@ pub struct LayoutPrefs {
     pub media: PanelLayout,
     #[serde(default = "default_download")]
     pub download: PanelLayout,
+    #[serde(default = "default_files")]
+    pub files: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -115,6 +119,7 @@ impl Default for LayoutPrefs {
             archive: default_archive(),
             media: default_media(),
             download: default_download(),
+            files: default_files(),
         }
     }
 }
@@ -168,6 +173,13 @@ fn default_download() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_files() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -179,6 +191,7 @@ impl LayoutPrefs {
             PanelId::Archive => self.archive,
             PanelId::Media => self.media,
             PanelId::Download => self.download,
+            PanelId::Files => self.files,
         }
     }
 
@@ -191,6 +204,7 @@ impl LayoutPrefs {
             PanelId::Archive => &mut self.archive,
             PanelId::Media => &mut self.media,
             PanelId::Download => &mut self.download,
+            PanelId::Files => &mut self.files,
         }
     }
 }
@@ -222,6 +236,8 @@ pub struct Prefs {
     pub layout: LayoutPrefs,
     #[serde(default)]
     pub download_dir: Option<String>,
+    #[serde(default)]
+    pub files_last_dir: Option<String>,
 }
 
 impl Global for Prefs {}
@@ -322,6 +338,7 @@ impl Default for Prefs {
             previous_defaults: HashMap::new(),
             layout: LayoutPrefs::default(),
             download_dir: None,
+            files_last_dir: None,
         }
     }
 }
@@ -350,7 +367,9 @@ mod tests {
         assert!(prefs.layout.archive.enabled);
         assert!(prefs.layout.media.enabled);
         assert!(prefs.layout.download.enabled);
+        assert!(prefs.layout.files.enabled);
         assert!(prefs.download_dir.is_none());
+        assert!(prefs.files_last_dir.is_none());
         assert!(!prefs.assoc_rules.is_empty());
     }
 

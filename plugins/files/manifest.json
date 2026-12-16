@@ -1,0 +1,48 @@
+{
+  "manifest_version": "0.1",
+  "id": "onesoft.tool.files",
+  "name": "文件管理",
+  "version": "1.0.0",
+  "description": "参考 Arke 的本地文件管理器：后台目录枚举与虚拟滚动、快捷位置与磁盘、自然排序与实时筛选、双击 OneSoft 格式以新窗口进程打开。",
+  "icon": "icons/files.svg",
+  "tab_icon": "icons/files.svg",
+  "capabilities": ["fs.read:filesystem", "fs.write:filesystem"],
+  "file_bindings": [],
+  "commands": [
+    { "id": "files.up", "title": "上一级", "shortcut": "Backspace" },
+    { "id": "files.refresh", "title": "刷新", "shortcut": "F5" },
+    { "id": "files.new_folder", "title": "新建文件夹", "shortcut": "Ctrl+Shift+N" },
+    { "id": "files.rename", "title": "重命名", "shortcut": "F2" },
+    { "id": "files.delete", "title": "删除到回收站", "shortcut": "Delete" }
+  ],
+  "menus": [
+    {
+      "slot": "viewer.toolbar",
+      "items": ["files.up", "files.refresh", "files.new_folder", "files.rename", "files.delete"]
+    }
+  ],
+  "views": {
+    "main": {
+      "title": "文件管理",
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1",
+        "editor_font": "Cascadia Code"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "file_manager", "props": { "virtual": true, "background_listing": true } },
+          { "type": "status_bar", "fields": ["items", "selected", "sort", "hidden"] }
+        ]
+      }
+    }
+  }
+}
