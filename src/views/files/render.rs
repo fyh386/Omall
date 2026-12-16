@@ -5,10 +5,7 @@ impl Omall {
         let bg = theme::window_bg();
         let card = theme::card();
         let ink = theme::ink();
-        let ink2 = theme::ink2();
-        let accent = theme::accent();
         let line = theme::stroke();
-        let soft = theme::hover_strong();
 
         let sidebar = self.render_files_sidebar(window, cx);
         let topbar = self.render_files_topbar(window, cx);
@@ -93,8 +90,6 @@ impl Omall {
             .top_0()
             .size_full()
         };
-
-        let _ = (card, ink, ink2, accent, soft);
 
         div()
             .size_full()

@@ -33,6 +33,79 @@ pub enum ThemePref {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "lowercase")]
+pub enum AiFormat {
+    #[default]
+    OpenAi,
+    Anthropic,
+    Gemini,
+}
+
+impl AiFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            AiFormat::OpenAi => "OpenAI 兼容",
+            AiFormat::Anthropic => "Anthropic",
+            AiFormat::Gemini => "Gemini",
+        }
+    }
+
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            AiFormat::OpenAi => "https://api.openai.com/v1",
+            AiFormat::Anthropic => "https://api.anthropic.com",
+            AiFormat::Gemini => "https://generativelanguage.googleapis.com/v1beta",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            AiFormat::OpenAi => "gpt-4o-mini",
+            AiFormat::Anthropic => "claude-3-5-sonnet-latest",
+            AiFormat::Gemini => "gemini-2.0-flash",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            AiFormat::OpenAi => {
+                "兼容 OpenAI / DeepSeek / Qwen / Moonshot / OpenRouter / Ollama：地址以 /v1 结尾"
+            }
+            AiFormat::Anthropic => "Claude 原生 Messages API：地址填 https://api.anthropic.com",
+            AiFormat::Gemini => "Google Gemini 原生 API：地址填 .../v1beta",
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct AiPrefs {
+    #[serde(default)]
+    pub format: AiFormat,
+    #[serde(default = "default_ai_base")]
+    pub base_url: String,
+    #[serde(default = "default_ai_model")]
+    pub model: String,
+}
+
+fn default_ai_base() -> String {
+    AiFormat::default().default_base_url().to_string()
+}
+
+fn default_ai_model() -> String {
+    AiFormat::default().default_model().to_string()
+}
+
+impl Default for AiPrefs {
+    fn default() -> Self {
+        Self {
+            format: AiFormat::default(),
+            base_url: default_ai_base(),
+            model: default_ai_model(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "lowercase")]
 pub enum DockSide {
     Top,
     Bottom,
@@ -80,6 +153,7 @@ pub enum PanelId {
     Media,
     Download,
     Files,
+    Ai,
 }
 
 impl PanelId {
@@ -94,6 +168,7 @@ impl PanelId {
             PanelId::Media => "media",
             PanelId::Download => "download",
             PanelId::Files => "files",
+            PanelId::Ai => "ai",
         }
     }
 }
@@ -128,6 +203,8 @@ pub struct LayoutPrefs {
     pub download: PanelLayout,
     #[serde(default = "default_files")]
     pub files: PanelLayout,
+    #[serde(default = "default_ai")]
+    pub ai: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -142,6 +219,7 @@ impl Default for LayoutPrefs {
             media: default_media(),
             download: default_download(),
             files: default_files(),
+            ai: default_ai(),
         }
     }
 }
@@ -209,6 +287,13 @@ fn default_files() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_ai() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -222,6 +307,7 @@ impl LayoutPrefs {
             PanelId::Media => self.media,
             PanelId::Download => self.download,
             PanelId::Files => self.files,
+            PanelId::Ai => self.ai,
         }
     }
 
@@ -236,6 +322,7 @@ impl LayoutPrefs {
             PanelId::Media => &mut self.media,
             PanelId::Download => &mut self.download,
             PanelId::Files => &mut self.files,
+            PanelId::Ai => &mut self.ai,
         }
     }
 }
@@ -289,6 +376,8 @@ pub struct Prefs {
     pub history_pinned: bool,
     #[serde(default)]
     pub image_gallery_pinned: bool,
+    #[serde(default)]
+    pub ai: AiPrefs,
 }
 
 fn default_text_threshold_kb() -> u32 {
@@ -440,6 +529,7 @@ impl Default for Prefs {
             office_font_scale_percent: default_office_scale(),
             history_pinned: false,
             image_gallery_pinned: false,
+            ai: AiPrefs::default(),
         }
     }
 }
@@ -470,11 +560,24 @@ mod tests {
         assert!(prefs.layout.media.enabled);
         assert!(prefs.layout.download.enabled);
         assert!(prefs.layout.files.enabled);
+        assert!(prefs.layout.ai.enabled);
         assert!(prefs.download_dir.is_none());
         assert!(prefs.files_last_dir.is_none());
         assert!(!prefs.assoc_rules.is_empty());
         assert!(!prefs.history_pinned);
         assert!(!prefs.image_gallery_pinned);
+    }
+
+    #[test]
+    fn ai_format_uses_short_names() {
+        assert_eq!(serde_json::to_string(&AiFormat::OpenAi).unwrap(), "\"openai\"");
+        assert_eq!(serde_json::to_string(&AiFormat::Anthropic).unwrap(), "\"anthropic\"");
+        let prefs: Prefs = serde_json::from_str(
+            r#"{"ai":{"format":"gemini","base_url":"x","model":"m"}}"#,
+        )
+        .unwrap();
+        assert_eq!(prefs.ai.format, AiFormat::Gemini);
+        assert_eq!(prefs.ai.model, "m");
     }
 
     #[test]

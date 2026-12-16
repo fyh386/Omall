@@ -21,6 +21,9 @@ use windows_sys::Win32::UI::Shell::{
     SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
 };
 
+const MAX_UNIQUE_ATTEMPTS: u32 = 10_000;
+const MAX_NAME_LEN: usize = 200;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SortKey {
     Name,
@@ -491,7 +494,7 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
     if t.is_empty() || t == "." || t == ".." {
         return Err("名称不能为空".into());
     }
-    if t.len() > 200 {
+    if t.len() > MAX_NAME_LEN {
         return Err("名称过长".into());
     }
     if t.chars()
@@ -517,7 +520,7 @@ pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     let base = base.trim();
     let base = if base.is_empty() { "新建文件夹" } else { base };
     let base = validate_new_name(base)?;
-    for i in 0..10_000u32 {
+    for i in 0..MAX_UNIQUE_ATTEMPTS {
         let name = if i == 0 {
             base.clone()
         } else {
@@ -546,10 +549,10 @@ pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn unique_target(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
+fn unique_target(dir: &Path, name: &str, is_dir: bool) -> Result<PathBuf, String> {
     let first = dir.join(name);
     if !first.exists() {
-        return first;
+        return Ok(first);
     }
     let p = Path::new(name);
     let (stem, ext) = if is_dir {
@@ -562,17 +565,17 @@ fn unique_target(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
             p.extension().map(|e| format!(".{}", e.to_string_lossy())),
         )
     };
-    for i in 2..10_000u32 {
+    for i in 2..MAX_UNIQUE_ATTEMPTS {
         let cand_name = match &ext {
             Some(ext) => format!("{stem} ({i}){ext}"),
             None => format!("{stem} ({i})"),
         };
         let cand = dir.join(cand_name);
         if !cand.exists() {
-            return cand;
+            return Ok(cand);
         }
     }
-    first
+    Err(format!("无法生成唯一目标名称：{name}"))
 }
 
 fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
@@ -611,7 +614,7 @@ fn copy_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| "无法复制磁盘根目录".to_string())?;
-    let dest = unique_target(dest_dir, &name, src.is_dir());
+    let dest = unique_target(dest_dir, &name, src.is_dir())?;
     copy_recursive(src, &dest)?;
     Ok(dest)
 }
@@ -634,7 +637,7 @@ fn move_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| "无法移动磁盘根目录".to_string())?;
-    let dest = unique_target(dest_dir, &name, src.is_dir());
+    let dest = unique_target(dest_dir, &name, src.is_dir())?;
     if fs::rename(src, &dest).is_ok() {
         return Ok(dest);
     }
@@ -673,6 +676,10 @@ pub fn move_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
 /// 同步调用会进入嵌套消息泵，若发生在 GPUI 事件回调内会重入任务调度，
 /// 触发 App 借用 panic（0xc0000409），因此统一放到后台线程执行。
 pub fn shell_execute_async(verb: &str, target: &OsStr) -> Result<(), String> {
+    spawn_shell_execute(verb, target, None)
+}
+
+fn spawn_shell_execute(verb: &str, target: &OsStr, params: Option<&OsStr>) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     if target.is_empty() {
@@ -680,12 +687,13 @@ pub fn shell_execute_async(verb: &str, target: &OsStr) -> Result<(), String> {
     }
     let verb = wide_null(verb);
     let file = wide_os_null(target);
+    let params = params.map(wide_os_null);
     std::thread::spawn(move || unsafe {
         ShellExecuteW(
             ptr::null_mut(),
             verb.as_ptr(),
             file.as_ptr(),
-            ptr::null(),
+            params.as_ref().map(|p| p.as_ptr()).unwrap_or(ptr::null()),
             ptr::null(),
             SW_SHOWNORMAL,
         );
@@ -698,13 +706,36 @@ pub fn open_with_system(path: &Path) -> Result<(), String> {
     shell_execute_async("open", path.as_os_str())
 }
 
+/// 在系统资源管理器中打开所在目录并选中目标路径。
+pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    let mut params = std::ffi::OsString::from("/select,\"");
+    params.push(path.as_os_str());
+    params.push("\"");
+    spawn_shell_execute("open", OsStr::new("explorer.exe"), Some(&params))
+}
+
 pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
-        FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+        FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
         SHFILEOPSTRUCTW, SHFileOperationW,
     };
     if paths.is_empty() {
         return Ok(());
+    }
+    for p in paths {
+        let wide_len = p.as_os_str().encode_wide().count();
+        if wide_len >= 260 {
+            return Err(format!(
+                "路径过长（{wide_len} 字符），无法移入回收站；请使用永久删除或缩短路径：{}",
+                p.display()
+            ));
+        }
+        if p.as_os_str().to_string_lossy().starts_with(r"\\") {
+            return Err(format!("网络路径不支持移入回收站：{}", p.display()));
+        }
     }
     let mut from: Vec<u16> = Vec::new();
     for p in paths {
@@ -716,7 +747,8 @@ pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     op.wFunc = FO_DELETE;
     op.pFrom = from.as_ptr();
     op.pTo = ptr::null();
-    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+    // FOF_WANTNUKEWARNING：目标卷不可回收时由系统弹出永久删除确认，避免静默销毁。
+    op.fFlags = (FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT) as u16;
     let rc = unsafe { SHFileOperationW(&mut op) };
     if rc != 0 {
         return Err(format!("移入回收站失败（错误码 {rc}）"));
@@ -930,7 +962,7 @@ pub fn restore_recycle_item(item: &RecycleItem) -> Result<PathBuf, String> {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| item.name.clone());
-        unique_target(parent, &name, item.is_dir)
+        unique_target(parent, &name, item.is_dir)?
     } else {
         item.original_path.clone()
     };
@@ -943,11 +975,6 @@ pub fn delete_recycle_item(item: &RecycleItem) -> Result<(), String> {
     delete_path(&item.r_path)?;
     let _ = fs::remove_file(&item.i_path);
     Ok(())
-}
-
-/// 用系统资源管理器打开指定位置（如回收站或“在文件夹中显示”）。
-pub fn open_in_explorer(target: &str) -> Result<(), String> {
-    shell_execute_async("open", OsStr::new(target))
 }
 
 #[cfg(test)]

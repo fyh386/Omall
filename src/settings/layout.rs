@@ -280,6 +280,14 @@ impl SettingsView {
             vec![Self::setting_row("默认显示隐藏文件", files_controls)],
         ));
 
+        cards.push(self.feature_card(
+            cx,
+            PanelId::Ai,
+            "AI 对话",
+            "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
+            Vec::new(),
+        ));
+
         div()
             .flex()
             .flex_col()

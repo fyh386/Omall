@@ -1,0 +1,585 @@
+//! AI 对话后端：OpenAI 兼容 / Anthropic / Gemini 三种主流请求格式，
+//! SSE 流式增量、取消与 Windows DPAPI 加密保存 API Key。
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use serde_json::{Value, json};
+
+use crate::prefs::{AiFormat, AiPrefs, Prefs};
+
+const REQUEST_TIMEOUT_SECS: u64 = 120;
+const CONNECT_TIMEOUT_SECS: u64 = 20;
+const MAX_ERROR_BODY: usize = 4000;
+const ANTHROPIC_MAX_TOKENS: u32 = 4096;
+const ANTHROPIC_VERSION: &str = "2023-06-01";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Clone)]
+pub struct ChatMessage {
+    pub role: Role,
+    pub content: String,
+}
+
+pub enum AiEvent {
+    Delta(String),
+    Done,
+    Error(String),
+}
+
+#[derive(Clone)]
+pub struct AiConfig {
+    pub format: AiFormat,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+impl AiConfig {
+    pub fn from_prefs(prefs: &AiPrefs) -> Self {
+        Self {
+            format: prefs.format,
+            base_url: prefs.base_url.trim().to_string(),
+            model: prefs.model.trim().to_string(),
+            api_key: load_api_key(),
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        !self.base_url.is_empty() && !self.model.is_empty()
+    }
+}
+
+fn key_file() -> PathBuf {
+    Prefs::dir().join("ai_key.dat")
+}
+
+pub fn load_api_key() -> String {
+    let Ok(data) = std::fs::read(key_file()) else {
+        return String::new();
+    };
+    unprotect(&data)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_api_key(key: &str) -> Result<(), String> {
+    let file = key_file();
+    if key.trim().is_empty() {
+        let _ = std::fs::remove_file(file);
+        return Ok(());
+    }
+    let protected = protect(key.trim().as_bytes())?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败：{e}"))?;
+    }
+    std::fs::write(file, protected).map_err(|e| format!("保存 API Key 失败：{e}"))
+}
+
+#[cfg(windows)]
+fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
+    use windows_sys::Win32::Security::Cryptography::{
+        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB, CryptProtectData,
+    };
+    use windows_sys::Win32::Foundation::LocalFree;
+
+    unsafe {
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: data.len() as u32,
+            pbData: data.as_ptr() as *mut u8,
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: std::ptr::null_mut(),
+        };
+        let ok = CryptProtectData(
+            &input,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        );
+        if ok == 0 {
+            return Err(format!(
+                "加密 API Key 失败：{}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let bytes =
+            std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        LocalFree(output.pbData as *mut core::ffi::c_void);
+        Ok(bytes)
+    }
+}
+
+#[cfg(windows)]
+fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
+    use windows_sys::Win32::Security::Cryptography::{
+        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB, CryptUnprotectData,
+    };
+    use windows_sys::Win32::Foundation::LocalFree;
+
+    unsafe {
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: data.len() as u32,
+            pbData: data.as_ptr() as *mut u8,
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: std::ptr::null_mut(),
+        };
+        let ok = CryptUnprotectData(
+            &input,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        );
+        if ok == 0 {
+            return Err(format!(
+                "解密 API Key 失败：{}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let bytes =
+            std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        LocalFree(output.pbData as *mut core::ffi::c_void);
+        Ok(bytes)
+    }
+}
+
+fn endpoint(format: AiFormat, base: &str, model: &str) -> String {
+    let base = base.trim().trim_end_matches('/');
+    match format {
+        AiFormat::OpenAi => {
+            if base.ends_with("/chat/completions") {
+                base.to_string()
+            } else {
+                format!("{base}/chat/completions")
+            }
+        }
+        AiFormat::Anthropic => {
+            if base.ends_with("/messages") {
+                base.to_string()
+            } else if base.ends_with("/v1") {
+                format!("{base}/messages")
+            } else {
+                format!("{base}/v1/messages")
+            }
+        }
+        AiFormat::Gemini => {
+            if base.contains(":streamGenerateContent") {
+                base.to_string()
+            } else {
+                format!("{base}/models/{model}:streamGenerateContent?alt=sse")
+            }
+        }
+    }
+}
+
+fn request_body(format: AiFormat, model: &str, messages: &[ChatMessage]) -> Value {
+    match format {
+        AiFormat::OpenAi => json!({
+            "model": model,
+            "stream": true,
+            "messages": messages.iter().map(|m| json!({
+                "role": match m.role { Role::User => "user", Role::Assistant => "assistant" },
+                "content": m.content,
+            })).collect::<Vec<_>>(),
+        }),
+        AiFormat::Anthropic => json!({
+            "model": model,
+            "max_tokens": ANTHROPIC_MAX_TOKENS,
+            "stream": true,
+            "messages": messages.iter().map(|m| json!({
+                "role": match m.role { Role::User => "user", Role::Assistant => "assistant" },
+                "content": m.content,
+            })).collect::<Vec<_>>(),
+        }),
+        AiFormat::Gemini => json!({
+            "contents": messages.iter().map(|m| json!({
+                "role": match m.role { Role::User => "user", Role::Assistant => "model" },
+                "parts": [{"text": m.content}],
+            })).collect::<Vec<_>>(),
+        }),
+    }
+}
+
+pub fn start_chat(
+    config: AiConfig,
+    messages: Vec<ChatMessage>,
+    tx: Sender<AiEvent>,
+    cancel: Arc<AtomicBool>,
+) {
+    let _ = std::thread::Builder::new()
+        .name("omall-ai".into())
+        .spawn(move || {
+            let result = run_chat(&config, &messages, &tx, &cancel);
+            if let Err(e) = result
+                && !cancel.load(Ordering::Relaxed)
+            {
+                let _ = tx.send(AiEvent::Error(e));
+            }
+        });
+}
+
+fn run_chat(
+    config: &AiConfig,
+    messages: &[ChatMessage],
+    tx: &Sender<AiEvent>,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("创建 AI 运行时失败：{e}"))?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+            .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+            .build()
+            .map_err(|e| format!("创建网络客户端失败：{e}"))?;
+        let url = endpoint(config.format, &config.base_url, &config.model);
+        let body = request_body(config.format, &config.model, messages).to_string();
+        let mut req = client
+            .post(&url)
+            .header(ACCEPT, "text/event-stream")
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        let key = config.api_key.trim();
+        req = match config.format {
+            AiFormat::OpenAi => {
+                if key.is_empty() {
+                    req
+                } else {
+                    req.bearer_auth(key)
+                }
+            }
+            AiFormat::Anthropic => {
+                if key.is_empty() {
+                    req
+                } else {
+                    req.header("x-api-key", key)
+                }
+                .header("anthropic-version", ANTHROPIC_VERSION)
+            }
+            AiFormat::Gemini => {
+                if key.is_empty() {
+                    req
+                } else {
+                    req.header("x-goog-api-key", key)
+                }
+            }
+        };
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("请求 AI 服务失败：{e}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            let text: String = text.chars().take(MAX_ERROR_BODY).collect();
+            return Err(format!("AI 服务返回 {status}：{text}"));
+        }
+        let is_sse = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("event-stream"));
+        if !is_sse {
+            let text = resp.text().await.unwrap_or_default();
+            if text.trim_start().starts_with("data:") {
+                for line in text.lines() {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    if let Some(stop) = handle_sse_line(line, config.format, tx)? {
+                        if stop {
+                            return Ok(());
+                        }
+                    }
+                }
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send(AiEvent::Done);
+                }
+                return Ok(());
+            }
+            if let Some(content) = full_text(config.format, &text) {
+                if !cancel.load(Ordering::Relaxed) && !content.is_empty() {
+                    let _ = tx.send(AiEvent::Delta(content));
+                }
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send(AiEvent::Done);
+                }
+                return Ok(());
+            }
+            return Err(format!("无法解析 AI 响应：{text}"));
+        }
+
+        let mut stream = resp.bytes_stream();
+        let mut buffer = String::new();
+        while let Some(chunk) = stream.next().await {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let chunk = chunk.map_err(|e| format!("读取 AI 流失败：{e}"))?;
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(pos) = buffer.find('\n') {
+                let line: String = buffer.drain(..=pos).collect();
+                let line = line.trim_end_matches(['\r', '\n']);
+                if let Some(stop) = handle_sse_line(line, config.format, tx)? {
+                    if stop {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if !buffer.is_empty() {
+            let line = buffer.trim_end_matches(['\r', '\n']);
+            let _ = handle_sse_line(line, config.format, tx)?;
+        }
+        if !cancel.load(Ordering::Relaxed) {
+            let _ = tx.send(AiEvent::Done);
+        }
+        Ok(())
+    })
+}
+
+/// 返回 Some(true) 表示流已结束（如 OpenAI 的 [DONE]）。
+fn handle_sse_line(
+    line: &str,
+    format: AiFormat,
+    tx: &Sender<AiEvent>,
+) -> Result<Option<bool>, String> {
+    let Some(data) = line.trim().strip_prefix("data:") else {
+        return Ok(None);
+    };
+    let data = data.trim();
+    if data.is_empty() {
+        return Ok(None);
+    }
+    if data == "[DONE]" {
+        let _ = tx.send(AiEvent::Done);
+        return Ok(Some(true));
+    }
+    let Ok(value) = serde_json::from_str::<Value>(data) else {
+        return Ok(None);
+    };
+    if value.get("type").and_then(Value::as_str) == Some("error") {
+        let msg = value
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("AI 服务返回错误");
+        return Err(msg.to_string());
+    }
+    if let Some(text) = delta_text(format, &value)
+        && !text.is_empty()
+    {
+        let _ = tx.send(AiEvent::Delta(text));
+    }
+    Ok(None)
+}
+
+fn delta_text(format: AiFormat, value: &Value) -> Option<String> {
+    match format {
+        AiFormat::OpenAi => value
+            .pointer("/choices/0/delta/content")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        AiFormat::Anthropic => value
+            .pointer("/delta/text")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        AiFormat::Gemini => value
+            .pointer("/candidates/0/content/parts")
+            .and_then(Value::as_array)
+            .map(|parts| {
+                parts
+                    .iter()
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<String>()
+            })
+            .filter(|s| !s.is_empty()),
+    }
+}
+
+fn full_text(format: AiFormat, body: &str) -> Option<String> {
+    let value = serde_json::from_str::<Value>(body).ok()?;
+    match format {
+        AiFormat::OpenAi => value
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        AiFormat::Anthropic => {
+            let parts = value.get("content")?.as_array()?;
+            Some(
+                parts
+                    .iter()
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<String>(),
+            )
+        }
+        AiFormat::Gemini => value
+            .pointer("/candidates/0/content/parts")
+            .and_then(Value::as_array)
+            .map(|parts| {
+                parts
+                    .iter()
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<String>()
+            }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_openai_anthropic_gemini_stream_deltas() {
+        let openai = json!({"choices":[{"delta":{"content":"hello"}}]});
+        assert_eq!(delta_text(AiFormat::OpenAi, &openai).as_deref(), Some("hello"));
+        let anthropic =
+            json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"世界"}});
+        assert_eq!(
+            delta_text(AiFormat::Anthropic, &anthropic).as_deref(),
+            Some("世界")
+        );
+        let gemini = json!({"candidates":[{"content":{"parts":[{"text":"a"},{"text":"b"}]}}]});
+        assert_eq!(delta_text(AiFormat::Gemini, &gemini).as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn parses_full_responses() {
+        let openai = r#"{"choices":[{"message":{"content":"ok"}}]}"#;
+        assert_eq!(full_text(AiFormat::OpenAi, openai).as_deref(), Some("ok"));
+        let anthropic = r#"{"content":[{"type":"text","text":"hi"}]}"#;
+        assert_eq!(full_text(AiFormat::Anthropic, anthropic).as_deref(), Some("hi"));
+        let gemini = r#"{"candidates":[{"content":{"parts":[{"text":"yo"}]}}]}"#;
+        assert_eq!(full_text(AiFormat::Gemini, gemini).as_deref(), Some("yo"));
+    }
+
+    #[test]
+    fn request_bodies_match_provider_shapes() {
+        let msgs = vec![
+            ChatMessage { role: Role::User, content: "hi".into() },
+            ChatMessage { role: Role::Assistant, content: "yo".into() },
+        ];
+        let openai = request_body(AiFormat::OpenAi, "m", &msgs);
+        assert_eq!(openai["messages"][0]["role"], "user");
+        assert_eq!(openai["stream"], true);
+        let anthropic = request_body(AiFormat::Anthropic, "m", &msgs);
+        assert_eq!(anthropic["max_tokens"], 4096);
+        assert_eq!(anthropic["messages"][1]["role"], "assistant");
+        let gemini = request_body(AiFormat::Gemini, "m", &msgs);
+        assert_eq!(gemini["contents"][1]["role"], "model");
+        assert_eq!(gemini["contents"][1]["parts"][0]["text"], "yo");
+    }
+
+    #[test]
+    fn endpoint_normalization() {
+        assert_eq!(
+            endpoint(AiFormat::OpenAi, "https://api.openai.com/v1/", "m"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            endpoint(AiFormat::OpenAi, "https://api.deepseek.com/chat/completions", "m"),
+            "https://api.deepseek.com/chat/completions"
+        );
+        assert_eq!(
+            endpoint(AiFormat::Anthropic, "https://api.anthropic.com", "m"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            endpoint(
+                AiFormat::Gemini,
+                "https://generativelanguage.googleapis.com/v1beta",
+                "gemini-2.0-flash"
+            ),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse"
+        );
+    }
+
+    #[test]
+    fn streams_openai_sse_from_local_server() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc::channel;
+        use std::sync::atomic::AtomicBool;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let body = concat!(
+                "HTTP/1.1 200 OK
+",
+                "Content-Type: text/event-stream
+",
+                "Connection: close
+",
+                "
+",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"hello \"}}]}
+
+",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}
+
+",
+                "data: [DONE]
+
+"
+            );
+            let _ = stream.write_all(body.as_bytes());
+            let _ = stream.flush();
+        });
+        let config = AiConfig {
+            format: AiFormat::OpenAi,
+            base_url: format!("http://{addr}/v1"),
+            model: "mock".into(),
+            api_key: String::new(),
+        };
+        let messages = vec![ChatMessage {
+            role: Role::User,
+            content: "hi".into(),
+        }];
+        let (tx, rx) = channel();
+        run_chat(&config, &messages, &tx, &AtomicBool::new(false)).unwrap();
+        let mut text = String::new();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+                AiEvent::Delta(d) => text.push_str(&d),
+                AiEvent::Done => break,
+                AiEvent::Error(e) => panic!("unexpected error: {e}"),
+            }
+        }
+        assert_eq!(text, "hello world");
+        server.join().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_roundtrip() {
+        let secret = b"sk-test-123";
+        let protected = protect(secret).unwrap();
+        assert_ne!(protected, secret);
+        assert_eq!(unprotect(&protected).unwrap(), secret);
+    }
+}

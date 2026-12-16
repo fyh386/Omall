@@ -13,6 +13,11 @@ use crate::prefs::Prefs;
 use crate::theme;
 use crate::views;
 
+/// 压缩包内图片预览的缩放上限（长边像素）。
+const PREVIEW_IMAGE_MAX_SIDE: u32 = 1400;
+const CONTEXT_MENU_W: f32 = 224.0;
+const CONTEXT_MENU_EST_H: f32 = 80.0;
+
 pub enum Preview {
     Empty,
     Loading {
@@ -376,8 +381,8 @@ fn load_preview(path: &Path, entry: &archive::EntryInfo, kind: PreviewKind) -> P
                 Ok(bytes) => match image::load_from_memory(&bytes) {
                     Ok(img) => {
                         let (w, h) = (img.width(), img.height());
-                        let shown = if w.max(h) > 1400 {
-                            img.thumbnail(1400, 1400)
+                        let shown = if w.max(h) > PREVIEW_IMAGE_MAX_SIDE {
+                            img.thumbnail(PREVIEW_IMAGE_MAX_SIDE, PREVIEW_IMAGE_MAX_SIDE)
                         } else {
                             img
                         };
@@ -1064,8 +1069,8 @@ impl Omall {
         let soft = theme::hover_strong();
         let (mx, my) = self.archive.context_menu.unwrap_or((16.0, 16.0));
         let size = window.bounds().size;
-        let left = mx.clamp(4.0, (size.width.as_f32() - 236.0).max(4.0));
-        let top = my.clamp(4.0, (size.height.as_f32() - 80.0).max(4.0));
+        let left = mx.clamp(4.0, (size.width.as_f32() - CONTEXT_MENU_W).max(4.0));
+        let top = my.clamp(4.0, (size.height.as_f32() - CONTEXT_MENU_EST_H).max(4.0));
         let selected = self.archive.selected.clone();
         let is_dir = selected.as_deref().is_some_and(|p| {
             self.archive
@@ -1120,7 +1125,7 @@ impl Omall {
                     .absolute()
                     .left(px(left))
                     .top(px(top))
-                    .w(px(224.))
+                    .w(px(CONTEXT_MENU_W))
                     .p(px(5.))
                     .rounded(px(9.))
                     .bg(card)

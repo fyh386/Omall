@@ -17,6 +17,24 @@ pub struct FeatureAssoc {
     pub label: &'static str,
 }
 
+impl FeatureAssoc {
+    pub fn open_verb(self) -> &'static str {
+        match self.key {
+            "image" | "office" => "使用 omall 查看",
+            "text" | "markdown" => "使用 omall 编辑",
+            "media" => "使用 omall 播放",
+            "download" => "使用 omall 下载",
+            _ => "使用 omall 打开",
+        }
+    }
+}
+
+pub fn open_verb_label(feature_key: &str) -> &'static str {
+    feature(feature_key)
+        .map(|f| f.open_verb())
+        .unwrap_or("使用 omall 打开")
+}
+
 pub const FEATURES: &[FeatureAssoc] = &[
     FeatureAssoc {
         key: "image",
@@ -63,6 +81,8 @@ pub const FEATURES: &[FeatureAssoc] = &[
 ];
 
 const CLASSES_BASE: &str = "Software\\Classes";
+/// 资源管理器右键「使用 omall 解压」传入的命令行开关，与启动参数解析共用。
+pub const CLI_EXTRACT_FLAG: &str = "--extract";
 const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
 const CAPABILITIES: &str = "Software\\omall\\Capabilities";
 const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
@@ -98,26 +118,17 @@ pub fn normalize_ext(input: &str) -> Result<String, String> {
 
 /// 默认关联规则：取自各插件 manifest 的 file_bindings（自动去重，避免冲突）。
 pub fn default_rules() -> Vec<AssocRule> {
-    let builtin = crate::manifest::load_builtin();
-    let list = [
-        ("image", &builtin.image),
-        ("text", &builtin.text),
-        ("markdown", &builtin.markdown),
-        ("office", &builtin.office),
-        ("archive", &builtin.archive),
-        ("media", &builtin.media),
-        ("download", &builtin.download),
-    ];
+    let builtin = crate::manifest::builtin();
     let mut seen: HashSet<String> = HashSet::new();
     let mut rules = Vec::new();
-    for (feature, manifest) in list {
-        for binding in &manifest.file_bindings {
+    for tab in crate::app::Tab::FILE_TABS {
+        for binding in &tab.manifest(builtin).file_bindings {
             for ext in &binding.extensions {
                 let ext = ext.to_ascii_lowercase();
                 if seen.insert(ext.clone()) {
                     rules.push(AssocRule {
                         ext,
-                        feature: feature.to_string(),
+                        feature: tab.key().to_string(),
                     });
                 }
             }
@@ -409,17 +420,6 @@ pub fn is_ext_associated(feature: &FeatureAssoc, ext: &str) -> bool {
 }
 
 /// 刷新 Windows「默认应用」能力注册（RegisteredApplications + Capabilities + Applications）。
-fn open_verb_label(feature_key: &str) -> &'static str {
-    match feature_key {
-        "image" | "office" => "使用 omall 查看",
-        "text" | "markdown" => "使用 omall 编辑",
-        "media" => "使用 omall 播放",
-        "download" => "使用 omall 下载",
-        "archive" => "使用 omall 打开",
-        _ => "使用 omall 打开",
-    }
-}
-
 fn write_shell_verb(
     hkcu: &RegKey,
     base: &str,
@@ -457,7 +457,7 @@ fn write_context_menu_in(
         exe_display,
     )?;
     if feature_key == "archive" {
-        let extract_cmd = format!("\"{exe_display}\" --extract \"%1\"");
+        let extract_cmd = format!("\"{exe_display}\" {CLI_EXTRACT_FLAG} \"%1\"");
         write_shell_verb(
             hkcu,
             base,

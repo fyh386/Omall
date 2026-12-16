@@ -123,7 +123,7 @@ impl Omall {
         rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
 
         // 收藏夹
-        let mut fav_header_children: Vec<AnyElement> = vec![
+        let fav_header_children: Vec<AnyElement> = vec![
             assets::icon(Icon::Pin, 13., ink2).into_any_element(),
             div()
                 .text_size(px(12.))
@@ -132,7 +132,6 @@ impl Omall {
                 .child("收藏夹")
                 .into_any_element(),
         ];
-        let _ = &mut fav_header_children;
         rows.push(
             div()
                 .id("files-fav-header")
@@ -154,11 +153,10 @@ impl Omall {
         if !favorites_collapsed {
             let mut tiles: Vec<AnyElement> = Vec::new();
             for (i, fav) in favorites.iter().enumerate() {
-                let is_sel = fav.location.as_ref().is_some_and(|p| current_loc.dir() == Some(p))
-                    || fav
-                        .location
-                        .as_ref()
-                        .is_some_and(|p| current_loc.dir().is_some_and(|cur| cur == p));
+                let is_sel = fav
+                    .location
+                    .as_ref()
+                    .is_some_and(|p| current_loc.dir() == Some(p));
                 let loc = fav.location.clone();
                 let color = fav.color;
                 tiles.push(
@@ -358,7 +356,7 @@ impl Omall {
                                 .hover(move |s| s.bg(soft))
                                 .child("复制到此处")
                                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                    this.files.shelf_apply(false, cx);
+                                    this.files.shelf_apply(false);
                                     cx.notify();
                                 })),
                         )
@@ -377,7 +375,7 @@ impl Omall {
                                 .hover(move |s| s.bg(soft))
                                 .child("移动到此处")
                                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                    this.files.shelf_apply(true, cx);
+                                    this.files.shelf_apply(true);
                                     cx.notify();
                                 })),
                         )
@@ -880,6 +878,28 @@ impl Omall {
             )
             .child(
                 div()
+                    .id("files-side-ai")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(36.))
+                    .px(px(14.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(Icon::Ai, 15., ink2))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .child("AI 对话"),
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.menu_open = false;
+                        this.show_ai_tab(window, cx);
+                    })),
+            )
+            .child(
+                div()
                     .id("files-side-download")
                     .flex()
                     .items_center()
@@ -895,11 +915,9 @@ impl Omall {
                             .text_color(ink)
                             .child("文件下载"),
                     )
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.menu_open = false;
-                        this.active = crate::app::Tab::Download;
-                        this.download.refresh();
-                        cx.notify();
+                        this.show_download_tab(window, cx);
                     })),
             )
             .child(

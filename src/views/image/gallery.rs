@@ -22,7 +22,7 @@ impl ImageView {
                     .and_then(|e| e.to_str())
                     .unwrap_or("")
                     .to_ascii_lowercase();
-                if supported_image_ext(&ext) {
+                if crate::views::is_image_ext(&ext) {
                     paths.push(p);
                 }
             }
@@ -106,10 +106,6 @@ pub(super) enum ThumbMsg {
         generation: u64,
         path: PathBuf,
     },
-}
-
-pub(super) fn supported_image_ext(ext: &str) -> bool {
-    GALLERY_IMAGE_EXTS.contains(&ext)
 }
 
 pub(super) fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {

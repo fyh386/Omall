@@ -11,6 +11,7 @@ use crate::manifest::{self, BuiltinManifests};
 use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
 use crate::theme;
+use crate::views::ai::AiState;
 use crate::views::archive::ArchiveState;
 use crate::views::download::DownloadState;
 use crate::views::files::FilesState;
@@ -24,6 +25,8 @@ const HISTORY_PANEL_WIDTH: f32 = 260.0;
 const HISTORY_PANEL_GAP: f32 = 8.0;
 const AUTO_HIDE_EDGE_PX: f32 = 12.0;
 const AUTO_HIDE_KEEP_PX: f32 = 10.0;
+/// `--extract` 启动后等待归档视图完成首次加载的轮询次数（16ms/次）。
+const CLI_EXTRACT_READY_TICKS: u8 = 20;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -35,6 +38,111 @@ pub enum Tab {
     Media,
     Download,
     Files,
+    Ai,
+}
+
+impl Tab {
+    /// 支持文件路由的功能标签（与 assoc::FEATURES 的 key 对应）。
+    pub const FILE_TABS: [Tab; 7] = [
+        Tab::Image,
+        Tab::Text,
+        Tab::Markdown,
+        Tab::Office,
+        Tab::Archive,
+        Tab::Media,
+        Tab::Download,
+    ];
+    /// 插件市场的展示顺序。
+    pub const ALL: [Tab; 9] = [
+        Tab::Image,
+        Tab::Text,
+        Tab::Markdown,
+        Tab::Office,
+        Tab::Archive,
+        Tab::Media,
+        Tab::Download,
+        Tab::Ai,
+        Tab::Files,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::Image => "image",
+            Tab::Text => "text",
+            Tab::Markdown => "markdown",
+            Tab::Office => "office",
+            Tab::Archive => "archive",
+            Tab::Media => "media",
+            Tab::Download => "download",
+            Tab::Files => "files",
+            Tab::Ai => "ai",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Tab> {
+        match key {
+            "image" => Some(Tab::Image),
+            "text" => Some(Tab::Text),
+            "markdown" => Some(Tab::Markdown),
+            "office" => Some(Tab::Office),
+            "archive" => Some(Tab::Archive),
+            "media" => Some(Tab::Media),
+            "download" => Some(Tab::Download),
+            "files" => Some(Tab::Files),
+            "ai" => Some(Tab::Ai),
+            _ => None,
+        }
+    }
+
+    pub fn from_feature_key(key: &str) -> Option<Tab> {
+        Tab::from_key(key).filter(|tab| Self::FILE_TABS.contains(tab))
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Tab::Image => Icon::Image,
+            Tab::Text => Icon::Text,
+            Tab::Markdown => Icon::Markdown,
+            Tab::Office => Icon::Office,
+            Tab::Archive => Icon::Archive,
+            Tab::Media => Icon::Media,
+            Tab::Download => Icon::Download,
+            Tab::Files => Icon::Files,
+            Tab::Ai => Icon::Ai,
+        }
+    }
+
+    pub fn panel_id(self) -> PanelId {
+        match self {
+            Tab::Image => PanelId::Image,
+            Tab::Text => PanelId::Text,
+            Tab::Markdown => PanelId::Markdown,
+            Tab::Office => PanelId::Office,
+            Tab::Archive => PanelId::Archive,
+            Tab::Media => PanelId::Media,
+            Tab::Download => PanelId::Download,
+            Tab::Files => PanelId::Files,
+            Tab::Ai => PanelId::Ai,
+        }
+    }
+
+    pub fn enabled_in(self, prefs: &Prefs) -> bool {
+        prefs.layout.panel(self.panel_id()).enabled
+    }
+
+    pub fn manifest<'a>(self, manifests: &'a BuiltinManifests) -> &'a crate::manifest::Manifest {
+        match self {
+            Tab::Image => &manifests.image,
+            Tab::Text => &manifests.text,
+            Tab::Markdown => &manifests.markdown,
+            Tab::Office => &manifests.office,
+            Tab::Archive => &manifests.archive,
+            Tab::Media => &manifests.media,
+            Tab::Download => &manifests.download,
+            Tab::Files => &manifests.files,
+            Tab::Ai => &manifests.ai,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -83,6 +191,7 @@ pub struct Omall {
     pub media: MediaState,
     pub download: DownloadState,
     pub files: FilesState,
+    pub ai: AiState,
     pub history: History,
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
@@ -163,13 +272,15 @@ fn command_icon(id: &str) -> Icon {
         "files.new_folder" => Icon::Files,
         "files.rename" => Icon::Edit,
         "files.delete" => Icon::Trash,
+        "ai.new" => Icon::Plus,
+        "ai.settings" => Icon::Settings,
         _ => Icon::Open,
     }
 }
 
 impl Omall {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let manifests = manifest::load_builtin();
+        let manifests = manifest::builtin().clone();
         let image = ImageView::new();
         let image_focus = cx.focus_handle();
         let text = TextState::new(window, cx);
@@ -178,10 +289,11 @@ impl Omall {
         let archive = ArchiveState::new();
         let media = MediaState::new();
         let download = DownloadState::new(window, cx);
+        let ai = AiState::new(window, cx);
         let mut raw_args = std::env::args_os().skip(1);
         let mut extract_mode = false;
         let mut first_arg = raw_args.next();
-        if first_arg.as_ref().and_then(|s| s.to_str()) == Some("--extract") {
+        if first_arg.as_ref().and_then(|s| s.to_str()) == Some(crate::assoc::CLI_EXTRACT_FLAG) {
             extract_mode = true;
             first_arg = raw_args.next();
         }
@@ -274,6 +386,17 @@ impl Omall {
                 }
             },
         ));
+        let ai_input = ai.input.clone();
+        subs.push(cx.subscribe_in(
+            &ai_input,
+            window,
+            |this: &mut Omall, _input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
+                    this.ai.send(window, cx);
+                    cx.notify();
+                }
+            },
+        ));
 
         // 自适应轮询：播放中 16ms；文件后台操作 33ms；下载/预览/索引/压缩包 100ms；空闲 250ms。
         let media_tick = cx.spawn(async move |this, cx| {
@@ -320,6 +443,9 @@ impl Omall {
                     if this.archive.poll() {
                         changed = true;
                     }
+                    if this.ai.poll() {
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -343,6 +469,7 @@ impl Omall {
             media,
             download,
             files,
+            ai,
             history: History::load(),
             history_hovered: false,
             image_focus,
@@ -370,7 +497,7 @@ impl Omall {
                 this.route_path(path.clone(), window, cx);
                 if extract_mode && this.active == Tab::Archive {
                     this.pending_cli_extract = Some(path);
-                    this.cli_extract_delay = 20;
+                    this.cli_extract_delay = CLI_EXTRACT_READY_TICKS;
                 }
             }
         }
@@ -380,6 +507,39 @@ impl Omall {
         this.native_title = format!("omall | {}", this.current_file_name());
         window.set_window_title(&this.native_title);
         this
+    }
+
+    /// 统一的文件功能路由：自定义关联规则优先，否则按 manifest.file_bindings 的 priority 取最高。
+    pub(crate) fn resolve_file_feature(&self, path: &std::path::Path, cx: &App) -> Option<Tab> {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())?;
+        if ext.is_empty() {
+            return None;
+        }
+        if let Some(rule) = cx
+            .global::<Prefs>()
+            .assoc_rules
+            .iter()
+            .find(|r| r.ext.eq_ignore_ascii_case(&ext))
+            && let Some(tab) = Tab::from_feature_key(&rule.feature)
+        {
+            return Some(tab);
+        }
+        let mut best: Option<(i32, Tab)> = None;
+        for tab in Tab::FILE_TABS {
+            for binding in &tab.manifest(&self.manifests).file_bindings {
+                let matched = binding
+                    .extensions
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(&ext));
+                if matched && best.is_none_or(|(p, _)| binding.priority > p) {
+                    best = Some((binding.priority, tab));
+                }
+            }
+        }
+        best.map(|(_, tab)| tab)
     }
 
     /// 按 manifest.file_bindings 路由文件到对应视图，并记录到文件历史。
@@ -392,49 +552,8 @@ impl Omall {
         if !path.is_file() {
             return;
         }
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let mut best: Option<(i32, Tab)> = None;
-        for (manifest, tab) in [
-            (&self.manifests.image, Tab::Image),
-            (&self.manifests.text, Tab::Text),
-            (&self.manifests.markdown, Tab::Markdown),
-            (&self.manifests.office, Tab::Office),
-            (&self.manifests.archive, Tab::Archive),
-            (&self.manifests.media, Tab::Media),
-            (&self.manifests.download, Tab::Download),
-        ] {
-            for binding in &manifest.file_bindings {
-                let matched = binding
-                    .extensions
-                    .iter()
-                    .any(|e| e.eq_ignore_ascii_case(&ext));
-                if matched && best.is_none_or(|(p, _)| binding.priority > p) {
-                    best = Some((binding.priority, tab));
-                }
-            }
-        }
-        let custom_tab = cx
-            .global::<Prefs>()
-            .assoc_rules
-            .iter()
-            .find(|r| r.ext.eq_ignore_ascii_case(&ext))
-            .and_then(|r| match r.feature.as_str() {
-                "image" => Some(Tab::Image),
-                "text" => Some(Tab::Text),
-                "markdown" => Some(Tab::Markdown),
-                "office" => Some(Tab::Office),
-                "archive" => Some(Tab::Archive),
-                "media" => Some(Tab::Media),
-                "download" => Some(Tab::Download),
-                _ => None,
-            });
-        let tab = custom_tab
-            .or_else(|| best.map(|(_, tab)| tab))
-            .unwrap_or(Tab::Text);
+        let tab = self.resolve_file_feature(&path, cx).unwrap_or(Tab::Text);
+        let kind = tab.key();
         if let Some(existing) = self
             .tabs
             .iter()
@@ -442,19 +561,9 @@ impl Omall {
             .cloned()
         {
             self.activate_app_tab(existing.id, window, cx);
-            self.history.record(&path, match tab { Tab::Image => "image", Tab::Text => "text", Tab::Markdown => "markdown", Tab::Office => "office", Tab::Archive => "archive", Tab::Media => "media", Tab::Download => "download", Tab::Files => "files" });
+            self.history.record(&path, kind);
             return;
         }
-        let kind = match tab {
-            Tab::Image => "image",
-            Tab::Text => "text",
-            Tab::Markdown => "markdown",
-            Tab::Office => "office",
-            Tab::Archive => "archive",
-            Tab::Media => "media",
-            Tab::Download => "download",
-            Tab::Files => "files",
-        };
         self.stash_active_tab_state(cx);
         match tab {
             Tab::Markdown => self.md.open(path.clone(), window, cx),
@@ -464,7 +573,7 @@ impl Omall {
             Tab::Archive => self.archive.open(path.clone()),
             Tab::Media => self.media.open(path.clone(), window),
             Tab::Download => self.download.open_torrent(&path),
-            Tab::Files => {}
+            Tab::Files | Tab::Ai => {}
         }
         let label = path
             .file_name()
@@ -482,7 +591,7 @@ impl Omall {
     fn ensure_app_tab(&mut self, kind: Tab, path: Option<std::path::PathBuf>, label: String) -> u64 {
         if let Some(tab) = self.tabs.iter().find(|t| {
             t.kind == kind
-                && (matches!(kind, Tab::Files | Tab::Download) || t.path == path)
+                && (matches!(kind, Tab::Files | Tab::Download | Tab::Ai) || t.path == path)
         }) {
             return tab.id;
         }
@@ -556,7 +665,7 @@ impl Omall {
                     self.media.open(path.to_path_buf(), window);
                 }
             }
-            Tab::Download | Tab::Files => {}
+            Tab::Download | Tab::Files | Tab::Ai => {}
         }
     }
 
@@ -622,6 +731,9 @@ impl Omall {
             Tab::Download => {
                 self.download.refresh();
                 self.active = Tab::Download;
+            }
+            Tab::Ai => {
+                self.active = Tab::Ai;
             }
             _ => {
                 let Some(path) = tab.path.clone() else {
@@ -692,6 +804,11 @@ impl Omall {
         self.activate_app_tab(id, window, cx);
     }
 
+    pub(crate) fn show_ai_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Ai, None, "AI 对话".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
     fn current_file_name(&self) -> String {
         match self.active {
             Tab::Image => self.image.current().name.clone(),
@@ -702,6 +819,7 @@ impl Omall {
             Tab::Media => self.media.file_name.clone(),
             Tab::Download => self.download.file_name.clone(),
             Tab::Files => self.files.file_name.clone(),
+            Tab::Ai => self.ai.file_name.clone(),
         }
     }
 
@@ -710,6 +828,8 @@ impl Omall {
             16
         } else if self.files.is_busy() {
             33
+        } else if self.ai.is_active() {
+            60
         } else if self.archive.is_busy()
             || self.image.is_busy()
             || self.text.is_indexing()
@@ -793,33 +913,53 @@ impl Omall {
         }
     }
 
-    pub(crate) fn extract_archive_dialog(
+    /// 统一解压入口：选目标目录 → 后台解压 → 统一提示文案；`in_files` 决定提示显示在哪个视图。
+    fn extract_with_dialog(
         &mut self,
         path: std::path::PathBuf,
+        label: String,
+        entry: Option<String>,
+        in_files: bool,
         cx: &mut Context<Self>,
     ) {
         let Some(dest) = rfd::FileDialog::new()
             .set_title("选择解压目标文件夹")
             .pick_folder()
         else {
-            self.archive.notice = Some("已取消解压".into());
+            let msg = Some("已取消解压".into());
+            if in_files {
+                self.files.notice = msg;
+            } else {
+                self.archive.notice = msg;
+            }
             cx.notify();
             return;
         };
-        self.archive.notice = Some("正在解压…".into());
-        self.archive.spawn_op(move || {
-            let sum = crate::archive::extract(&path, &dest)?;
-            let mut msg = format!(
-                "已解压 {} 个文件（{}）",
-                sum.files,
-                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
-            );
-            if sum.skipped > 0 {
-                msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
-            }
-            Ok(msg)
-        });
+        let msg = Some(format!("正在解压 {label} …"));
+        if in_files {
+            self.files.notice = msg;
+        } else {
+            self.archive.notice = msg;
+        }
+        let job = move || crate::archive::extract_to_message(&path, &dest, entry.as_deref());
+        if in_files {
+            self.files.spawn_op(job);
+        } else {
+            self.archive.spawn_op(job);
+        }
         cx.notify();
+    }
+
+    pub(crate) fn extract_archive_dialog(
+        &mut self,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "压缩包".into());
+        self.extract_with_dialog(path, label, None, false, cx);
     }
 
     pub(crate) fn extract_archive_entry_dialog(
@@ -832,35 +972,30 @@ impl Omall {
             cx.notify();
             return;
         };
-        let Some(dest) = rfd::FileDialog::new()
-            .set_title("选择解压目标文件夹")
-            .pick_folder()
-        else {
-            self.archive.notice = Some("已取消解压".into());
+        self.extract_with_dialog(path, entry.clone(), Some(entry), false, cx);
+    }
+
+    pub(crate) fn extract_selected_file_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(entry) = self.files.selected_entry() else {
+            self.files.notice = Some("请先选择一个压缩包".into());
             cx.notify();
             return;
         };
-        self.archive.notice = Some(format!("正在解压：{entry}"));
-        self.archive.spawn_op(move || {
-            let sum = crate::archive::extract_entry(&path, &dest, &entry)?;
-            let mut msg = format!(
-                "已解压 {} 个文件（{}）",
-                sum.files,
-                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
-            );
-            if sum.skipped > 0 {
-                msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
-            }
-            Ok(msg)
-        });
-        cx.notify();
+        self.extract_with_dialog(entry.path, entry.name, None, true, cx);
     }
 
     pub(crate) fn handle_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
+            "ai.new" => {
+                self.ai.new_chat(window, cx);
+                cx.notify();
+            }
+            "ai.settings" => {
+                self.open_settings(window, cx, SettingsTab::Ai);
+            }
             "image.open" => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("图片", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
+                    .add_filter("图片", crate::views::IMAGE_EXTS)
                     .pick_file()
                 {
                     self.route_path(path, window, cx);
@@ -1063,19 +1198,6 @@ impl Omall {
         }
     }
 
-    fn tab_icon(kind: Tab) -> Icon {
-        match kind {
-            Tab::Image => Icon::Image,
-            Tab::Text => Icon::Text,
-            Tab::Markdown => Icon::Markdown,
-            Tab::Office => Icon::Office,
-            Tab::Archive => Icon::Archive,
-            Tab::Media => Icon::Media,
-            Tab::Download => Icon::Download,
-            Tab::Files => Icon::Files,
-        }
-    }
-
     fn render_app_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.tabs.len() <= 1 {
             return None;
@@ -1085,7 +1207,7 @@ impl Omall {
             let id = tab.id;
             let active = id == self.active_tab_id;
             let label = self.tab_label(tab);
-            let icon = Self::tab_icon(tab.kind);
+            let icon = tab.kind.icon();
             let closable = true;
             let mut row = div()
                 .id(SharedString::from(format!("app-tab-{id}")))
@@ -1249,16 +1371,8 @@ impl Omall {
 
     /// 顶部工具菜单栏：根据当前打开的视图，渲染其 manifest 声明的工具栏命令。
     fn render_toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let (manifest, tab_icon) = match self.active {
-            Tab::Image => (&self.manifests.image, Icon::Image),
-            Tab::Text => (&self.manifests.text, Icon::Text),
-            Tab::Markdown => (&self.manifests.markdown, Icon::Markdown),
-            Tab::Office => (&self.manifests.office, Icon::Office),
-            Tab::Archive => (&self.manifests.archive, Icon::Archive),
-            Tab::Media => (&self.manifests.media, Icon::Media),
-            Tab::Download => (&self.manifests.download, Icon::Download),
-            Tab::Files => (&self.manifests.files, Icon::Files),
-        };
+        let manifest = self.active.manifest(&self.manifests);
+        let tab_icon = self.active.icon();
         let commands = manifest.toolbar_commands("viewer.toolbar");
         let title = manifest.name.clone();
         let version = manifest.version.clone();
@@ -1380,6 +1494,27 @@ impl Omall {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.menu_open = false;
                     this.show_files_tab(window, cx);
+                }))
+                .into_any_element(),
+        );
+        rows.push(
+            div()
+                .id("menu-ai")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Ai, 15., theme::ink2()))
+                .child("AI 对话")
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.menu_open = false;
+                    this.show_ai_tab(window, cx);
                 }))
                 .into_any_element(),
         );
@@ -1595,6 +1730,7 @@ impl Omall {
             PanelId::Media => (self.manifests.media.name.clone(), Icon::Media),
             PanelId::Download => (self.manifests.download.name.clone(), Icon::Download),
             PanelId::Files => (self.manifests.files.name.clone(), Icon::Files),
+            PanelId::Ai => (self.manifests.ai.name.clone(), Icon::Ai),
         };
         let mut header = div()
             .h(px(32.))
@@ -1681,6 +1817,7 @@ impl Omall {
             PanelId::Media => self.render_media(window, cx),
             PanelId::Download => self.render_download(window, cx),
             PanelId::Files => self.render_files(window, cx),
+            PanelId::Ai => self.render_ai(window, cx),
         };
         div()
             .size_full()
@@ -1705,16 +1842,8 @@ impl Omall {
     }
 
     fn render_disabled_feature(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (icon, name) = match self.active {
-            Tab::Image => (Icon::Image, self.manifests.image.name.clone()),
-            Tab::Text => (Icon::Text, self.manifests.text.name.clone()),
-            Tab::Markdown => (Icon::Markdown, self.manifests.markdown.name.clone()),
-            Tab::Office => (Icon::Office, self.manifests.office.name.clone()),
-            Tab::Archive => (Icon::Archive, self.manifests.archive.name.clone()),
-            Tab::Media => (Icon::Media, self.manifests.media.name.clone()),
-            Tab::Download => (Icon::Download, self.manifests.download.name.clone()),
-            Tab::Files => (Icon::Files, self.manifests.files.name.clone()),
-        };
+        let icon = self.active.icon();
+        let name = self.active.manifest(&self.manifests).name.clone();
         div()
             .size_full()
             .flex()
@@ -1788,16 +1917,7 @@ impl Render for Omall {
         let is_files = matches!(self.active, Tab::Files);
 
         // 中间主区域：当前文件对应的功能视图；功能关闭时显示提示。
-        let active_enabled = match self.active {
-            Tab::Image => layout.image.enabled,
-            Tab::Text => layout.text.enabled,
-            Tab::Markdown => layout.markdown.enabled,
-            Tab::Office => layout.office.enabled,
-            Tab::Archive => layout.archive.enabled,
-            Tab::Media => layout.media.enabled,
-            Tab::Download => layout.download.enabled,
-            Tab::Files => layout.files.enabled,
-        };
+        let active_enabled = self.active.enabled_in(cx.global::<Prefs>());
         let center: AnyElement = if active_enabled {
             match self.active {
                 Tab::Image => self.render_image(window, cx),
@@ -1808,6 +1928,7 @@ impl Render for Omall {
                 Tab::Media => self.render_media(window, cx),
                 Tab::Download => self.render_download(window, cx),
                 Tab::Files => self.render_files(window, cx),
+                Tab::Ai => self.render_ai(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

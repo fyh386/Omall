@@ -187,7 +187,7 @@ pub(super) async fn watch_torrent(
 ) {
     let mut last_meta_name: Option<String> = None;
     loop {
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        tokio::time::sleep(Duration::from_millis(TORRENT_WATCH_INTERVAL_MS)).await;
         let exists = lock(&shared).tasks.iter().any(|t| t.id == id);
         if !exists {
             break;

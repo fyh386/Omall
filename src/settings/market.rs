@@ -1,66 +1,18 @@
 use super::*;
 
+use crate::app::Tab;
+
 impl SettingsView {
-    pub(super) fn render_market(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let _ = cx;
-        let builtin = manifest::load_builtin();
+    pub(super) fn render_market(&mut self, _cx: &mut Context<Self>) -> AnyElement {
+        let builtin = manifest::builtin();
         let mut cards: Vec<AnyElement> = Vec::new();
-        let enabled: [(Icon, &str, String, &str); 8] = [
-            (
-                Icon::Image,
-                &builtin.image.name,
-                builtin.image.version.clone(),
-                &builtin.image.description,
-            ),
-            (
-                Icon::Text,
-                &builtin.text.name,
-                builtin.text.version.clone(),
-                &builtin.text.description,
-            ),
-            (
-                Icon::Markdown,
-                &builtin.markdown.name,
-                builtin.markdown.version.clone(),
-                &builtin.markdown.description,
-            ),
-            (
-                Icon::Office,
-                &builtin.office.name,
-                builtin.office.version.clone(),
-                &builtin.office.description,
-            ),
-            (
-                Icon::Archive,
-                &builtin.archive.name,
-                builtin.archive.version.clone(),
-                &builtin.archive.description,
-            ),
-            (
-                Icon::Media,
-                &builtin.media.name,
-                builtin.media.version.clone(),
-                &builtin.media.description,
-            ),
-            (
-                Icon::Download,
-                &builtin.download.name,
-                builtin.download.version.clone(),
-                &builtin.download.description,
-            ),
-            (
-                Icon::Files,
-                &builtin.files.name,
-                builtin.files.version.clone(),
-                &builtin.files.description,
-            ),
-        ];
-        for (icon, name, version, desc) in enabled {
+        for tab in Tab::ALL {
+            let m = tab.manifest(builtin);
             cards.push(Self::market_card(
-                icon,
-                name,
-                &format!("v{version}"),
-                desc,
+                tab.icon(),
+                &m.name,
+                &format!("v{}", m.version),
+                &m.description,
                 "已启用",
                 true,
             ));

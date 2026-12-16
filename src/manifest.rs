@@ -166,6 +166,7 @@ impl LayoutNode {
     }
 }
 
+#[derive(Clone)]
 pub struct BuiltinManifests {
     pub image: Manifest,
     pub text: Manifest,
@@ -175,10 +176,14 @@ pub struct BuiltinManifests {
     pub media: Manifest,
     pub download: Manifest,
     pub files: Manifest,
+    pub ai: Manifest,
 }
 
-pub fn load_builtin() -> BuiltinManifests {
-    BuiltinManifests {
+static BUILTIN: std::sync::OnceLock<BuiltinManifests> = std::sync::OnceLock::new();
+
+/// 启动后首次读取时解析全部内置 manifest，之后复用同一份缓存。
+pub fn builtin() -> &'static BuiltinManifests {
+    BUILTIN.get_or_init(|| BuiltinManifests {
         image: Manifest::load(include_str!("../plugins/image/manifest.json")),
         text: Manifest::load(include_str!("../plugins/text/manifest.json")),
         markdown: Manifest::load(include_str!("../plugins/markdown/manifest.json")),
@@ -187,5 +192,6 @@ pub fn load_builtin() -> BuiltinManifests {
         media: Manifest::load(include_str!("../plugins/media/manifest.json")),
         download: Manifest::load(include_str!("../plugins/download/manifest.json")),
         files: Manifest::load(include_str!("../plugins/files/manifest.json")),
-    }
+        ai: Manifest::load(include_str!("../plugins/ai/manifest.json")),
+    })
 }

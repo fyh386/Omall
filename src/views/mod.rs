@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
+pub mod ai;
 pub mod archive;
 pub mod download;
 pub mod files;
@@ -11,6 +12,44 @@ pub mod markdown;
 pub mod media;
 pub mod office;
 pub mod text;
+
+/// 统一的可预览图片扩展名（与 image 插件的 file_bindings 对齐）。
+pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "mkv", "mov", "avi", "wmv", "flv", "webm", "ts", "m2ts",
+];
+pub const AUDIO_EXTS: &[&str] = &[
+    "mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma",
+];
+pub const TEXT_PREVIEW_EXTS: &[&str] = &[
+    "txt", "log", "md", "markdown", "mdown", "mkd", "json", "xml", "yaml", "yml", "toml",
+    "ini", "csv", "js", "ts", "tsx", "jsx", "rs", "py", "c", "cpp", "h", "hpp", "java", "go",
+    "html", "css", "sql", "sh", "bat", "ps1",
+];
+pub const CODE_PREVIEW_EXTS: &[&str] = &[
+    "js", "ts", "tsx", "jsx", "rs", "py", "c", "cpp", "h", "hpp", "java", "go", "html", "css",
+    "sql", "json", "xml", "yaml", "yml", "toml", "ini", "sh", "bat", "ps1",
+];
+
+pub fn is_image_ext(ext: &str) -> bool {
+    IMAGE_EXTS.contains(&ext)
+}
+
+pub fn is_video_ext(ext: &str) -> bool {
+    VIDEO_EXTS.contains(&ext)
+}
+
+pub fn is_audio_ext(ext: &str) -> bool {
+    AUDIO_EXTS.contains(&ext)
+}
+
+pub fn is_text_preview_ext(ext: &str) -> bool {
+    TEXT_PREVIEW_EXTS.contains(&ext)
+}
+
+pub fn is_code_preview_ext(ext: &str) -> bool {
+    CODE_PREVIEW_EXTS.contains(&ext)
+}
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct TextMeta {

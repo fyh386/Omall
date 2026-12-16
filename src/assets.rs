@@ -27,6 +27,7 @@ macro_rules! icons {
 
 icons![
     Brand => "brand",
+    Ai => "ai",
     Image => "image",
     Text => "text",
     Markdown => "markdown",

@@ -92,8 +92,11 @@ pub fn radius_card() -> Pixels { px(12.) }
 
 /// 文本 / Markdown 等内容区内联配色：暗黑主题统一暗色；白天主题使用 manifest 声明的纸面配色。
 pub struct ContentColors {
+    pub is_dark: bool,
     pub paper: Hsla,
     pub toolbar: Hsla,
+    pub layer: Hsla,
+    pub stroke: Hsla,
     pub ink: Hsla,
     pub muted: Hsla,
     pub accent: Hsla,
@@ -108,8 +111,11 @@ pub struct ContentColors {
 pub fn content_colors(style: &crate::manifest::ViewStyle) -> ContentColors {
     if is_dark() {
         ContentColors {
+            is_dark: true,
             paper: hex(0x17191d),
             toolbar: hex(0x121418),
+            layer: white(0.035),
+            stroke: white(0.07),
             ink: hex(0xe7e9ef),
             muted: hex(0x8d94a4),
             accent: hex(0x4cc2ff),
@@ -122,8 +128,11 @@ pub fn content_colors(style: &crate::manifest::ViewStyle) -> ContentColors {
         }
     } else {
         ContentColors {
+            is_dark: false,
             paper: parse_hex(&style.paper, hex(0xfaf7f0)),
             toolbar: parse_hex(&style.toolbar, hex(0xf3eee3)),
+            layer: hex(0xfffdf8),
+            stroke: hex(0xe6dfd1),
             ink: parse_hex(&style.ink, hex(0x26231d)),
             muted: parse_hex(&style.muted, hex(0x8c8475)),
             accent: parse_hex(&style.accent, hex(0xb45309)),

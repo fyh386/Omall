@@ -12,6 +12,7 @@ use crate::prefs::{DockSide, ImageWheelMode, PanelId, PanelMode, Prefs, ThemePre
 use crate::theme;
 
 mod about;
+mod ai;
 mod associations;
 mod layout;
 mod market;
@@ -21,9 +22,16 @@ mod theme_page;
 pub enum SettingsTab {
     Layout,
     Associations,
+    Ai,
     Theme,
     Market,
     About,
+}
+
+pub struct AiInputs {
+    pub base: Entity<InputState>,
+    pub model: Entity<InputState>,
+    pub key: Entity<InputState>,
 }
 
 pub struct SettingsView {
@@ -31,6 +39,7 @@ pub struct SettingsView {
     pub prefs: Prefs,
     pub message: Option<String>,
     assoc_inputs: Vec<(&'static str, Entity<InputState>)>,
+    ai_inputs: AiInputs,
 }
 
 impl SettingsView {
@@ -43,11 +52,36 @@ impl SettingsView {
                 (f.key, state)
             })
             .collect();
+        let ai_prefs = prefs.ai.clone();
+        let ai_base = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("https://api.openai.com/v1")
+        });
+        ai_base.update(cx, |state, cx| {
+            state.set_value(&ai_prefs.base_url, window, cx);
+        });
+        let ai_model = cx.new(|cx| InputState::new(window, cx).placeholder("gpt-4o-mini"));
+        ai_model.update(cx, |state, cx| {
+            state.set_value(&ai_prefs.model, window, cx);
+        });
+        let ai_key = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder("sk-...（留空表示不需要 Key）")
+        });
+        let key = crate::ai::load_api_key();
+        ai_key.update(cx, |state, cx| {
+            state.set_value(&key, window, cx);
+        });
         Self {
             tab,
             prefs,
             message: None,
             assoc_inputs,
+            ai_inputs: AiInputs {
+                base: ai_base,
+                model: ai_model,
+                key: ai_key,
+            },
         }
     }
 
@@ -159,6 +193,7 @@ impl SettingsView {
         let items = [
             (SettingsTab::Layout, "功能开关", Icon::Layout),
             (SettingsTab::Associations, "文件关联", Icon::Link),
+            (SettingsTab::Ai, "AI 对话", Icon::Ai),
             (SettingsTab::Theme, "主题", Icon::Sun),
             (SettingsTab::Market, "功能插件市场", Icon::Store),
             (SettingsTab::About, "关于", Icon::Info),
@@ -399,6 +434,7 @@ impl Render for SettingsView {
         let content = match self.tab {
             SettingsTab::Layout => self.render_layout(cx),
             SettingsTab::Associations => self.render_associations(cx),
+            SettingsTab::Ai => self.render_ai(cx),
             SettingsTab::Theme => self.render_theme(cx),
             SettingsTab::Market => self.render_market(cx),
             SettingsTab::About => self.render_about(cx),

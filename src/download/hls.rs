@@ -432,7 +432,9 @@ pub(super) async fn run_hls_task(
             };
             unique_path(&save_dir_path, &format!("{base}{ext}"))
         } else {
-            PathBuf::from(&existing_output)
+            let path = PathBuf::from(&existing_output);
+            ensure_in_save_dir(&path, &save_dir_path)?;
+            path
         };
         let name = output
             .file_name()

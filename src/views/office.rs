@@ -238,10 +238,10 @@ fn pptx_markdown(slides: &[Vec<String>], truncated: bool) -> String {
     md
 }
 
-fn office_markdown_view(md: String, scale: f32) -> AnyElement {
+fn office_markdown_view(md: String, scale: f32, colors: &theme::ContentColors) -> AnyElement {
     let mut text_style = TextViewStyle::default();
     text_style.heading_base_font_size = px(15. * scale);
-    text_style.is_dark = theme::is_dark();
+    text_style.is_dark = colors.is_dark;
     div()
         .w_full()
         .flex()
@@ -252,9 +252,9 @@ fn office_markdown_view(md: String, scale: f32) -> AnyElement {
                 .max_w(px(1040.))
                 .p(px(26.))
                 .rounded(px(10.))
-                .bg(theme::layer())
+                .bg(colors.layer)
                 .border_1()
-                .border_color(theme::stroke())
+                .border_color(colors.stroke)
                 .overflow_x_scrollbar()
                 .child(
                     TextView::markdown("office-markdown", md)
@@ -322,10 +322,12 @@ impl Omall {
                 .into_any_element()
         } else if let Some(doc) = &self.office.doc {
             let content: AnyElement = match doc {
-                OfficeDoc::Docx(blocks) => office_markdown_view(docx_markdown(blocks), scale),
-                OfficeDoc::Xlsx(x) => office_markdown_view(xlsx_markdown(x), scale),
+                OfficeDoc::Docx(blocks) => {
+                    office_markdown_view(docx_markdown(blocks), scale, &colors)
+                }
+                OfficeDoc::Xlsx(x) => office_markdown_view(xlsx_markdown(x), scale, &colors),
                 OfficeDoc::Pptx(p) => {
-                    office_markdown_view(pptx_markdown(&p.slides, p.truncated), scale)
+                    office_markdown_view(pptx_markdown(&p.slides, p.truncated), scale, &colors)
                 }
                 OfficeDoc::Legacy(msg) => div()
                     .flex_1()

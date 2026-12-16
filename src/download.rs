@@ -45,6 +45,13 @@ const HLS_CONNECTIONS: usize = 8;
 const RETRIES: usize = 5;
 const RETRY_BASE_MS: u64 = 500;
 const MAX_PLAYLIST_BYTES: usize = 16 * 1024 * 1024;
+const HTTP_CONNECT_TIMEOUT_SECS: u64 = 15;
+const HTTP_READ_TIMEOUT_SECS: u64 = 60;
+const HTTP_REDIRECT_LIMIT: usize = 10;
+const STOP_WAIT_MS: u64 = 250;
+const TORRENT_WATCH_INTERVAL_MS: u64 = 400;
+const MAX_FILENAME_CHARS: usize = 120;
+const MAX_UNIQUE_PATH_ATTEMPTS: u32 = 10_000;
 const USER_AGENT: &str = concat!("omall/", env!("CARGO_PKG_VERSION"), " (download)");
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -354,10 +361,10 @@ fn classify_source(src: &str) -> Result<(TaskKind, String, Option<Vec<u8>>), Str
 fn build_client() -> Client {
     Client::builder()
         .user_agent(USER_AGENT)
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(HTTP_CONNECT_TIMEOUT_SECS))
+        .read_timeout(Duration::from_secs(HTTP_READ_TIMEOUT_SECS))
         .pool_max_idle_per_host(HTTP_CONNECTIONS + 2)
-        .redirect(reqwest::redirect::Policy::limited(10))
+        .redirect(reqwest::redirect::Policy::limited(HTTP_REDIRECT_LIMIT))
         .build()
         .unwrap_or_else(|_| Client::new())
 }
@@ -394,8 +401,8 @@ fn sanitize_filename(name: &str) -> String {
     if s.is_empty() {
         return "download".into();
     }
-    if s.chars().count() > 120 {
-        s = s.chars().take(120).collect();
+    if s.chars().count() > MAX_FILENAME_CHARS {
+        s = s.chars().take(MAX_FILENAME_CHARS).collect();
     }
     let stem = s.split('.').next().unwrap_or(&s);
     if is_reserved_name(stem) {
@@ -416,7 +423,7 @@ fn unique_path(dir: &Path, filename: &str) -> PathBuf {
         .and_then(|e| e.to_str())
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
-    for i in 1..10_000u32 {
+    for i in 1..MAX_UNIQUE_PATH_ATTEMPTS {
         let cand = dir.join(format!("{stem} ({i}){ext}"));
         if !cand.exists() {
             return cand;
@@ -467,20 +474,59 @@ fn hls_temp_dir(save_dir: &Path, id: u64) -> PathBuf {
     save_dir.join(format!(".omall_dl_{id}"))
 }
 
-fn safe_delete(path: &Path, save_dir: &Path) {
+/// 校验目标路径位于保存目录内（解析符号链接后）；越界返回错误。
+fn ensure_in_save_dir(path: &Path, save_dir: &Path) -> Result<(), String> {
     if path.as_os_str().is_empty() {
-        return;
+        return Err("下载路径为空".into());
     }
-    if path == save_dir {
-        return;
+    let dir = fs::canonicalize(save_dir)
+        .map_err(|e| format!("保存目录无效：{}（{e}）", save_dir.display()))?;
+    if path.file_name().is_none() {
+        return Err(format!("下载路径无效：{}", path.display()));
     }
-    if path.is_dir() {
-        if path.starts_with(save_dir) {
-            let _ = fs::remove_dir_all(path);
+    let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Err(format!("下载路径无效：{}", path.display()));
+    };
+    match fs::canonicalize(parent) {
+        Ok(parent_real) => {
+            if !parent_real.starts_with(&dir) {
+                return Err(format!("拒绝访问保存目录之外的路径：{}", path.display()));
+            }
+            if let Ok(real) = fs::canonicalize(path)
+                && !real.starts_with(&dir)
+            {
+                return Err(format!("拒绝访问保存目录之外的路径：{}", path.display()));
+            }
+            Ok(())
         }
-    } else if path.is_file() {
-        let _ = fs::remove_file(path);
+        Err(_) if !path.exists() && path.starts_with(save_dir) => Ok(()),
+        Err(e) => Err(format!("下载路径无效：{}（{e}）", path.display())),
     }
+}
+
+fn safe_delete(path: &Path, save_dir: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Ok(());
+    }
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("无法访问 {}：{e}", path.display())),
+    };
+    ensure_in_save_dir(path, save_dir)?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(path).map_err(|e| format!("删除目录失败：{e}"))
+    } else {
+        fs::remove_file(path).map_err(|e| format!("删除文件失败：{e}"))
+    }
+}
+
+fn safe_temp_dir(save_dir: &Path, id: u64) -> Option<PathBuf> {
+    if save_dir.as_os_str().is_empty() {
+        return None;
+    }
+    let dir = hls_temp_dir(save_dir, id);
+    ensure_in_save_dir(&dir, save_dir).ok().map(|_| dir)
 }
 
 impl DownloadManager {
@@ -955,6 +1001,33 @@ impl DownloadManager {
 
     /// 从列表移除任务；`delete_files=true` 时同时删除已下载的文件。
     pub fn delete_task(&self, id: u64, delete_files: bool) -> Result<(), String> {
+        if delete_files {
+            let (save_dir, output_path, files, kind) = {
+                let s = lock(&self.shared);
+                let Some(t) = s.tasks.iter().find(|t| t.id == id) else {
+                    return Err("任务不存在".into());
+                };
+                (
+                    t.save_dir.clone(),
+                    t.output_path.clone(),
+                    t.files.clone(),
+                    t.kind,
+                )
+            };
+            let save_dir = PathBuf::from(&save_dir);
+            if matches!(kind, TaskKind::Http | TaskKind::M3u8) {
+                if !output_path.is_empty() {
+                    ensure_in_save_dir(Path::new(&output_path), &save_dir)?;
+                }
+            } else {
+                for f in &files {
+                    ensure_in_save_dir(Path::new(f), &save_dir)?;
+                }
+                if !output_path.is_empty() {
+                    ensure_in_save_dir(Path::new(&output_path), &save_dir)?;
+                }
+            }
+        }
         let (task, control) = {
             let mut s = lock(&self.shared);
             let Some(pos) = s.tasks.iter().position(|t| t.id == id) else {
@@ -966,11 +1039,12 @@ impl DownloadManager {
             (task, control)
         };
         let save_dir = PathBuf::from(&task.save_dir);
-        let temp_dir = hls_temp_dir(&save_dir, task.id);
+        let temp_dir = safe_temp_dir(&save_dir, task.id);
         let sidecar = if task.output_path.is_empty() {
             None
         } else {
-            Some(sidecar_path(Path::new(&task.output_path)))
+            let out = PathBuf::from(&task.output_path);
+            ensure_in_save_dir(&out, &save_dir).ok().map(|_| sidecar_path(&out))
         };
         match &control {
             Some(Control::Abort(h)) => {
@@ -978,7 +1052,7 @@ impl DownloadManager {
                 if task.status.is_active()
                     && let Some(rt) = self.runtime.as_ref()
                 {
-                    let out = if delete_files {
+                    let out = if delete_files && !task.output_path.is_empty() {
                         Some(task.output_path.clone())
                     } else {
                         None
@@ -987,11 +1061,13 @@ impl DownloadManager {
                     let sc = sidecar.clone();
                     rt.spawn(async move {
                         // 等待被中止的任务释放文件句柄后再删除（Windows 不允许删除仍被打开的文件）。
-                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        tokio::time::sleep(Duration::from_millis(STOP_WAIT_MS)).await;
                         if let Some(sc) = sc {
                             let _ = tokio::fs::remove_file(sc).await;
                         }
-                        let _ = tokio::fs::remove_dir_all(&temp).await;
+                        if let Some(temp) = temp {
+                            let _ = tokio::fs::remove_dir_all(&temp).await;
+                        }
                         if let Some(out) = out
                             && !out.is_empty()
                         {
@@ -1013,7 +1089,9 @@ impl DownloadManager {
                     if let Some(sc) = sidecar {
                         let _ = fs::remove_file(sc);
                     }
-                    let _ = fs::remove_dir_all(&temp_dir);
+                    if let Some(temp) = &temp_dir {
+                        let _ = fs::remove_dir_all(temp);
+                    }
                     return Ok(());
                 }
             }
@@ -1022,20 +1100,22 @@ impl DownloadManager {
         if let Some(sc) = sidecar {
             let _ = fs::remove_file(sc);
         }
-        let _ = fs::remove_dir_all(&temp_dir);
+        if let Some(temp) = &temp_dir {
+            let _ = fs::remove_dir_all(temp);
+        }
         if delete_files {
             match task.kind {
                 TaskKind::Http | TaskKind::M3u8 => {
                     if !task.output_path.is_empty() {
-                        let _ = fs::remove_file(&task.output_path);
+                        safe_delete(Path::new(&task.output_path), &save_dir)?;
                     }
                 }
                 TaskKind::Torrent | TaskKind::Magnet => {
                     for f in &task.files {
-                        safe_delete(Path::new(f), &save_dir);
+                        safe_delete(Path::new(f), &save_dir)?;
                     }
                     if !task.output_path.is_empty() {
-                        safe_delete(Path::new(&task.output_path), &save_dir);
+                        safe_delete(Path::new(&task.output_path), &save_dir)?;
                     }
                 }
             }
@@ -1449,6 +1529,46 @@ mod tests {
         manager.delete_task(id, true).unwrap();
         manager.poll();
         assert!(manager.snapshot().is_empty());
+        drop(manager);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_task_rejects_output_outside_save_dir() {
+        let dir = std::env::temp_dir().join(format!("omall_dl_guard_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let save_dir = dir.join("save");
+        fs::create_dir_all(&save_dir).unwrap();
+        let outside = dir.join("outside.txt");
+        fs::write(&outside, b"keep").unwrap();
+        let manager = isolated_manager(&dir);
+        {
+            let mut s = lock(&manager.shared);
+            s.next_id = 2;
+            s.tasks.push(TaskRec {
+                id: 1,
+                kind: TaskKind::Http,
+                source: String::new(),
+                name: "outside.txt".into(),
+                save_dir: save_dir.to_string_lossy().to_string(),
+                output_path: outside.to_string_lossy().to_string(),
+                status: TaskStatus::Completed,
+                error: None,
+                created_at: 0,
+                files: vec![outside.to_string_lossy().to_string()],
+                selecting: false,
+                torrent_files: Vec::new(),
+                progress: Arc::new(Progress::default()),
+            });
+            s.persist_version += 1;
+        }
+        let err = manager.delete_task(1, true).unwrap_err();
+        assert!(err.contains("保存目录之外"), "{err}");
+        assert!(outside.exists());
+        assert_eq!(manager.snapshot().len(), 1);
+        let _ = manager.delete_task(1, false);
+        assert!(outside.exists());
         drop(manager);
         let _ = fs::remove_dir_all(&dir);
     }

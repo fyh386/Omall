@@ -445,7 +445,9 @@ pub(super) async fn run_http_task(
             let base = sanitize_filename(&header_name.unwrap_or_else(|| "download.bin".into()));
             unique_path(&save_dir_path, &base)
         } else {
-            PathBuf::from(&existing_output)
+            let path = PathBuf::from(&existing_output);
+            ensure_in_save_dir(&path, &save_dir_path)?;
+            path
         };
         let name = output
             .file_name()

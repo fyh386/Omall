@@ -1,8 +1,7 @@
 use super::*;
 
 impl SettingsView {
-    pub(super) fn render_about(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let _ = cx;
+    pub(super) fn render_about(&mut self, _cx: &mut Context<Self>) -> AnyElement {
         let bullets = [
             "Rust + GPUI 原生绘制，不使用 WebView2",
             "主程序单文件绿色运行（媒体播放需同目录 libmpv-2.dll）",

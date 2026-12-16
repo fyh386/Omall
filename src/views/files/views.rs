@@ -4,6 +4,9 @@ use std::time::Instant;
 use super::*;
 use crate::assets::{self, Icon};
 
+const SHOW_TYPE_MIN_WIDTH: f32 = 520.0;
+const SHOW_MOD_MIN_WIDTH: f32 = 430.0;
+
 fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
     if entry.is_drive {
         return (Icon::Drive, theme::accent());
@@ -11,16 +14,16 @@ fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
     if entry.is_dir {
         return (Icon::Files, theme::hex(0xd4a72c));
     }
+    if crate::views::is_image_ext(&entry.ext) {
+        return (Icon::Image, theme::hex(0xd946ef));
+    }
+    if crate::views::is_video_ext(&entry.ext) || crate::views::is_audio_ext(&entry.ext) {
+        return (Icon::Media, theme::hex(0x7c3aed));
+    }
     match entry.ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" | "jfif" | "tif"
-        | "tiff" => (Icon::Image, theme::hex(0xd946ef)),
         "md" | "markdown" | "mdown" | "mkd" => (Icon::Markdown, theme::hex(0x2563eb)),
         "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "txz" | "zst" | "zstd" | "tzst"
         | "bz2" | "tbz2" | "iso" => (Icon::Archive, theme::hex(0xb45309)),
-        "mp4" | "m4v" | "mkv" | "mov" | "avi" | "wmv" | "flv" | "webm" | "ts" | "m2ts"
-        | "mp3" | "flac" | "wav" | "aac" | "m4a" | "ogg" | "opus" | "wma" => {
-            (Icon::Media, theme::hex(0x7c3aed))
-        }
         "pdf" => (Icon::Read, theme::hex(0xdc2626)),
         "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "wps" => {
             (Icon::Office, theme::hex(0x2563eb))
@@ -60,13 +63,6 @@ pub(super) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
         .bg(color.opacity(0.12))
         .child(assets::icon(icon, size, color))
         .into_any_element()
-}
-
-fn is_video_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "mp4" | "m4v" | "mkv" | "mov" | "avi" | "wmv" | "flv" | "webm" | "ts" | "m2ts"
-    )
 }
 
 impl Omall {
@@ -122,8 +118,14 @@ impl Omall {
         }
         let pos = match self.files.root_bounds.get() {
             Some((ox, oy, w, h)) => (
-                (ev.position.x.as_f32() - ox).clamp(4.0, (w - 236.0).max(4.0)),
-                (ev.position.y.as_f32() - oy).clamp(4.0, (h - 430.0).max(4.0)),
+                (ev.position.x.as_f32() - ox).clamp(
+                    4.0,
+                    (w - super::CONTEXT_MENU_W - 8.0).max(4.0),
+                ),
+                (ev.position.y.as_f32() - oy).clamp(
+                    4.0,
+                    (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0),
+                ),
             ),
             None => (16.0, 16.0),
         };
@@ -282,7 +284,7 @@ impl Omall {
     pub(super) fn render_files_pane(
         &mut self,
         pane_idx: usize,
-        active: bool,
+        _active: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -295,17 +297,15 @@ impl Omall {
         let soft = theme::hover_strong();
         let view_mode = self.files.view_mode;
         let split = self.files.has_split();
-        let is_active = active || !split;
 
         let tab_i = self.files.active_tab;
-        let (loc, entries_len, loading, error, cursor, sort, asc, top_row, h_col, is_recycle) = {
+        let (loc, entries_len, loading, error, sort, asc, top_row, h_col, is_recycle) = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
             (
                 pane.location.clone(),
                 pane.entries.len(),
                 pane.loading,
                 pane.error.clone(),
-                pane.cursor,
                 pane.sort,
                 pane.asc,
                 pane.top_row,
@@ -313,7 +313,6 @@ impl Omall {
                 matches!(pane.location, Location::RecycleBin),
             )
         };
-        let _ = (cursor, is_active);
 
         let vp = self.files.viewport.get();
         let (vp_w, vp_h) = self.files.viewport_size();
@@ -392,7 +391,7 @@ impl Omall {
                         let len = if mode == ViewMode::Photos {
                             pane.entries
                                 .iter()
-                                .filter(|e| super::is_image_ext(&e.ext) || is_video_ext(&e.ext))
+                                .filter(|e| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
                                 .count()
                         } else {
                             pane.entries.len()
@@ -417,8 +416,8 @@ impl Omall {
 
         // ---- 列头（详细信息 / 回收站）----
         let show_details = view_mode == ViewMode::Details || is_recycle;
-        let show_type = vp_w >= 520.0;
-        let show_mod = vp_w >= 430.0;
+        let show_type = vp_w >= SHOW_TYPE_MIN_WIDTH;
+        let show_mod = vp_w >= SHOW_MOD_MIN_WIDTH;
         let modified_label = if is_recycle { "删除时间" } else { "修改时间" };
         let header_row = if show_details {
             let cols: Vec<(&str, Option<SortKey>, f32, bool)> = vec![
@@ -589,7 +588,7 @@ impl Omall {
                     let imgs = self.files.tabs[tab_i].panes[pane_idx]
                         .entries
                         .iter()
-                        .filter(|e| super::is_image_ext(&e.ext) || is_video_ext(&e.ext))
+                        .filter(|e| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
                         .count();
                     imgs.div_ceil(cols)
                 }
@@ -700,7 +699,6 @@ impl Omall {
             None
         };
 
-        let scroll_accum = Rc::new(Cell::new(0.0f32));
         let list_inner_el = div()
             .size_full()
             .relative()
@@ -760,8 +758,6 @@ impl Omall {
             )
             .child(list_inner_el);
 
-        let _ = scroll_accum;
-
         div()
             .id(SharedString::from(format!("files-pane-{pane_idx}")))
             .flex_1()
@@ -781,7 +777,7 @@ impl Omall {
         pane_idx: usize,
         _window: &mut Window,
         cx: &mut Context<Self>,
-        vp_w: f32,
+        _vp_w: f32,
         vp_h: f32,
         show_type: bool,
         show_mod: bool,
@@ -789,7 +785,6 @@ impl Omall {
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let accent = theme::accent();
-        let _ = vp_w;
         let pane = &self.files.tabs[tab_i].panes[pane_idx];
         let total = pane.entries.len();
         let rows = super::rows_from_height(vp_h, ROW_HEIGHT);
@@ -1003,7 +998,6 @@ impl Omall {
         vp_h: f32,
     ) -> AnyElement {
         let ink = theme::ink();
-        let ink2 = theme::ink2();
         let accent = theme::accent();
         let pane = &self.files.tabs[tab_i].panes[pane_idx];
         let total = pane.entries.len();
@@ -1068,7 +1062,6 @@ impl Omall {
             row_els.push(div().w_full().h(px(ICON_CELL_H)).flex().children(cells).into_any_element());
             i = row_end;
         }
-        let _ = ink2;
         div()
             .size_full()
             .overflow_hidden()
@@ -1098,7 +1091,7 @@ impl Omall {
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| super::is_image_ext(&e.ext) || is_video_ext(&e.ext))
+            .filter(|(_, e)| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
             .map(|(i, _)| i)
             .collect();
         if filtered.is_empty() {

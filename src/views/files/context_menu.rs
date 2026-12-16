@@ -76,13 +76,7 @@ impl Omall {
                     rows.push(separator());
                 } else {
                     if let Some(feat) = feature {
-                        let label = match feat {
-                            "image" | "office" => "使用 omall 查看",
-                            "text" | "markdown" => "使用 omall 编辑",
-                            "media" => "使用 omall 播放",
-                            "download" => "使用 omall 下载",
-                            _ => "使用 omall 打开",
-                        };
+                        let label = crate::assoc::open_verb_label(feat);
                         let e = entry.clone();
                         rows.push(
                             item("files-ctx-omall-open", label.into(), false)
@@ -102,7 +96,7 @@ impl Omall {
                                 item("files-ctx-omall-extract", "使用 omall 解压…".into(), false)
                                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                         this.files.context_menu = None;
-                                        this.files.extract_archive_selected();
+                                        this.extract_selected_file_dialog(cx);
                                         cx.notify();
                                     }))
                                     .into_any_element(),
@@ -217,8 +211,8 @@ impl Omall {
                     .absolute()
                     .left(px(mx))
                     .top(px(my))
-                    .w(px(224.))
-                    .max_h(px(440.))
+                    .w(px(super::CONTEXT_MENU_W))
+                    .max_h(px(super::CONTEXT_MENU_MAX_H))
                     .overflow_y_scroll()
                     .p(px(5.))
                     .rounded(px(9.))

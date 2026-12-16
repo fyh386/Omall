@@ -98,6 +98,7 @@ pub const MAX_ENTRIES: usize = 10_000;
 pub const MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_RATIO: u64 = 200;
+const RATIO_FLOOR_BYTES: u64 = 16 * 1024 * 1024;
 pub const PREVIEW_TEXT_BYTES: u64 = 64 * 1024;
 pub const PREVIEW_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -210,17 +211,9 @@ pub fn preview_kind(name: &str) -> PreviewKind {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if matches!(
-        ext.as_str(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
-    ) {
+    if crate::views::is_image_ext(&ext) {
         PreviewKind::Image
-    } else if matches!(
-        ext.as_str(),
-        "txt" | "md" | "markdown" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "csv"
-            | "log" | "rs" | "py" | "js" | "ts" | "html" | "css" | "sh" | "bat" | "c" | "cpp"
-            | "h" | "go" | "java" | "sql"
-    ) {
+    } else if crate::views::is_text_preview_ext(&ext) {
         PreviewKind::Text
     } else {
         PreviewKind::Other
@@ -274,7 +267,7 @@ fn open_rar(path: &Path) -> Result<rar_reader::Archive<BufReader<File>>, String>
     limits.max_entry_size = MAX_ENTRY_BYTES;
     limits.max_total_size = MAX_TOTAL_BYTES;
     limits.max_ratio = MAX_RATIO;
-    limits.ratio_floor = 16 * 1024 * 1024;
+    limits.ratio_floor = RATIO_FLOOR_BYTES;
     rar_reader::Archive::open_path(path, limits).map_err(|e| format!("RAR 解析失败：{e}"))
 }
 
@@ -355,7 +348,7 @@ fn validate_limits(entries: &[EntryInfo]) -> Result<u64, String> {
             return Err("解压总大小超过安全上限".into());
         }
         if let Some(c) = e.compressed
-            && e.size > 16 * 1024 * 1024
+            && e.size > RATIO_FLOOR_BYTES
             && c > 0
             && e.size / c > MAX_RATIO
         {
@@ -765,6 +758,33 @@ pub fn extract_entry(path: &Path, dest: &Path, entry: &str) -> Result<ExtractSum
     extract_impl(path, dest, Some(entry))
 }
 
+/// 统一的解压成功提示文案（压缩包视图、文件管理右键、CLI 三处入口共用）。
+pub fn extract_summary_message(sum: ExtractSummary, dest: &Path) -> String {
+    let mut msg = format!(
+        "已解压 {} 个文件到 {}（{}）",
+        sum.files,
+        dest.display(),
+        crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+    );
+    if sum.skipped > 0 {
+        msg.push_str(&format!("，跳过 {} 个特殊条目", sum.skipped));
+    }
+    msg
+}
+
+/// 统一的解压服务：按 `entry` 选择整包或单条目解压，并生成提示文案。
+pub fn extract_to_message(
+    path: &Path,
+    dest: &Path,
+    entry: Option<&str>,
+) -> Result<String, String> {
+    let sum = match entry {
+        Some(entry) => extract_entry(path, dest, entry)?,
+        None => extract(path, dest)?,
+    };
+    Ok(extract_summary_message(sum, dest))
+}
+
 fn in_selection(name: &str, only: Option<&str>) -> bool {
     let Some(only) = only else {
         return true;
@@ -775,10 +795,122 @@ fn in_selection(name: &str, only: Option<&str>) -> bool {
     name == only || name.starts_with(&format!("{only}/"))
 }
 
+fn create_staging_dir(dest: &Path) -> Result<PathBuf, String> {
+    let base = format!(".omall_extract_{}", std::process::id());
+    for i in 0..1000u32 {
+        let cand = dest.join(format!("{base}_{i}"));
+        match fs::create_dir(&cand) {
+            Ok(()) => return Ok(cand),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("创建解压临时目录失败：{e}")),
+        }
+    }
+    Err("无法创建解压临时目录".into())
+}
+
+fn collect_staging(
+    root: &Path,
+    rel: &Path,
+    dirs: &mut Vec<PathBuf>,
+    files: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), String> {
+    let dir = if rel.as_os_str().is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    };
+    let mut entries: Vec<_> = fs::read_dir(&dir)
+        .map_err(|e| format!("读取解压临时目录失败：{e}"))?
+        .filter_map(|e| e.ok())
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let child_rel = rel.join(entry.file_name());
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("读取临时条目类型失败：{e}"))?;
+        if ft.is_dir() {
+            dirs.push(child_rel.clone());
+            collect_staging(root, &child_rel, dirs, files)?;
+        } else if ft.is_file() {
+            files.push((child_rel, entry.path()));
+        }
+    }
+    Ok(())
+}
+
+/// 把临时目录内已完整解出的条目移入目标目录；任何冲突或失败都会回滚已移动文件。
+fn commit_staging(staging: &Path, dest: &Path) -> Result<(), String> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<(PathBuf, PathBuf)> = Vec::new();
+    collect_staging(staging, Path::new(""), &mut dirs, &mut files)?;
+    for rel in &dirs {
+        let target = dest.join(rel);
+        if target.exists() && !target.is_dir() {
+            return Err(format!("目标已存在同名文件，拒绝覆盖：{}", rel.display()));
+        }
+    }
+    for (rel, _) in &files {
+        if dest.join(rel).exists() {
+            return Err(format!("目标文件已存在，拒绝覆盖：{}", rel.display()));
+        }
+    }
+    let mut moved: Vec<PathBuf> = Vec::new();
+    let mut made_dirs: Vec<PathBuf> = Vec::new();
+    let result = (|| -> Result<(), String> {
+        for rel in &dirs {
+            let target = dest.join(rel);
+            if !target.exists() {
+                fs::create_dir(&target).map_err(|e| format!("创建目录失败：{e}"))?;
+                made_dirs.push(target);
+            }
+        }
+        for (rel, src) in &files {
+            let target = dest.join(rel);
+            fs::rename(src, &target).map_err(|e| format!("写入文件失败：{e}"))?;
+            moved.push(target);
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        for p in moved.iter().rev() {
+            let _ = fs::remove_file(p);
+        }
+        for p in made_dirs.iter().rev() {
+            let _ = fs::remove_dir(p);
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
 fn extract_impl(path: &Path, dest: &Path, only: Option<&str>) -> Result<ExtractSummary, String> {
     let fmt = detect_for_path(path)?;
     fs::create_dir_all(dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
-    let mut ctx = ExtractCtx::new(dest.to_path_buf());
+    let staging = create_staging_dir(dest)?;
+    let result = extract_into(path, fmt, &staging, only);
+    let summary = match result {
+        Ok(summary) => summary,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+    };
+    if let Err(e) = commit_staging(&staging, dest) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    let _ = fs::remove_dir_all(&staging);
+    Ok(summary)
+}
+
+fn extract_into(
+    path: &Path,
+    fmt: Format,
+    root: &Path,
+    only: Option<&str>,
+) -> Result<ExtractSummary, String> {
+    let mut ctx = ExtractCtx::new(root.to_path_buf());
 
     match fmt {
         Format::Gz | Format::Xz | Format::Zst | Format::Bz2 => {
@@ -849,37 +981,30 @@ fn extract_impl(path: &Path, dest: &Path, only: Option<&str>) -> Result<ExtractS
                 })
                 .collect();
             validate_limits(&entries)?;
-            let plan: Vec<(usize, String, bool, bool, bool, bool)> = archive
-                .entries()
-                .iter()
-                .enumerate()
-                .map(|(i, e)| {
-                    (
-                        i,
-                        rar_entry_name(e),
-                        e.is_dir(),
-                        e.is_file(),
-                        e.is_link(),
-                        e.encrypted,
-                    )
-                })
-                .collect();
-            for (index, name, is_dir, is_file, is_link, encrypted) in plan {
+            let mut plan: Vec<(usize, PathBuf, bool)> = Vec::new();
+            for (index, e) in archive.entries().iter().enumerate() {
+                let name = rar_entry_name(e);
                 if !in_selection(&name, only) {
                     continue;
                 }
-                if is_link {
+                if e.is_link() {
                     ctx.summary.skipped += 1;
                     continue;
                 }
-                if encrypted {
+                if e.encrypted {
                     return Err("暂不支持加密 RAR（需要密码）".into());
                 }
+                if !e.is_dir() && !e.is_file() {
+                    continue;
+                }
                 let rel = ctx.plan_rel(&name)?;
+                plan.push((index, rel, e.is_dir()));
+            }
+            for (index, rel, is_dir) in plan {
                 if is_dir {
                     fs::create_dir_all(ctx.root.join(&rel))
                         .map_err(|e| format!("创建目录失败：{e}"))?;
-                } else if is_file {
+                } else {
                     ctx.with_output(&rel, |out| {
                         archive
                             .extract(index, out)
@@ -902,13 +1027,13 @@ fn extract_impl(path: &Path, dest: &Path, only: Option<&str>) -> Result<ExtractS
                     index: i,
                     name: f.name.clone(),
                     size: if f.is_directory { 0 } else { f.size },
-                    compressed: None,
+                    compressed: if f.is_directory { None } else { Some(f.compressed_size) },
                     is_dir: f.is_directory,
                 })
                 .collect();
             validate_limits(&metas)?;
             let mut actions: Vec<Option<(PathBuf, bool)>> = Vec::with_capacity(archive.files.len());
-            for (i, f) in archive.files.iter().enumerate() {
+            for f in &archive.files {
                 if !in_selection(&f.name, only) {
                     actions.push(None);
                     continue;
@@ -922,9 +1047,8 @@ fn extract_impl(path: &Path, dest: &Path, only: Option<&str>) -> Result<ExtractS
                     actions.push(None);
                     continue;
                 }
-                let rel = ctx.plan_rel(&format!("{}{}", f.name, if f.is_directory { "" } else { "" }))?;
+                let rel = ctx.plan_rel(&f.name)?;
                 actions.push(Some((rel, f.is_directory)));
-                let _ = i;
             }
             let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
                 .map_err(|e| format!("7Z 打开失败：{e}"))?;
@@ -1328,5 +1452,34 @@ mod tests {
         assert_eq!(in_b[0].name, "deep.txt");
         assert_eq!(in_b[0].index, Some(0));
         assert!(list_children(&doc, "missing").is_empty());
+    }
+
+    #[test]
+    fn failed_commit_leaves_no_partial_files_or_staging() {
+        let dir = tmp_dir("rollback");
+        let zip_path = dir.join("two.zip");
+        {
+            let f = File::create(&zip_path).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            w.start_file("first.txt", opts).unwrap();
+            w.write_all(b"first").unwrap();
+            w.start_file("second.txt", opts).unwrap();
+            w.write_all(b"second").unwrap();
+            w.finish().unwrap();
+        }
+        let out = dir.join("out");
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join("second.txt"), b"existing").unwrap();
+        assert!(extract(&zip_path, &out).is_err());
+        assert!(!out.join("first.txt").exists());
+        let mut names: Vec<String> = fs::read_dir(&out)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["second.txt".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

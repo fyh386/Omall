@@ -51,24 +51,6 @@ pub enum PreviewLoaded {
     None,
 }
 
-fn is_text_preview_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "txt" | "log" | "md" | "markdown" | "mdown" | "mkd" | "json" | "xml" | "yaml" | "yml"
-            | "toml" | "ini" | "csv" | "js" | "ts" | "tsx" | "jsx" | "rs" | "py" | "c" | "cpp"
-            | "h" | "hpp" | "java" | "go" | "html" | "css" | "sql" | "sh" | "bat" | "ps1"
-    )
-}
-
-fn is_code_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "js" | "ts" | "tsx" | "jsx" | "rs" | "py" | "c" | "cpp" | "h" | "hpp" | "java" | "go"
-            | "html" | "css" | "sql" | "json" | "xml" | "yaml" | "yml" | "toml" | "ini" | "sh"
-            | "bat" | "ps1"
-    )
-}
-
 fn load_preview_data(path: &Path) -> PreviewLoaded {
     let ext = path
         .extension()
@@ -81,7 +63,7 @@ fn load_preview_data(path: &Path) -> PreviewLoaded {
             Err(e) => PreviewLoaded::Message(e),
         };
     }
-    if super::is_image_ext(&ext) {
+    if crate::views::is_image_ext(&ext) {
         return match image::open(path) {
             Ok(img) => {
                 let (w0, h0) = (img.width(), img.height());
@@ -101,7 +83,7 @@ fn load_preview_data(path: &Path) -> PreviewLoaded {
             Err(e) => PreviewLoaded::Message(format!("无法预览图片：{e}")),
         };
     }
-    if is_text_preview_ext(&ext) {
+    if crate::views::is_text_preview_ext(&ext) {
         let Ok(file) = std::fs::File::open(path) else {
             return PreviewLoaded::Message("无法读取文件".into());
         };
@@ -110,7 +92,7 @@ fn load_preview_data(path: &Path) -> PreviewLoaded {
         let text = crate::encoding::decode_text(&bytes);
         return PreviewLoaded::Text {
             text,
-            mono: is_code_ext(&ext),
+            mono: crate::views::is_code_preview_ext(&ext),
         };
     }
     PreviewLoaded::None
@@ -466,7 +448,6 @@ impl Omall {
         let ink2 = theme::ink2();
         let line = theme::stroke();
         let soft = theme::hover_strong();
-        let accent = theme::accent();
 
         let selected_count = self.files.selected_count();
         let selected_entry = if selected_count == 1 {
@@ -672,12 +653,7 @@ impl Omall {
                 .child(
                     preview_icon_btn("files-prev-reveal".into(), Icon::Files, ink2, soft)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            let target = entry_reveal
-                                .path
-                                .parent()
-                                .map(|p| p.to_string_lossy().to_string())
-                                .unwrap_or_default();
-                            if let Err(e) = files::open_in_explorer(&target) {
+                            if let Err(e) = files::reveal_in_explorer(&entry_reveal.path) {
                                 this.files.notice = Some(e);
                             }
                             cx.notify();
@@ -749,7 +725,6 @@ impl Omall {
             None
         };
 
-        let _ = accent;
         let preview_width = self
             .files
             .preview_width

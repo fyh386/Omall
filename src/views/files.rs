@@ -41,6 +41,9 @@ const DEFAULT_ROWS: usize = 30;
 const MAX_ROWS: usize = 300;
 const DOUBLE_CLICK_MS: u128 = 450;
 const TREE_CHILD_LIMIT: usize = 120;
+const COLUMN_ITEM_LIMIT: usize = 400;
+pub(super) const CONTEXT_MENU_W: f32 = 224.0;
+pub(super) const CONTEXT_MENU_MAX_H: f32 = 440.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ViewMode {
@@ -341,13 +344,6 @@ pub(super) fn format_relative_time(t: Option<SystemTime>) -> String {
     }
 }
 
-fn is_image_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "jfif" | "tif" | "tiff"
-    )
-}
-
 impl FilesState {
     pub fn new(
         window: &mut Window,
@@ -472,7 +468,7 @@ impl FilesState {
                             a.name.to_lowercase().cmp(&b.name.to_lowercase())
                         })
                     });
-                    entries.truncate(400);
+                    entries.truncate(COLUMN_ITEM_LIMIT);
                     let _ = tx.send(ColumnMsg {
                         path,
                         entries,
@@ -1627,32 +1623,6 @@ impl FilesState {
         }
     }
 
-    fn extract_archive_selected(&mut self) {
-        let Some(entry) = self.selected_entry() else {
-            self.notice = Some("请先选择一个压缩包".into());
-            return;
-        };
-        let path = entry.path.clone();
-        let name = entry.name.clone();
-        let Some(dest) = rfd::FileDialog::new()
-            .set_title("选择解压目标文件夹")
-            .pick_folder()
-        else {
-            self.notice = Some("已取消解压".into());
-            return;
-        };
-        self.notice = Some(format!("正在解压 {name} …"));
-        self.spawn_op(move || {
-            let sum = crate::archive::extract(&path, &dest)
-                .map_err(|e| format!("解压失败：{e}"))?;
-            let mut msg = format!("已解压 {} 个文件到 {}", sum.files, dest.display());
-            if sum.skipped > 0 {
-                msg.push_str(&format!("（跳过 {} 个特殊条目）", sum.skipped));
-            }
-            Ok(msg)
-        });
-    }
-
     fn add_to_shelf(&mut self, cx: &mut App) {
         let entries = self.selected_entries();
         if entries.is_empty() {
@@ -1680,7 +1650,7 @@ impl FilesState {
         self.save_shelf(cx);
     }
 
-    fn shelf_apply(&mut self, is_move: bool, cx: &mut App) {
+    fn shelf_apply(&mut self, is_move: bool) {
         let Some(dest) = self.active_pane().location.dir().cloned() else {
             self.notice = Some("请先进入目标文件夹".into());
             return;
@@ -1708,7 +1678,6 @@ impl FilesState {
                 Ok(format!("已从暂存架复制 {count} 项到当前文件夹"))
             }
         });
-        let _ = cx;
     }
 
     fn restore_recycle_entry(&mut self, entry: &FileEntry) {
@@ -1917,48 +1886,7 @@ impl FilesState {
 
 impl Omall {
     pub(super) fn omall_feature_for(&self, path: &Path, cx: &App) -> Option<&'static str> {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())?;
-        if ext.is_empty() {
-            return None;
-        }
-        let prefs = cx.global::<Prefs>();
-        if let Some(rule) = prefs
-            .assoc_rules
-            .iter()
-            .find(|r| r.ext.eq_ignore_ascii_case(&ext))
-        {
-            return match rule.feature.as_str() {
-                "image" => Some("image"),
-                "text" => Some("text"),
-                "markdown" => Some("markdown"),
-                "office" => Some("office"),
-                "archive" => Some("archive"),
-                "media" => Some("media"),
-                "download" => Some("download"),
-                _ => None,
-            };
-        }
-        for (key, manifest) in [
-            ("image", &self.manifests.image),
-            ("text", &self.manifests.text),
-            ("markdown", &self.manifests.markdown),
-            ("office", &self.manifests.office),
-            ("archive", &self.manifests.archive),
-            ("media", &self.manifests.media),
-            ("download", &self.manifests.download),
-        ] {
-            if manifest
-                .file_bindings
-                .iter()
-                .any(|b| b.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext)))
-            {
-                return Some(key);
-            }
-        }
-        None
+        self.resolve_file_feature(path, cx).map(|tab| tab.key())
     }
 
     pub(super) fn is_omall_managed(&self, path: &Path, cx: &App) -> bool {

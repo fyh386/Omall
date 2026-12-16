@@ -352,12 +352,20 @@ fn action_button(
                 }
                 TaskAction::Stop => this.download.manager.stop(task_id),
                 TaskAction::Remove => {
-                    let _ = this.download.manager.delete_task(task_id, false);
-                    this.download.notice = Some("已从列表移除任务（保留文件）".into());
+                    this.download.notice = Some(
+                        match this.download.manager.delete_task(task_id, false) {
+                            Ok(()) => "已从列表移除任务（保留文件）".into(),
+                            Err(e) => format!("移除失败：{e}"),
+                        },
+                    );
                 }
                 TaskAction::DeleteFiles => {
-                    let _ = this.download.manager.delete_task(task_id, true);
-                    this.download.notice = Some("已删除任务并清理下载文件".into());
+                    this.download.notice = Some(
+                        match this.download.manager.delete_task(task_id, true) {
+                            Ok(()) => "已删除任务并清理下载文件".into(),
+                            Err(e) => format!("删除失败：{e}"),
+                        },
+                    );
                 }
             }
             this.download.refresh();

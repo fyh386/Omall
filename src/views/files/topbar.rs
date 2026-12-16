@@ -24,7 +24,6 @@ impl Omall {
         let is_recycle = matches!(loc, Location::RecycleBin);
         let selected_count = self.files.selected_count();
         let sort = self.files.sort();
-        let asc = self.files.active_pane().asc;
         let has_clipboard = self.files.clipboard.is_some();
         let query_input = self.files.query_input.clone();
         let path_input = self.files.path_input.clone();
@@ -360,8 +359,6 @@ impl Omall {
                 this.files.go_up(window, cx);
                 cx.notify();
             }));
-
-        let _ = asc;
 
         div()
             .h(px(44.))

@@ -23,8 +23,6 @@ pub use gallery::{GalleryItem, ThumbState};
 
 const PDF_RENDER_MAX_SIDE: f32 = 1600.0;
 const PDF_MAX_PAGES: usize = 2000;
-/// 同级图片目录面板展示的图片扩展名（与 image 插件 file_bindings 对齐，不含 PDF）。
-const GALLERY_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 const THUMB_MAX_W: u32 = 160;
 const THUMB_MAX_H: u32 = 120;
 const THUMB_CACHE_LIMIT: usize = 128;
@@ -691,7 +689,7 @@ impl ImageView {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             let supported = p.is_file()
-                && (supported_image_ext(&ext) || ext == "pdf");
+                && (crate::views::is_image_ext(&ext) || ext == "pdf");
             if !supported {
                 skipped += 1;
                 continue;
@@ -1151,7 +1149,7 @@ impl Omall {
                                 .min_w_0()
                                 .text_size(px(11.5))
                                 .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
-                                .text_color(if is_sel { ink } else { theme::ink2() })
+                                .text_color(if is_sel { ink } else { muted })
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
