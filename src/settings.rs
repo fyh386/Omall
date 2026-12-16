@@ -1152,7 +1152,7 @@ impl SettingsView {
         let _ = cx;
         let bullets = [
             "Rust + GPUI 原生绘制，不使用 WebView2",
-            "单文件绿色运行，无运行时依赖",
+            "主程序单文件绿色运行（媒体播放需同目录 libmpv-2.dll）",
             "插件以 manifest 声明命令、文件绑定、界面配置与风格 token",
             "本地优先：文件默认留在本机",
             "视觉基准参考 Argus / Arke 的开源实现思路",

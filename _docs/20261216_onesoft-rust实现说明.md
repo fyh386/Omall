@@ -167,3 +167,9 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 - 下一阶段：Office 视图、插件包目录扫描 + 运行时加载。
 - 媒体播放依赖同目录 `libmpv-2.dll`（不内置进 exe）；视频经软件渲染回读为 BGRA 帧（长边上限 1920），暂无播放列表 / 字幕 / 音轨切换 / 倍速 / 快捷键；`libmpv-2.dll` 来自开源 mpv 构建（GPL/LGPL），对外分发请遵循其许可证。
 - PDF：纯页面渲染浏览（缩放 / 旋转 / 设为壁纸）；不支持文本选择、表单、批注与加密 PDF；设为桌面壁纸仅 Windows。
+
+### 媒体打开卡死排查与修复（v0.4.1，2026-12-16）
+
+- 系统事件日志唯一相关挂起记录（12:13:18 AppHangB1）来自旧包 `_outPut61216_onesoft-v0.1.0\OneSoft.exe`：v0.1.0 无媒体功能，打开 mp4 会落入文本编辑器整份读入 Textarea 导致卡死；最新版请使用 v0.4.1 并在「关于」确认版本号。
+- 新版加固：`MediaState::open` 首次打开改为后台线程创建 `MediaEngine` 并 `load`，通过 mpsc 交回 UI 线程（10 秒超时提示），DLL 加载 / mpv 初始化 / loadfile 不再占用 UI 线程；`media::tests::mpv_decodes_video_frames_and_hw_toggle` 用问题视频复现并修复“切换解码重载时写入 pause=no 覆盖随后暂停/停止”的竞态（重载仅需暂停时写 pause=yes）。
+- 离屏不聚焦窗口实测（同问题视频，release）：打开、出帧、paint_image 正常，12 秒内持续渲染 300+ 帧；19 项测试通过。

@@ -348,6 +348,9 @@ fn lock_wake(wake: &RenderWake) -> std::sync::MutexGuard<'_, bool> {
     wake.dirty.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+// libmpv handle 本身线程安全；渲染上下文仅由渲染线程独占；实例创建完成后整体移交给 UI 线程使用与释放。
+unsafe impl Send for MediaEngine {}
+
 pub struct MediaEngine {
     lib: &'static MpvLib,
     handle: *mut MpvHandle,
@@ -643,10 +646,12 @@ impl MediaEngine {
             {
                 let start = if eof { 0.0 } else { pos.max(0.0) };
                 let keep_paused = paused || eof;
-                let options = format!(
-                    "start={start:.3},pause={}",
-                    if keep_paused { "yes" } else { "no" }
-                );
+                // 不写 pause=no：避免文件级选项在重载尚未完成时覆盖用户随后的暂停/停止操作。
+                let options = if keep_paused {
+                    format!("start={start:.3},pause=yes")
+                } else {
+                    format!("start={start:.3}")
+                };
                 self.run_command(&["loadfile", &path, "replace", "-1", &options])?;
             }
         }

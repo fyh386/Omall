@@ -2,6 +2,8 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -13,10 +15,15 @@ use crate::manifest::Manifest;
 use crate::media::{HwMode, MediaEngine, MediaSnapshot};
 use crate::theme;
 
+const MEDIA_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+
 pub struct MediaState {
     pub path: Option<PathBuf>,
     pub file_name: String,
     pub engine: Option<MediaEngine>,
+    /// 首次打开时在后台线程加载 libmpv 并初始化引擎，避免阻塞 UI 线程。
+    pending: Option<Receiver<Result<MediaEngine, String>>>,
+    open_started: Instant,
     pub error: Option<String>,
     pub notice: Option<String>,
     pub frame_image: Option<Arc<RenderImage>>,
@@ -31,6 +38,8 @@ impl MediaState {
             path: None,
             file_name: "未打开媒体".into(),
             engine: None,
+            pending: None,
+            open_started: Instant::now(),
             error: None,
             notice: None,
             frame_image: None,
@@ -53,19 +62,34 @@ impl MediaState {
         if let Some(old) = self.frame_image.take() {
             let _ = window.drop_image(old);
         }
-        if self.engine.is_none() {
-            match MediaEngine::new() {
-                Ok(engine) => self.engine = Some(engine),
-                Err(e) => {
-                    self.error = Some(format!("无法启动播放引擎：{e}"));
-                    return;
-                }
+        self.pending = None;
+        if let Some(engine) = &self.engine {
+            if let Err(e) = engine.load(&path) {
+                self.error = Some(format!("打开媒体失败：{e}"));
             }
+            return;
         }
-        if let Some(engine) = &self.engine
-            && let Err(e) = engine.load(&path)
-        {
-            self.error = Some(format!("打开媒体失败：{e}"));
+        let (tx, rx) = mpsc::channel();
+        let load_path = path.clone();
+        match std::thread::Builder::new()
+            .name("onesoft-media-open".into())
+            .spawn(move || {
+                let result = match MediaEngine::new() {
+                    Ok(engine) => match engine.load(&load_path) {
+                        Ok(()) => Ok(engine),
+                        Err(e) => Err(format!("打开媒体失败：{e}")),
+                    },
+                    Err(e) => Err(format!("无法启动播放引擎：{e}")),
+                };
+                let _ = tx.send(result);
+            }) {
+            Ok(_) => {
+                self.pending = Some(rx);
+                self.open_started = Instant::now();
+            }
+            Err(e) => {
+                self.error = Some(format!("启动媒体打开线程失败：{e}"));
+            }
         }
     }
 
@@ -77,18 +101,44 @@ impl MediaState {
     }
 
     pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        match self.pending.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(Ok(engine))) => {
+                self.pending = None;
+                self.engine = Some(engine);
+                changed = true;
+            }
+            Some(Ok(Err(e))) => {
+                self.pending = None;
+                self.error = Some(e);
+                changed = true;
+            }
+            Some(Err(TryRecvError::Empty)) => {
+                if self.open_started.elapsed() >= MEDIA_OPEN_TIMEOUT {
+                    self.pending = None;
+                    self.error = Some("打开媒体超时：播放引擎初始化未完成".into());
+                    changed = true;
+                }
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.pending = None;
+                self.error = Some("打开媒体失败：播放引擎线程意外退出".into());
+                changed = true;
+            }
+            None => {}
+        }
         let Some(engine) = &self.engine else {
-            return false;
+            return changed;
         };
         let snap = engine.snapshot();
-        let mut changed = snap != self.last_snapshot;
-        if changed {
+        let mut state_changed = snap != self.last_snapshot;
+        if state_changed {
             self.last_snapshot = snap;
         }
         if engine.frame_generation() != self.last_seq {
-            changed = true;
+            state_changed = true;
         }
-        changed
+        changed || state_changed
     }
 
     pub fn stop_if_playing(&self) {
