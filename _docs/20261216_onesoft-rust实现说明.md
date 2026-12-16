@@ -58,7 +58,7 @@ src/
   - 旧版图像查看自带的底部缩略图条已移除，图像视图仅保留画布与状态栏。
 - **设置窗口**（点击菜单「设置」弹出独立新窗口，左侧导航切换五个页面，默认进入布局页）：
   - **布局**：文件历史栏的开启、方位、停靠 / 悬浮；图像查看 / 文本编辑器 / Markdown 三块功能的开启 / 关闭，修改立即刷新所有窗口。
-  - **文件关联**：图片 / 文本 / Markdown 三组格式，可一键「设为默认打开方式」或「取消关联」。关联时在 `HKCU\Software\Classes` 写入 ProgID（`OneSoft.Image/Text/Markdown`）、图标、`shell\open\command`（`"exe" "%1"`）、扩展名默认值与 `OpenWithProgids`，并尽力清除旧的 UserChoice；原默认值备份到 settings.json，取消关联时恢复。
+  - **文件关联**：每个功能（图像查看 / 文本编辑器 / Markdown / 压缩包）维护自己的扩展名列表，可输入新扩展名「添加」或点击 × 移除；添加时校验格式并拒绝跨功能冲突（同一扩展名只能属于一个功能）。添加后立即写入 `HKCU\Software\Classes` 的 ProgID（`OneSoft.Image/Text/Markdown/Archive`）、图标、`shell\open\command`（`"exe" "%1"`）、扩展名默认值与 `OpenWithProgids`，尝试删除 `Explorer\FileExts\.ext\UserChoice`，写入默认应用能力注册（`HKCU\Software\OneSoft\Capabilities` + `RegisteredApplications` + `Applications\OneSoft.exe`），并调用 `SHChangeNotify(SHCNE_ASSOCCHANGED)` 通知资源管理器刷新；原默认值备份到 settings.json，移除扩展名时恢复。若 UserChoice 未被清除（被 Windows 保护），界面会提示用户到系统默认应用中确认。路由层优先使用自定义规则，其次才回退到 manifest.file_bindings。
   - **主题设置**：`白天`（全局浅色壳层 + 文本 / Markdown 使用 manifest 纸面色彩）与 `暗黑`（全局 Argus 暗色，文本查看与 Markdown 阅读 / 编辑保持一致暗色），切换立即应用到所有窗口并持久化。
   - **功能插件市场**：列出内置启用的三个插件与规划中的插件（Office 查看、视频播放、压缩解压、文件下载、图片格式转换、哈希校验、PDF 阅读）。
   - **关于**：版本 v0.1.0 与产品说明。
@@ -127,7 +127,7 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
 
 - 工具栏上的快捷键（`Ctrl+O` / `R` / `Ctrl+E` 等）仅声明在 manifest，尚未接入 GPUI 动作键位绑定。
 - 文本/Markdown 行号栏未做；图片双击放大未接线（按钮已可用）；保存首次会弹保存对话框。
-- 文件关联写入 HKCU 并尽力清除 UserChoice；在 Windows 10/11 上如仍弹出「选择打开方式」，需选择 OneSoft 并勾选「始终使用此应用」。取消关联可恢复关联前的 `.ext` 默认 ProgID 备份（已删除的 UserChoice 不可恢复，系统会回落到备份的默认程序）。
+- 文件关联写入 HKCU（Classes + 默认应用能力注册）并尽力清除 UserChoice、调用 SHChangeNotify；若被 Windows 的 UserChoice 保护机制拦截，界面会提示到系统默认应用中确认。移除扩展名可恢复关联前的 `.ext` 默认 ProgID 备份（已删除的 UserChoice 不可恢复，系统会回落到备份的默认程序）。
 - 插件市场目前为展示页（内置 3 个启用 + 规划中列表），安装 / 卸载第三方插件包待后续实现。
 - 悬浮文件历史栏使用固定尺寸与预设锚点位置，暂不支持拖拽移动 / 缩放。
 - 下一阶段：Office / 视频两个视图，以及插件包目录扫描 + 运行时加载。

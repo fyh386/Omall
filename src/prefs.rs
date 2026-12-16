@@ -1,4 +1,4 @@
-//! 应用偏好（主题 / 关联状态 / 原关联备份 / 面板布局）持久化到 %APPDATA%\OneSoft\settings.json。
+//! 应用偏好（主题 / 自定义文件关联规则 / 原关联备份 / 面板布局）持久化到 %APPDATA%\OneSoft\settings.json。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -167,12 +167,23 @@ impl LayoutPrefs {
     }
 }
 
+/// 自定义文件关联规则：一个扩展名只能属于一个功能。
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct AssocRule {
+    pub ext: String,
+    pub feature: String,
+}
+
+fn default_assoc_rules() -> Vec<AssocRule> {
+    crate::assoc::default_rules()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Prefs {
     #[serde(default)]
     pub theme: ThemePref,
-    #[serde(default)]
-    pub associated: HashMap<String, bool>,
+    #[serde(default = "default_assoc_rules")]
+    pub assoc_rules: Vec<AssocRule>,
     #[serde(default)]
     pub previous_defaults: HashMap<String, Option<String>>,
     #[serde(default)]
@@ -194,15 +205,12 @@ impl Prefs {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::file())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| Self {
-                theme: ThemePref::default(),
-                associated: HashMap::new(),
-                previous_defaults: HashMap::new(),
-                layout: LayoutPrefs::default(),
-            })
+        if let Ok(text) = std::fs::read_to_string(Self::file())
+            && let Ok(prefs) = serde_json::from_str::<Prefs>(&text)
+        {
+            return prefs;
+        }
+        Self::default()
     }
 
     pub fn save(&self) {
@@ -218,6 +226,51 @@ impl Prefs {
     pub fn is_dark(&self) -> bool {
         self.theme == ThemePref::Dark
     }
+
+    pub fn rules_for(&self, feature: &str) -> Vec<String> {
+        self.assoc_rules
+            .iter()
+            .filter(|r| r.feature == feature)
+            .map(|r| r.ext.clone())
+            .collect()
+    }
+
+    /// 添加扩展名到指定功能；已属于其他功能时返回冲突错误。
+    pub fn add_assoc_rule(&mut self, ext_raw: &str, feature: &str) -> Result<String, String> {
+        let ext = crate::assoc::normalize_ext(ext_raw)?;
+        if let Some(rule) = self.assoc_rules.iter().find(|r| r.ext == ext) {
+            if rule.feature == feature {
+                return Err(format!("扩展名 .{ext} 已在该功能中"));
+            }
+            let other = crate::assoc::feature(&rule.feature)
+                .map(|f| f.title)
+                .unwrap_or(rule.feature.as_str());
+            return Err(format!("扩展名冲突：.{ext} 已分配给「{other}」"));
+        }
+        self.assoc_rules.push(AssocRule {
+            ext: ext.clone(),
+            feature: feature.to_string(),
+        });
+        Ok(ext)
+    }
+
+    pub fn remove_assoc_rule(&mut self, feature: &str, ext: &str) -> bool {
+        let before = self.assoc_rules.len();
+        self.assoc_rules
+            .retain(|r| !(r.feature == feature && r.ext == ext));
+        self.assoc_rules.len() != before
+    }
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            theme: ThemePref::default(),
+            assoc_rules: default_assoc_rules(),
+            previous_defaults: HashMap::new(),
+            layout: LayoutPrefs::default(),
+        }
+    }
 }
 
 pub fn init(cx: &mut App) {
@@ -232,10 +285,9 @@ mod tests {
 
     #[test]
     fn old_settings_without_layout_use_defaults() {
-        let prefs: Prefs = serde_json::from_str(
-            r#"{"theme":"light","associated":{},"previous_defaults":{}}"#,
-        )
-        .unwrap();
+        let prefs: Prefs =
+            serde_json::from_str(r#"{"theme":"light","associated":{},"previous_defaults":{}}"#)
+                .unwrap();
         assert!(prefs.layout.history.enabled);
         assert_eq!(prefs.layout.history.side, DockSide::Left);
         assert_eq!(prefs.layout.history.mode, PanelMode::Docked);
@@ -243,6 +295,7 @@ mod tests {
         assert!(prefs.layout.text.enabled);
         assert!(prefs.layout.markdown.enabled);
         assert!(prefs.layout.archive.enabled);
+        assert!(!prefs.assoc_rules.is_empty());
     }
 
     #[test]
@@ -257,5 +310,21 @@ mod tests {
         assert_eq!(back.history.mode, PanelMode::Floating);
         assert!(!back.image.enabled);
         assert!(back.text.enabled);
+    }
+
+    #[test]
+    fn assoc_rules_reject_conflicts_and_duplicates() {
+        let mut prefs = Prefs::default();
+        assert_eq!(prefs.rules_for("image").len(), 6);
+        assert!(prefs.rules_for("markdown").contains(&"md".to_string()));
+        assert!(prefs.add_assoc_rule("PNG", "image").is_err());
+        let err = prefs.add_assoc_rule(".md", "text").unwrap_err();
+        assert!(err.contains("冲突"));
+        assert_eq!(prefs.add_assoc_rule(".svg", "image").unwrap(), "svg");
+        assert!(prefs.add_assoc_rule("svg", "text").is_err());
+        assert!(prefs.add_assoc_rule("a/b", "image").is_err());
+        assert!(prefs.add_assoc_rule("", "image").is_err());
+        assert!(prefs.remove_assoc_rule("image", "svg"));
+        assert!(prefs.add_assoc_rule("svg", "text").is_ok());
     }
 }

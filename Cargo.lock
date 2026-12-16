@@ -5136,6 +5136,7 @@ dependencies = [
  "sevenz-rust2",
  "tar",
  "time",
+ "windows-sys 0.61.2",
  "winreg",
  "zip",
 ]

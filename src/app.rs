@@ -172,7 +172,21 @@ impl OneSoft {
                 }
             }
         }
-        let tab = best.map(|(_, tab)| tab).unwrap_or(Tab::Text);
+        let custom_tab = cx
+            .global::<Prefs>()
+            .assoc_rules
+            .iter()
+            .find(|r| r.ext.eq_ignore_ascii_case(&ext))
+            .and_then(|r| match r.feature.as_str() {
+                "image" => Some(Tab::Image),
+                "text" => Some(Tab::Text),
+                "markdown" => Some(Tab::Markdown),
+                "archive" => Some(Tab::Archive),
+                _ => None,
+            });
+        let tab = custom_tab
+            .or_else(|| best.map(|(_, tab)| tab))
+            .unwrap_or(Tab::Text);
         let kind = match tab {
             Tab::Image => "image",
             Tab::Text => "text",

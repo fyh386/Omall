@@ -1,85 +1,133 @@
-//! Windows 文件关联（HKCU\Software\Classes）：把 OneSoft 注册为指定扩展名的默认打开程序。
+//! Windows 文件关联：支持按功能自定义扩展名，写入 ProgID / 扩展名 / OpenWithProgids /
+//! 应用能力注册（Windows 默认应用列表），清除旧 UserChoice 并通知 Shell 立即刷新。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, KEY_WRITE};
 
-pub struct AssocGroup {
+use crate::prefs::AssocRule;
+
+#[derive(Clone, Copy)]
+pub struct FeatureAssoc {
     pub key: &'static str,
     pub title: &'static str,
-    pub desc: &'static str,
-    pub exts: &'static [&'static str],
     pub prog_id: &'static str,
     pub label: &'static str,
 }
 
-pub const GROUPS: &[AssocGroup] = &[
-    AssocGroup {
+pub const FEATURES: &[FeatureAssoc] = &[
+    FeatureAssoc {
         key: "image",
-        title: "图片",
-        desc: "双击图片直接进入图像查看（缩放 / 旋转 / 缩略图）",
-        exts: &["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+        title: "图像查看",
         prog_id: "OneSoft.Image",
         label: "OneSoft 图片",
     },
-    AssocGroup {
+    FeatureAssoc {
         key: "text",
-        title: "文本",
-        desc: "纯文本与配置 / 数据文件进入文本编辑器",
-        exts: &[
-            "txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv",
-        ],
+        title: "文本编辑器",
         prog_id: "OneSoft.Text",
         label: "OneSoft 文本",
     },
-    AssocGroup {
+    FeatureAssoc {
         key: "markdown",
         title: "Markdown",
-        desc: "Markdown 文档进入大纲 + 衬线阅读视图",
-        exts: &["md", "markdown", "mdown", "mkd"],
         prog_id: "OneSoft.Markdown",
         label: "OneSoft Markdown",
+    },
+    FeatureAssoc {
+        key: "archive",
+        title: "压缩包",
+        prog_id: "OneSoft.Archive",
+        label: "OneSoft 压缩包",
     },
 ];
 
 const CLASSES_BASE: &str = "Software\\Classes";
 const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
+const CAPABILITIES: &str = "Software\\OneSoft\\Capabilities";
+const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
 
-pub fn is_associated_base(base: &str, group: &AssocGroup) -> bool {
-    let Some(ext) = group.exts.first() else {
-        return false;
-    };
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let Ok(key) = hkcu.open_subkey_with_flags(format!("{base}\\.{ext}"), KEY_READ) else {
-        return false;
-    };
-    key.get_value::<String, _>("")
-        .map(|v| v == group.prog_id)
-        .unwrap_or(false)
+pub fn feature(key: &str) -> Option<&'static FeatureAssoc> {
+    FEATURES.iter().find(|f| f.key == key)
 }
 
-pub fn is_associated(group: &AssocGroup) -> bool {
-    is_associated_base(CLASSES_BASE, group)
+/// 校验并规范化扩展名：去掉前导点、转小写、仅允许字母数字与 `- _`。
+pub fn normalize_ext(input: &str) -> Result<String, String> {
+    let t = input
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    if t.is_empty() || t.len() > 32 {
+        return Err("扩展名长度需在 1–32 个字符之间".into());
+    }
+    if !t
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("扩展名只能包含字母、数字、- 和 _".into());
+    }
+    Ok(t)
 }
 
-fn associate_in(
-    base: &str,
-    clear_user_choice_base: Option<&str>,
-    group: &AssocGroup,
-    previous: &mut HashMap<String, Option<String>>,
-) -> Result<(), String> {
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+/// 默认关联规则：取自各插件 manifest 的 file_bindings（自动去重，避免冲突）。
+pub fn default_rules() -> Vec<AssocRule> {
+    let builtin = crate::manifest::load_builtin();
+    let list = [
+        ("image", &builtin.image),
+        ("text", &builtin.text),
+        ("markdown", &builtin.markdown),
+        ("archive", &builtin.archive),
+    ];
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut rules = Vec::new();
+    for (feature, manifest) in list {
+        for binding in &manifest.file_bindings {
+            for ext in &binding.extensions {
+                let ext = ext.to_ascii_lowercase();
+                if seen.insert(ext.clone()) {
+                    rules.push(AssocRule {
+                        ext,
+                        feature: feature.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    rules
+}
+
+fn exe_paths() -> Result<(String, String), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe_display = exe.display().to_string();
     let command = format!("\"{exe_display}\" \"%1\"");
+    Ok((exe_display, command))
+}
 
-    let prog_path = format!("{base}\\{}", group.prog_id);
+fn notify_shell() {
+    unsafe {
+        windows_sys::Win32::UI::Shell::SHChangeNotify(
+            windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+        );
+    }
+}
+
+fn write_progid_in(
+    base: &str,
+    feature: &FeatureAssoc,
+    exe_display: &str,
+    command: &str,
+) -> Result<(), String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let prog_path = format!("{base}\\{}", feature.prog_id);
     let (prog_key, _) = hkcu
         .create_subkey(&prog_path)
         .map_err(|e| format!("写入 ProgID 失败：{e}"))?;
     prog_key
-        .set_value("", &group.label)
+        .set_value("", &feature.label)
         .map_err(|e| format!("写入 ProgID 名称失败：{e}"))?;
     let (icon_key, _) = hkcu
         .create_subkey(format!("{prog_path}\\DefaultIcon"))
@@ -93,41 +141,65 @@ fn associate_in(
     cmd_key
         .set_value("", &command)
         .map_err(|e| format!("写入打开命令失败：{e}"))?;
-
-    for ext in group.exts {
-        let ext_path = format!("{base}\\.{ext}");
-        let (ext_key, _) = hkcu
-            .create_subkey(&ext_path)
-            .map_err(|e| format!("写入扩展名 .{ext} 失败：{e}"))?;
-        if !previous.contains_key(*ext) {
-            let prev = ext_key.get_value::<String, _>("").ok();
-            previous.insert((*ext).to_string(), prev);
-        }
-        ext_key
-            .set_value("", &group.prog_id)
-            .map_err(|e| format!("写入扩展名 .{ext} 默认程序失败：{e}"))?;
-        let (owp, _) = hkcu
-            .create_subkey(format!("{ext_path}\\OpenWithProgids"))
-            .map_err(|e| format!("写入 OpenWithProgids 失败：{e}"))?;
-        let _ = owp.set_value(group.prog_id, &"");
-        if let Some(uc_base) = clear_user_choice_base {
-            // 尽力清除旧的“选择打开方式”记录，让新的默认关联立即生效；无权限时忽略。
-            let _ = hkcu.delete_subkey_all(format!("{uc_base}\\.{ext}\\UserChoice"));
-        }
-    }
     Ok(())
 }
 
-fn unassociate_in(
+fn associate_ext_in(
     base: &str,
-    group: &AssocGroup,
+    uc_base: Option<&str>,
+    feature: &FeatureAssoc,
+    ext: &str,
+    exe_display: &str,
+    command: &str,
+    previous: &mut HashMap<String, Option<String>>,
+) -> Result<bool, String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let ext_path = format!("{base}\\.{ext}");
+    let (ext_key, _) = hkcu
+        .create_subkey(&ext_path)
+        .map_err(|e| format!("写入扩展名 .{ext} 失败：{e}"))?;
+    if !previous.contains_key(ext) {
+        let prev = ext_key.get_value::<String, _>("").ok();
+        let prev = if prev.as_deref() == Some(feature.prog_id) {
+            None
+        } else {
+            prev
+        };
+        previous.insert(ext.to_string(), prev);
+    }
+    ext_key
+        .set_value("", &feature.prog_id)
+        .map_err(|e| format!("写入扩展名 .{ext} 默认程序失败：{e}"))?;
+    let (owp, _) = hkcu
+        .create_subkey(format!("{ext_path}\\OpenWithProgids"))
+        .map_err(|e| format!("写入 OpenWithProgids 失败：{e}"))?;
+    let _ = owp.set_value(feature.prog_id, &"");
+
+    let mut cleared = true;
+    if let Some(uc_base) = uc_base {
+        let uc_path = format!("{uc_base}\\.{ext}\\UserChoice");
+        if hkcu.open_subkey(&uc_path).is_ok() {
+            let _ = hkcu.delete_subkey_all(&uc_path);
+            cleared = hkcu.open_subkey(&uc_path).is_err();
+        }
+    }
+    let _ = write_progid_in(base, feature, exe_display, command);
+    Ok(cleared)
+}
+
+fn restore_ext_in(
+    base: &str,
+    uc_base: Option<&str>,
+    feature: &FeatureAssoc,
+    ext: &str,
     previous: &mut HashMap<String, Option<String>>,
 ) -> Result<(), String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    for ext in group.exts {
-        let ext_path = format!("{base}\\.{ext}");
-        if let Ok(ext_key) = hkcu.open_subkey_with_flags(&ext_path, KEY_READ | KEY_WRITE) {
-            if let Some(prev) = previous.remove(*ext) {
+    let ext_path = format!("{base}\\.{ext}");
+    if let Ok(ext_key) = hkcu.open_subkey_with_flags(&ext_path, KEY_READ | KEY_WRITE) {
+        let current = ext_key.get_value::<String, _>("").ok();
+        if current.as_deref() == Some(feature.prog_id) {
+            if let Some(prev) = previous.remove(ext) {
                 match prev {
                     Some(v) => {
                         let _ = ext_key.set_value("", &v);
@@ -136,28 +208,144 @@ fn unassociate_in(
                         let _ = ext_key.delete_value("");
                     }
                 }
-            }
-            if let Ok(owp) = ext_key.open_subkey_with_flags("OpenWithProgids", KEY_SET_VALUE) {
-                let _ = owp.delete_value(group.prog_id);
+            } else {
+                let _ = ext_key.delete_value("");
             }
         }
+        if let Ok(owp) = ext_key.open_subkey_with_flags("OpenWithProgids", KEY_SET_VALUE) {
+            let _ = owp.delete_value(feature.prog_id);
+        }
     }
-    let _ = hkcu.delete_subkey_all(format!("{base}\\{}", group.prog_id));
+    if let Some(uc_base) = uc_base {
+        let _ = hkcu.delete_subkey_all(format!("{uc_base}\\.{ext}\\UserChoice"));
+    }
     Ok(())
 }
 
-pub fn associate(
-    group: &AssocGroup,
+/// 把扩展名设为 OneSoft 指定功能的默认打开方式；返回是否成功清除了旧的 UserChoice。
+pub fn associate_ext(
+    feature: &FeatureAssoc,
+    ext: &str,
     previous: &mut HashMap<String, Option<String>>,
-) -> Result<(), String> {
-    associate_in(CLASSES_BASE, Some(FILE_EXTS), group, previous)
+) -> Result<bool, String> {
+    let (exe_display, command) = exe_paths()?;
+    let cleared = associate_ext_in(
+        CLASSES_BASE,
+        Some(FILE_EXTS),
+        feature,
+        ext,
+        &exe_display,
+        &command,
+        previous,
+    )?;
+    notify_shell();
+    Ok(cleared)
 }
 
-pub fn unassociate(
-    group: &AssocGroup,
+/// 批量把功能下的扩展名设为默认；返回 (成功数, UserChoice 未清除数)。
+pub fn associate_exts(
+    feature: &FeatureAssoc,
+    exts: &[String],
+    previous: &mut HashMap<String, Option<String>>,
+) -> Result<(usize, usize), String> {
+    let (exe_display, command) = exe_paths()?;
+    let _ = write_progid_in(CLASSES_BASE, feature, &exe_display, &command);
+    let mut warnings = 0usize;
+    for ext in exts {
+        let cleared = associate_ext_in(
+            CLASSES_BASE,
+            Some(FILE_EXTS),
+            feature,
+            ext,
+            &exe_display,
+            &command,
+            previous,
+        )?;
+        if !cleared {
+            warnings += 1;
+        }
+    }
+    notify_shell();
+    Ok((exts.len(), warnings))
+}
+
+/// 取消单个扩展名的 OneSoft 关联，恢复其原默认程序。
+pub fn restore_ext(
+    feature: &FeatureAssoc,
+    ext: &str,
     previous: &mut HashMap<String, Option<String>>,
 ) -> Result<(), String> {
-    unassociate_in(CLASSES_BASE, group, previous)
+    restore_ext_in(CLASSES_BASE, Some(FILE_EXTS), feature, ext, previous)?;
+    notify_shell();
+    Ok(())
+}
+
+pub fn is_ext_associated(feature: &FeatureAssoc, ext: &str) -> bool {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(key) = hkcu.open_subkey_with_flags(format!("{CLASSES_BASE}\\.{ext}"), KEY_READ) else {
+        return false;
+    };
+    let registered = key
+        .get_value::<String, _>("")
+        .map(|v| v == feature.prog_id)
+        .unwrap_or(false);
+    if !registered {
+        return false;
+    }
+    if let Ok(uc) = hkcu.open_subkey_with_flags(format!("{FILE_EXTS}\\.{ext}\\UserChoice"), KEY_READ)
+        && let Ok(pid) = uc.get_value::<String, _>("ProgId")
+        && pid != feature.prog_id
+    {
+        return false;
+    }
+    true
+}
+
+/// 刷新 Windows「默认应用」能力注册（RegisteredApplications + Capabilities + Applications）。
+pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (exe_display, command) = exe_paths()?;
+
+    let _ = hkcu.delete_subkey_all(CAPABILITIES);
+    let (caps, _) = hkcu
+        .create_subkey(CAPABILITIES)
+        .map_err(|e| format!("写入能力注册失败：{e}"))?;
+    caps.set_value("", &"OneSoft").map_err(|e| e.to_string())?;
+    caps.set_value("ApplicationName", &"OneSoft")
+        .map_err(|e| e.to_string())?;
+    caps.set_value("ApplicationDescription", &"OneSoft 轻桌面")
+        .map_err(|e| e.to_string())?;
+    let (fa, _) = hkcu
+        .create_subkey(format!("{CAPABILITIES}\\FileAssociations"))
+        .map_err(|e| e.to_string())?;
+    for rule in rules {
+        if let Some(f) = feature(&rule.feature) {
+            let _ = fa.set_value(rule.ext.as_str(), &f.prog_id);
+        }
+    }
+    let (ra, _) = hkcu
+        .create_subkey(REGISTERED_APPS)
+        .map_err(|e| format!("写入 RegisteredApplications 失败：{e}"))?;
+    let _ = ra.set_value("OneSoft", &CAPABILITIES);
+
+    let app_root = format!("{CLASSES_BASE}\\Applications\\OneSoft.exe");
+    let (app_cmd, _) = hkcu
+        .create_subkey(format!("{app_root}\\shell\\open\\command"))
+        .map_err(|e| e.to_string())?;
+    let _ = app_cmd.set_value("", &command);
+    let (st, _) = hkcu
+        .create_subkey(format!("{app_root}\\SupportedTypes"))
+        .map_err(|e| e.to_string())?;
+    for rule in rules {
+        let _ = st.set_value(rule.ext.as_str(), &"");
+    }
+
+    for f in FEATURES {
+        if rules.iter().any(|r| r.feature == f.key) {
+            let _ = write_progid_in(CLASSES_BASE, f, &exe_display, &command);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -168,38 +356,60 @@ mod tests {
     fn associate_and_restore_on_isolated_key() {
         let root = "Software\\OneSoftAssocTest";
         let base = "Software\\OneSoftAssocTest\\Classes";
+        let uc = "Software\\OneSoftAssocTest\\FileExts";
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let _ = hkcu.delete_subkey_all(root);
 
-        let group = AssocGroup {
+        let feature = FeatureAssoc {
             key: "test",
             title: "Test",
-            desc: "",
-            exts: &["ospntest"],
             prog_id: "OneSoft.Test",
             label: "OneSoft Test",
         };
         let (k, _) = hkcu.create_subkey(format!("{base}\\.ospntest")).unwrap();
         k.set_value("", &"Other.App").unwrap();
+        // 旧默认选择记录（UserChoice）应被清除
+        let (u, _) = hkcu
+            .create_subkey(format!("{uc}\\.ospntest\\UserChoice"))
+            .unwrap();
+        u.set_value("ProgId", &"Old.App").unwrap();
 
         let mut previous = HashMap::new();
-        associate_in(base, None, &group, &mut previous).unwrap();
-        assert!(is_associated_base(base, &group));
-        assert_eq!(
-            previous.get("ospntest").cloned().flatten().as_deref(),
-            Some("Other.App")
-        );
-        let prog = hkcu
-            .open_subkey_with_flags(format!("{base}\\OneSoft.Test\\shell\\open\\command"), KEY_READ)
+        let cleared = associate_ext_in(
+            base,
+            Some(uc),
+            &feature,
+            "ospntest",
+            "C:\\x\\OneSoft.exe",
+            "\"C:\\x\\OneSoft.exe\" \"%1\"",
+            &mut previous,
+        )
+        .unwrap();
+        assert!(cleared);
+        let k = hkcu.open_subkey(format!("{base}\\.ospntest")).unwrap();
+        assert_eq!(k.get_value::<String, _>("").unwrap(), "OneSoft.Test");
+        assert!(hkcu.open_subkey(format!("{uc}\\.ospntest\\UserChoice")).is_err());
+        assert_eq!(previous.get("ospntest").cloned().flatten().as_deref(), Some("Other.App"));
+        let cmd_key = hkcu
+            .open_subkey(format!("{base}\\OneSoft.Test\\shell\\open\\command"))
             .unwrap();
-        let cmd: String = prog.get_value("").unwrap();
+        let cmd: String = cmd_key.get_value("").unwrap();
         assert!(cmd.contains("\"%1\""));
 
-        unassociate_in(base, &group, &mut previous).unwrap();
+        restore_ext_in(base, Some(uc), &feature, "ospntest", &mut previous).unwrap();
         let k = hkcu.open_subkey(format!("{base}\\.ospntest")).unwrap();
         assert_eq!(k.get_value::<String, _>("").unwrap(), "Other.App");
         assert!(previous.is_empty());
 
         let _ = hkcu.delete_subkey_all(root);
+    }
+
+    #[test]
+    fn normalize_rejects_bad_ext() {
+        assert_eq!(normalize_ext(" .JPG ").unwrap(), "jpg");
+        assert_eq!(normalize_ext("tar-gz_1").unwrap(), "tar-gz_1");
+        assert!(normalize_ext("").is_err());
+        assert!(normalize_ext("a/b").is_err());
+        assert!(normalize_ext("a.b").is_err());
     }
 }
