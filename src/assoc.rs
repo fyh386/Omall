@@ -189,6 +189,33 @@ pub fn open_default_apps_settings() {
     let _ = crate::files::shell_execute_async("open", std::ffi::OsStr::new(&uri));
 }
 
+/// 图标方案版本：变更后指纹随之变化，启动时自动重写旧版本写入的 ProgID 图标。
+const ICON_SCHEME_VERSION: &str = "icons-v2";
+
+/// 功能对应的内嵌图标资源 ID（omall.rc 中声明），用于在资源管理器里区分不同格式。
+fn feature_icon_resource(feature_key: &str) -> Option<i32> {
+    match feature_key {
+        "text" => Some(102),
+        "markdown" => Some(103),
+        "office" => Some(104),
+        "archive" => Some(105),
+        "media" => Some(106),
+        "download" => Some(107),
+        _ => None,
+    }
+}
+
+/// 功能 ProgID 的 DefaultIcon 值。图片依赖系统缩略图预览，不写默认图标。
+fn feature_icon_spec(feature_key: &str, exe_display: &str) -> Option<String> {
+    if feature_key == "image" {
+        return None;
+    }
+    Some(match feature_icon_resource(feature_key) {
+        Some(id) => format!("\"{exe_display}\",-{id}"),
+        None => format!("\"{exe_display}\",0"),
+    })
+}
+
 fn write_progid_in(
     base: &str,
     feature: &FeatureAssoc,
@@ -203,12 +230,19 @@ fn write_progid_in(
     prog_key
         .set_value("", &feature.label)
         .map_err(|e| format!("写入 ProgID 名称失败：{e}"))?;
-    let (icon_key, _) = hkcu
-        .create_subkey(format!("{prog_path}\\DefaultIcon"))
-        .map_err(|e| format!("写入图标失败：{e}"))?;
-    icon_key
-        .set_value("", &format!("\"{exe_display}\",0"))
-        .map_err(|e| format!("写入图标失败：{e}"))?;
+    match feature_icon_spec(feature.key, exe_display) {
+        Some(spec) => {
+            let (icon_key, _) = hkcu
+                .create_subkey(format!("{prog_path}\\DefaultIcon"))
+                .map_err(|e| format!("写入图标失败：{e}"))?;
+            icon_key
+                .set_value("", &spec)
+                .map_err(|e| format!("写入图标失败：{e}"))?;
+        }
+        None => {
+            let _ = hkcu.delete_subkey_all(format!("{prog_path}\\DefaultIcon"));
+        }
+    }
     let (cmd_key, _) = hkcu
         .create_subkey(format!("{prog_path}\\shell\\open\\command"))
         .map_err(|e| format!("写入打开命令失败：{e}"))?;
@@ -236,8 +270,15 @@ fn migrate_legacy_progid_in(
         return;
     };
     let _ = key.set_value("", &feature.label);
-    if let Ok(icon) = key.open_subkey_with_flags("DefaultIcon", KEY_WRITE) {
-        let _ = icon.set_value("", &format!("\"{exe_display}\",0"));
+    match feature_icon_spec(feature.key, exe_display) {
+        Some(spec) => {
+            if let Ok(icon) = key.open_subkey_with_flags("DefaultIcon", KEY_WRITE) {
+                let _ = icon.set_value("", &spec);
+            }
+        }
+        None => {
+            let _ = hkcu.delete_subkey_all(format!("{CLASSES_BASE}\\OneSoft.{suffix}\\DefaultIcon"));
+        }
     }
     if let Ok(cmd) = key.open_subkey_with_flags("shell\\open\\command", KEY_WRITE) {
         let _ = cmd.set_value("", &command);
@@ -476,7 +517,7 @@ fn write_context_menu_in(
 }
 
 fn rules_fingerprint(exe_display: &str, rules: &[AssocRule]) -> String {
-    let mut data = String::from(exe_display);
+    let mut data = format!("{ICON_SCHEME_VERSION}\n{exe_display}");
     for rule in rules {
         data.push('\n');
         data.push_str(&rule.feature);
@@ -590,6 +631,38 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progid_default_icons_distinguish_formats_and_skip_images() {
+        let root = "Software\\omallAssocTestIcons";
+        let base = "Software\\omallAssocTestIcons\\Classes";
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let _ = hkcu.delete_subkey_all(root);
+        let exe = "C:\\x\\omall.exe";
+        let cmd = "\"C:\\x\\omall.exe\" \"%1\"";
+
+        let archive = feature("archive").unwrap();
+        write_progid_in(base, archive, exe, cmd).unwrap();
+        let icon: String = hkcu
+            .open_subkey(format!("{base}\\omall.Archive\\DefaultIcon"))
+            .unwrap()
+            .get_value("")
+            .unwrap();
+        assert_eq!(icon, "\"C:\\x\\omall.exe\",-105");
+
+        let image = feature("image").unwrap();
+        let (old, _) = hkcu
+            .create_subkey(format!("{base}\\omall.Image\\DefaultIcon"))
+            .unwrap();
+        old.set_value("", &"\"C:\\x\\omall.exe\",0".to_string()).unwrap();
+        write_progid_in(base, image, exe, cmd).unwrap();
+        assert!(
+            hkcu.open_subkey(format!("{base}\\omall.Image\\DefaultIcon"))
+                .is_err()
+        );
+
+        let _ = hkcu.delete_subkey_all(root);
+    }
 
     #[test]
     fn associate_and_restore_on_isolated_key() {

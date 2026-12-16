@@ -12,7 +12,17 @@ fn run_rc(rc: &PathBuf, out_lib: &PathBuf) -> std::io::Result<std::process::Outp
 
 fn main() {
     println!("cargo:rerun-if-changed=omall.rc");
-    println!("cargo:rerun-if-changed=assets/omall.ico");
+    for ico in [
+        "assets/omall.ico",
+        "assets/omall-text.ico",
+        "assets/omall-markdown.ico",
+        "assets/omall-office.ico",
+        "assets/omall-archive.ico",
+        "assets/omall-media.ico",
+        "assets/omall-download.ico",
+    ] {
+        println!("cargo:rerun-if-changed={ico}");
+    }
     let rc: PathBuf = std::env::var_os("RC")
         .map(PathBuf::from)
         .or_else(|| embed_resource::find_windows_sdk_tool("rc.exe"))

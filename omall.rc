@@ -1,4 +1,10 @@
 101 ICON "assets/omall.ico"
+102 ICON "assets/omall-text.ico"
+103 ICON "assets/omall-markdown.ico"
+104 ICON "assets/omall-office.ico"
+105 ICON "assets/omall-archive.ico"
+106 ICON "assets/omall-media.ico"
+107 ICON "assets/omall-download.ico"
 
 1 VERSIONINFO
 FILEVERSION 0,20,0,0
