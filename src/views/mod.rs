@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 pub mod archive;
@@ -95,4 +96,41 @@ pub fn paint_fitted_image(
     let oy = bounds.top() + px((bh - dh) / 2.);
     let img_bounds = Bounds::new(point(ox, oy), size(px(dw), px(dh)));
     let _ = window.paint_image(bounds, img_bounds, Corners::all(px(radius)), render, 0, false);
+}
+
+/// 侧栏抽屉：在 0 与展开宽度之间做弹簧动画，并随宽度淡入淡出；用于文件历史与图库侧栏。
+pub fn animated_side_panel(
+    id: &'static str,
+    target_width: f32,
+    align_right: bool,
+    panel_width: f32,
+    gap: f32,
+    child: AnyElement,
+) -> AnyElement {
+    let expanded = target_width > 0.0;
+    let outer_target = if expanded { panel_width + gap } else { 0.0 };
+    let spring = SpringAnimation::new(SpringConfig::new(420.0, 42.0, 1.0))
+        .to(px(outer_target))
+        .with_epsilon(0.2);
+    let wrapper = div()
+        .h_full()
+        .min_w(px(0.))
+        .flex_shrink_0()
+        .overflow_hidden()
+        .when(align_right, |d| d.flex().justify_end().pl(px(gap)))
+        .when(!align_right, |d| d.pr(px(gap)))
+        .child(
+            div()
+                .w(px(panel_width))
+                .h_full()
+                .min_w(px(panel_width))
+                .flex_shrink_0()
+                .child(child),
+        );
+    wrapper
+        .with_spring(id, spring, move |this, width| {
+            let alpha = ((width.as_f32() - gap) / 80.0).clamp(0.0, 1.0);
+            this.w(width).min_w(px(0.)).opacity(alpha)
+        })
+        .into_any_element()
 }

@@ -28,7 +28,7 @@ const GALLERY_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"
 const THUMB_MAX_W: u32 = 160;
 const THUMB_MAX_H: u32 = 120;
 const THUMB_CACHE_LIMIT: usize = 128;
-const GALLERY_PANEL_W: f32 = 236.0;
+pub(crate) const GALLERY_PANEL_W: f32 = 236.0;
 /// 缩略图预检上限：超大图不整图解码，避免内存暴涨。
 const THUMB_MAX_SOURCE_SIDE: u32 = 12000;
 const THUMB_MAX_SOURCE_PIXELS: u64 = 80_000_000;
@@ -839,6 +839,9 @@ impl OneSoft {
     }
 
     pub fn render_image(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if !self.image_focus.is_focused(window) {
+            self.image_focus.focus(window, cx);
+        }
         self.image.ensure_samples();
         self.image.ensure_rendered(self.image.active);
         let manifest: &Manifest = &self.manifests.image;
@@ -1072,7 +1075,7 @@ impl OneSoft {
         let soft = palette.soft;
         let gallery_pinned = cx.global::<Prefs>().image_gallery_pinned;
         let gallery_expanded = gallery_pinned || self.image.gallery_hovered;
-        let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 && gallery_expanded {
+        let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 {
             let mut rows: Vec<AnyElement> = Vec::new();
             let gallery_len = self.image.gallery.len();
             for (i, g) in self.image.gallery.iter().enumerate() {
@@ -1141,8 +1144,7 @@ impl OneSoft {
                         .into_any_element(),
                 );
             }
-            Some(
-                div()
+            let panel = div()
                     .w(px(GALLERY_PANEL_W))
                     .h_full()
                     .flex_shrink_0()
@@ -1230,44 +1232,18 @@ impl OneSoft {
                             .gap(px(3.))
                             .children(rows),
                     )
-                    .into_any_element(),
-            )
-        } else if self.image.gallery.len() > 1 {
-            Some(
-                div()
-                    .id("image-gallery-rail")
-                    .w(px(14.))
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .pt(px(10.))
-                    .gap(px(6.))
-                    .bg(panel_bg)
-                    .border_l_1()
-                    .border_color(line)
-                    .child(assets::icon(Icon::Image, 13., muted))
-                    .child(div().w(px(1.)).flex_1().bg(line))
-                    .into_any_element(),
-            )
+                    .into_any_element();
+            Some(crate::views::animated_side_panel(
+                "image-gallery-side",
+                if gallery_expanded { GALLERY_PANEL_W } else { 0.0 },
+                true,
+                GALLERY_PANEL_W,
+                0.0,
+                panel,
+            ))
         } else {
             None
         };
-        let gallery_panel = gallery_panel.map(|panel| {
-            div()
-                .id("image-gallery-auto")
-                .h_full()
-                .flex_shrink_0()
-                .on_hover(cx.listener(|this, hovered, _window, cx| {
-                    if this.image.gallery_hovered != *hovered {
-                        this.image.gallery_hovered = *hovered;
-                        cx.notify();
-                    }
-                }))
-                .child(panel)
-                .into_any_element()
-        });
 
         let menu_row = |id: &'static str, label: String, checked: bool, fg: Hsla| {
             let row = div()
@@ -1413,6 +1389,29 @@ impl OneSoft {
             .border_color(line)
             .bg(canvas_bg)
             .overflow_hidden()
+            .track_focus(&self.image_focus)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
+                if ev.keystroke.modifiers.control || ev.keystroke.modifiers.alt {
+                    return;
+                }
+                match ev.keystroke.key.as_str() {
+                    "left" => {
+                        this.image.prev();
+                        cx.notify();
+                    }
+                    "right" => {
+                        this.image.next();
+                        cx.notify();
+                    }
+                    _ => {}
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    this.image_focus.focus(window, cx);
+                }),
+            )
             .child(body)
             .child(status_bar)
             .when_some(drop_overlay, |d, o| d.child(o))

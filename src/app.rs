@@ -21,6 +21,11 @@ use crate::views::office::OfficeState;
 use crate::views::text::TextState;
 use crate::window_tabs::{self, OpenWindowTab};
 
+const HISTORY_PANEL_WIDTH: f32 = 260.0;
+const HISTORY_PANEL_GAP: f32 = 8.0;
+const AUTO_HIDE_EDGE_PX: f32 = 12.0;
+const AUTO_HIDE_KEEP_PX: f32 = 10.0;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Image,
@@ -46,6 +51,7 @@ pub struct OneSoft {
     pub files: FilesState,
     pub history: History,
     pub history_hovered: bool,
+    pub image_focus: FocusHandle,
     pub menu_open: bool,
     window_tabs: Vec<OpenWindowTab>,
     native_title: String,
@@ -130,6 +136,7 @@ impl OneSoft {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let manifests = manifest::load_builtin();
         let image = ImageView::new();
+        let image_focus = cx.focus_handle();
         let text = TextState::new(window, cx);
         let md = MarkdownState::new(window, cx);
         let office = OfficeState::new();
@@ -311,6 +318,7 @@ impl OneSoft {
             files,
             history: History::load(),
             history_hovered: false,
+            image_focus,
             menu_open: false,
             window_tabs: Vec::new(),
             native_title: String::new(),
@@ -330,6 +338,9 @@ impl OneSoft {
                     this.cli_extract_delay = 20;
                 }
             }
+        }
+        if this.active == Tab::Image {
+            this.image_focus.focus(window, cx);
         }
         this.native_title = format!("OneSoft | {}", this.current_file_name());
         window.set_window_title(&this.native_title);
@@ -412,6 +423,9 @@ impl OneSoft {
             Tab::Files => {}
         }
         self.active = tab;
+        if tab == Tab::Image {
+            self.image_focus.focus(window, cx);
+        }
         self.history.record(&path, kind);
     }
 
@@ -442,6 +456,77 @@ impl OneSoft {
             100
         } else {
             250
+        }
+    }
+
+    fn update_side_hover_from_pointer(
+        &mut self,
+        x: f32,
+        y: f32,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let history_cfg = cx.global::<Prefs>().layout.history;
+        let history_pinned = cx.global::<Prefs>().history_pinned;
+        let gallery_pinned = cx.global::<Prefs>().image_gallery_pinned;
+        let content_top = 32.0
+            + if self.window_tabs.len() > 1 { 34.0 } else { 0.0 }
+            + 44.0;
+        let in_content = y >= content_top;
+        let mut changed = false;
+
+        if self.active != Tab::Files
+            && history_cfg.enabled
+            && history_cfg.mode == PanelMode::Docked
+            && !matches!(history_cfg.side, DockSide::Top | DockSide::Bottom)
+            && !history_pinned
+        {
+            let panel = HISTORY_PANEL_WIDTH + HISTORY_PANEL_GAP;
+            let should = in_content
+                && match history_cfg.side {
+                    DockSide::Left => {
+                        x <= AUTO_HIDE_EDGE_PX
+                            || (self.history_hovered
+                                && x <= panel + AUTO_HIDE_EDGE_PX + AUTO_HIDE_KEEP_PX)
+                    }
+                    DockSide::Right => {
+                        x >= width - AUTO_HIDE_EDGE_PX
+                            || (self.history_hovered
+                                && x >= width - panel - AUTO_HIDE_EDGE_PX - AUTO_HIDE_KEEP_PX)
+                    }
+                    _ => false,
+                };
+            if self.history_hovered != should {
+                self.history_hovered = should;
+                changed = true;
+            }
+        }
+
+        if self.active == Tab::Image
+            && self.image.gallery.len() > 1
+            && !gallery_pinned
+        {
+            let panel = crate::views::image::GALLERY_PANEL_W;
+            let should = in_content
+                && (x >= width - AUTO_HIDE_EDGE_PX
+                    || (self.image.gallery_hovered
+                        && x >= width - panel - AUTO_HIDE_EDGE_PX - AUTO_HIDE_KEEP_PX));
+            if self.image.gallery_hovered != should {
+                self.image.gallery_hovered = should;
+                changed = true;
+            }
+        }
+
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn clear_side_hover(&mut self, cx: &mut Context<Self>) {
+        if self.history_hovered || self.image.gallery_hovered {
+            self.history_hovered = false;
+            self.image.gallery_hovered = false;
+            cx.notify();
         }
     }
 
@@ -1381,6 +1466,7 @@ impl Render for OneSoft {
         // 不再叠加通用工具菜单栏与文件历史侧栏；其余查看器保留原有工具菜单栏与历史栏逻辑。
         if is_files {
             let root = div()
+                .id("onesoft-root-files")
                 .size_full()
                 .relative()
                 .flex()
@@ -1423,43 +1509,14 @@ impl Render for OneSoft {
                     content_children.push(strip);
                 }
             } else {
-                let strip = if history_expanded {
-                    div()
-                        .w(px(260.))
-                        .h_full()
-                        .flex_shrink_0()
-                        .child(history_el)
-                        .into_any_element()
-                } else {
-                    div()
-                        .w(px(14.))
-                        .h_full()
-                        .flex_shrink_0()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .pt(px(10.))
-                        .gap(px(6.))
-                        .rounded(px(12.))
-                        .bg(theme::window_bg())
-                        .border_1()
-                        .border_color(theme::stroke())
-                        .child(assets::icon(Icon::History, 13., theme::ink2()))
-                        .child(div().w(px(1.)).flex_1().bg(theme::stroke()))
-                        .into_any_element()
-                };
-                let strip = div()
-                    .id("history-auto-hide")
-                    .h_full()
-                    .flex_shrink_0()
-                    .on_hover(cx.listener(|this, hovered, _window, cx| {
-                        if this.history_hovered != *hovered {
-                            this.history_hovered = *hovered;
-                            cx.notify();
-                        }
-                    }))
-                    .child(strip)
-                    .into_any_element();
+                let strip = crate::views::animated_side_panel(
+                    "history-side-panel",
+                    if history_expanded { HISTORY_PANEL_WIDTH } else { 0.0 },
+                    history_cfg.side == DockSide::Right,
+                    HISTORY_PANEL_WIDTH,
+                    HISTORY_PANEL_GAP,
+                    history_el,
+                );
                 if history_cfg.side == DockSide::Left {
                     content_children.push(strip);
                     content_children.push(div().flex_1().min_w_0().child(center).into_any_element());
@@ -1478,11 +1535,12 @@ impl Render for OneSoft {
             .px(px(12.))
             .pb(px(12.))
             .flex()
-            .gap(px(8.))
+            .gap(px(if history_docked && !horizontal_history { 0. } else { 8. }))
             .when(horizontal_history && history_docked, |d| d.flex_col())
             .children(content_children);
 
         let mut root = div()
+            .id("onesoft-root")
             .size_full()
             .relative()
             .flex()
@@ -1491,6 +1549,18 @@ impl Render for OneSoft {
             .font_family(theme::FONT_UI)
             .text_size(px(13.))
             .text_color(theme::ink())
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                let width = window.bounds().size.width.as_f32();
+                this.update_side_hover_from_pointer(
+                    ev.position.x.as_f32(),
+                    ev.position.y.as_f32(),
+                    width,
+                    cx,
+                );
+            }))
+            .on_mouse_exit(cx.listener(|this, _, _, cx| {
+                this.clear_side_hover(cx);
+            }))
             .child(title)
             .when_some(window_tabs, |d, t| d.child(t))
             .child(toolbar)
