@@ -641,6 +641,18 @@ pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     Err("无法生成唯一文件夹名称".into())
 }
 
+/// 新建普通文件（自动去重命名）；`base` 需带扩展名，如 `新建文本文档.txt`。
+pub fn write_new_file(dir: &Path, base: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let base = validate_new_name(base.trim())?;
+    let cand = unique_target(dir, &base, false)?;
+    fs::write(&cand, bytes).map_err(|e| format!("写入文件失败：{e}"))?;
+    Ok(cand)
+}
+
+pub fn create_text_file(dir: &Path, base: &str, content: &str) -> Result<PathBuf, String> {
+    write_new_file(dir, base, content.as_bytes())
+}
+
 pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     let new_name = validate_new_name(new_name)?;
     let parent = old.parent().ok_or_else(|| "无法重命名根目录".to_string())?;
@@ -872,6 +884,292 @@ pub fn delete_path(path: &Path) -> Result<(), String> {
     } else {
         fs::remove_file(path).map_err(|e| format!("删除文件失败：{e}"))
     }
+}
+
+/// 永久删除所选文件/文件夹（不进回收站）。
+pub fn permanent_delete_many(paths: &[PathBuf]) -> Result<(), String> {
+    for p in paths {
+        delete_path(p)?;
+    }
+    Ok(())
+}
+
+/// 调用 Windows“打开方式”对话框选择应用。
+pub fn open_with_dialog(path: &Path) -> Result<(), String> {
+    spawn_shell_execute("openas", path.as_os_str(), None)
+}
+
+/// 系统剪贴板中的文件列表（CF_HDROP）及是否剪切。
+pub struct ClipboardFiles {
+    pub paths: Vec<PathBuf>,
+    pub cut: bool,
+}
+
+const CF_HDROP: u32 = 15;
+const CF_DIB: u32 = 8;
+const CF_UNICODETEXT: u32 = 13;
+const DROPEFFECT_COPY: u32 = 1;
+const DROPEFFECT_MOVE: u32 = 2;
+
+fn preferred_drop_effect_format() -> u32 {
+    static FMT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *FMT.get_or_init(|| {
+        use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+        let name = wide_null("Preferred DropEffect");
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+    })
+}
+
+pub fn clipboard_has_files() -> bool {
+    use windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable;
+    unsafe { IsClipboardFormatAvailable(CF_HDROP) != 0 }
+}
+
+/// 把文件列表写入 Windows 系统剪贴板（CF_HDROP + Preferred DropEffect），供资源管理器等外部程序粘贴。
+pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows_sys::Win32::UI::Shell::DROPFILES;
+    if paths.is_empty() {
+        return Err("没有可复制的文件".into());
+    }
+    let mut wide: Vec<u16> = Vec::new();
+    for p in paths {
+        wide.extend(p.as_os_str().encode_wide());
+        wide.push(0);
+    }
+    wide.push(0);
+    let header = DROPFILES {
+        pFiles: std::mem::size_of::<DROPFILES>() as u32,
+        pt: windows_sys::Win32::Foundation::POINT { x: 0, y: 0 },
+        fNC: 0,
+        fWide: 1,
+    };
+    let header_bytes = unsafe {
+        std::slice::from_raw_parts(
+            &header as *const DROPFILES as *const u8,
+            std::mem::size_of::<DROPFILES>(),
+        )
+    };
+    let wide_bytes: Vec<u8> = wide.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let total = header_bytes.len() + wide_bytes.len();
+    let effect = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("无法打开系统剪贴板".into());
+        }
+        let _ = EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, total);
+        if hmem.is_null() {
+            CloseClipboard();
+            return Err("剪贴板内存分配失败".into());
+        }
+        let dst = GlobalLock(hmem) as *mut u8;
+        if dst.is_null() {
+            let _ = GlobalFree(hmem);
+            CloseClipboard();
+            return Err("剪贴板内存锁定失败".into());
+        }
+        ptr::copy_nonoverlapping(header_bytes.as_ptr(), dst, header_bytes.len());
+        ptr::copy_nonoverlapping(wide_bytes.as_ptr(), dst.add(header_bytes.len()), wide_bytes.len());
+        let _ = GlobalUnlock(hmem);
+        if SetClipboardData(CF_HDROP, hmem).is_null() {
+            let _ = GlobalFree(hmem);
+            CloseClipboard();
+            return Err("写入文件剪贴板失败".into());
+        }
+        let eff_mem = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of::<u32>());
+        if !eff_mem.is_null() {
+            let p = GlobalLock(eff_mem) as *mut u32;
+            if !p.is_null() {
+                ptr::write_unaligned(p, effect);
+                let _ = GlobalUnlock(eff_mem);
+                if SetClipboardData(preferred_drop_effect_format(), eff_mem).is_null() {
+                    let _ = GlobalFree(eff_mem);
+                }
+            } else {
+                let _ = GlobalFree(eff_mem);
+            }
+        }
+        CloseClipboard();
+    }
+    Ok(())
+}
+
+/// 读取系统剪贴板中的文件列表；没有 CF_HDROP 时返回 None。
+pub fn clipboard_files() -> Result<Option<ClipboardFiles>, String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, OpenClipboard,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("无法打开系统剪贴板".into());
+        }
+        let result = (|| -> Result<Option<ClipboardFiles>, String> {
+            let handle = GetClipboardData(CF_HDROP);
+            if handle.is_null() {
+                return Ok(None);
+            }
+            let hdrop = handle as HDROP;
+            let count = DragQueryFileW(hdrop, u32::MAX, ptr::null_mut(), 0);
+            if count == 0 {
+                return Ok(None);
+            }
+            let mut paths = Vec::with_capacity(count as usize);
+            for i in 0..count {
+                let len = DragQueryFileW(hdrop, i, ptr::null_mut(), 0);
+                if len == 0 {
+                    continue;
+                }
+                let mut buf = vec![0u16; len as usize + 1];
+                let n = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), buf.len() as u32);
+                if n == 0 {
+                    continue;
+                }
+                paths.push(PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])));
+            }
+            if paths.is_empty() {
+                return Ok(None);
+            }
+            let mut cut = false;
+            let eff = GetClipboardData(preferred_drop_effect_format());
+            if !eff.is_null() {
+                let p = GlobalLock(eff) as *const u32;
+                if !p.is_null() {
+                    let v = ptr::read_unaligned(p);
+                    cut = v & DROPEFFECT_MOVE != 0;
+                    let _ = GlobalUnlock(eff);
+                }
+            }
+            Ok(Some(ClipboardFiles { paths, cut }))
+        })();
+        CloseClipboard();
+        result
+    }
+}
+
+/// 移动粘贴完成后：仅当剪贴板仍是同一批“剪切”文件时才清空（避免清掉用户后来复制的东西）。
+pub fn finish_move_clipboard(paths: &[PathBuf]) {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard};
+    let Ok(Some(clip)) = clipboard_files() else {
+        return;
+    };
+    if !clip.cut || clip.paths.len() != paths.len() {
+        return;
+    }
+    let norm = |p: &Path| p.to_string_lossy().to_lowercase();
+    let same = paths.iter().all(|p| clip.paths.iter().any(|q| norm(p) == norm(q)));
+    if same {
+        unsafe {
+            if OpenClipboard(ptr::null_mut()) != 0 {
+                let _ = EmptyClipboard();
+                CloseClipboard();
+            }
+        }
+    }
+}
+
+/// 读取系统剪贴板文本（CF_UNICODETEXT）。
+pub fn clipboard_text() -> Result<Option<String>, String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, OpenClipboard,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("无法打开系统剪贴板".into());
+        }
+        let mut out = None;
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if !handle.is_null() {
+            let p = GlobalLock(handle) as *const u16;
+            if !p.is_null() {
+                let max_chars = GlobalSize(handle) / std::mem::size_of::<u16>();
+                let mut len = 0usize;
+                while len < max_chars && ptr::read_unaligned(p.add(len)) != 0 {
+                    len += 1;
+                }
+                let slice = std::slice::from_raw_parts(p, len);
+                out = Some(String::from_utf16_lossy(slice));
+                let _ = GlobalUnlock(handle);
+            }
+        }
+        CloseClipboard();
+        Ok(out)
+    }
+}
+
+/// 读取系统剪贴板图片（CF_DIB）并转为 PNG。
+pub fn clipboard_image_png() -> Result<Option<Vec<u8>>, String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, OpenClipboard,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    let dib = unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("无法打开系统剪贴板".into());
+        }
+        let mut data = None;
+        let handle = GetClipboardData(CF_DIB);
+        if !handle.is_null() {
+            let size = GlobalSize(handle);
+            let p = GlobalLock(handle) as *const u8;
+            if !p.is_null() && size > 0 {
+                data = Some(std::slice::from_raw_parts(p, size).to_vec());
+                let _ = GlobalUnlock(handle);
+            }
+        }
+        CloseClipboard();
+        data
+    };
+    let Some(dib) = dib else {
+        return Ok(None);
+    };
+    let Some(bmp) = dib_to_bmp(&dib) else {
+        return Ok(None);
+    };
+    let Ok(img) = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp) else {
+        return Ok(None);
+    };
+    Ok(Some(crate::samples::encode_png(&img)))
+}
+
+fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
+    if dib.len() < 40 {
+        return None;
+    }
+    let bi_size = u32::from_le_bytes(dib[0..4].try_into().ok()?) as usize;
+    if bi_size < 40 || dib.len() < bi_size {
+        return None;
+    }
+    let bit_count = u16::from_le_bytes(dib[14..16].try_into().ok()?);
+    let compression = u32::from_le_bytes(dib[16..20].try_into().ok()?);
+    let clr_used = u32::from_le_bytes(dib[32..36].try_into().ok()?);
+    let mut palette = 0usize;
+    if bit_count <= 8 {
+        let n = if clr_used == 0 { 1usize << bit_count } else { clr_used as usize };
+        palette = n * 4;
+    } else if compression == 3 && bi_size == 40 {
+        palette = 12;
+    }
+    let offset = 14 + bi_size + palette;
+    let file_size = 14 + dib.len();
+    if offset > file_size || file_size > u32::MAX as usize {
+        return None;
+    }
+    let mut bmp = Vec::with_capacity(file_size);
+    bmp.extend_from_slice(b"BM");
+    bmp.extend_from_slice(&(file_size as u32).to_le_bytes());
+    bmp.extend_from_slice(&0u16.to_le_bytes());
+    bmp.extend_from_slice(&0u16.to_le_bytes());
+    bmp.extend_from_slice(&(offset as u32).to_le_bytes());
+    bmp.extend_from_slice(dib);
+    Some(bmp)
 }
 
 /// 写入系统剪贴板文本（用于预览面板“复制路径”）。

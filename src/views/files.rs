@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
@@ -153,12 +153,6 @@ pub struct PlaceItem {
 }
 
 #[derive(Clone)]
-struct Clipboard {
-    paths: Vec<PathBuf>,
-    cut: bool,
-}
-
-#[derive(Clone)]
 struct DeleteTarget {
     name: String,
     path: PathBuf,
@@ -282,7 +276,7 @@ pub struct FilesState {
     pending: Option<Receiver<LoadMsg>>,
     op_pending: Option<Receiver<Result<String, String>>>,
     op_password_error: Option<String>,
-    op_clear_clipboard: bool,
+    op_pending_move: Option<Vec<PathBuf>>,
     op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
     view_mode: ViewMode,
@@ -310,10 +304,12 @@ pub struct FilesState {
     favorites_collapsed: bool,
     shelf_expanded: bool,
     shelf: Vec<PathBuf>,
-    clipboard: Option<Clipboard>,
+    clipboard_has_files: bool,
+    last_clipboard_check: Instant,
     pub rename_target: Option<PathBuf>,
     pending_select: Option<PathBuf>,
     delete_targets: Vec<DeleteTarget>,
+    delete_permanent: bool,
     path_editing: bool,
     path_menu_open: bool,
     context_menu: Option<(f32, f32)>,
@@ -461,7 +457,7 @@ impl FilesState {
             pending: None,
             op_pending: None,
             op_password_error: None,
-            op_clear_clipboard: false,
+            op_pending_move: None,
             op_remove_shelf: None,
             generation: 0,
             view_mode: initial_view,
@@ -489,10 +485,12 @@ impl FilesState {
             favorites_collapsed: false,
             shelf_expanded: false,
             shelf,
-            clipboard: None,
+            clipboard_has_files: files::clipboard_has_files(),
+            last_clipboard_check: Instant::now(),
             rename_target: None,
             pending_select: None,
             delete_targets: Vec::new(),
+            delete_permanent: false,
             path_editing: false,
             path_menu_open: false,
             context_menu: None,
@@ -804,6 +802,14 @@ impl FilesState {
         if self.image_thumbs.poll() {
             changed = true;
         }
+        if self.last_clipboard_check.elapsed() >= Duration::from_millis(800) {
+            self.last_clipboard_check = Instant::now();
+            let has = files::clipboard_has_files();
+            if has != self.clipboard_has_files {
+                self.clipboard_has_files = has;
+                changed = true;
+            }
+        }
         let msg = self.pending.as_ref().map(|rx| rx.try_recv());
         match msg {
             Some(Ok(LoadMsg::Dir {
@@ -966,9 +972,9 @@ impl FilesState {
             Some(Ok(Ok(msg))) => {
                 self.op_pending = None;
                 self.notice = Some(msg);
-                if self.op_clear_clipboard {
-                    self.clipboard = None;
-                    self.op_clear_clipboard = false;
+                if let Some(paths) = self.op_pending_move.take() {
+                    files::finish_move_clipboard(&paths);
+                    self.clipboard_has_files = files::clipboard_has_files();
                 }
                 if let Some(paths) = self.op_remove_shelf.take() {
                     self.shelf.retain(|p| !paths.contains(p));
@@ -985,7 +991,7 @@ impl FilesState {
             }
             Some(Ok(Err(e))) => {
                 self.op_pending = None;
-                self.op_clear_clipboard = false;
+                self.op_pending_move = None;
                 self.op_remove_shelf = None;
                 if crate::archive::is_password_error(&e) {
                     self.op_password_error = Some(e);
@@ -1705,8 +1711,15 @@ impl FilesState {
         let name = entry.name.clone();
         self.delete_targets.clear();
         self.rename_target = Some(entry.path);
-        self.rename_input
-            .update(cx, |st, cx| st.set_value(name, window, cx));
+        let stem_len = Path::new(&name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(|s| s.len())
+            .unwrap_or(name.len());
+        self.rename_input.update(cx, |st, cx| {
+            st.set_value(name, window, cx);
+            st.set_selected_range(0..stem_len, cx);
+        });
         self.rename_input.update(cx, |st, cx| st.focus(window, cx));
     }
 
@@ -1738,17 +1751,27 @@ impl FilesState {
     }
 
     pub fn begin_delete(&mut self) {
+        self.begin_delete_with(false);
+    }
+
+    pub fn begin_permanent_delete(&mut self) {
+        self.begin_delete_with(true);
+    }
+
+    fn begin_delete_with(&mut self, permanent: bool) {
         let targets = self.selected_targets();
         if targets.is_empty() {
             self.notice = Some("请先选择要删除的文件或文件夹".into());
             return;
         }
         self.rename_target = None;
+        self.delete_permanent = permanent;
         self.delete_targets = targets;
     }
 
     pub fn cancel_delete(&mut self) {
         self.delete_targets.clear();
+        self.delete_permanent = false;
     }
 
     pub fn confirm_delete(&mut self) {
@@ -1756,6 +1779,7 @@ impl FilesState {
             return;
         }
         let targets = std::mem::take(&mut self.delete_targets);
+        let permanent = std::mem::take(&mut self.delete_permanent);
         let is_recycle = matches!(self.active_pane().location, Location::RecycleBin);
         if is_recycle {
             let items: Vec<RecycleItem> = targets
@@ -1767,6 +1791,13 @@ impl FilesState {
                     files::delete_recycle_item(it)?;
                 }
                 Ok(format!("已永久删除 {} 项", items.len()))
+            });
+        } else if permanent {
+            let paths: Vec<PathBuf> = targets.iter().map(|t| t.path.clone()).collect();
+            let count = paths.len();
+            self.spawn_op(move || {
+                files::permanent_delete_many(&paths)?;
+                Ok(format!("已永久删除 {count} 项"))
             });
         } else {
             let paths: Vec<PathBuf> = targets.iter().map(|t| t.path.clone()).collect();
@@ -1790,12 +1821,17 @@ impl FilesState {
         }
         let paths: Vec<PathBuf> = entries.iter().map(|e| e.path.clone()).collect();
         let n = paths.len();
-        self.clipboard = Some(Clipboard { paths, cut });
-        self.notice = Some(if cut {
-            format!("已剪切 {n} 项，按 Ctrl+V 粘贴到当前文件夹")
-        } else {
-            format!("已复制 {n} 项，按 Ctrl+V 粘贴到当前文件夹")
-        });
+        match files::set_clipboard_files(&paths, cut) {
+            Ok(()) => {
+                self.clipboard_has_files = true;
+                self.notice = Some(if cut {
+                    format!("已剪切 {n} 项，按 Ctrl+V 粘贴到当前文件夹")
+                } else {
+                    format!("已复制 {n} 项，按 Ctrl+V 粘贴到当前文件夹")
+                });
+            }
+            Err(e) => self.notice = Some(format!("写入系统剪贴板失败：{e}")),
+        }
     }
 
     fn paste(&mut self) {
@@ -1803,30 +1839,62 @@ impl FilesState {
             self.notice = Some("请先进入目标文件夹再粘贴".into());
             return;
         };
-        let Some(clip) = self.clipboard.clone() else {
-            self.notice = Some("剪贴板为空，请先复制或剪切文件".into());
-            return;
-        };
         if matches!(self.active_pane().location, Location::RecycleBin) {
             return;
         }
-        let paths = clip.paths.clone();
-        let cut = clip.cut;
-        let count = paths.len();
-        self.op_clear_clipboard = cut;
-        self.notice = Some(format!(
-            "正在{} {count} 项…",
-            if cut { "移动" } else { "复制" }
-        ));
-        self.spawn_op(move || {
-            if cut {
-                files::move_many(&paths, &dest)?;
-                Ok(format!("已移动 {count} 项"))
-            } else {
-                files::copy_many(&paths, &dest)?;
-                Ok(format!("已复制 {count} 项"))
+        match files::clipboard_files() {
+            Ok(Some(clip)) => {
+                let paths = clip.paths.clone();
+                let cut = clip.cut;
+                let count = paths.len();
+                self.op_pending_move = if cut { Some(paths.clone()) } else { None };
+                self.notice = Some(format!(
+                    "正在{} {count} 项…",
+                    if cut { "移动" } else { "复制" }
+                ));
+                self.spawn_op(move || {
+                    if cut {
+                        files::move_many(&paths, &dest)?;
+                        Ok(format!("已移动 {count} 项"))
+                    } else {
+                        files::copy_many(&paths, &dest)?;
+                        Ok(format!("已复制 {count} 项"))
+                    }
+                });
             }
-        });
+            Ok(None) => {
+                if let Ok(Some(text)) = files::clipboard_text()
+                    && !text.trim().is_empty()
+                {
+                    self.op_pending_move = None;
+                    self.notice = Some("正在粘贴为文本文档…".into());
+                    self.spawn_op(move || {
+                        let p = files::create_text_file(&dest, "粘贴文本.txt", &text)?;
+                        let name = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        Ok(format!("已粘贴为 {name}"))
+                    });
+                    return;
+                }
+                if let Ok(Some(png)) = files::clipboard_image_png() {
+                    self.op_pending_move = None;
+                    self.notice = Some("正在粘贴为图片…".into());
+                    self.spawn_op(move || {
+                        let p = files::write_new_file(&dest, "粘贴图片.png", &png)?;
+                        let name = p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        Ok(format!("已粘贴为 {name}"))
+                    });
+                    return;
+                }
+                self.notice = Some("剪贴板为空，请先复制或剪切文件".into());
+            }
+            Err(e) => self.notice = Some(e),
+        }
     }
 
     fn copy_selected_path(&mut self) {
@@ -1835,15 +1903,111 @@ impl FilesState {
             .into_iter()
             .map(|e| e.path.to_string_lossy().to_string())
             .collect();
+        self.copy_path_text(paths, "路径");
+    }
+
+    /// 复制所选项目相对当前文件夹的路径（不在当前文件夹下的保留完整路径）。
+    fn copy_relative_paths(&mut self) {
+        let base = self.active_pane().location.dir().cloned();
+        let paths: Vec<String> = self
+            .selected_entries()
+            .into_iter()
+            .map(|e| match base.as_ref().and_then(|b| e.path.strip_prefix(b).ok()) {
+                Some(rel) => rel.to_string_lossy().to_string(),
+                None => e.path.to_string_lossy().to_string(),
+            })
+            .collect();
+        self.copy_path_text(paths, "相对路径");
+    }
+
+    fn copy_path_text(&mut self, paths: Vec<String>, label: &str) {
         if paths.is_empty() {
             self.notice = Some("请先选择项目".into());
             return;
         }
         let text = paths.join("\n");
         match files::set_clipboard_text(&text) {
-            Ok(()) => self.notice = Some(format!("已复制 {} 个路径", paths.len())),
+            Ok(()) => self.notice = Some(format!("已复制 {} 个{label}", paths.len())),
             Err(e) => self.notice = Some(e),
         }
+    }
+
+    pub fn new_text_file(&mut self) {
+        let Some(dir) = self.active_pane().location.dir().cloned() else {
+            self.notice = Some("请先进入一个文件夹".into());
+            return;
+        };
+        self.spawn_op(move || {
+            let p = files::create_text_file(&dir, "新建文本文档.txt", "")?;
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            Ok(format!("已新建文本文件：{name}"))
+        });
+    }
+
+    pub fn open_entry_properties(&mut self) {
+        let Some(entry) = self.selected_entries().into_iter().next() else {
+            self.notice = Some("请先选择一个项目".into());
+            return;
+        };
+        match files::shell_execute_async("properties", entry.path.as_os_str()) {
+            Ok(()) => self.notice = Some("已打开属性窗口".into()),
+            Err(e) => self.notice = Some(e),
+        }
+    }
+
+    pub fn open_selected_with_dialog(&mut self) {
+        let Some(entry) = self.selected_entries().into_iter().next() else {
+            self.notice = Some("请先选择一个项目".into());
+            return;
+        };
+        if let Err(e) = files::open_with_dialog(&entry.path) {
+            self.notice = Some(format!("打开“打开方式”失败：{e}"));
+        } else {
+            self.notice = Some("已打开“打开方式”对话框".into());
+        }
+    }
+
+    pub fn restore_all_recycle(&mut self) {
+        let items = files::list_recycle_bin();
+        if items.is_empty() {
+            self.notice = Some("回收站为空".into());
+            return;
+        }
+        self.spawn_op(move || {
+            let mut ok = 0usize;
+            let mut first_err: Option<String> = None;
+            for it in &items {
+                match files::restore_recycle_item(it) {
+                    Ok(_) => ok += 1,
+                    Err(e) => {
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
+                }
+            }
+            match first_err {
+                Some(e) => Err(format!("已还原 {ok} 项，其余失败：{e}")),
+                None => Ok(format!("已还原全部 {ok} 项")),
+            }
+        });
+    }
+
+    pub fn empty_recycle_bin(&mut self) {
+        let items = files::list_recycle_bin();
+        if items.is_empty() {
+            self.notice = Some("回收站为空".into());
+            return;
+        }
+        self.spawn_op(move || {
+            for it in &items {
+                files::delete_recycle_item(it)?;
+            }
+            Ok(format!("已清空回收站（{} 项）", items.len()))
+        });
     }
 
     fn add_to_shelf(&mut self, cx: &mut App) {

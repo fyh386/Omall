@@ -359,7 +359,11 @@ impl Omall {
                 true
             }
             "delete" => {
-                self.files.begin_delete();
+                if shift {
+                    self.files.begin_permanent_delete();
+                } else {
+                    self.files.begin_delete();
+                }
                 true
             }
             "f2" => {
@@ -868,11 +872,24 @@ impl Omall {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
-                    if this.files.context_menu.is_some() {
-                        this.files.context_menu = None;
-                        cx.notify();
-                    }
+                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                    this.files.clear_selection();
+                    let pos = match this.files.root_bounds.get() {
+                        Some((ox, oy, w, h)) => (
+                            (ev.position.x.as_f32() - ox).clamp(
+                                4.0,
+                                (w - super::CONTEXT_MENU_W - 8.0).max(4.0),
+                            ),
+                            (ev.position.y.as_f32() - oy).clamp(
+                                4.0,
+                                (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0),
+                            ),
+                        ),
+                        None => (16.0, 16.0),
+                    };
+                    this.files.context_menu = Some(pos);
+                    cx.notify();
+                    cx.stop_propagation();
                 }),
             )
             .child(list_inner_el);

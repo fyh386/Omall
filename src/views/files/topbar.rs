@@ -24,7 +24,7 @@ impl Omall {
         let is_recycle = matches!(loc, Location::RecycleBin);
         let selected_count = self.files.selected_count();
         let sort = self.files.sort();
-        let has_clipboard = self.files.clipboard.is_some();
+        let has_clipboard = self.files.clipboard_has_files;
         let query_input = self.files.query_input.clone();
         let path_input = self.files.path_input.clone();
 
@@ -464,13 +464,14 @@ impl Omall {
         if !self.files.delete_targets.is_empty() {
             let targets = &self.files.delete_targets;
             let is_recycle = matches!(self.files.active_pane().location, Location::RecycleBin);
+            let permanent = is_recycle || self.files.delete_permanent;
             let msg = if targets.len() == 1 {
-                if is_recycle {
+                if permanent {
                     format!("确定永久删除「{}」？此操作不可恢复", targets[0].name)
                 } else {
                     format!("确定将「{}」移入回收站？", targets[0].name)
                 }
-            } else if is_recycle {
+            } else if permanent {
                 format!("确定永久删除所选的 {} 项？此操作不可恢复", targets.len())
             } else {
                 format!("确定将所选的 {} 项移入回收站？", targets.len())
@@ -510,7 +511,7 @@ impl Omall {
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(danger)
-                            .child(if is_recycle { "永久删除" } else { "移入回收站" })
+                            .child(if permanent { "永久删除" } else { "移入回收站" })
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.confirm_delete();
                                 cx.notify();

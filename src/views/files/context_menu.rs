@@ -52,10 +52,68 @@ impl Omall {
                 );
             }
             rows.push(
-                item("files-ctx-recycle-delete", "永久删除".into(), true)
+                item("files-ctx-recycle-restore-all", "还原全部".into(), false)
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.files.context_menu = None;
-                        this.files.begin_delete();
+                        this.files.restore_all_recycle();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            if single.is_some() {
+                rows.push(
+                    item("files-ctx-recycle-delete", "永久删除".into(), true)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.begin_delete();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+            rows.push(
+                item("files-ctx-recycle-empty", "清空回收站".into(), true)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.empty_recycle_bin();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        } else if entries.is_empty() {
+            rows.push(
+                item("files-ctx-new-folder", "新建文件夹".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.new_folder();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            rows.push(
+                item("files-ctx-new-text", "新建文本文档".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.new_text_file();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            rows.push(separator());
+            rows.push(
+                item("files-ctx-blank-paste", "粘贴".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.paste();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            rows.push(
+                item("files-ctx-blank-refresh", "刷新".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.refresh();
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -121,6 +179,15 @@ impl Omall {
                             }))
                             .into_any_element(),
                     );
+                    rows.push(
+                        item("files-ctx-open-with", "打开方式…".into(), false)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.files.context_menu = None;
+                                this.files.open_selected_with_dialog();
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
                     rows.push(separator());
                 }
             }
@@ -171,12 +238,30 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
+            rows.push(
+                item("files-ctx-delete-permanent", "永久删除".into(), true)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.begin_permanent_delete();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
             rows.push(separator());
             rows.push(
                 item("files-ctx-copy-path", "复制路径".into(), false)
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.files.context_menu = None;
                         this.files.copy_selected_path();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            rows.push(
+                item("files-ctx-copy-rel-path", "复制相对路径".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.copy_relative_paths();
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -190,6 +275,17 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
+            if single.is_some() {
+                rows.push(
+                    item("files-ctx-properties", "属性".into(), false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.open_entry_properties();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
         }
 
         div()
