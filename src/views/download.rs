@@ -212,6 +212,13 @@ impl DownloadState {
         changed || active
     }
 
+    /// 暂停所有进行中的下载任务并持久化状态（功能关闭或关闭下载标签时调用）。
+    pub fn stop_all(&mut self) {
+        self.manager.pause_all();
+        self.manager.poll();
+        self.refresh();
+    }
+
     pub fn add_from_input(&mut self, window: &mut Window, cx: &mut App) {
         let raw = self.input.read(cx).value().to_string();
         match self.manager.add(&raw, &self.save_dir) {

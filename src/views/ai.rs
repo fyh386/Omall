@@ -98,6 +98,15 @@ impl AiState {
         if !self.streaming {
             return;
         }
+        self.cancel_stream();
+        self.notice = Some("已停止生成".into());
+    }
+
+    /// 静默取消进行中的流式请求（功能关闭或关闭 AI 标签时清理，不写提示）。
+    pub fn cancel_stream(&mut self) {
+        if !self.streaming {
+            return;
+        }
         self.cancel.store(true, Ordering::Relaxed);
         self.pending = None;
         self.streaming = false;
@@ -108,7 +117,6 @@ impl AiState {
         {
             self.messages.pop();
         }
-        self.notice = Some("已停止生成".into());
     }
 
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut App) {

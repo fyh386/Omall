@@ -36,6 +36,13 @@ impl ThumbCache {
         self.states.clear();
     }
 
+    /// 清空缓存并停止后台缩略图线程（下次使用时按需重建）。
+    pub fn shutdown(&mut self) {
+        self.clear();
+        self.tx = None;
+        self.rx = None;
+    }
+
     pub fn is_pending(&self) -> bool {
         self.states
             .values()
@@ -131,5 +138,10 @@ impl ThumbCache {
 impl FilesState {
     pub(super) fn image_thumb(&mut self, path: &Path) -> Option<Arc<Image>> {
         self.image_thumbs.get_or_request(path)
+    }
+
+    /// 释放缩略图缓存并停止后台线程（文件管理功能关闭或关闭最后一个文件管理标签时调用）。
+    pub fn release_background(&mut self) {
+        self.image_thumbs.shutdown();
     }
 }

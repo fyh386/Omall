@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use gpui_kit::prelude::*;
@@ -92,6 +93,7 @@ pub struct ArchiveState {
     preview_generation: u64,
     preview_pending: Option<Receiver<PreviewMsg>>,
     op_pending: Option<Receiver<Result<String, String>>>,
+    op_cancel: Arc<AtomicBool>,
 }
 
 impl ArchiveState {
@@ -113,6 +115,7 @@ impl ArchiveState {
             preview_generation: 0,
             preview_pending: None,
             op_pending: None,
+            op_cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -236,15 +239,38 @@ impl ArchiveState {
         true
     }
 
-    /// 后台执行解压等耗时操作，完成后更新 notice。
-    pub fn spawn_op(&mut self, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
+    /// 后台执行解压等耗时操作，完成后更新 notice；取消标记置位或发起新操作会中止上一次解压。
+    pub fn spawn_op(&mut self, f: impl FnOnce(&AtomicBool) -> Result<String, String> + Send + 'static) {
+        self.op_cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.op_cancel = cancel.clone();
         let (tx, rx) = mpsc::channel();
         self.op_pending = Some(rx);
         let _ = std::thread::Builder::new()
             .name("omall-archive-op".into())
             .spawn(move || {
-                let _ = tx.send(f());
+                let _ = tx.send(f(&cancel));
             });
+    }
+
+    /// 取消在途解压/预览/读取并释放归档状态（功能关闭或最后一个压缩包标签关闭时调用）。
+    pub fn release_background(&mut self) {
+        self.op_cancel.store(true, Ordering::Relaxed);
+        self.cancel_preview();
+        self.generation += 1;
+        self.pending = None;
+        self.op_pending = None;
+        self.loading = false;
+        self.doc = None;
+        self.path = None;
+        self.file_name = "未打开压缩包".into();
+        self.current_dir = String::new();
+        self.dir_items = Rc::new(Vec::new());
+        self.selected = None;
+        self.preview = Preview::Empty;
+        self.notice = None;
+        self.context_menu = None;
+        self.error = None;
     }
 
     pub fn is_busy(&self) -> bool {

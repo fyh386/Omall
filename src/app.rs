@@ -216,6 +216,8 @@ pub struct Omall {
     native_title: String,
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
+    /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
+    feature_enabled: [bool; 10],
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -325,7 +327,8 @@ impl Omall {
             .as_ref()
             .filter(|p| p.is_dir())
             .cloned();
-        let files = FilesState::new(window, cx, !arg_is_file, arg_dir);
+        let files_enabled = Tab::Files.enabled_in(cx.global::<Prefs>());
+        let files = FilesState::new(window, cx, !arg_is_file && files_enabled, arg_dir);
 
         let mut subs = Vec::new();
         let text_editor = text.editor.clone();
@@ -426,15 +429,28 @@ impl Omall {
                     .await;
                 let alive = this.update(cx, |this: &mut Omall, cx| {
                     let prefs_now = cx.global::<Prefs>().clone();
-                    let mut changed = this.files.sync_show_hidden(prefs_now.files_show_hidden);
+                    let layout = prefs_now.layout;
+                    let mut changed = false;
+                    // 功能开关由开→关：清理该功能的后台线程/引擎/任务。
+                    for (i, tab) in Tab::ALL.iter().enumerate() {
+                        let enabled = tab.enabled_in(&prefs_now);
+                        if this.feature_enabled[i] && !enabled {
+                            this.cleanup_feature(*tab);
+                            changed = true;
+                        }
+                        this.feature_enabled[i] = enabled;
+                    }
+                    if this.files.sync_show_hidden(prefs_now.files_show_hidden) {
+                        changed = true;
+                    }
                     if this.files.sync_preview_width(prefs_now.files_preview_width()) {
                         changed = true;
                     }
-                    if !prefs_now.layout.media.enabled {
-                        this.media.stop_if_playing();
-                    }
                     if this.download.sync_defaults(&prefs_now) {
                         changed = true;
+                    }
+                    if this.pending_cli_extract.is_some() && !layout.archive.enabled {
+                        this.pending_cli_extract = None;
                     }
                     if this.pending_cli_extract.is_some() {
                         if this.cli_extract_delay > 0 {
@@ -447,28 +463,28 @@ impl Omall {
                             changed = true;
                         }
                     }
-                    if this.media.poll() {
+                    if layout.media.enabled && this.media.poll() {
                         changed = true;
                     }
-                    if this.text.poll_large() {
+                    if layout.text.enabled && this.text.poll_large() {
                         changed = true;
                     }
-                    if this.download.poll() {
+                    if layout.download.enabled && this.download.poll() {
                         changed = true;
                     }
-                    if this.files.poll() {
+                    if layout.files.enabled && this.files.poll() {
                         changed = true;
                     }
-                    if this.image.poll() {
+                    if layout.image.enabled && this.image.poll() {
                         changed = true;
                     }
-                    if this.archive.poll() {
+                    if layout.archive.enabled && this.archive.poll() {
                         changed = true;
                     }
-                    if this.ai.poll() {
+                    if layout.ai.enabled && this.ai.poll() {
                         changed = true;
                     }
-                    if this.clean.poll() {
+                    if layout.clean.enabled && this.clean.poll() {
                         changed = true;
                     }
                     if this.taskbar_monitor.take_close_request() {
@@ -549,6 +565,7 @@ impl Omall {
             native_title: String::new(),
             pending_cli_extract: None,
             cli_extract_delay: 0,
+            feature_enabled: Tab::ALL.map(|t| t.enabled_in(cx.global::<Prefs>())),
             _subs: subs,
             _media_tick: media_tick,
             _ipc_task: None,
@@ -601,13 +618,18 @@ impl Omall {
         };
         if path.is_file() {
             self.route_path(path.clone(), window, cx);
-            if req.extract && self.active == Tab::Archive {
+            if req.extract
+                && self.active == Tab::Archive
+                && Tab::Archive.enabled_in(cx.global::<Prefs>())
+            {
                 self.pending_cli_extract = Some(path);
                 self.cli_extract_delay = CLI_EXTRACT_READY_TICKS;
             }
         } else if path.is_dir() {
             self.show_files_tab(window, cx);
-            self.files.open_dir(path, window, cx);
+            if Tab::Files.enabled_in(cx.global::<Prefs>()) {
+                self.files.open_dir(path, window, cx);
+            }
         }
     }
 
@@ -667,15 +689,18 @@ impl Omall {
             return;
         }
         self.stash_active_tab_state(cx);
-        match tab {
-            Tab::Markdown => self.md.open(path.clone(), window, cx),
-            Tab::Office => self.office.open(path.clone()),
-            Tab::Image => self.image.open_path(path.clone()),
-            Tab::Text => self.text.open(path.clone(), window, cx),
-            Tab::Archive => self.archive.open(path.clone()),
-            Tab::Media => self.media.open(path.clone(), window),
-            Tab::Download => self.download.open_torrent(&path),
-            Tab::Files | Tab::Ai | Tab::Clean => {}
+        // 功能关闭时不执行任何打开/加载，只开标签页展示「已关闭」提示。
+        if tab.enabled_in(cx.global::<Prefs>()) {
+            match tab {
+                Tab::Markdown => self.md.open(path.clone(), window, cx),
+                Tab::Office => self.office.open(path.clone()),
+                Tab::Image => self.image.open_path(path.clone()),
+                Tab::Text => self.text.open(path.clone(), window, cx),
+                Tab::Archive => self.archive.open(path.clone()),
+                Tab::Media => self.media.open(path.clone(), window),
+                Tab::Download => self.download.open_torrent(&path),
+                Tab::Files | Tab::Ai | Tab::Clean => {}
+            }
         }
         let label = path
             .file_name()
@@ -816,6 +841,15 @@ impl Omall {
         };
         if self.active_tab_id == id {
             self.active = tab.kind;
+            // 清理后再次双击同一文件时，按标签路径补做加载（不改变禁用态行为）。
+            if self.active.enabled_in(cx.global::<Prefs>())
+                && let Some(path) = tab.path.as_deref()
+            {
+                match tab.kind {
+                    Tab::Text if tab.cached_text.is_some() => {}
+                    _ => self.load_view_for(tab.kind, path, window, cx),
+                }
+            }
             if tab.kind == Tab::Image {
                 self.image_focus.focus(window, cx);
             }
@@ -825,6 +859,12 @@ impl Omall {
         self.stash_active_tab_state(cx);
         self.archive.context_menu = None;
         self.active_tab_id = id;
+        // 功能关闭时仅切到禁用提示，不启动/加载该功能视图。
+        if !tab.kind.enabled_in(cx.global::<Prefs>()) {
+            self.active = tab.kind;
+            cx.notify();
+            return;
+        }
         match tab.kind {
             Tab::Files => {
                 self.files.ensure_started();
@@ -867,6 +907,27 @@ impl Omall {
         cx.notify();
     }
 
+    fn cleanup_feature(&mut self, kind: Tab) {
+        match kind {
+            Tab::Image => self.image.release_background(),
+            Tab::Text => {
+                self.text.large.take();
+                self.text.path = None;
+            }
+            Tab::Markdown => {}
+            Tab::Office => self.office.release(),
+            Tab::Archive => {
+                self.archive.release_background();
+                self.pending_cli_extract = None;
+            }
+            Tab::Media => self.media.shutdown(),
+            Tab::Download => self.download.stop_all(),
+            Tab::Files => self.files.release_background(),
+            Tab::Ai => self.ai.cancel_stream(),
+            Tab::Clean => self.clean.cancel(),
+        }
+    }
+
     fn reorder_app_tab(&mut self, from_id: u64, to_id: u64) {
         if from_id == to_id {
             return;
@@ -886,7 +947,12 @@ impl Omall {
             return;
         };
         let was_active = id == self.active_tab_id;
+        let kind = self.tabs[index].kind;
         self.tabs.remove(index);
+        // 同功能仍有其它标签时保持其后台运行；全部关闭后才清理该功能。
+        if !self.tabs.iter().any(|t| t.kind == kind) {
+            self.cleanup_feature(kind);
+        }
         if was_active {
             self.active_tab_id = u64::MAX;
             if let Some(next) = self
@@ -922,7 +988,12 @@ impl Omall {
 
     fn current_file_name(&self) -> String {
         match self.active {
-            Tab::Image => self.image.current().name.clone(),
+            Tab::Image => self
+                .image
+                .items
+                .get(self.image.active)
+                .map(|it| it.name.clone())
+                .unwrap_or_else(|| "图像查看".into()),
             Tab::Text => self.text.file_name.clone(),
             Tab::Markdown => self.md.file_name.clone(),
             Tab::Office => self.office.file_name.clone(),
@@ -1054,11 +1125,15 @@ impl Omall {
         } else {
             self.archive.notice = msg;
         }
-        let job = move || crate::archive::extract_to_message(&path, &dest, entry.as_deref());
         if in_files {
-            self.files.spawn_op(job);
+            self.files.spawn_op(move || {
+                let cancel = std::sync::atomic::AtomicBool::new(false);
+                crate::archive::extract_to_message(&path, &dest, entry.as_deref(), &cancel)
+            });
         } else {
-            self.archive.spawn_op(job);
+            self.archive.spawn_op(move |cancel| {
+                crate::archive::extract_to_message(&path, &dest, entry.as_deref(), cancel)
+            });
         }
         cx.notify();
     }
@@ -1130,6 +1205,10 @@ impl Omall {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.active == Tab::Files {
+            return false;
+        }
+        // 功能关闭时不响应其 manifest 快捷键。
+        if !self.active.enabled_in(cx.global::<Prefs>()) {
             return false;
         }
         let manifest = self.active.manifest(&self.manifests);
@@ -1558,6 +1637,10 @@ impl Omall {
 
     /// 顶部工具菜单栏：根据当前打开的视图，渲染其 manifest 声明的工具栏命令。
     fn render_toolbar(&self, cx: &mut Context<Self>) -> Div {
+        // 功能关闭时不渲染该功能的工具栏命令，避免绕过入口门禁。
+        if !self.active.enabled_in(cx.global::<Prefs>()) {
+            return div();
+        }
         let manifest = self.active.manifest(&self.manifests);
         let tab_icon = self.active.icon();
         let commands = manifest.toolbar_commands("viewer.toolbar");

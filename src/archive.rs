@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchiveItem {
@@ -624,18 +625,20 @@ fn safe_rel_path(name: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-struct ExtractCtx {
+struct ExtractCtx<'a> {
     root: PathBuf,
     seen: HashSet<String>,
     summary: ExtractSummary,
+    cancel: &'a AtomicBool,
 }
 
-impl ExtractCtx {
-    fn new(root: PathBuf) -> Self {
+impl<'a> ExtractCtx<'a> {
+    fn new(root: PathBuf, cancel: &'a AtomicBool) -> Self {
         Self {
             root,
             seen: HashSet::new(),
             summary: ExtractSummary::default(),
+            cancel,
         }
     }
 
@@ -653,6 +656,7 @@ impl ExtractCtx {
         rel: &Path,
         write_fn: impl FnOnce(&mut dyn io::Write) -> Result<(), String>,
     ) -> Result<(), String> {
+        ensure_not_cancelled(self.cancel)?;
         if self.summary.files >= MAX_ENTRIES {
             return Err(format!("解压文件数量超过安全上限（{MAX_ENTRIES}）"));
         }
@@ -731,6 +735,7 @@ impl ExtractCtx {
         let mut buf = [0u8; 32 * 1024];
         self.with_output(rel, |out| {
             loop {
+                ensure_not_cancelled(self.cancel)?;
                 let n = reader
                     .read(&mut buf)
                     .map_err(|e| format!("解压数据读取失败：{e}"))?;
@@ -749,13 +754,27 @@ fn sevenz_err(msg: String) -> sevenz_rust2::Error {
     sevenz_rust2::Error::from(io::Error::other(msg))
 }
 
+#[cfg(test)]
+static NEVER_CANCELLED: AtomicBool = AtomicBool::new(false);
+const EXTRACT_CANCELLED: &str = "已取消解压";
+
+fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        Err(EXTRACT_CANCELLED.into())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
-    extract_impl(path, dest, None)
+    extract_impl(path, dest, None, &NEVER_CANCELLED)
 }
 
 /// 只解压归档内指定条目（文件本身，或目录及其全部子项）。
+#[cfg(test)]
 pub fn extract_entry(path: &Path, dest: &Path, entry: &str) -> Result<ExtractSummary, String> {
-    extract_impl(path, dest, Some(entry))
+    extract_impl(path, dest, Some(entry), &NEVER_CANCELLED)
 }
 
 /// 统一的解压成功提示文案（压缩包视图、文件管理右键、CLI 三处入口共用）。
@@ -777,10 +796,11 @@ pub fn extract_to_message(
     path: &Path,
     dest: &Path,
     entry: Option<&str>,
+    cancel: &AtomicBool,
 ) -> Result<String, String> {
     let sum = match entry {
-        Some(entry) => extract_entry(path, dest, entry)?,
-        None => extract(path, dest)?,
+        Some(entry) => extract_impl(path, dest, Some(entry), cancel)?,
+        None => extract_impl(path, dest, None, cancel)?,
     };
     Ok(extract_summary_message(sum, dest))
 }
@@ -884,11 +904,17 @@ fn commit_staging(staging: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn extract_impl(path: &Path, dest: &Path, only: Option<&str>) -> Result<ExtractSummary, String> {
+fn extract_impl(
+    path: &Path,
+    dest: &Path,
+    only: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<ExtractSummary, String> {
+    ensure_not_cancelled(cancel)?;
     let fmt = detect_for_path(path)?;
     fs::create_dir_all(dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
     let staging = create_staging_dir(dest)?;
-    let result = extract_into(path, fmt, &staging, only);
+    let result = extract_into(path, fmt, &staging, only, cancel);
     let summary = match result {
         Ok(summary) => summary,
         Err(e) => {
@@ -909,8 +935,10 @@ fn extract_into(
     fmt: Format,
     root: &Path,
     only: Option<&str>,
+    cancel: &AtomicBool,
 ) -> Result<ExtractSummary, String> {
-    let mut ctx = ExtractCtx::new(root.to_path_buf());
+    ensure_not_cancelled(cancel)?;
+    let mut ctx = ExtractCtx::new(root.to_path_buf(), cancel);
 
     match fmt {
         Format::Gz | Format::Xz | Format::Zst | Format::Bz2 => {
@@ -958,6 +986,7 @@ fn extract_into(
                 plan.push((meta.index, rel, meta.is_dir));
             }
             for (index, rel, is_dir) in plan {
+                ensure_not_cancelled(cancel)?;
                 if is_dir {
                     fs::create_dir_all(ctx.root.join(&rel)).map_err(|e| format!("创建目录失败：{e}"))?;
                 } else {
@@ -1001,6 +1030,7 @@ fn extract_into(
                 plan.push((index, rel, e.is_dir()));
             }
             for (index, rel, is_dir) in plan {
+                ensure_not_cancelled(cancel)?;
                 if is_dir {
                     fs::create_dir_all(ctx.root.join(&rel))
                         .map_err(|e| format!("创建目录失败：{e}"))?;
@@ -1055,6 +1085,7 @@ fn extract_into(
             let mut idx = 0usize;
             reader
                 .for_each_entries(|_entry, data| {
+                    ensure_not_cancelled(cancel).map_err(sevenz_err)?;
                     let action = actions.get(idx).cloned().flatten();
                     if idx >= actions.len() {
                         return Err(sevenz_err("压缩包条目数量与头部声明不一致".into()));
@@ -1080,6 +1111,7 @@ fn extract_into(
             let mut tar = tar::Archive::new(reader);
             let mut shown = 0usize;
             for entry in tar.entries().map_err(|e| format!("TAR 解析失败：{e}"))? {
+                ensure_not_cancelled(cancel)?;
                 let mut entry = entry.map_err(|e| format!("TAR 解析失败：{e}"))?;
                 let et = entry.header().entry_type();
                 if !(et.is_file() || et.is_dir()) {

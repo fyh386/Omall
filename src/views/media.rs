@@ -290,13 +290,21 @@ impl MediaState {
         }
     }
 
-    pub fn stop_if_playing(&self) {
-        if let Some(engine) = &self.engine {
-            let snap = engine.snapshot();
-            if snap.loaded && !snap.pause && !snap.eof {
-                engine.stop();
-            }
-        }
+    /// 停止并释放播放引擎（mpv 实例与渲染/事件线程），清空当前媒体状态；下次打开重新创建。
+    pub fn shutdown(&mut self) {
+        self.pending = None;
+        self.engine = None;
+        self.path = None;
+        self.file_name = "未打开媒体".into();
+        self.error = None;
+        self.notice = None;
+        self.needs_driver = false;
+        self.driver_download = None;
+        self.driver_progress = None;
+        self.driver_retry = false;
+        self.frame_image = None;
+        self.last_snapshot = MediaSnapshot::default();
+        self.last_seq = 0;
     }
 
     pub fn sync_frame(&mut self, window: &mut Window) {

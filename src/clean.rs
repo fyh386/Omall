@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Deserialize;
 
@@ -120,15 +121,25 @@ fn path_key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
-fn dir_stats(root: &Path) -> (u64, u64) {
+fn cancelled(cancel: &AtomicBool) -> bool {
+    cancel.load(Ordering::Relaxed)
+}
+
+fn dir_stats(root: &Path, cancel: &AtomicBool) -> (u64, u64) {
     let mut bytes = 0u64;
     let mut files = 0u64;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
+        if cancelled(cancel) {
+            break;
+        }
         let Ok(rd) = fs::read_dir(&dir) else {
             continue;
         };
         for entry in rd.flatten() {
+            if cancelled(cancel) {
+                break;
+            }
             let Ok(meta) = fs::symlink_metadata(entry.path()) else {
                 continue;
             };
@@ -155,11 +166,15 @@ fn scan_contents(
     root: &Path,
     targets: &mut Vec<CleanTarget>,
     seen: &mut HashSet<String>,
+    cancel: &AtomicBool,
 ) {
     let Ok(rd) = fs::read_dir(root) else {
         return;
     };
     for entry in rd.flatten() {
+        if cancelled(cancel) {
+            return;
+        }
         let path = entry.path();
         let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
@@ -172,7 +187,7 @@ fn scan_contents(
             continue;
         }
         if ft.is_dir() {
-            let (size, files) = dir_stats(&path);
+            let (size, files) = dir_stats(&path, cancel);
             targets.push(CleanTarget {
                 path,
                 size,
@@ -197,9 +212,13 @@ fn scan_whitelist(
     white: &HashSet<String>,
     targets: &mut Vec<CleanTarget>,
     seen: &mut HashSet<String>,
+    cancel: &AtomicBool,
 ) {
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
+        if cancelled(cancel) {
+            return;
+        }
         if depth >= rule.max_depth {
             continue;
         }
@@ -207,6 +226,9 @@ fn scan_whitelist(
             continue;
         };
         for entry in rd.flatten() {
+            if cancelled(cancel) {
+                return;
+            }
             let path = entry.path();
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
@@ -218,7 +240,7 @@ fn scan_whitelist(
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
             if white.contains(&name) {
                 if seen.insert(path_key(&path)) {
-                    let (size, files) = dir_stats(&path);
+                    let (size, files) = dir_stats(&path, cancel);
                     targets.push(CleanTarget {
                         path,
                         size,
@@ -236,12 +258,15 @@ fn scan_whitelist(
     }
 }
 
-pub fn scan_category(rule: &CleanCategoryRule) -> CategoryResult {
+pub fn scan_category(rule: &CleanCategoryRule, cancel: &AtomicBool) -> CategoryResult {
     let skip = lower_set(&rules().skip_names);
     let white = lower_set(&rule.whitelist);
     let mut targets: Vec<CleanTarget> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for raw in &rule.roots {
+        if cancelled(cancel) {
+            break;
+        }
         let Some(root) = expand_path(raw) else {
             continue;
         };
@@ -249,8 +274,8 @@ pub fn scan_category(rule: &CleanCategoryRule) -> CategoryResult {
             continue;
         }
         match rule.mode.as_str() {
-            "contents" => scan_contents(&root, &mut targets, &mut seen),
-            "whitelist" => scan_whitelist(&root, rule, &skip, &white, &mut targets, &mut seen),
+            "contents" => scan_contents(&root, &mut targets, &mut seen, cancel),
+            "whitelist" => scan_whitelist(&root, rule, &skip, &white, &mut targets, &mut seen, cancel),
             _ => {}
         }
     }
@@ -268,9 +293,12 @@ pub fn scan_category(rule: &CleanCategoryRule) -> CategoryResult {
     }
 }
 
-pub fn clean_targets(targets: Vec<CleanTarget>) -> CleanOutcome {
+pub fn clean_targets(targets: Vec<CleanTarget>, cancel: &AtomicBool) -> CleanOutcome {
     let mut outcome = CleanOutcome::default();
     for target in targets {
+        if cancelled(cancel) {
+            break;
+        }
         let result = if target.is_dir {
             fs::remove_dir_all(&target.path)
         } else {
@@ -338,7 +366,7 @@ mod tests {
             whitelist: vec!["Cache".into()],
             roots: vec![root.to_string_lossy().into_owned()],
         };
-        let result = scan_category(&rule);
+        let result = scan_category(&rule, &AtomicBool::new(false));
         assert_eq!(result.targets.len(), 1);
         assert_eq!(result.targets[0].path, cache);
         assert_eq!(result.targets[0].size, 6);

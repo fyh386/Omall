@@ -36,6 +36,17 @@ impl OfficeState {
         }
     }
 
+    /// 丢弃已解析文档并释放状态（功能关闭或关闭最后一个 Office 标签时调用）。
+    pub fn release(&mut self) {
+        self.path = None;
+        self.file_name = "未打开 Office 文件".into();
+        self.format_label = "—".into();
+        self.size_label = "—".into();
+        self.doc = None;
+        self.error = None;
+        self.notice = None;
+    }
+
     pub fn open(&mut self, path: PathBuf) {
         self.path = Some(path.clone());
         self.file_name = path

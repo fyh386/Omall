@@ -1,6 +1,8 @@
 //! 系统清理视图：展示用户级可清理分类，支持扫描、勾选、二次确认后清理。
 
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use gpui_kit::prelude::*;
@@ -30,6 +32,7 @@ pub struct CleanState {
     scanned_once: bool,
     scan_rx: Option<Receiver<ScanEvent>>,
     clean_rx: Option<Receiver<clean::CleanOutcome>>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl CleanState {
@@ -46,6 +49,7 @@ impl CleanState {
             scanned_once: false,
             scan_rx: None,
             clean_rx: None,
+            cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -70,6 +74,9 @@ impl CleanState {
         self.expanded.clear();
         self.confirm_clean = false;
         self.notice = None;
+        self.cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = cancel.clone();
         let (tx, rx) = mpsc::channel();
         self.scan_rx = Some(rx);
         let _ = std::thread::Builder::new()
@@ -77,7 +84,13 @@ impl CleanState {
             .spawn(move || {
                 let categories = clean::categories();
                 for rule in categories {
-                    let result = clean::scan_category(rule);
+                    if cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let result = clean::scan_category(rule, &cancel);
+                    if cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
                     if tx.send(ScanEvent::Category(result)).is_err() {
                         return;
                     }
@@ -127,14 +140,32 @@ impl CleanState {
         }
         self.cleaning = true;
         self.notice = None;
+        self.cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = cancel.clone();
         let (tx, rx) = mpsc::channel();
         self.clean_rx = Some(rx);
         let _ = std::thread::Builder::new()
             .name("omall-clean-run".into())
             .spawn(move || {
-                let outcome = clean::clean_targets(targets);
+                let outcome = clean::clean_targets(targets, &cancel);
                 let _ = tx.send(outcome);
             });
+    }
+
+    /// 取消进行中的扫描/清理并释放结果（功能关闭或关闭清理标签时调用）。
+    pub fn cancel(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.scanning = false;
+        self.cleaning = false;
+        self.scan_rx = None;
+        self.clean_rx = None;
+        self.confirm_clean = false;
+        self.results.clear();
+        self.selected.clear();
+        self.expanded.clear();
+        self.notice = None;
+        self.scanned_once = false;
     }
 
     pub fn toggle_selected(&mut self, key: &str) {

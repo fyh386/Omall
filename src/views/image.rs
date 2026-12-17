@@ -546,6 +546,26 @@ impl ImageView {
     }
 
 
+    /// 取消在途后台解码/缩略图线程并释放图片缓存与目录缩略图栏（功能关闭或关闭最后一个图片标签时调用）。
+    pub fn release_background(&mut self) {
+        self.image_queue.clear();
+        self.image_pending = None;
+        self.pdf_probe_pending = None;
+        self.pdf_pending = None;
+        self.thumb_pending = None;
+        self.thumb_generation += 1;
+        self.pdf_generation += 1;
+        self.items.clear();
+        self.active = 0;
+        self.zoom = 1.0;
+        self.path = None;
+        self.notice = None;
+        self.gallery.clear();
+        self.gallery_active = None;
+        self.gallery_hovered = false;
+        self.samples_loaded = false;
+    }
+
     pub fn zoom_in(&mut self) {
         self.zoom = (self.zoom * 1.25).min(4.0);
     }
