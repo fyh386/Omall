@@ -950,7 +950,8 @@ impl Omall {
         let kind = self.tabs[index].kind;
         self.tabs.remove(index);
         // 同功能仍有其它标签时保持其后台运行；全部关闭后才清理该功能。
-        if !self.tabs.iter().any(|t| t.kind == kind) {
+        // 下载标签只是查看入口：关闭标签不暂停任务，仅在「功能开关」关闭下载功能时才暂停。
+        if kind != Tab::Download && !self.tabs.iter().any(|t| t.kind == kind) {
             self.cleanup_feature(kind);
         }
         if was_active {
