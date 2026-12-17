@@ -195,47 +195,92 @@ impl AiState {
 impl Omall {
     pub fn render_ai(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.ai;
-        let style = cx.global::<Prefs>().style_for("ai", manifest.style());
         let fields = manifest.status_fields();
-        let colors = theme::content_colors(&style);
-        let paper = colors.paper;
-        let toolbar_bg = colors.toolbar;
-        let ink = colors.ink;
-        let muted = colors.muted;
-        let accent = colors.accent;
-        let line = colors.line;
-        let soft = colors.softer;
-
         let prefs = cx.global::<Prefs>().clone();
         let configured =
             !prefs.ai.base_url.trim().is_empty() && !prefs.ai.model.trim().is_empty();
         let error = self.ai.error.clone();
         let notice = self.ai.notice.clone();
         let streaming = self.ai.streaming;
+        let ui = theme::ui_font_size();
+        let scale = theme::ui_scale();
+        let ui_small = (ui * 0.84).max(10.5);
+        let is_dark = theme::is_dark();
+        let ink = theme::ink();
+        let muted = theme::ink2();
+        let accent = theme::accent();
+        let line = theme::stroke();
+        let soft = theme::layer();
+        let canvas = theme::window_bg();
+        let surface = theme::card();
+
+        let streaming_hint = |label: &str| -> AnyElement {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7. * scale))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(3. * scale))
+                        .children((0..3).map(|_| {
+                            div()
+                                .w(px(4. * scale))
+                                .h(px(4. * scale))
+                                .rounded_full()
+                                .bg(accent.opacity(0.45))
+                                .into_any_element()
+                        })),
+                )
+                .child(
+                    div()
+                        .text_size(px(ui_small))
+                        .text_color(muted)
+                        .child(label.to_string()),
+                )
+                .into_any_element()
+        };
 
         let mut message_els: Vec<AnyElement> = Vec::new();
         let mut text_style = TextViewStyle::default();
-        text_style.is_dark = theme::is_dark();
-        text_style.heading_base_font_size = px(15.);
+        text_style.is_dark = is_dark;
+        text_style.heading_base_font_size = px(ui + 1.);
+        let last_index = self.ai.messages.len().saturating_sub(1);
         for (i, msg) in self.ai.messages.iter().enumerate() {
             let user = msg.role == Role::User;
-            let content: AnyElement = if user {
-                div()
-                    .w_full()
-                    .text_size(px(12.5))
-                    .line_height(relative(1.6))
-                    .text_color(ink)
-                    .child(msg.content.clone())
-                    .into_any_element()
-            } else if msg.content.is_empty() {
-                div()
-                    .text_size(px(12.5))
-                    .text_color(muted)
-                    .child(if streaming { "正在生成…" } else { "" })
-                    .into_any_element()
+            if user {
+                message_els.push(
+                    div()
+                        .w_full()
+                        .flex()
+                        .justify_end()
+                        .child(
+                            div()
+                                .max_w(px(600. * scale))
+                                .px(px(14. * scale))
+                                .py(px(10. * scale))
+                                .rounded(px(12. * scale))
+                                .bg(accent.opacity(if is_dark { 0.20 } else { 0.08 }))
+                                .border_1()
+                                .border_color(accent.opacity(if is_dark { 0.24 } else { 0.10 }))
+                                .text_size(px(ui))
+                                .line_height(relative(1.65))
+                                .text_color(ink)
+                                .child(msg.content.clone()),
+                        )
+                        .into_any_element(),
+                );
+                continue;
+            }
+            let content: AnyElement = if msg.content.is_empty() {
+                streaming_hint(if streaming { "正在生成" } else { "" })
             } else {
                 div()
                     .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(7. * scale))
                     .child(
                         TextView::markdown(
                             SharedString::from(format!("ai-msg-{i}")),
@@ -243,137 +288,176 @@ impl Omall {
                         )
                         .selectable(true)
                         .style(text_style.clone())
+                        .text_size(px(ui))
+                        .line_height(relative(1.7))
+                        .text_color(ink)
                         .w_full(),
                     )
+                    .when(streaming && i == last_index, |d| {
+                        d.child(streaming_hint("生成中"))
+                    })
                     .into_any_element()
             };
-            let bubble = div()
-                .max_w(px(780.))
-                .p(px(12.))
-                .rounded(px(12.))
-                .bg(if user {
-                    accent.opacity(0.12)
-                } else {
-                    theme::layer()
-                })
-                .border_1()
-                .border_color(if user { accent.opacity(0.22) } else { line })
-                .flex()
-                .flex_col()
-                .gap(px(5.))
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if user { accent } else { muted })
-                        .child(if user { "你" } else { "AI" }),
-                )
-                .child(content);
             message_els.push(
                 div()
                     .w_full()
                     .flex()
-                    .when(user, |d| d.justify_end())
-                    .child(bubble)
+                    .items_start()
+                    .gap(px(10. * scale))
+                    .child(
+                        div()
+                            .w(px(26. * scale))
+                            .h(px(26. * scale))
+                            .flex_shrink_0()
+                            .rounded(px(8. * scale))
+                            .bg(accent.opacity(0.10))
+                            .border_1()
+                            .border_color(accent.opacity(0.14))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(assets::icon(Icon::Ai, 14., accent)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pt(px(2. * scale))
+                            .child(content),
+                    )
                     .into_any_element(),
             );
         }
 
         let body: AnyElement = if self.ai.messages.is_empty() {
             div()
-                .size_full()
+                .flex_1()
+                .min_h_0()
                 .flex()
-                .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(10.))
+                .p(px(32. * scale))
                 .child(
                     div()
-                        .w(px(58.))
-                        .h(px(58.))
-                        .rounded(px(17.))
-                        .bg(accent.opacity(0.14))
+                        .max_w(px(440. * scale))
                         .flex()
+                        .flex_col()
                         .items_center()
-                        .justify_center()
-                        .child(assets::icon(Icon::Ai, 28., accent)),
+                        .gap(px(10. * scale))
+                        .child(
+                            div()
+                                .w(px(56. * scale))
+                                .h(px(56. * scale))
+                                .rounded(px(16. * scale))
+                                .bg(accent.opacity(0.10))
+                                .border_1()
+                                .border_color(accent.opacity(0.16))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(assets::icon(Icon::Ai, 25., accent)),
+                        )
+                        .child(
+                            div()
+                                .pt(px(5. * scale))
+                                .text_size(px(ui * 1.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(ink)
+                                .child("有什么可以帮你？"),
+                        )
+                        .child(
+                            div()
+                                .max_w(px(380. * scale))
+                                .text_center()
+                                .text_size(px(ui))
+                                .line_height(relative(1.7))
+                                .text_color(muted)
+                                .child(if configured {
+                                    "支持 OpenAI 兼容 / Anthropic / Gemini，回复实时流式呈现"
+                                } else {
+                                    "还没有配置服务。设置地址、模型与 API Key 后即可开始。"
+                                }),
+                        )
+                        .when(!configured, |d| {
+                            d.child(
+                                div()
+                                    .id("ai-open-settings")
+                                    .mt(px(4. * scale))
+                                    .h(px(32. * scale))
+                                    .px(px(13. * scale))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6. * scale))
+                                    .rounded(px(8. * scale))
+                                    .cursor_pointer()
+                                    .bg(accent.opacity(0.10))
+                                    .border_1()
+                                    .border_color(accent.opacity(0.16))
+                                    .text_size(px(ui_small))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(accent)
+                                    .hover(|s| s.bg(accent.opacity(0.16)))
+                                    .child("配置 AI 服务")
+                                    .child(assets::icon(Icon::ArrowRight, 12., accent))
+                                    .on_click(cx.listener(
+                                        |this, _: &ClickEvent, window, cx| {
+                                            this.open_settings(window, cx, SettingsTab::Ai);
+                                        },
+                                    )),
+                            )
+                        })
+                        .into_any_element(),
                 )
-                .child(
-                    div()
-                        .text_size(px(17.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(ink)
-                        .child("开始一段 AI 对话"),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(muted)
-                        .child(if configured {
-                            "支持 OpenAI 兼容、Anthropic 与 Gemini，回复会流式输出"
-                        } else {
-                            "先配置服务地址、模型与 API Key，再开始对话"
-                        }),
-                )
-                .when(!configured, |d| {
-                    d.child(
-                        div()
-                            .id("ai-open-settings")
-                            .mt(px(4.))
-                            .h(px(32.))
-                            .px(px(14.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(8.))
-                            .cursor_pointer()
-                            .bg(accent.opacity(0.14))
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(accent)
-                            .hover(|s| s.bg(accent.opacity(0.22)))
-                            .child("配置 AI 服务")
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.open_settings(window, cx, SettingsTab::Ai);
-                            })),
-                    )
-                })
                 .into_any_element()
         } else {
             div()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .children(message_els)
+                .id("ai-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.ai.scroll)
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(760. * scale))
+                        .mx_auto()
+                        .px(px(24. * scale))
+                        .py(px(28. * scale))
+                        .flex()
+                        .flex_col()
+                        .gap(px(24. * scale))
+                        .children(message_els),
+                )
                 .into_any_element()
         };
 
+        let input_empty = self.ai.input.read(cx).value().trim().is_empty();
         let input_el = div().flex_1().min_w_0().child(
             Textarea::new(&self.ai.input)
                 .appearance(false)
-                .bordered(true)
+                .bordered(false)
                 .w_full()
-                .min_h(px(38.))
-                .max_h(px(150.))
-                .px(px(10.))
-                .py(px(8.))
-                .text_size(px(12.5))
+                .min_h(px(36. * scale))
+                .max_h(px(168. * scale))
+                .px(px(12. * scale))
+                .py(px(8. * scale))
+                .text_size(px(ui))
                 .text_color(ink),
         );
         let send_btn = if streaming {
             div()
                 .id("ai-stop")
-                .h(px(34.))
-                .px(px(14.))
+                .w(px(30. * scale))
+                .h(px(30. * scale))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
-                .rounded(px(8.))
+                .justify_center()
+                .rounded(px(9. * scale))
                 .cursor_pointer()
                 .bg(soft)
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ink)
                 .hover(|s| s.bg(theme::hover_strong()))
-                .child("停止")
+                .child(assets::icon(Icon::Stop, 13., ink))
                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                     this.ai.stop();
                     cx.notify();
@@ -381,34 +465,65 @@ impl Omall {
         } else {
             div()
                 .id("ai-send")
-                .h(px(34.))
-                .px(px(14.))
+                .w(px(30. * scale))
+                .h(px(30. * scale))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
-                .rounded(px(8.))
+                .justify_center()
+                .rounded(px(9. * scale))
                 .cursor_pointer()
-                .bg(accent.opacity(0.16))
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(accent)
-                .hover(|s| s.bg(accent.opacity(0.24)))
-                .child("发送")
+                .bg(accent.opacity(if input_empty { 0.08 } else { 0.16 }))
+                .when(input_empty, |d| d.opacity(0.55))
+                .when(!input_empty, |d| d.hover(|s| s.bg(accent.opacity(0.24))))
+                .child(assets::icon(Icon::Up, 14., accent))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.ai.send(window, cx);
                     cx.notify();
                 }))
         };
         let composer = div()
-            .flex_shrink_0()
+            .w_full()
+            .max_w(px(760. * scale))
+            .mx_auto()
             .flex()
-            .items_end()
-            .gap(px(8.))
-            .p(px(10.))
-            .bg(toolbar_bg)
-            .border_t_1()
+            .flex_col()
+            .rounded(px(14. * scale))
+            .border_1()
             .border_color(line)
-            .child(input_el)
-            .child(send_btn);
+            .bg(surface)
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(6. * scale))
+                    .p(px(8. * scale))
+                    .child(input_el)
+                    .child(send_btn),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8. * scale))
+                    .px(px(14. * scale))
+                    .pb(px(8. * scale))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(ui_small * 0.95))
+                            .text_color(muted.opacity(0.75))
+                            .child("Enter 发送 · Shift+Enter 换行"),
+                    )
+                    .when(streaming, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(ui_small * 0.95))
+                                .text_color(accent)
+                                .child("正在生成…"),
+                        )
+                    }),
+            );
 
         let field_text = |field: &str| -> Option<String> {
             match field {
@@ -419,7 +534,7 @@ impl Omall {
                     prefs.ai.model.clone()
                 }),
                 "status" => Some(if streaming {
-                    "生成中…".to_string()
+                    "生成中".to_string()
                 } else if configured {
                     "就绪".to_string()
                 } else {
@@ -433,27 +548,40 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(ui_small * 0.95))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
             })
             .collect();
         let status = div()
-            .h(px(28.))
+            .h(px(28. * scale))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(16.))
-            .px(px(14.))
-            .bg(toolbar_bg)
+            .gap(px(12. * scale))
+            .px(px(18. * scale))
+            .bg(canvas)
             .border_t_1()
-            .border_color(line)
+            .border_color(line.opacity(0.65))
+            .child(
+                div()
+                    .w(px(5. * scale))
+                    .h(px(5. * scale))
+                    .rounded_full()
+                    .bg(if streaming {
+                        accent
+                    } else if configured {
+                        accent.opacity(0.45)
+                    } else {
+                        muted.opacity(0.55)
+                    }),
+            )
             .children(status_items)
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(ui_small * 0.95))
                         .text_color(accent)
                         .overflow_hidden()
                         .text_ellipsis()
@@ -462,44 +590,31 @@ impl Omall {
                 )
             });
 
-        let mut column = div()
-            .flex_1()
-            .min_h_0()
+        let mut footer = div()
+            .flex_shrink_0()
             .flex()
             .flex_col()
-            .bg(paper)
-            .child(
-                div()
-                    .id("ai-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.ai.scroll)
-                    .p(px(16.))
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(900.))
-                            .mx_auto()
-                            .child(body),
-                    ),
-            );
+            .gap(px(8. * scale))
+            .px(px(20. * scale))
+            .pt(px(8. * scale))
+            .pb(px(14. * scale))
+            .child(composer);
         if let Some(err) = error {
-            column = column.child(
+            footer = footer.child(
                 div()
-                    .mx(px(16.))
-                    .mb(px(8.))
-                    .p(px(9.))
-                    .rounded(px(8.))
-                    .bg(theme::danger().opacity(0.10))
+                    .w_full()
+                    .max_w(px(760. * scale))
+                    .mx_auto()
+                    .p(px(9. * scale))
+                    .rounded(px(8. * scale))
+                    .bg(theme::danger().opacity(0.08))
                     .border_1()
-                    .border_color(theme::danger().opacity(0.25))
-                    .text_size(px(11.5))
+                    .border_color(theme::danger().opacity(0.20))
+                    .text_size(px(ui_small))
                     .text_color(theme::danger())
                     .child(err),
             );
         }
-        column = column.child(composer).child(status);
         div()
             .size_full()
             .flex()
@@ -507,9 +622,11 @@ impl Omall {
             .rounded(theme::radius_card())
             .border_1()
             .border_color(line)
-            .bg(paper)
+            .bg(canvas)
             .overflow_hidden()
-            .child(column)
+            .child(body)
+            .child(footer)
+            .child(status)
             .into_any_element()
     }
 }
