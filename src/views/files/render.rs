@@ -4,6 +4,7 @@ impl Omall {
     pub fn render_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // 首次进入文件管理时才启动目录读取与驱动器加载线程，避免启动期阻塞首帧。
         self.files.ensure_started();
+        self.files.maybe_start_pending_rename(window, cx);
         let bg = theme::window_bg();
         let card = theme::card();
         let ink = theme::ink();
@@ -74,6 +75,7 @@ impl Omall {
         } else {
             None
         };
+        let conflict_dialog = self.render_conflict_dialog(cx);
         let root_probe = {
             let cell = self.files.root_bounds.clone();
             canvas(
@@ -118,6 +120,7 @@ impl Omall {
                     .when_some(path_menu, |d, menu| d.child(menu)),
             )
             .when_some(context_menu, |d, menu| d.child(menu))
+            .when_some(conflict_dialog, |d, dialog| d.child(dialog))
             .into_any_element()
     }
 }

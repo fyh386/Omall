@@ -3,7 +3,7 @@
 //! 文件管理交互与界面基于 Arke（Koimsurai/Arke）源码二次开发。
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
@@ -622,6 +622,7 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
     Ok(t.to_string())
 }
 
+#[cfg(test)]
 pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     let base = base.trim();
     let base = if base.is_empty() { "新建文件夹" } else { base };
@@ -641,18 +642,7 @@ pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     Err("无法生成唯一文件夹名称".into())
 }
 
-/// 新建普通文件（自动去重命名）；`base` 需带扩展名，如 `新建文本文档.txt`。
-pub fn write_new_file(dir: &Path, base: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let base = validate_new_name(base.trim())?;
-    let cand = unique_target(dir, &base, false)?;
-    fs::write(&cand, bytes).map_err(|e| format!("写入文件失败：{e}"))?;
-    Ok(cand)
-}
-
-pub fn create_text_file(dir: &Path, base: &str, content: &str) -> Result<PathBuf, String> {
-    write_new_file(dir, base, content.as_bytes())
-}
-
+#[cfg(test)]
 pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     let new_name = validate_new_name(new_name)?;
     let parent = old.parent().ok_or_else(|| "无法重命名根目录".to_string())?;
@@ -788,6 +778,722 @@ pub fn move_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
         move_into_dir(p, dest_dir)?;
     }
     Ok(paths.len())
+}
+
+// ---------------------------------------------------------------------------
+// 复制 / 移动重名冲突与落地规划（对照 Arke explorer/conflicts.rs）
+// ---------------------------------------------------------------------------
+
+/// 用户对单个冲突项的选择。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConflictChoice {
+    KeepBoth,
+    Replace,
+    Skip,
+}
+
+impl ConflictChoice {
+    pub const ALL: [Self; 3] = [Self::KeepBoth, Self::Replace, Self::Skip];
+}
+
+/// 冲突中一侧的文件信息。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConflictSide {
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+}
+
+/// 一个重名冲突项。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflict {
+    pub source: PathBuf,
+    /// 相对目标文件夹的落地路径（根名或合并文件夹内的 `Docs\a.txt`）。
+    pub rel: String,
+    pub incoming: ConflictSide,
+    pub existing: ConflictSide,
+    /// 两侧都是文件且目标修改时间已知时才允许替换。
+    pub replaceable: bool,
+}
+
+impl Conflict {
+    pub fn allows(&self, choice: ConflictChoice) -> bool {
+        choice != ConflictChoice::Replace || self.replaceable
+    }
+
+    /// 哪一侧更新：Some(true) 传入项更新，Some(false) 目标侧更新，None 相同或未知。
+    pub fn incoming_newer(&self) -> Option<bool> {
+        let (incoming, existing) = (self.incoming.modified?, self.existing.modified?);
+        if incoming == existing {
+            None
+        } else {
+            Some(incoming > existing)
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ScanEntry {
+    name: String,
+    kind_dir: bool,
+    dir_like: bool,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl ScanEntry {
+    fn side(&self) -> ConflictSide {
+        ConflictSide {
+            is_dir: self.dir_like,
+            size: self.size,
+            modified: self.modified,
+        }
+    }
+}
+
+const UNKNOWN_SIDE: ConflictSide = ConflictSide {
+    is_dir: false,
+    size: 0,
+    modified: None,
+};
+
+fn scan_entry(path: &Path, name: &str) -> Option<ScanEntry> {
+    let sm = fs::symlink_metadata(path).ok()?;
+    let is_link = sm.file_type().is_symlink();
+    let kind_dir = sm.is_dir();
+    let dir_like = if kind_dir {
+        true
+    } else if is_link {
+        fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+    } else {
+        false
+    };
+    let (size, modified) = if dir_like {
+        (0, sm.modified().ok())
+    } else {
+        (sm.len(), sm.modified().ok())
+    };
+    Some(ScanEntry {
+        name: name.to_string(),
+        kind_dir,
+        dir_like,
+        size,
+        modified,
+    })
+}
+
+fn path_key(p: &Path) -> String {
+    p.to_string_lossy().to_lowercase()
+}
+
+fn scan_listing(folder: &Path) -> Option<HashMap<String, ScanEntry>> {
+    let mut out = HashMap::new();
+    for ent in fs::read_dir(folder).ok()?.flatten() {
+        let name = ent.file_name().to_string_lossy().to_string();
+        if let Some(info) = scan_entry(&ent.path(), &name) {
+            out.insert(name.to_lowercase(), info);
+        }
+    }
+    Some(out)
+}
+
+fn scan_items(folder: &Path) -> Option<Vec<ScanEntry>> {
+    let mut out = Vec::new();
+    for ent in fs::read_dir(folder).ok()?.flatten() {
+        let name = ent.file_name().to_string_lossy().to_string();
+        if let Some(info) = scan_entry(&ent.path(), &name) {
+            out.push(info);
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Some(out)
+}
+
+fn path_within(child: &Path, parent: &Path) -> bool {
+    let (Ok(c), Ok(p)) = (fs::canonicalize(child), fs::canonicalize(parent)) else {
+        return false;
+    };
+    c.starts_with(&p)
+}
+
+fn may_enter_folder(source: &Path, target: &Path, existing: &ScanEntry) -> bool {
+    if existing.kind_dir {
+        return true;
+    }
+    let Ok(points) = fs::read_link(target) else {
+        return false;
+    };
+    let points = if points.is_relative() {
+        target.parent().map(|p| p.join(&points)).unwrap_or(points)
+    } else {
+        points
+    };
+    !path_within(&points, source) && !path_within(source, &points)
+}
+
+#[derive(Clone, Debug)]
+enum TransferNode {
+    Free { source: PathBuf, folder: PathBuf },
+    Duplicate { source: PathBuf, folder: PathBuf },
+    Asked { ix: usize, folder: PathBuf },
+    Merge { source: PathBuf, children: Vec<TransferNode> },
+}
+
+/// 一次复制/移动的完整扫描结果（在后台线程生成，之后交给冲突对话框或直接落地）。
+#[derive(Clone, Debug)]
+pub struct TransferScan {
+    pub is_move: bool,
+    pub sources: Vec<PathBuf>,
+    pub dest: PathBuf,
+    pub conflicts: Vec<Conflict>,
+    pub merges: bool,
+    nodes: Vec<TransferNode>,
+    taken: HashMap<String, HashSet<String>>,
+}
+
+struct TransferScanner {
+    conflicts: Vec<Conflict>,
+    merges: bool,
+    taken: HashMap<String, HashSet<String>>,
+}
+
+impl TransferScanner {
+    fn ask(&mut self, conflict: Conflict, folder: &Path) -> TransferNode {
+        self.conflicts.push(conflict);
+        TransferNode::Asked {
+            ix: self.conflicts.len() - 1,
+            folder: folder.to_path_buf(),
+        }
+    }
+
+    fn take(&mut self, folder: &Path, name: &str) {
+        self.taken
+            .entry(path_key(folder))
+            .or_default()
+            .insert(name.to_lowercase());
+    }
+
+    fn meet(
+        &mut self,
+        source: &Path,
+        rel: &str,
+        incoming: &ScanEntry,
+        existing: &ScanEntry,
+        folder: &Path,
+    ) -> TransferNode {
+        let target = folder.join(&existing.name);
+        if incoming.kind_dir && existing.dir_like && may_enter_folder(source, &target, existing) {
+            if let (Some(there), Some(inside)) = (scan_listing(&target), scan_items(source)) {
+                self.merges = true;
+                let children = self.merge(source, &target, rel, &there, &inside);
+                return TransferNode::Merge {
+                    source: source.to_path_buf(),
+                    children,
+                };
+            }
+        }
+        let incoming_side = incoming.side();
+        let existing_side = existing.side();
+        let conflict = Conflict {
+            source: source.to_path_buf(),
+            rel: rel.to_string(),
+            incoming: incoming_side,
+            existing: existing_side,
+            replaceable: !incoming_side.is_dir
+                && !existing_side.is_dir
+                && existing_side.modified.is_some(),
+        };
+        self.ask(conflict, folder)
+    }
+
+    fn merge(
+        &mut self,
+        source: &Path,
+        target: &Path,
+        rel: &str,
+        there: &HashMap<String, ScanEntry>,
+        inside: &[ScanEntry],
+    ) -> Vec<TransferNode> {
+        let key = path_key(target);
+        let entry = self.taken.entry(key).or_default();
+        for existing in there.values() {
+            entry.insert(existing.name.to_lowercase());
+        }
+        let mut nodes = Vec::with_capacity(inside.len());
+        for item in inside {
+            let child = source.join(&item.name);
+            let child_rel = if rel.is_empty() {
+                item.name.clone()
+            } else {
+                format!("{}\\{}", rel, item.name)
+            };
+            match there.get(&item.name.to_lowercase()) {
+                None => {
+                    self.take(target, &item.name);
+                    nodes.push(TransferNode::Free {
+                        source: child,
+                        folder: target.to_path_buf(),
+                    });
+                }
+                Some(existing) => {
+                    nodes.push(self.meet(&child, &child_rel, item, existing, target));
+                }
+            }
+        }
+        nodes
+    }
+}
+
+/// 后台线程调用：扫描目标文件夹中与本次复制/移动冲突的项（含同名文件夹递归合并）。
+pub fn scan_transfer(sources: &[PathBuf], dest: &Path, is_move: bool) -> TransferScan {
+    let home = path_key(dest);
+    let there = scan_listing(dest).unwrap_or_default();
+    let mut scanner = TransferScanner {
+        conflicts: Vec::new(),
+        merges: false,
+        taken: HashMap::from([(
+            home.clone(),
+            there.values().map(|e| e.name.to_lowercase()).collect(),
+        )]),
+    };
+    let mut given: HashMap<String, ConflictSide> = HashMap::new();
+    let mut nodes = Vec::new();
+    for source in sources {
+        let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
+        let own = source
+            .parent()
+            .is_some_and(|p| path_key(p) == home);
+        if own {
+            if !is_move {
+                nodes.push(TransferNode::Duplicate {
+                    source: source.clone(),
+                    folder: dest.to_path_buf(),
+                });
+            }
+            continue;
+        }
+        let entry = scan_entry(source, &name);
+        let side = entry.as_ref().map_or(UNKNOWN_SIDE, |e| e.side());
+        let key = name.to_lowercase();
+        if let Some(earlier) = given.get(&key).copied() {
+            let conflict = Conflict {
+                source: source.clone(),
+                rel: name,
+                incoming: side,
+                existing: earlier,
+                replaceable: false,
+            };
+            nodes.push(scanner.ask(conflict, dest));
+            continue;
+        }
+        given.insert(key.clone(), side);
+        match (there.get(&key), &entry) {
+            (None, _) => {
+                scanner.take(dest, &name);
+                nodes.push(TransferNode::Free {
+                    source: source.clone(),
+                    folder: dest.to_path_buf(),
+                });
+            }
+            (Some(existing), Some(incoming)) => {
+                nodes.push(scanner.meet(source, &name, incoming, existing, dest));
+            }
+            (Some(existing), None) => {
+                let conflict = Conflict {
+                    source: source.clone(),
+                    rel: name,
+                    incoming: side,
+                    existing: existing.side(),
+                    replaceable: false,
+                };
+                nodes.push(scanner.ask(conflict, dest));
+            }
+        }
+    }
+    TransferScan {
+        is_move,
+        sources: sources.to_vec(),
+        dest: dest.to_path_buf(),
+        conflicts: scanner.conflicts,
+        merges: scanner.merges,
+        nodes,
+        taken: scanner.taken,
+    }
+}
+
+fn free_conflict_name(name: &str, is_dir: bool, names: &HashSet<String>) -> String {
+    if !names.contains(&name.to_lowercase()) {
+        return name.to_string();
+    }
+    let p = Path::new(name);
+    let (stem, ext) = if is_dir {
+        (name.to_string(), None)
+    } else {
+        (
+            p.file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| name.to_string()),
+            p.extension().map(|e| format!(".{}", e.to_string_lossy())),
+        )
+    };
+    for i in 2..MAX_UNIQUE_ATTEMPTS {
+        let cand = match &ext {
+            Some(ext) => format!("{stem} ({i}){ext}"),
+            None => format!("{stem} ({i})"),
+        };
+        if !names.contains(&cand.to_lowercase()) {
+            return cand;
+        }
+    }
+    format!("{name} (2)")
+}
+
+/// 可撤销/重做的文件操作步骤（正向/反向都可执行）。
+#[derive(Clone, Debug)]
+pub enum FileAction {
+    CreateDir(PathBuf),
+    CreateFile(PathBuf, Vec<u8>),
+    Rename { from: PathBuf, to: PathBuf },
+    Copy {
+        src: PathBuf,
+        dst: PathBuf,
+        overwrite: bool,
+        expected: Option<ConflictSide>,
+    },
+    Move {
+        from: PathBuf,
+        to: PathBuf,
+        overwrite: bool,
+        expected: Option<ConflictSide>,
+    },
+    RemoveDirIfEmpty(PathBuf),
+}
+
+fn check_replace_expected(dst: &Path, expected: &Option<ConflictSide>) -> Result<(), String> {
+    if let Some(exp) = expected {
+        let name = dst
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let now = scan_entry(dst, &name)
+            .map(|e| e.side())
+            .ok_or_else(|| format!("目标在操作前已不存在，无法替换：{}", dst.display()))?;
+        if now != *exp {
+            return Err(format!(
+                "目标在操作前已被修改，已取消替换：{}",
+                dst.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl FileAction {
+    pub fn apply(&self, reverse: bool) -> Result<(), String> {
+        match self {
+            Self::CreateDir(p) => {
+                if reverse {
+                    delete_path(p)
+                } else {
+                    fs::create_dir_all(p).map_err(|e| format!("创建文件夹失败：{e}"))
+                }
+            }
+            Self::CreateFile(p, bytes) => {
+                if reverse {
+                    delete_path(p)
+                } else {
+                    if let Some(parent) = p.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    fs::write(p, bytes).map_err(|e| format!("写入文件失败：{e}"))
+                }
+            }
+            Self::Rename { from, to } => {
+                let (a, b) = if reverse { (to, from) } else { (from, to) };
+                if !a.exists() {
+                    return Err(format!("源路径不存在：{}", a.display()));
+                }
+                if b.exists() && a != b {
+                    return Err(format!("目标名称已存在：{}", b.display()));
+                }
+                fs::rename(a, b).map_err(|e| format!("重命名失败：{e}"))
+            }
+            Self::Copy {
+                src,
+                dst,
+                overwrite,
+                expected,
+            } => {
+                if reverse {
+                    delete_path(dst)
+                } else {
+                    if dst.exists() && dst != src {
+                        if *overwrite {
+                            check_replace_expected(dst, expected)?;
+                            delete_path(dst)?;
+                        } else {
+                            return Err(format!("目标已存在：{}", dst.display()));
+                        }
+                    }
+                    copy_recursive(src, dst)
+                }
+            }
+            Self::Move {
+                from,
+                to,
+                overwrite,
+                expected,
+            } => {
+                let (a, b, exp) = if reverse {
+                    (to, from, &None)
+                } else {
+                    (from, to, expected)
+                };
+                if !a.exists() {
+                    return Err(format!("源路径不存在：{}", a.display()));
+                }
+                if b.exists() && a != b {
+                    if *overwrite {
+                        check_replace_expected(b, exp)?;
+                        delete_path(b)?;
+                    } else {
+                        return Err(format!("目标已存在：{}", b.display()));
+                    }
+                }
+                move_path(a, b)
+            }
+            Self::RemoveDirIfEmpty(p) => {
+                if reverse {
+                    fs::create_dir_all(p).map_err(|e| format!("恢复文件夹失败：{e}"))
+                } else if p.is_dir() {
+                    let empty = fs::read_dir(p).map(|mut rd| rd.next().is_none()).unwrap_or(false);
+                    if empty {
+                        let _ = fs::remove_dir(p);
+                    }
+                    Ok(())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+/// 冲突项落地结果：按 Arke `settle` 规则把每个冲突的选择转成具体动作。
+pub struct SettledTransfer {
+    pub actions: Vec<FileAction>,
+    pub placed: usize,
+    pub skipped: usize,
+    pub replaced: usize,
+}
+
+struct Settler<'a> {
+    scan: &'a TransferScan,
+    choices: &'a [ConflictChoice],
+    is_move: bool,
+    taken: HashMap<String, HashSet<String>>,
+    actions: Vec<FileAction>,
+    placed: usize,
+    skipped: usize,
+    replaced: usize,
+}
+
+impl Settler<'_> {
+    fn place(&mut self, node: &TransferNode) {
+        match node {
+            TransferNode::Free { source, folder } => {
+                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string())
+                else {
+                    return;
+                };
+                let dst = folder.join(name);
+                self.placed += 1;
+                if self.is_move {
+                    self.actions.push(FileAction::Move {
+                        from: source.clone(),
+                        to: dst,
+                        overwrite: false,
+                        expected: None,
+                    });
+                } else {
+                    self.actions.push(FileAction::Copy {
+                        src: source.clone(),
+                        dst,
+                        overwrite: false,
+                        expected: None,
+                    });
+                }
+            }
+            TransferNode::Duplicate { source, folder } => {
+                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string())
+                else {
+                    return;
+                };
+                let is_dir = source.is_dir();
+                let names = self.taken.entry(path_key(folder)).or_default();
+                let free = free_conflict_name(&name, is_dir, names);
+                names.insert(free.to_lowercase());
+                let dst = folder.join(free);
+                self.placed += 1;
+                self.actions.push(FileAction::Copy {
+                    src: source.clone(),
+                    dst,
+                    overwrite: false,
+                    expected: None,
+                });
+            }
+            TransferNode::Asked { ix, folder } => {
+                let Some(conflict) = self.scan.conflicts.get(*ix) else {
+                    return;
+                };
+                let choice = self
+                    .choices
+                    .get(*ix)
+                    .copied()
+                    .filter(|c| conflict.allows(*c))
+                    .unwrap_or(ConflictChoice::KeepBoth);
+                let source = &conflict.source;
+                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string())
+                else {
+                    return;
+                };
+                match choice {
+                    ConflictChoice::Skip => self.skipped += 1,
+                    ConflictChoice::KeepBoth => {
+                        let names = self.taken.entry(path_key(folder)).or_default();
+                        let free = free_conflict_name(&name, conflict.incoming.is_dir, names);
+                        names.insert(free.to_lowercase());
+                        let dst = folder.join(free);
+                        self.placed += 1;
+                        if self.is_move {
+                            self.actions.push(FileAction::Move {
+                                from: source.clone(),
+                                to: dst,
+                                overwrite: false,
+                                expected: None,
+                            });
+                        } else {
+                            self.actions.push(FileAction::Copy {
+                                src: source.clone(),
+                                dst,
+                                overwrite: false,
+                                expected: None,
+                            });
+                        }
+                    }
+                    ConflictChoice::Replace => {
+                        let dst = folder.join(name);
+                        self.placed += 1;
+                        self.replaced += 1;
+                        if self.is_move {
+                            self.actions.push(FileAction::Move {
+                                from: source.clone(),
+                                to: dst,
+                                overwrite: true,
+                                expected: Some(conflict.existing),
+                            });
+                        } else {
+                            self.actions.push(FileAction::Copy {
+                                src: source.clone(),
+                                dst,
+                                overwrite: true,
+                                expected: Some(conflict.existing),
+                            });
+                        }
+                    }
+                }
+            }
+            TransferNode::Merge { source, children } => {
+                for child in children {
+                    self.place(child);
+                }
+                if self.is_move {
+                    self.actions.push(FileAction::RemoveDirIfEmpty(source.clone()));
+                }
+            }
+        }
+    }
+}
+
+/// 把扫描结果与逐项选择落成可执行动作；全部跳过时返回空动作。
+pub fn settle_transfer(scan: &TransferScan, choices: &[ConflictChoice]) -> SettledTransfer {
+    let mut settler = Settler {
+        scan,
+        choices,
+        is_move: scan.is_move,
+        taken: scan.taken.clone(),
+        actions: Vec::new(),
+        placed: 0,
+        skipped: 0,
+        replaced: 0,
+    };
+    for node in &scan.nodes {
+        settler.place(node);
+    }
+    if settler.placed == 0 {
+        settler.actions.clear();
+    }
+    SettledTransfer {
+        actions: settler.actions,
+        placed: settler.placed,
+        skipped: settler.skipped,
+        replaced: settler.replaced,
+    }
+}
+
+pub fn plan_unique_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
+    let base = base.trim();
+    let base = if base.is_empty() { "新建文件夹" } else { base };
+    let base = validate_new_name(base)?;
+    unique_target(dir, &base, true)
+}
+
+pub fn plan_unique_file(dir: &Path, base: &str) -> Result<PathBuf, String> {
+    let base = validate_new_name(base.trim())?;
+    unique_target(dir, &base, false)
+}
+
+/// 规划重命名动作（校验名称与冲突）；名称未变化返回 None。
+pub fn plan_rename(old: &Path, new_name: &str) -> Result<Option<FileAction>, String> {
+    let new_name = validate_new_name(new_name)?;
+    let parent = old.parent().ok_or_else(|| "无法重命名根目录".to_string())?;
+    let target = parent.join(&new_name);
+    if target == old {
+        return Ok(None);
+    }
+    if target.exists() {
+        return Err("目标名称已存在".into());
+    }
+    Ok(Some(FileAction::Rename {
+        from: old.to_path_buf(),
+        to: target,
+    }))
+}
+
+/// 在系统终端（cmd）中打开目录。
+pub fn open_terminal(dir: &Path) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    if !dir.is_dir() {
+        return Err("不是文件夹".into());
+    }
+    let params = format!("/K cd /d \"{}\"", dir.display());
+    let verb = wide_null("open");
+    let file = wide_null("cmd.exe");
+    let params_w = wide_null(&params);
+    std::thread::spawn(move || unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            params_w.as_ptr(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    });
+    Ok(())
 }
 
 /// 在后台线程调用 ShellExecuteW 交给系统接管。
@@ -1508,5 +2214,65 @@ mod tests {
         assert_eq!(p, PathBuf::from("C:\\temp\\demo.txt"));
         assert_eq!(size, 1234);
         assert_eq!(format_capacity(30 * 1024 * 1024 * 1024), "30 GB");
+    }
+
+    #[test]
+    fn conflict_scan_settle_and_apply_follows_arke_rules() {
+        let root = std::env::temp_dir().join(format!("omall_conflict_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dest = root.join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(src.join("a.txt"), b"new").unwrap();
+        fs::write(dest.join("a.txt"), b"old").unwrap();
+
+        let scan = scan_transfer(&[src.join("a.txt")], &dest, false);
+        assert_eq!(scan.conflicts.len(), 1);
+        assert_eq!(scan.conflicts[0].rel, "a.txt");
+        assert!(scan.conflicts[0].replaceable);
+
+        let skip = settle_transfer(&scan, &[ConflictChoice::Skip]);
+        assert!(skip.actions.is_empty());
+        assert_eq!(skip.skipped, 1);
+
+        let keep = settle_transfer(&scan, &[ConflictChoice::KeepBoth]);
+        assert_eq!(keep.actions.len(), 1);
+        keep.actions[0].apply(false).unwrap();
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"old");
+        assert_eq!(fs::read(dest.join("a (2).txt")).unwrap(), b"new");
+
+        let scan = scan_transfer(&[src.join("a.txt")], &dest, false);
+        let replace = settle_transfer(&scan, &[ConflictChoice::Replace]);
+        replace.actions[0].apply(false).unwrap();
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"new");
+
+        // 文件对文件夹不可替换：即使给了 Replace 也回落为 KeepBoth
+        fs::create_dir_all(dest.join("b")).unwrap();
+        fs::write(src.join("b"), b"file").unwrap();
+        let scan = scan_transfer(&[src.join("b")], &dest, false);
+        assert!(!scan.conflicts[0].replaceable);
+        assert!(!scan.conflicts[0].allows(ConflictChoice::Replace));
+        let fallback = settle_transfer(&scan, &[ConflictChoice::Replace]);
+        fallback.actions[0].apply(false).unwrap();
+        assert_eq!(fs::read(dest.join("b (2)")).unwrap(), b"file");
+
+        // 同名文件夹递归合并并列出内部冲突
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(dest.join("sub")).unwrap();
+        fs::write(src.join("sub").join("x.txt"), b"x").unwrap();
+        fs::write(src.join("sub").join("y.txt"), b"newy").unwrap();
+        fs::write(dest.join("sub").join("y.txt"), b"oldy").unwrap();
+        let scan = scan_transfer(&[src.join("sub")], &dest, false);
+        assert!(scan.merges);
+        assert_eq!(scan.conflicts.len(), 1);
+        assert_eq!(scan.conflicts[0].rel, "sub\\y.txt");
+        let settled = settle_transfer(&scan, &[ConflictChoice::KeepBoth]);
+        for a in &settled.actions {
+            a.apply(false).unwrap();
+        }
+        assert_eq!(fs::read(dest.join("sub").join("x.txt")).unwrap(), b"x");
+        assert_eq!(fs::read(dest.join("sub").join("y (2).txt")).unwrap(), b"newy");
+        let _ = fs::remove_dir_all(&root);
     }
 }

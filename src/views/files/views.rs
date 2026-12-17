@@ -176,6 +176,11 @@ impl Omall {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.files.conflict_dialog.is_some() {
+            let handled = self.files.handle_conflict_key(ev);
+            cx.notify();
+            return handled;
+        }
         let key = ev.keystroke.key.as_str();
         let ctrl = ev.keystroke.modifiers.control;
         let shift = ev.keystroke.modifiers.shift;
@@ -294,6 +299,14 @@ impl Omall {
         }
         if ctrl && key == "v" {
             self.files.paste();
+            return true;
+        }
+        if ctrl && key == "z" && !shift {
+            self.files.undo();
+            return true;
+        }
+        if (ctrl && key == "y") || (ctrl && shift && key == "z") {
+            self.files.redo();
             return true;
         }
         if ctrl && key == "a" {

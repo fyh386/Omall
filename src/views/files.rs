@@ -17,6 +17,7 @@ use crate::large_text;
 use crate::prefs::Prefs;
 use crate::theme;
 
+mod conflict;
 mod context_menu;
 pub(crate) mod preview;
 mod render;
@@ -158,6 +159,59 @@ struct DeleteTarget {
     path: PathBuf,
 }
 
+const UNDO_MAX: usize = 30;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HistoryDir {
+    Undo,
+    Redo,
+}
+
+#[derive(Clone)]
+enum HistoryEntry {
+    Doable {
+        id: u64,
+        verb: String,
+        actions: Vec<files::FileAction>,
+    },
+    Blocked {
+        id: u64,
+        verb: String,
+    },
+}
+
+impl HistoryEntry {
+    fn verb(&self) -> &str {
+        match self {
+            Self::Doable { verb, .. } | Self::Blocked { verb, .. } => verb,
+        }
+    }
+}
+
+#[derive(Clone)]
+enum PendingAfterOp {
+    SelectAndRename(PathBuf),
+}
+
+struct ConflictDialogState {
+    scan: files::TransferScan,
+    choices: Vec<files::ConflictChoice>,
+    cursor: usize,
+    take_effect: Instant,
+}
+
+impl ConflictDialogState {
+    fn new(scan: files::TransferScan) -> Self {
+        let choices = vec![files::ConflictChoice::KeepBoth; scan.conflicts.len()];
+        Self {
+            scan,
+            choices,
+            cursor: 0,
+            take_effect: Instant::now(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct PaneState {
     location: Location,
@@ -276,6 +330,16 @@ pub struct FilesState {
     pending: Option<Receiver<LoadMsg>>,
     op_pending: Option<Receiver<Result<String, String>>>,
     op_password_error: Option<String>,
+    pending_blocked: Option<String>,
+    pending_record: Option<HistoryEntry>,
+    pending_history_op: Option<(HistoryDir, HistoryEntry)>,
+    undo_entries: Vec<HistoryEntry>,
+    redo_entries: Vec<HistoryEntry>,
+    next_history_id: u64,
+    transfer_scan_pending: Option<Receiver<Result<files::TransferScan, String>>>,
+    conflict_dialog: Option<ConflictDialogState>,
+    pending_after_op: Option<PendingAfterOp>,
+    pending_rename: Option<PathBuf>,
     op_pending_move: Option<Vec<PathBuf>>,
     op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
@@ -396,6 +460,20 @@ pub(super) fn format_relative_time(t: Option<SystemTime>) -> String {
     }
 }
 
+fn local_stamp() -> String {
+    let now = time::OffsetDateTime::now_local()
+        .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    format!(
+        "{:04}-{:02}-{:02} {:02}{:02}{:02}",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    )
+}
+
 impl FilesState {
     pub fn new(
         window: &mut Window,
@@ -457,6 +535,16 @@ impl FilesState {
             pending: None,
             op_pending: None,
             op_password_error: None,
+            pending_blocked: None,
+            pending_record: None,
+            pending_history_op: None,
+            undo_entries: Vec::new(),
+            redo_entries: Vec::new(),
+            next_history_id: 0,
+            transfer_scan_pending: None,
+            conflict_dialog: None,
+            pending_after_op: None,
+            pending_rename: None,
             op_pending_move: None,
             op_remove_shelf: None,
             generation: 0,
@@ -967,17 +1055,71 @@ impl FilesState {
             None => {}
         }
 
+        if let Some(rx) = &self.transfer_scan_pending {
+            match rx.try_recv() {
+                Ok(Ok(scan)) => {
+                    self.transfer_scan_pending = None;
+                    if scan.conflicts.is_empty() {
+                        self.start_settled_transfer(scan, &[]);
+                    } else {
+                        self.notice = Some("存在同名项目，请选择处理方式".into());
+                        self.conflict_dialog = Some(ConflictDialogState::new(scan));
+                    }
+                    changed = true;
+                }
+                Ok(Err(e)) => {
+                    self.transfer_scan_pending = None;
+                    self.notice = Some(format!("操作失败：{e}"));
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.transfer_scan_pending = None;
+                    changed = true;
+                }
+            }
+        }
+
         let op = self.op_pending.as_ref().map(|rx| rx.try_recv());
         match op {
             Some(Ok(Ok(msg))) => {
                 self.op_pending = None;
-                self.notice = Some(msg);
+                let mut notice = msg;
+                if let Some(entry) = self.pending_record.take() {
+                    self.push_history(entry);
+                } else if let Some(verb) = self.pending_blocked.take() {
+                    self.push_history(HistoryEntry::Blocked {
+                        id: 0,
+                        verb,
+                    });
+                }
+                if let Some((dir, entry)) = self.pending_history_op.take() {
+                    match dir {
+                        HistoryDir::Undo => {
+                            notice = format!("已撤销：{}", entry.verb());
+                            self.redo_entries.push(entry);
+                        }
+                        HistoryDir::Redo => {
+                            notice = format!("已重做：{}", entry.verb());
+                            self.undo_entries.push(entry);
+                        }
+                    }
+                }
+                self.notice = Some(notice);
                 if let Some(paths) = self.op_pending_move.take() {
                     files::finish_move_clipboard(&paths);
                     self.clipboard_has_files = files::clipboard_has_files();
                 }
                 if let Some(paths) = self.op_remove_shelf.take() {
                     self.shelf.retain(|p| !paths.contains(p));
+                }
+                if let Some(after) = self.pending_after_op.take() {
+                    match after {
+                        PendingAfterOp::SelectAndRename(path) => {
+                            self.pending_select = Some(path.clone());
+                            self.pending_rename = Some(path);
+                        }
+                    }
                 }
                 self.last_click = None;
                 {
@@ -991,6 +1133,13 @@ impl FilesState {
             }
             Some(Ok(Err(e))) => {
                 self.op_pending = None;
+                self.pending_record = None;
+                self.pending_blocked = None;
+                self.pending_after_op = None;
+                if let Some((_, entry)) = self.pending_history_op.take() {
+                    let verb = entry.verb().to_string();
+                    self.push_history(HistoryEntry::Blocked { id: 0, verb });
+                }
                 self.op_pending_move = None;
                 self.op_remove_shelf = None;
                 if crate::archive::is_password_error(&e) {
@@ -1004,6 +1153,13 @@ impl FilesState {
             Some(Err(TryRecvError::Empty)) => {}
             Some(Err(TryRecvError::Disconnected)) => {
                 self.op_pending = None;
+                self.pending_record = None;
+                self.pending_blocked = None;
+                self.pending_after_op = None;
+                if let Some((_, entry)) = self.pending_history_op.take() {
+                    let verb = entry.verb().to_string();
+                    self.push_history(HistoryEntry::Blocked { id: 0, verb });
+                }
             }
             None => {}
         }
@@ -1685,14 +1841,23 @@ impl FilesState {
             self.notice = Some("请先进入一个文件夹".into());
             return;
         };
-        self.spawn_op(move || {
-            let p = files::create_folder(&dir, "新建文件夹")?;
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            Ok(format!("已新建文件夹：{name}"))
-        });
+        let path = match files::plan_unique_folder(&dir, "新建文件夹") {
+            Ok(p) => p,
+            Err(e) => {
+                self.notice = Some(e);
+                return;
+            }
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        self.run_actions(
+            "新建文件夹",
+            format!("已新建文件夹：{name}"),
+            vec![files::FileAction::CreateDir(path)],
+            false,
+        );
     }
 
     pub fn begin_rename(&mut self, window: &mut Window, cx: &mut App) {
@@ -1740,14 +1905,24 @@ impl FilesState {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        self.spawn_op(move || {
-            let p = files::rename_entry(&old, &new_name)?;
-            let new_display = p
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            Ok(format!("已重命名：{old_name} → {new_display}"))
-        });
+        let action = match files::plan_rename(&old, &new_name) {
+            Ok(Some(a)) => a,
+            Ok(None) => {
+                self.notice = Some("名称未变化".into());
+                return;
+            }
+            Err(e) => {
+                self.notice = Some(format!("重命名失败：{e}"));
+                return;
+            }
+        };
+        let new_display = new_name.trim().to_string();
+        self.run_actions(
+            "重命名",
+            format!("已重命名：{old_name} → {new_display}"),
+            vec![action],
+            false,
+        );
     }
 
     pub fn begin_delete(&mut self) {
@@ -1781,6 +1956,11 @@ impl FilesState {
         let targets = std::mem::take(&mut self.delete_targets);
         let permanent = std::mem::take(&mut self.delete_permanent);
         let is_recycle = matches!(self.active_pane().location, Location::RecycleBin);
+        self.pending_blocked = Some(if is_recycle || permanent {
+            "永久删除".to_string()
+        } else {
+            "移到回收站".to_string()
+        });
         if is_recycle {
             let items: Vec<RecycleItem> = targets
                 .iter()
@@ -1844,57 +2024,437 @@ impl FilesState {
         }
         match files::clipboard_files() {
             Ok(Some(clip)) => {
-                let paths = clip.paths.clone();
-                let cut = clip.cut;
-                let count = paths.len();
-                self.op_pending_move = if cut { Some(paths.clone()) } else { None };
-                self.notice = Some(format!(
-                    "正在{} {count} 项…",
-                    if cut { "移动" } else { "复制" }
-                ));
-                self.spawn_op(move || {
-                    if cut {
-                        files::move_many(&paths, &dest)?;
-                        Ok(format!("已移动 {count} 项"))
-                    } else {
-                        files::copy_many(&paths, &dest)?;
-                        Ok(format!("已复制 {count} 项"))
-                    }
-                });
+                self.begin_transfer(clip.paths, dest, clip.cut);
             }
             Ok(None) => {
                 if let Ok(Some(text)) = files::clipboard_text()
                     && !text.trim().is_empty()
                 {
                     self.op_pending_move = None;
-                    self.notice = Some("正在粘贴为文本文档…".into());
-                    self.spawn_op(move || {
-                        let p = files::create_text_file(&dest, "粘贴文本.txt", &text)?;
-                        let name = p
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_default();
-                        Ok(format!("已粘贴为 {name}"))
-                    });
+                    let stamp = local_stamp();
+                    let base = format!("粘贴 {stamp}.txt");
+                    let bytes = text.into_bytes();
+                    match files::plan_unique_file(&dest, &base) {
+                        Ok(path) => {
+                            let name = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_default();
+                            self.run_actions(
+                                "粘贴文本",
+                                format!("已粘贴为 {name}"),
+                                vec![files::FileAction::CreateFile(path, bytes)],
+                                false,
+                            );
+                        }
+                        Err(e) => self.notice = Some(e),
+                    }
                     return;
                 }
                 if let Ok(Some(png)) = files::clipboard_image_png() {
                     self.op_pending_move = None;
-                    self.notice = Some("正在粘贴为图片…".into());
-                    self.spawn_op(move || {
-                        let p = files::write_new_file(&dest, "粘贴图片.png", &png)?;
-                        let name = p
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_default();
-                        Ok(format!("已粘贴为 {name}"))
-                    });
+                    let stamp = local_stamp();
+                    let base = format!("粘贴 {stamp}.png");
+                    match files::plan_unique_file(&dest, &base) {
+                        Ok(path) => {
+                            let name = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_default();
+                            self.run_actions(
+                                "粘贴图片",
+                                format!("已粘贴为 {name}"),
+                                vec![files::FileAction::CreateFile(path, png)],
+                                false,
+                            );
+                        }
+                        Err(e) => self.notice = Some(e),
+                    }
                     return;
                 }
                 self.notice = Some("剪贴板为空，请先复制或剪切文件".into());
             }
             Err(e) => self.notice = Some(e),
         }
+    }
+
+    /// 后台扫描目标重名冲突（对照 Arke conflicts::scan），之后直接执行或打开逐项冲突对话框。
+    fn begin_transfer(&mut self, paths: Vec<PathBuf>, dest: PathBuf, cut: bool) {
+        if paths.is_empty() {
+            self.notice = Some("没有可操作的项目".into());
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.transfer_scan_pending = Some(rx);
+        self.notice = Some(if cut {
+            "正在检查目标文件夹…".into()
+        } else {
+            "正在检查目标文件夹…".into()
+        });
+        let _ = std::thread::Builder::new()
+            .name("omall-files-scan".into())
+            .spawn(move || {
+                let scan = files::scan_transfer(&paths, &dest, cut);
+                let _ = tx.send(Ok(scan));
+            });
+    }
+
+    fn start_settled_transfer(&mut self, scan: files::TransferScan, choices: &[files::ConflictChoice]) {
+        let cut = scan.is_move;
+        let sources = scan.sources.clone();
+        let settled = files::settle_transfer(&scan, choices);
+        if settled.actions.is_empty() {
+            self.notice = Some(format!("已跳过 {} 项", settled.skipped));
+            return;
+        }
+        let mut notice = format!(
+            "已{} {} 项",
+            if cut { "移动" } else { "复制" },
+            settled.placed
+        );
+        if settled.skipped > 0 {
+            notice.push_str(&format!("，跳过 {} 项", settled.skipped));
+        }
+        if settled.replaced > 0 {
+            notice.push_str(&format!("，替换 {} 项", settled.replaced));
+        }
+        let verb = format!(
+            "{} {} 项",
+            if cut { "移动" } else { "复制" },
+            settled.placed
+        );
+        self.op_pending_move = if cut { Some(sources) } else { None };
+        // 含替换的操作无法恢复被覆盖文件，按不可撤销记录（与 Arke 未保留原件时一致）。
+        self.run_actions(&verb, notice, settled.actions, settled.replaced > 0);
+    }
+
+    fn push_history(&mut self, mut entry: HistoryEntry) {
+        self.next_history_id += 1;
+        match &mut entry {
+            HistoryEntry::Doable { id, .. } | HistoryEntry::Blocked { id, .. } => {
+                *id = self.next_history_id;
+            }
+        }
+        if matches!(entry, HistoryEntry::Doable { .. }) {
+            self.redo_entries.clear();
+        }
+        self.undo_entries.push(entry);
+        if self.undo_entries.len() > UNDO_MAX {
+            self.undo_entries.remove(0);
+        }
+    }
+
+    fn run_actions(
+        &mut self,
+        verb: &str,
+        notice: String,
+        actions: Vec<files::FileAction>,
+        blocked: bool,
+    ) {
+        if actions.is_empty() {
+            self.notice = Some(notice);
+            return;
+        }
+        self.notice = Some(notice.clone());
+        if blocked {
+            self.pending_blocked = Some(verb.to_string());
+        } else {
+            self.pending_record = Some(HistoryEntry::Doable {
+                id: 0,
+                verb: verb.to_string(),
+                actions: actions.clone(),
+            });
+        }
+        self.spawn_op(move || {
+            for a in &actions {
+                a.apply(false)?;
+            }
+            Ok(notice)
+        });
+    }
+
+    pub fn undo(&mut self) {
+        let Some(entry) = self.undo_entries.pop() else {
+            self.notice = Some("没有可撤销的操作".into());
+            return;
+        };
+        let entry_verb = entry.verb().to_string();
+        match entry {
+            HistoryEntry::Blocked { .. } => {
+                self.undo_entries.push(entry);
+                self.notice = Some(format!("无法撤销：{entry_verb}"));
+            }
+            HistoryEntry::Doable { verb, actions, .. } => {
+                self.notice = Some(format!("正在撤销：{verb}…"));
+                let acts = actions.clone();
+                let verb_msg = verb.clone();
+                self.pending_history_op = Some((
+                    HistoryDir::Undo,
+                    HistoryEntry::Doable {
+                        id: 0,
+                        verb,
+                        actions,
+                    },
+                ));
+                self.spawn_op(move || {
+                    for a in acts.iter().rev() {
+                        a.apply(true)?;
+                    }
+                    Ok(verb_msg)
+                });
+            }
+        }
+    }
+
+    pub fn redo(&mut self) {
+        let Some(entry) = self.redo_entries.pop() else {
+            self.notice = Some("没有可重做的操作".into());
+            return;
+        };
+        let entry_verb = entry.verb().to_string();
+        match entry {
+            HistoryEntry::Blocked { .. } => {
+                self.redo_entries.push(entry);
+                self.notice = Some(format!("无法重做：{entry_verb}"));
+            }
+            HistoryEntry::Doable { verb, actions, .. } => {
+                self.notice = Some(format!("正在重做：{verb}…"));
+                let acts = actions.clone();
+                let verb_msg = verb.clone();
+                self.pending_history_op = Some((
+                    HistoryDir::Redo,
+                    HistoryEntry::Doable {
+                        id: 0,
+                        verb,
+                        actions,
+                    },
+                ));
+                self.spawn_op(move || {
+                    for a in &acts {
+                        a.apply(false)?;
+                    }
+                    Ok(verb_msg)
+                });
+            }
+        }
+    }
+
+    pub fn handle_conflict_key(&mut self, ev: &KeyDownEvent) -> bool {
+        if self.conflict_dialog.is_none() {
+            return false;
+        }
+        let key = ev.keystroke.key.as_str();
+        let ctrl = ev.keystroke.modifiers.control;
+        let shift = ev.keystroke.modifiers.shift;
+        match key {
+            "up" => {
+                if let Some(d) = &mut self.conflict_dialog {
+                    d.cursor = d.cursor.saturating_sub(1);
+                }
+            }
+            "down" => {
+                if let Some(d) = &mut self.conflict_dialog {
+                    d.cursor = (d.cursor + 1).min(d.choices.len().saturating_sub(1));
+                }
+            }
+            "home" => {
+                if let Some(d) = &mut self.conflict_dialog {
+                    d.cursor = 0;
+                }
+            }
+            "end" => {
+                if let Some(d) = &mut self.conflict_dialog {
+                    d.cursor = d.choices.len().saturating_sub(1);
+                }
+            }
+            "left" if !ctrl => self.step_conflict_choice(false, shift),
+            "right" if !ctrl => self.step_conflict_choice(true, shift),
+            "1" | "2" | "3" => {
+                let idx = match key {
+                    "1" => 0,
+                    "2" => 1,
+                    _ => 2,
+                };
+                let choice = files::ConflictChoice::ALL[idx];
+                if ctrl {
+                    self.conflict_choose_all(choice);
+                } else {
+                    self.conflict_choose_at_cursor(choice);
+                }
+            }
+            "enter" => self.conflict_go(),
+            "escape" => {
+                self.conflict_dialog = None;
+                self.notice = Some("已取消".into());
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn step_conflict_choice(&mut self, forward: bool, _shift: bool) {
+        let Some(d) = &self.conflict_dialog else {
+            return;
+        };
+        let Some(conflict) = d.scan.conflicts.get(d.cursor) else {
+            return;
+        };
+        let allowed: Vec<files::ConflictChoice> = files::ConflictChoice::ALL
+            .into_iter()
+            .filter(|c| conflict.allows(*c))
+            .collect();
+        let Some(now) = allowed.iter().position(|c| *c == d.choices[d.cursor]) else {
+            return;
+        };
+        let next = if forward {
+            (now + 1).min(allowed.len() - 1)
+        } else {
+            now.saturating_sub(1)
+        };
+        if let Some(choice) = allowed.get(next).copied() {
+            self.conflict_choose_at_cursor(choice);
+        }
+    }
+
+    pub fn conflict_choose_at_cursor(&mut self, choice: files::ConflictChoice) {
+        let Some(d) = &mut self.conflict_dialog else {
+            return;
+        };
+        let Some(conflict) = d.scan.conflicts.get(d.cursor) else {
+            return;
+        };
+        if conflict.allows(choice) {
+            d.choices[d.cursor] = choice;
+            d.take_effect = Instant::now();
+        }
+    }
+
+    pub fn conflict_choose_at(&mut self, ix: usize, choice: files::ConflictChoice) {
+        let Some(d) = &mut self.conflict_dialog else {
+            return;
+        };
+        let Some(conflict) = d.scan.conflicts.get(ix) else {
+            return;
+        };
+        if conflict.allows(choice) {
+            d.choices[ix] = choice;
+            d.cursor = ix;
+            d.take_effect = Instant::now();
+        }
+    }
+
+    pub fn conflict_choose_all(&mut self, choice: files::ConflictChoice) {
+        let Some(d) = &mut self.conflict_dialog else {
+            return;
+        };
+        for (slot, conflict) in d.choices.iter_mut().zip(&d.scan.conflicts) {
+            if conflict.allows(choice) {
+                *slot = choice;
+            }
+        }
+        d.take_effect = Instant::now();
+    }
+
+    pub fn conflict_go(&mut self) {
+        let Some(d) = self.conflict_dialog.take() else {
+            return;
+        };
+        self.start_settled_transfer(d.scan, &d.choices);
+    }
+
+    pub fn move_to_new_folder(&mut self) {
+        let Some(dir) = self.active_pane().location.dir().cloned() else {
+            self.notice = Some("请先进入一个文件夹".into());
+            return;
+        };
+        let targets: Vec<PathBuf> = self
+            .selected_entries()
+            .into_iter()
+            .filter(|e| !e.is_drive)
+            .map(|e| e.path)
+            .collect();
+        if targets.is_empty() {
+            self.notice = Some("请先选择要移动的项目".into());
+            return;
+        }
+        let folder = match files::plan_unique_folder(&dir, "新建文件夹") {
+            Ok(p) => p,
+            Err(e) => {
+                self.notice = Some(e);
+                return;
+            }
+        };
+        let mut actions = vec![files::FileAction::CreateDir(folder.clone())];
+        let mut count = 0usize;
+        for src in targets {
+            let Some(name) = src.file_name().map(|n| n.to_os_string()) else {
+                continue;
+            };
+            actions.push(files::FileAction::Move {
+                from: src,
+                to: folder.join(name),
+                overwrite: false,
+                expected: None,
+            });
+            count += 1;
+        }
+        let fname = folder
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        self.pending_after_op = Some(PendingAfterOp::SelectAndRename(folder));
+        self.run_actions(
+            "移到新文件夹",
+            format!("已移动 {count} 项到 {fname}"),
+            actions,
+            false,
+        );
+    }
+
+    pub fn copy_move_to_other_pane(&mut self, cut: bool) {
+        let tab = &self.tabs[self.active_tab];
+        if tab.panes.len() < 2 {
+            self.notice = Some("请先拆分窗格".into());
+            return;
+        }
+        let cur = self.active_pane_index();
+        let other = if cur == 0 { 1 } else { 0 };
+        let Some(dest) = tab
+            .panes
+            .get(other)
+            .and_then(|p| p.location.dir().cloned())
+        else {
+            self.notice = Some("另一个窗格不在本地文件夹".into());
+            return;
+        };
+        let paths: Vec<PathBuf> = self
+            .selected_entries()
+            .into_iter()
+            .filter(|e| !e.is_drive)
+            .map(|e| e.path)
+            .collect();
+        self.begin_transfer(paths, dest, cut);
+    }
+
+    pub fn maybe_start_pending_rename(&mut self, window: &mut Window, cx: &mut Context<Omall>) {
+        let Some(path) = self.pending_rename.clone() else {
+            return;
+        };
+        if self.active_pane().loading {
+            return;
+        }
+        self.pending_rename = None;
+        let Some(idx) = self.active_pane().entries.iter().position(|e| e.path == path) else {
+            return;
+        };
+        {
+            let pane = self.active_pane_mut();
+            pane.selected.clear();
+            pane.selected.insert(idx);
+            pane.cursor = Some(idx);
+            pane.anchor = Some(idx);
+        }
+        self.begin_rename(window, cx);
     }
 
     fn copy_selected_path(&mut self) {
@@ -1937,14 +2497,91 @@ impl FilesState {
             self.notice = Some("请先进入一个文件夹".into());
             return;
         };
+        let path = match files::plan_unique_file(&dir, "新建文本文档.txt") {
+            Ok(p) => p,
+            Err(e) => {
+                self.notice = Some(e);
+                return;
+            }
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        self.run_actions(
+            "新建文本文档",
+            format!("已新建文本文件：{name}"),
+            vec![files::FileAction::CreateFile(path, Vec::new())],
+            false,
+        );
+    }
+
+    pub fn compress_selected_to_zip(&mut self) {
+        let Some(dir) = self.active_pane().location.dir().cloned() else {
+            self.notice = Some("请先进入一个文件夹".into());
+            return;
+        };
+        let sources: Vec<PathBuf> = self
+            .selected_entries()
+            .into_iter()
+            .filter(|e| !e.is_drive)
+            .map(|e| e.path)
+            .collect();
+        if sources.is_empty() {
+            self.notice = Some("请先选择要压缩的项目".into());
+            return;
+        }
+        let base = if sources.len() == 1 {
+            format!(
+                "{}.zip",
+                sources[0]
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "archive".into())
+            )
+        } else {
+            "压缩包.zip".to_string()
+        };
+        let out = match files::plan_unique_file(&dir, &base) {
+            Ok(p) => p,
+            Err(e) => {
+                self.notice = Some(e);
+                return;
+            }
+        };
+        self.notice = Some(format!("正在压缩 {} 项…", sources.len()));
+        self.pending_blocked = Some("压缩为 ZIP".into());
         self.spawn_op(move || {
-            let p = files::create_text_file(&dir, "新建文本文档.txt", "")?;
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            Ok(format!("已新建文本文件：{name}"))
+            let sum = crate::archive::create_zip(&out, &sources, None)?;
+            Ok(format!(
+                "已创建压缩包（{} 个文件，{}）",
+                sum.files,
+                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+            ))
         });
+    }
+
+    pub fn open_current_in_terminal(&mut self) {
+        let Some(dir) = self.active_pane().location.dir().cloned() else {
+            self.notice = Some("请先进入一个文件夹".into());
+            return;
+        };
+        match files::open_terminal(&dir) {
+            Ok(()) => self.notice = Some("已在终端中打开当前文件夹".into()),
+            Err(e) => self.notice = Some(e),
+        }
+    }
+
+    pub fn reveal_selected_in_explorer(&mut self) {
+        let Some(entry) = self.selected_entries().into_iter().next() else {
+            self.notice = Some("请先选择一个项目".into());
+            return;
+        };
+        if let Err(e) = files::reveal_in_explorer(&entry.path) {
+            self.notice = Some(e);
+        } else {
+            self.notice = Some("已在资源管理器中显示".into());
+        }
     }
 
     pub fn open_entry_properties(&mut self) {

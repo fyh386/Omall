@@ -118,7 +118,52 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
+            rows.push(separator());
+            rows.push(
+                item("files-ctx-blank-terminal", "在终端中打开".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.open_current_in_terminal();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
         } else {
+            let undo_label = self
+                .files
+                .undo_entries
+                .last()
+                .map(|e| format!("撤销「{}」", e.verb()));
+            if let Some(label) = undo_label {
+                rows.push(
+                    item("files-ctx-undo", label, false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.undo();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+            let redo_label = self
+                .files
+                .redo_entries
+                .last()
+                .map(|e| format!("重做「{}」", e.verb()));
+            if let Some(label) = redo_label {
+                rows.push(
+                    item("files-ctx-redo", label, false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.redo();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+            if self.files.undo_entries.last().is_some() || self.files.redo_entries.last().is_some() {
+                rows.push(separator());
+            }
             if let Some(entry) = &single {
                 if entry.is_dir {
                     let e = entry.clone();
@@ -247,6 +292,55 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
+            rows.push(
+                item("files-ctx-move-new-folder", "移到新文件夹".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.move_to_new_folder();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            if self.files.active_tab().panes.len() > 1 {
+                rows.push(
+                    item("files-ctx-copy-other-pane", "复制到另一窗格".into(), false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.copy_move_to_other_pane(false);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+                rows.push(
+                    item("files-ctx-move-other-pane", "移到另一窗格".into(), false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.copy_move_to_other_pane(true);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+            rows.push(
+                item("files-ctx-compress-zip", "压缩为 ZIP".into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.compress_selected_to_zip();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            if single.is_some() {
+                rows.push(
+                    item("files-ctx-reveal", "在资源管理器中显示".into(), false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.reveal_selected_in_explorer();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
             rows.push(separator());
             rows.push(
                 item("files-ctx-copy-path", "复制路径".into(), false)
