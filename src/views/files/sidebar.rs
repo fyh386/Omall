@@ -172,8 +172,11 @@ impl Omall {
                     .as_ref()
                     .is_some_and(|p| current_loc.dir() == Some(p));
                 let loc = fav.location.clone();
-                rows.push(
-                    div()
+                let fav_hi = loc
+                    .as_deref()
+                    .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
+                let loc_drop = loc.clone();
+                let fav_el = div()
                         .id(SharedString::from(format!("files-fav-{i}")))
                         .flex()
                         .items_center()
@@ -201,16 +204,21 @@ impl Omall {
                                 this.files.open_dir(p.clone(), window, cx);
                             }
                             cx.notify();
-                        }))
+                        }));
+                rows.push(match loc_drop {
+                    Some(dir) => super::dnd::with_folder_target(fav_el, cx, dir, fav_hi)
                         .into_any_element(),
-                );
+                    None => fav_el.into_any_element(),
+                });
             }
         }
 
         // 回收站
         let recycle_active = matches!(current_loc, Location::RecycleBin);
+        let recycle_hi = self.files.drag_special_hover.as_deref() == Some("recycle");
         rows.push(
-            div()
+            super::dnd::with_special_target(
+                div()
                 .id("files-side-recycle")
                 .flex()
                 .items_center()
@@ -231,13 +239,20 @@ impl Omall {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.files.open_recycle_bin(window, cx);
                     cx.notify();
-                }))
-                .into_any_element(),
+                })),
+                cx,
+                "recycle",
+                0,
+                recycle_hi,
+            )
+            .into_any_element(),
         );
 
         // 暂存架
+        let shelf_hi = self.files.drag_special_hover.as_deref() == Some("shelf");
         rows.push(
-            div()
+            super::dnd::with_special_target(
+                div()
                 .id("files-side-shelf")
                 .flex()
                 .items_center()
@@ -272,8 +287,13 @@ impl Omall {
                         this.files.shelf = existing;
                     }
                     cx.notify();
-                }))
-                .into_any_element(),
+                })),
+                cx,
+                "shelf",
+                1,
+                shelf_hi,
+            )
+            .into_any_element(),
         );
         if shelf_expanded {
             let mut shelf_items: Vec<AnyElement> = Vec::new();
@@ -886,8 +906,15 @@ impl Omall {
                 .into_any_element(),
         );
         for (ti, (title, active)) in tabs.into_iter().enumerate() {
-            rows.push(
-                div()
+            let tab_dir = self
+                .files
+                .tabs
+                .get(ti)
+                .and_then(|t| t.active().location.dir().cloned());
+            let tab_hi = tab_dir
+                .as_deref()
+                .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
+            let tab_el = div()
                     .id(SharedString::from(format!("files-tab-{ti}")))
                     .flex()
                     .items_center()
@@ -934,9 +961,13 @@ impl Omall {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.files.switch_tab(ti, window, cx);
                         cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+                    }));
+            rows.push(match tab_dir {
+                Some(dir) => {
+                    super::dnd::with_folder_target(tab_el, cx, dir, tab_hi).into_any_element()
+                }
+                None => tab_el.into_any_element(),
+            });
         }
 
         // 侧栏滚动 + 底部设置按钮

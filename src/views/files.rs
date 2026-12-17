@@ -19,6 +19,7 @@ use crate::theme;
 
 mod conflict;
 mod context_menu;
+mod dnd;
 pub(crate) mod preview;
 mod render;
 mod sidebar;
@@ -213,6 +214,14 @@ impl ConflictDialogState {
 }
 
 #[derive(Clone)]
+struct DropAskState {
+    paths: Vec<PathBuf>,
+    dest: PathBuf,
+    from_shelf: bool,
+    at: (f32, f32),
+}
+
+#[derive(Clone)]
 struct PaneState {
     location: Location,
     back: Vec<Location>,
@@ -340,6 +349,11 @@ pub struct FilesState {
     conflict_dialog: Option<ConflictDialogState>,
     pending_after_op: Option<PendingAfterOp>,
     pending_rename: Option<PathBuf>,
+    drag_hover: Option<PathBuf>,
+    drag_special_hover: Option<String>,
+    drag_keys: (bool, bool, bool),
+    drop_ask: Option<DropAskState>,
+    external_drop_paths: Option<Vec<PathBuf>>,
     op_pending_move: Option<Vec<PathBuf>>,
     op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
@@ -545,6 +559,11 @@ impl FilesState {
             conflict_dialog: None,
             pending_after_op: None,
             pending_rename: None,
+            drag_hover: None,
+            drag_special_hover: None,
+            drag_keys: (false, false, false),
+            drop_ask: None,
+            external_drop_paths: None,
             op_pending_move: None,
             op_remove_shelf: None,
             generation: 0,

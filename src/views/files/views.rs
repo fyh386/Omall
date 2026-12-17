@@ -905,6 +905,15 @@ impl Omall {
                     cx.stop_propagation();
                 }),
             )
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<super::dnd::FilesDrag>, _window, cx| {
+                this.files.clear_drag_hover(&e.event.modifiers);
+                cx.notify();
+            }))
+            .on_drop(cx.listener(|this, drag: &super::dnd::FilesDrag, _window, cx| {
+                this.files.perform_drop_background(drag.clone());
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .child(list_inner_el);
 
         div()
@@ -963,8 +972,11 @@ impl Omall {
             };
             let kind_text = entry.kind_text();
             let entry_for_click = entry.clone();
+            let drag_payload = self.files.drag_for_row(tab_i, pane_idx, i);
+            let drop_hi = entry.is_dir
+                && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
                         row_els.push(
-                div()
+                super::dnd::with_item_drag(div()
                     .id(SharedString::from(format!("files-row-{pane_idx}-{i}")))
                     .h(px(ROW_HEIGHT))
                     .w_full()
@@ -1046,8 +1058,14 @@ impl Omall {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .child(size_text),
-                    )
-                    .into_any_element(),
+                    ),
+                    cx,
+                    drag_payload,
+                    entry.path.clone(),
+                    entry.is_dir,
+                    drop_hi,
+                )
+                .into_any_element(),
             );
         }
         div()
@@ -1100,8 +1118,11 @@ impl Omall {
                 let is_sel = selected[i - base];
                 let icon_el = self.file_row_icon(&entry, 13.);
                 let entry_click = entry.clone();
+                let drag_payload = self.files.drag_for_row(tab_i, pane_idx, i);
+                let drop_hi = entry.is_dir
+                    && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
                                 items.push(
-                    div()
+                    super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-list-{pane_idx}-{i}")))
                         .h(px(LIST_ROW_HEIGHT))
                         .w_full()
@@ -1136,8 +1157,14 @@ impl Omall {
                             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                 this.files_row_right_click(pane_idx, i, ev, window, cx);
                             }),
-                        )
-                        .into_any_element(),
+                        ),
+                        cx,
+                        drag_payload,
+                        entry.path.clone(),
+                        entry.is_dir,
+                        drop_hi,
+                    )
+                    .into_any_element(),
                 );
             }
             cols.push(
@@ -1200,8 +1227,11 @@ impl Omall {
                 let is_sel = selected[idx - start];
                 let icon_el = self.file_large_icon(&entry, 36.);
                 let entry_click = entry.clone();
+                let drag_payload = self.files.drag_for_row(tab_i, pane_idx, idx);
+                let drop_hi = entry.is_dir
+                    && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
                 cells.push(
-                    div()
+                    super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-icon-{pane_idx}-{idx}")))
                         .w(px(ICON_CELL_W))
                         .h(px(ICON_CELL_H))
@@ -1238,8 +1268,14 @@ impl Omall {
                             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                 this.files_row_right_click(pane_idx, idx, ev, window, cx);
                             }),
-                        )
-                        .into_any_element(),
+                        ),
+                        cx,
+                        drag_payload,
+                        entry.path.clone(),
+                        entry.is_dir,
+                        drop_hi,
+                    )
+                    .into_any_element(),
                 );
             }
             row_els.push(div().w_full().h(px(ICON_CELL_H)).flex().children(cells).into_any_element());
@@ -1338,8 +1374,11 @@ impl Omall {
                         .into_any_element(),
                 };
                 let entry_click = entry.clone();
+                let drag_payload = self.files.drag_for_row(tab_i, pane_idx, idx);
+                let drop_hi = entry.is_dir
+                    && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
                 cells.push(
-                    div()
+                    super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-photo-{pane_idx}-{idx}")))
                         .w(px(PHOTO_CELL_W))
                         .h(px(PHOTO_CELL_H))
@@ -1386,8 +1425,14 @@ impl Omall {
                             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                 this.files_row_right_click(pane_idx, idx, ev, window, cx);
                             }),
-                        )
-                        .into_any_element(),
+                        ),
+                        cx,
+                        drag_payload,
+                        entry.path.clone(),
+                        entry.is_dir,
+                        drop_hi,
+                    )
+                    .into_any_element(),
                 );
             }
             row_els.push(div().w_full().h(px(PHOTO_CELL_H)).flex().children(cells).into_any_element());
@@ -1466,8 +1511,16 @@ impl Omall {
                 let dir_for_click = entry.path.clone();
                 let is_dir = entry.is_dir;
                 let current_col = is_current;
+                let drag_payload = if current_col {
+                    Some(self.files.drag_for_row(tab_i, pane_idx, ri))
+                } else {
+                    None
+                };
+                let drop_hi = is_dir
+                    && current_col
+                    && self.files.drag_hover.as_deref() == Some(dir_for_click.as_path());
                 rows.push(
-                    div()
+                    super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-col-{pane_idx}-{ci}-{ri}")))
                         .flex()
                         .items_center()
@@ -1522,8 +1575,18 @@ impl Omall {
                                     this.files_row_right_click(pane_idx, ri, ev, window, cx);
                                 }
                             }),
-                        )
-                        .into_any_element(),
+                        ),
+                        cx,
+                        drag_payload.unwrap_or_else(|| super::dnd::FilesDrag {
+                            paths: Vec::new(),
+                            from_recycle: false,
+                            from_shelf: false,
+                        }),
+                        dir_for_click.clone(),
+                        is_dir && current_col,
+                        drop_hi,
+                    )
+                    .into_any_element(),
                 );
             }
             cols_el.push(

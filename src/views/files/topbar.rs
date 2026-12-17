@@ -83,8 +83,11 @@ impl Omall {
             for (si, (label, seg_loc)) in segments.into_iter().enumerate() {
                 let is_last = si + 1 == n;
                 let loc_click = seg_loc.clone();
-                crumbs.push(
-                    div()
+                let drop_dir = seg_loc.dir().cloned();
+                let drop_hi = drop_dir
+                    .as_deref()
+                    .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
+                let crumb_el = div()
                         .id(SharedString::from(format!("files-crumb-{si}")))
                         .h(px(24.))
                         .px(px(5.))
@@ -100,9 +103,12 @@ impl Omall {
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.files.navigate_location(loc_click.clone(), true, window, cx);
                             cx.notify();
-                        }))
+                        }));
+                crumbs.push(match drop_dir {
+                    Some(dir) => super::dnd::with_folder_target(crumb_el, cx, dir, drop_hi)
                         .into_any_element(),
-                );
+                    None => crumb_el.into_any_element(),
+                });
                 crumbs.push(assets::icon(Icon::ChevronRight, 10., ink2.opacity(0.8)).into_any_element());
             }
             div()

@@ -1472,6 +1472,26 @@ pub fn plan_rename(old: &Path, new_name: &str) -> Result<Option<FileAction>, Str
     }))
 }
 
+/// 通过 Windows 脚本宿主创建 .lnk 快捷方式（不依赖额外 COM 绑定）。
+pub fn create_shortcut(lnk_path: &Path, target: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:OMALL_LNK);$s.TargetPath=$env:OMALL_TGT;$s.Save()";
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("OMALL_LNK", lnk_path)
+        .env("OMALL_TGT", target)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status()
+        .map_err(|e| format!("启动快捷方式创建失败：{e}"))?;
+    if status.success() && lnk_path.exists() {
+        Ok(())
+    } else {
+        Err("创建快捷方式失败".into())
+    }
+}
+
 /// 在系统终端（cmd）中打开目录。
 pub fn open_terminal(dir: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;

@@ -76,17 +76,75 @@ impl Omall {
             None
         };
         let conflict_dialog = self.render_conflict_dialog(cx);
+        let drop_ask = self.render_drop_ask(cx);
+        let external_hint = self.files.external_drop_paths.is_some().then(|| {
+            div()
+                .id("files-external-drop-hint")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme::accent().opacity(0.10))
+                .child(
+                    div()
+                        .px(px(18.))
+                        .py(px(12.))
+                        .rounded(px(10.))
+                        .bg(theme::panel_bg())
+                        .border_1()
+                        .border_color(theme::accent())
+                        .text_size(px(13.))
+                        .text_color(theme::ink())
+                        .child("松开鼠标，将文件复制到当前文件夹"),
+                )
+                .into_any_element()
+        });
         let root_probe = {
             let cell = self.files.root_bounds.clone();
+            let entity = cx.entity();
             canvas(
                 |_, _, _| (),
-                move |bounds, _, _, _| {
+                move |bounds, _, window, _| {
                     cell.set(Some((
                         bounds.origin.x.as_f32(),
                         bounds.origin.y.as_f32(),
                         bounds.size.width.as_f32(),
                         bounds.size.height.as_f32(),
                     )));
+                    let entity = entity.clone();
+                    window.on_mouse_event(move |event: &FileDropEvent, phase, _window, cx| {
+                        if phase != DispatchPhase::Bubble {
+                            return;
+                        }
+                        match event {
+                            FileDropEvent::Entered { paths, .. } => {
+                                let ps = paths.paths().to_vec();
+                                let _ = entity.update(cx, |this: &mut Omall, cx| {
+                                    this.files.external_drop_paths = Some(ps);
+                                    cx.notify();
+                                });
+                            }
+                            FileDropEvent::Pending { .. } => {}
+                            FileDropEvent::Submit { .. } => {
+                                let _ = entity.update(cx, |this: &mut Omall, cx| {
+                                    if let Some(paths) = this.files.external_drop_paths.take() {
+                                        this.files.perform_external_drop(paths);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                            FileDropEvent::Exited | FileDropEvent::Ended => {
+                                let _ = entity.update(cx, |this: &mut Omall, cx| {
+                                    if this.files.external_drop_paths.take().is_some() {
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        }
+                    });
                 },
             )
             .absolute()
@@ -121,6 +179,8 @@ impl Omall {
             )
             .when_some(context_menu, |d, menu| d.child(menu))
             .when_some(conflict_dialog, |d, dialog| d.child(dialog))
+            .when_some(drop_ask, |d, menu| d.child(menu))
+            .when_some(external_hint, |d, hint| d.child(hint))
             .into_any_element()
     }
 }
