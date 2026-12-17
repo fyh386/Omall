@@ -94,6 +94,15 @@ pub enum Location {
     Dir(PathBuf),
 }
 
+/// 文件管理目录导航事件（供全局动作历史记录）。
+#[derive(Clone, Debug)]
+pub struct FileNavEvent {
+    pub tab: usize,
+    pub pane: usize,
+    pub from: Location,
+    pub to: Location,
+}
+
 impl Location {
     pub fn title(&self) -> String {
         match self {
@@ -310,6 +319,7 @@ pub struct FilesState {
     viewport: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     last_viewport: Option<(f32, f32, f32, f32)>,
     last_click: Option<(usize, Instant)>,
+    pub nav_events: Vec<FileNavEvent>,
 }
 
 pub fn home_dir() -> Option<PathBuf> {
@@ -487,6 +497,7 @@ impl FilesState {
             viewport: Rc::new(Cell::new(None)),
             last_viewport: None,
             last_click: None,
+            nav_events: Vec::new(),
         };
         state.sync_inputs(window, cx);
         state.load_drives_async();
@@ -1068,6 +1079,14 @@ impl FilesState {
         let current = self.active_pane().location.clone();
         self.persist_view_mode(cx);
         if record_history && current != location {
+            let nav_tab = self.active_tab;
+            let nav_pane = self.active_pane_index();
+            self.nav_events.push(FileNavEvent {
+                tab: nav_tab,
+                pane: nav_pane,
+                from: current.clone(),
+                to: location.clone(),
+            });
             let pane = self.active_pane_mut();
             pane.back.push(current);
             if pane.back.len() > 100 {
@@ -1136,6 +1155,55 @@ impl FilesState {
         let cur = self.active_pane().location.clone();
         self.active_pane_mut().back.push(cur);
         self.navigate_location(next, false, window, cx);
+    }
+
+    pub fn take_nav_events(&mut self) -> Vec<FileNavEvent> {
+        std::mem::take(&mut self.nav_events)
+    }
+
+    /// 全局动作历史回退/重放目录步骤；不产生新的全局导航事件。
+    pub fn restore_nav_dir(
+        &mut self,
+        tab: usize,
+        pane_idx: usize,
+        from: Location,
+        to: Location,
+        going_back: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        if tab >= self.tabs.len() || pane_idx >= self.tabs[tab].panes.len() {
+            return false;
+        }
+        let expected = if going_back { &to } else { &from };
+        if &self.tabs[tab].panes[pane_idx].location != expected {
+            return false;
+        }
+        self.active_tab = tab;
+        self.tabs[tab].active_pane = pane_idx;
+        {
+            let pane = &mut self.tabs[tab].panes[pane_idx];
+            if going_back {
+                if pane.back.last() == Some(&from) {
+                    pane.back.pop();
+                }
+                pane.forward.push(to.clone());
+                if pane.forward.len() > 100 {
+                    pane.forward.remove(0);
+                }
+            } else {
+                if pane.forward.last() == Some(&to) {
+                    pane.forward.pop();
+                }
+                pane.back.push(from.clone());
+                if pane.back.len() > 100 {
+                    pane.back.remove(0);
+                }
+            }
+        }
+        let target = if going_back { from } else { to };
+        self.navigate_location(target, false, window, cx);
+        true
     }
 
     pub fn go_up(&mut self, window: &mut Window, cx: &mut App) {

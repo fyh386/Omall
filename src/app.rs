@@ -18,7 +18,7 @@ use crate::views::ai::AiState;
 use crate::views::archive::ArchiveState;
 use crate::views::clean::CleanState;
 use crate::views::download::DownloadState;
-use crate::views::files::FilesState;
+use crate::views::files::{FilesState, Location};
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
@@ -192,6 +192,20 @@ impl Render for AppTabDragGhost {
     }
 }
 
+#[derive(Clone, Debug)]
+enum NavStep {
+    Tab {
+        from: u64,
+        to: u64,
+    },
+    Dir {
+        file_tab: usize,
+        pane: usize,
+        from: Location,
+        to: Location,
+    },
+}
+
 pub struct Omall {
     pub manifests: BuiltinManifests,
     pub active: Tab,
@@ -210,6 +224,9 @@ pub struct Omall {
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
     pub menu_open: bool,
+    nav_back: Vec<NavStep>,
+    nav_forward: Vec<NavStep>,
+    nav_suppress: bool,
     tabs: Vec<AppTab>,
     active_tab_id: u64,
     next_tab_id: u64,
@@ -428,6 +445,7 @@ impl Omall {
                     .timer(Duration::from_millis(interval_ms))
                     .await;
                 let alive = this.update(cx, |this: &mut Omall, cx| {
+                    this.drain_file_nav_events();
                     let prefs_now = cx.global::<Prefs>().clone();
                     let layout = prefs_now.layout;
                     let mut changed = false;
@@ -552,6 +570,9 @@ impl Omall {
             history_hovered: false,
             image_focus,
             menu_open: false,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            nav_suppress: false,
             tabs: vec![AppTab {
                 id: 0,
                 kind: Tab::Files,
@@ -707,6 +728,8 @@ impl Omall {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| kind.to_string());
         let id = self.ensure_app_tab(tab, Some(path.clone()), label);
+        let previous_tab_id = self.active_tab_id;
+        self.record_tab_step(previous_tab_id, id);
         self.active_tab_id = id;
         self.active = tab;
         if tab == Tab::Image {
@@ -836,6 +859,7 @@ impl Omall {
     }
 
     fn activate_app_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let previous_tab_id = self.active_tab_id;
         let Some(tab) = self.tabs.iter().find(|t| t.id == id).cloned() else {
             return;
         };
@@ -856,6 +880,7 @@ impl Omall {
             cx.notify();
             return;
         }
+        self.record_tab_step(previous_tab_id, id);
         self.stash_active_tab_state(cx);
         self.archive.context_menu = None;
         self.active_tab_id = id;
@@ -961,7 +986,9 @@ impl Omall {
                 .get(index.min(self.tabs.len().saturating_sub(1)))
                 .map(|t| t.id)
             {
+                self.nav_suppress = true;
                 self.activate_app_tab(next, window, cx);
+                self.nav_suppress = false;
             }
         }
         cx.notify();
@@ -985,6 +1012,114 @@ impl Omall {
     pub(crate) fn show_clean_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.ensure_app_tab(Tab::Clean, None, "系统清理".into());
         self.activate_app_tab(id, window, cx);
+    }
+
+    fn drain_file_nav_events(&mut self) {
+        let events = self.files.take_nav_events();
+        for ev in events {
+            self.push_nav_step(NavStep::Dir {
+                file_tab: ev.tab,
+                pane: ev.pane,
+                from: ev.from,
+                to: ev.to,
+            });
+        }
+    }
+
+    fn push_nav_step(&mut self, step: NavStep) {
+        self.nav_back.push(step);
+        if self.nav_back.len() > 100 {
+            self.nav_back.remove(0);
+        }
+        self.nav_forward.clear();
+    }
+
+    fn record_tab_step(&mut self, from: u64, to: u64) {
+        if self.nav_suppress || from == to || from == u64::MAX {
+            return;
+        }
+        self.drain_file_nav_events();
+        self.push_nav_step(NavStep::Tab { from, to });
+    }
+
+    fn apply_nav_step(
+        &mut self,
+        step: &NavStep,
+        going_back: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match step {
+            NavStep::Tab { from, to } => {
+                let target = if going_back { *from } else { *to };
+                if !self.tabs.iter().any(|t| t.id == target) {
+                    return false;
+                }
+                self.nav_suppress = true;
+                self.activate_app_tab(target, window, cx);
+                self.nav_suppress = false;
+                true
+            }
+            NavStep::Dir {
+                file_tab,
+                pane,
+                from,
+                to,
+            } => {
+                if self.active != Tab::Files
+                    && let Some(id) = self.tabs.iter().find(|t| t.kind == Tab::Files).map(|t| t.id)
+                {
+                    self.nav_suppress = true;
+                    self.activate_app_tab(id, window, cx);
+                    self.nav_suppress = false;
+                }
+                self.files.restore_nav_dir(
+                    *file_tab,
+                    *pane,
+                    from.clone(),
+                    to.clone(),
+                    going_back,
+                    window,
+                    cx,
+                )
+            }
+        }
+    }
+
+    pub(crate) fn handle_mouse_navigation(
+        &mut self,
+        direction: gpui_kit::NavigationDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drain_file_nav_events();
+        let moved = match direction {
+            gpui_kit::NavigationDirection::Back => {
+                let mut moved = false;
+                while let Some(step) = self.nav_back.pop() {
+                    if self.apply_nav_step(&step, true, window, cx) {
+                        self.nav_forward.push(step);
+                        moved = true;
+                        break;
+                    }
+                }
+                moved
+            }
+            gpui_kit::NavigationDirection::Forward => {
+                let mut moved = false;
+                while let Some(step) = self.nav_forward.pop() {
+                    if self.apply_nav_step(&step, false, window, cx) {
+                        self.nav_back.push(step);
+                        moved = true;
+                        break;
+                    }
+                }
+                moved
+            }
+        };
+        if moved {
+            cx.notify();
+        }
     }
 
     fn current_file_name(&self) -> String {
@@ -2233,6 +2368,18 @@ impl Render for Omall {
                 .font_family(theme::FONT_UI)
                 .text_size(px(13.))
                 .text_color(theme::ink())
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.handle_mouse_navigation(gpui_kit::NavigationDirection::Back, window, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.handle_mouse_navigation(gpui_kit::NavigationDirection::Forward, window, cx);
+                    }),
+                )
                 .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                     let key = ev.keystroke.key.as_str();
                     if crate::fullscreen::is_fullscreen(window) {
@@ -2276,6 +2423,18 @@ impl Render for Omall {
                 .font_family(theme::FONT_UI)
                 .text_size(px(13.))
                 .text_color(theme::ink())
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.handle_mouse_navigation(gpui_kit::NavigationDirection::Back, window, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.handle_mouse_navigation(gpui_kit::NavigationDirection::Forward, window, cx);
+                    }),
+                )
                 .child(title)
                 .when_some(app_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
@@ -2365,6 +2524,18 @@ impl Render for Omall {
             .on_mouse_exit(cx.listener(|this, _, _, cx| {
                 this.clear_side_hover(cx);
             }))
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.handle_mouse_navigation(gpui_kit::NavigationDirection::Back, window, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.handle_mouse_navigation(gpui_kit::NavigationDirection::Forward, window, cx);
+                    }),
+                )
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if this.handle_manifest_shortcut(ev, window, cx) {
                     cx.stop_propagation();
