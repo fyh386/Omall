@@ -37,7 +37,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 | | |
 | --- | --- |
 | **一个入口** | 文件管理、图像 / PDF、文本、Markdown、Office、压缩包、媒体与下载共享同一套窗口、标签与主题，按文件类型自动路由。 |
-| **原生轻量** | Rust + GPUI，自绘界面，不打包 Chromium / Electron / WebView2；主程序约 32 MB，媒体能力按需加载 `libmpv-2.dll`。 |
+| **原生轻量** | Rust + GPUI，自绘界面，不打包 Chromium / Electron / WebView2；主程序约 23 MB，媒体能力按需加载 `libmpv-2.dll`。 |
 | **本地优先** | 文件默认留在本机；主题、关联、历史与下载断点保存在本地，不采集遥测。 |
 | **声明式插件** | 每个功能的文件绑定、工具栏命令、状态栏字段与界面布局都在 `plugins/*/manifest.json` 中声明，宿主统一渲染。 |
 
