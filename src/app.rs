@@ -537,8 +537,12 @@ impl Omall {
                     if layout.download.enabled && this.download.poll() {
                         changed = true;
                     }
-                    if layout.files.enabled && this.files.poll() {
-                        changed = true;
+                    if layout.files.enabled {
+                        this.files
+                            .auto_refresh_if_due(this.active == Tab::Files);
+                        if this.files.poll() {
+                            changed = true;
+                        }
                     }
                     if layout.image.enabled && this.image.poll() {
                         changed = true;
@@ -973,7 +977,7 @@ impl Omall {
         }
         match tab.kind {
             Tab::Files => {
-                self.files.ensure_started();
+                self.files.activate();
                 self.active = Tab::Files;
             }
             Tab::Download => {
