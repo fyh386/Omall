@@ -184,6 +184,90 @@ impl Omall {
             self.files.query_input.update(cx, |st, cx| st.focus(window, cx));
             return true;
         }
+        if alt && key == "d" {
+            self.files.begin_path_edit(window, cx);
+            return true;
+        }
+        if ctrl && key == "r" {
+            self.files.refresh();
+            return true;
+        }
+        if ctrl && key == "d" {
+            self.files.begin_delete();
+            return true;
+        }
+        if ctrl && key == "space" {
+            self.files.toggle_cursor_selection();
+            return true;
+        }
+        if ctrl
+            && matches!(
+                key,
+                "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+            )
+        {
+            let handled = self.files.nav_key(key, false, true);
+            if handled {
+                self.files.last_click = None;
+                cx.notify();
+            }
+            return handled;
+        }
+        if ctrl && key == "enter" {
+            let dirs: Vec<PathBuf> = self
+                .files
+                .selected_entries()
+                .into_iter()
+                .filter(|e| e.is_dir)
+                .take(8)
+                .map(|e| e.path)
+                .collect();
+            if dirs.is_empty() {
+                self.files.notice = Some("请选择要打开的文件夹".into());
+                return true;
+            }
+            for dir in dirs {
+                self.files.open_dir_new_tab(dir, window, cx);
+            }
+            return true;
+        }
+        if alt && key == "enter" {
+            let Some(entry) = self.files.selected_entries().into_iter().next() else {
+                self.files.notice = Some("请先选择一个项目".into());
+                return true;
+            };
+            match crate::files::shell_execute_async("properties", entry.path.as_os_str()) {
+                Ok(()) => self.files.notice = Some("已打开属性窗口".into()),
+                Err(e) => self.files.notice = Some(e),
+            }
+            return true;
+        }
+        if ctrl && shift {
+            let mode = match key {
+                "1" | "2" | "3" | "4" => Some(ViewMode::Icons),
+                "5" => Some(ViewMode::List),
+                "6" => Some(ViewMode::Details),
+                "7" | "8" => Some(ViewMode::Columns),
+                "9" => Some(ViewMode::Photos),
+                _ => None,
+            };
+            if let Some(mode) = mode {
+                self.files.set_view_mode(mode, cx);
+                return true;
+            }
+        }
+        if (shift && key == "f10") || key == "contextmenu" || key == "menu" {
+            let pos = match self.files.root_bounds.get() {
+                Some((_ox, _oy, w, h)) => (
+                    (w * 0.35).clamp(4.0, (w - super::CONTEXT_MENU_W - 8.0).max(4.0)),
+                    (h * 0.3).clamp(4.0, (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0)),
+                ),
+                None => (16.0, 16.0),
+            };
+            self.files.context_menu = Some(pos);
+            self.files.focus.focus(window, cx);
+            return true;
+        }
         if ctrl && key == "l" {
             self.files.begin_path_edit(window, cx);
             return true;
@@ -258,7 +342,7 @@ impl Omall {
         }
         let handled = match key {
             "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" => {
-                self.files.nav_key(key, shift, false)
+                self.files.nav_key(key, shift, ctrl)
             }
             "enter" => {
                 if matches!(self.files.active_pane().location, Location::RecycleBin) {

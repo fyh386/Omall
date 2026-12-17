@@ -1939,7 +1939,47 @@ impl FilesState {
         self.expanded.insert(path.to_path_buf());
     }
 
-    fn new_tab(&mut self, window: &mut Window, cx: &mut App) {
+    pub fn toggle_cursor_selection(&mut self) {
+        let Some(idx) = self
+            .active_pane()
+            .cursor
+            .or_else(|| self.active_pane().selected.iter().next().copied())
+        else {
+            return;
+        };
+        {
+            let pane = self.active_pane_mut();
+            if !pane.selected.remove(&idx) {
+                pane.selected.insert(idx);
+            }
+            pane.anchor = Some(idx);
+        }
+        self.refresh_preview();
+    }
+
+    pub fn open_dir_new_tab(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let Ok(abs) = files::absolute(&path) else {
+            return false;
+        };
+        if !abs.is_dir() {
+            return false;
+        }
+        let show_hidden = cx.global::<Prefs>().files_show_hidden;
+        self.tabs.push(TabState::new(Location::Dir(abs), show_hidden));
+        self.active_tab = self.tabs.len() - 1;
+        self.sync_inputs(window, cx);
+        self.load_active_pane(true);
+        self.refresh_preview();
+        self.persist_dir(cx);
+        true
+    }
+
+    pub fn new_tab(&mut self, window: &mut Window, cx: &mut App) {
         let loc = self.active_pane().location.clone();
         let show_hidden = cx.global::<Prefs>().files_show_hidden;
         self.tabs.push(TabState::new(loc, show_hidden));
