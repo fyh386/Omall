@@ -7,8 +7,8 @@
 107 ICON "assets/omall-download.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,20,0,0
-PRODUCTVERSION 0,20,0,0
+FILEVERSION 0,22,0,0
+PRODUCTVERSION 0,22,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -21,11 +21,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "omall"
       VALUE "FileDescription", "omall - All-in-one desktop"
-      VALUE "FileVersion", "0.21.0"
+      VALUE "FileVersion", "0.22.0"
       VALUE "InternalName", "omall"
       VALUE "OriginalFilename", "omall.exe"
       VALUE "ProductName", "omall"
-      VALUE "ProductVersion", "0.21.0"
+      VALUE "ProductVersion", "0.22.0"
     END
   END
   BLOCK "VarFileInfo"

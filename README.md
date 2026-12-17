@@ -9,7 +9,7 @@
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.21.0"><img src="https://img.shields.io/badge/version-0.21.0-2ea44f" alt="v0.21.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.22.0"><img src="https://img.shields.io/badge/version-0.22.0-2ea44f" alt="v0.22.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
@@ -110,7 +110,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 ### 使用发布版
 
-1. 从 [Releases](https://github.com/fyh386/Omall/releases/tag/v0.21.0) 下载并解压 `20261216_omall-v0.21.0-win64.zip`。
+1. 从 [Releases](https://github.com/fyh386/Omall/releases/tag/v0.22.0) 下载并解压 `20261217_omall-v0.22.0-win64.zip`。
 2. 保持 `omall.exe` 与 `libmpv-2.dll` 在同一目录（不使用媒体播放时可删除 DLL）。
 3. 双击 `omall.exe` 默认打开文件管理。
 
