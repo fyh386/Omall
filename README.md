@@ -1,6 +1,8 @@
 > [!WARNING]
 > **macOS 移植分支（mac）：开发阶段，请勿使用。**
 > 当前仅完成平台层初步适配与类型检查，尚未在 macOS 实机验证，不保证可编译、可运行或功能可用。正式使用请切换到 `main` 分支的 Windows 版本。
+>
+> 开发测试包（ad-hoc 签名、无需 Apple 证书）：GitHub Actions 的 `macos-dmg` 工作流会为 Apple Silicon 与 Intel 分别产出 `omall-<版本>-macos-arm64.dmg` / `omall-<版本>-macos-x64.dmg`，可在 Actions 运行记录中下载。首次打开如被 Gatekeeper 拦截：右键 omall.app → 打开（macOS 15+ 到“系统设置 → 隐私与安全性 → 仍要打开”），或执行 `xattr -dr com.apple.quarantine /Applications/omall.app`。媒体播放需另行 `brew install mpv` 或设置 `OMALL_MPV_DLL`。
 
 <div align="center">
   <img src="assets/omall-icon-256.png" width="92" alt="omall" />
