@@ -73,7 +73,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
     <td><img src="assets/screenshots/office.webp" alt="Office 预览" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>压缩包</b> · 目录层级浏览、右键解压所选与安全校验</sub></td>
+    <td align="center"><sub><b>压缩包</b> · 目录层级浏览、密码加密 / 解压与安全校验</sub></td>
     <td align="center"><sub><b>Office 查看</b> · Rust 版 MarkItDown 引擎，DOCX / XLSX / PPTX 转 Markdown（含图片），可拖选复制</sub></td>
   </tr>
   <tr>
@@ -94,7 +94,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 - **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图，滚轮可设为缩放或上一张 / 下一张，支持旋转、适应窗口与设为桌面壁纸。
 - **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑 / 分栏实时预览、编辑工具栏与衬线排版，支持 `![alt](src)` 图片渲染（相对 / 绝对路径、`file://`、`data:` base64 与 http(s) 链接）。
 - **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；内置纯 Rust 版 MarkItDown 转换引擎（不调用 Office / COM），统一把文档转为 Markdown 后预览：DOCX 保留标题 / 段落 / 列表 / 表格 / 粗斜体与内嵌图片，XLSX 转换全部工作表表格与绘图图片，PPTX 转换多页文字 / 表格与图片；预览内容支持鼠标拖选与 `Ctrl+C` 复制，也可交给本机 Office 编辑。
-- **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览、解压与新建 ZIP；列表右键可只解压所选文件或文件夹；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
+- **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览与解压；支持带密码解压 ZIP（ZipCrypto / AES）/ 7Z（AES-256）/ RAR（RAR4/5/7），新建压缩可设置密码：ZIP 使用 AES-256、RAR 使用 RAR5 AES-256（纯 Rust rar-rs，无需 WinRAR）；列表右键可只解压所选文件或文件夹；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
 - **媒体播放**：基于 mpv / libmpv 全格式解码，硬件解码优先，可在播放中切换软解；支持外挂字幕、0.5x–2.0x 倍速、音量记忆与 Win32 真全屏（无边框覆盖整屏，F11 / Esc 退出）；缺失 `libmpv-2.dll` 时可在错误页从公开开源渠道下载驱动。
 
 ### 获取与系统集成
@@ -199,7 +199,7 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 | 媒体 | mpv / libmpv（动态加载，软件渲染输出 BGRA 帧） |
 | 文档 | `docx`、纯 Rust DOCX / XLSX / PPTX 解析 |
 | 图像 / PDF | `image`、`hayro`（PDF 渲染） |
-| 压缩 | `zip`、`sevenz-rust2`、`rar-reader`、`tar`、`flate2`、`lzma-rust2`、`ruzstd`、`bzip2-rs` |
+| 压缩 | `zip`、`sevenz-rust2`、`rar-rs`、`tar`、`flate2`、`lzma-rust2`、`ruzstd`、`bzip2-rs` |
 | 下载 | `reqwest`、`tokio`、`rustls`、`librqbit`、AES-CBC |
 | AI 对话 | OpenAI 兼容 / Anthropic / Gemini SSE、Windows DPAPI Key 加密 |
 | 系统清理 | 用户级目录扫描、白名单缓存目录匹配、二次确认清理（无需管理员权限） |
@@ -246,7 +246,7 @@ omall/
 - **图像 / PDF**：PDF 逐页渲染但不提供文本选择与搜索；图片双击放大尚未接入。
 - **文本 / Markdown**：普通编辑区无行号；≥1 MB 大文件模式只读、按 UTF-8 与 `\n` 建索引，暂不支持大文件内搜索与选区复制；Markdown 图片按原始宽高比自适应展示，暂不支持点击放大。
 - **Office**：DOCX 为结构化文本 / 表格 / 内嵌图片预览，不含分页与完整样式；XLSX 最多预览 20 个工作表、每表前 200 行 × 32 列；PPTX 最多 80 页、每页 80 行文字，转换文字 / 表格与图片，不含图表与动画；SVG / WMF / EMF 等非位图图片会跳过；旧版 DOC / XLS / PPT 需交给本机 Office。
-- **压缩包**：解压采用有界流式处理，不保留 Unix 权限 / 所有者；RAR 仅读取，不创建。
+- **压缩包**：解压采用有界流式处理，不保留 Unix 权限 / 所有者；加密压缩支持 ZIP（AES-256）与 RAR（RAR5 AES-256），7Z 仅支持带密码解压；RAR 读取支持 RAR4 / RAR5 / RAR7。
 - **媒体**：支持加载外挂字幕与 0.5x–2.0x 倍速，记住音量；暂不支持播放列表、多字幕/音轨切换；视频输出长边上限 1920。
 - **下载**：HTTP / HLS 支持代理、Cookie 与自定义请求头（BT 不经过该代理）；BT 依赖 DHT / Tracker / 公网 Peer，冷门资源不保证速度；HLS 不支持 DRM 与 SAMPLE-AES；限速为全局预设档位，暂不支持队列并发数与单任务限速。
 - **系统清理**：仅扫描当前用户可写目录，不包含需要管理员权限的系统级清理（Windows 更新缓存、Windows.old、Prefs、驱动、注册表与系统 Temp）；不清理聊天记录、登录状态与个人文件；被占用的文件可能清理失败并保留。
@@ -267,7 +267,8 @@ omall 建立在许多优秀开源项目之上：
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) —— 媒体内核与 Windows 构建
 - [librqbit](https://github.com/ikatson/rqbit) —— 纯 Rust BitTorrent 内核
 - [hayro](https://crates.io/crates/hayro) —— PDF 页面渲染
-- `image`、`zip`、`sevenz-rust2`、`rar-reader`、`chardetng` / `encoding_rs`、`pulldown-cmark` 等 Rust 生态库
+- [rar-rs](https://github.com/yjdyamv/rar-rs) —— 纯 Rust RAR 读写与加密（RAR4 / RAR5 / RAR7，BSD-2-Clause）
+- `image`、`zip`、`sevenz-rust2`、`rar-rs`、`chardetng` / `encoding_rs`、`pulldown-cmark` 等 Rust 生态库
 
 完整依赖与版本见 [`Cargo.lock`](Cargo.lock)。
 

@@ -1,7 +1,10 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -206,6 +209,41 @@ enum NavStep {
     },
 }
 
+#[derive(Clone)]
+struct ExtractRequest {
+    path: PathBuf,
+    dest: PathBuf,
+    label: String,
+    entry: Option<String>,
+    in_files: bool,
+}
+
+enum PasswordAction {
+    OpenArchive {
+        path: PathBuf,
+    },
+    PreviewArchive {
+        entry: crate::archive::EntryInfo,
+        kind: crate::archive::PreviewKind,
+    },
+    ExtractArchive(ExtractRequest),
+    CreateArchive {
+        out: PathBuf,
+        files: Vec<PathBuf>,
+    },
+}
+
+struct PasswordPrompt {
+    title: String,
+    hint: String,
+    confirm_label: &'static str,
+    input: Entity<InputState>,
+    action: PasswordAction,
+    allow_empty: bool,
+    error: Option<String>,
+    _sub: Subscription,
+}
+
 pub struct Omall {
     pub manifests: BuiltinManifests,
     pub active: Tab,
@@ -224,6 +262,9 @@ pub struct Omall {
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
     pub menu_open: bool,
+    password_prompt: Option<PasswordPrompt>,
+    password_prompt_scheduled: bool,
+    pending_extract: Option<ExtractRequest>,
     nav_back: Vec<NavStep>,
     nav_forward: Vec<NavStep>,
     nav_suppress: bool,
@@ -561,6 +602,9 @@ impl Omall {
             history_hovered: false,
             image_focus,
             menu_open: false,
+            password_prompt: None,
+            password_prompt_scheduled: false,
+            pending_extract: None,
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
             nav_suppress: false,
@@ -1253,23 +1297,376 @@ impl Omall {
             cx.notify();
             return;
         };
-        let msg = Some(format!("正在解压 {label} …"));
-        if in_files {
+        let password = if !in_files && self.archive.path.as_deref() == Some(path.as_path()) {
+            self.archive.password.clone().filter(|p| !p.is_empty())
+        } else {
+            None
+        };
+        self.start_extract(
+            ExtractRequest {
+                path,
+                dest,
+                label,
+                entry,
+                in_files,
+            },
+            password,
+            cx,
+        );
+    }
+
+    fn start_extract(
+        &mut self,
+        req: ExtractRequest,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let msg = Some(format!("正在解压 {} …", req.label));
+        if req.in_files {
             self.files.notice = msg;
         } else {
             self.archive.notice = msg;
         }
-        if in_files {
+        self.pending_extract = Some(req.clone());
+        if req.in_files {
             self.files.spawn_op(move || {
-                let cancel = std::sync::atomic::AtomicBool::new(false);
-                crate::archive::extract_to_message(&path, &dest, entry.as_deref(), &cancel)
+                let cancel = Arc::new(AtomicBool::new(false));
+                crate::archive::extract_to_message(
+                    &req.path,
+                    &req.dest,
+                    req.entry.as_deref(),
+                    &cancel,
+                    password.as_deref(),
+                )
             });
         } else {
-            self.archive.spawn_op(move |cancel| {
-                crate::archive::extract_to_message(&path, &dest, entry.as_deref(), cancel)
+            self.archive.spawn_op(move |cancel: Arc<AtomicBool>| {
+                crate::archive::extract_to_message(
+                    &req.path,
+                    &req.dest,
+                    req.entry.as_deref(),
+                    &cancel,
+                    password.as_deref(),
+                )
             });
         }
         cx.notify();
+    }
+
+    fn do_create_archive(
+        &mut self,
+        out: PathBuf,
+        files: Vec<PathBuf>,
+        password: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let password = password.filter(|p| !p.is_empty());
+        match crate::archive::create_archive(&out, &files, password.as_deref()) {
+            Ok(sum) => {
+                self.route_path(out, window, cx);
+                self.archive.notice = Some(format!(
+                    "已创建{}压缩包（{} 个文件，{}）",
+                    if password.is_some() { "加密" } else { "" },
+                    sum.files,
+                    crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
+                ));
+            }
+            Err(e) => self.archive.notice = Some(format!("创建失败：{e}")),
+        }
+        cx.notify();
+    }
+
+    fn present_pending_password_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.password_prompt.is_some() {
+            return;
+        }
+        if let Some(failure) = self.archive.take_password_failure() {
+            match failure {
+                crate::views::archive::PasswordFailure::Open { path, error } => {
+                    let err = if error == crate::archive::PW_WRONG {
+                        Some("密码错误，请重试".into())
+                    } else {
+                        None
+                    };
+                    self.open_password_prompt(
+                        "输入压缩包密码",
+                        "该压缩包已加密，请输入密码：",
+                        "确定",
+                        PasswordAction::OpenArchive { path },
+                        false,
+                        err,
+                        window,
+                        cx,
+                    );
+                }
+                crate::views::archive::PasswordFailure::Preview {
+                    entry,
+                    kind,
+                    error,
+                    ..
+                } => {
+                    let err = if error == crate::archive::PW_WRONG {
+                        Some("密码错误，请重试".into())
+                    } else {
+                        None
+                    };
+                    self.open_password_prompt(
+                        "输入压缩包密码",
+                        "该条目已加密，请输入密码后预览：",
+                        "确定",
+                        PasswordAction::PreviewArchive { entry, kind },
+                        false,
+                        err,
+                        window,
+                        cx,
+                    );
+                }
+            }
+            return;
+        }
+        let op_err = self
+            .archive
+            .take_op_password_error()
+            .or_else(|| self.files.take_op_password_error());
+        if let Some(error) = op_err
+            && let Some(req) = self.pending_extract.clone()
+        {
+            let err = if error == crate::archive::PW_WRONG {
+                Some("密码错误，请重试".into())
+            } else {
+                None
+            };
+            self.open_password_prompt(
+                "输入解压密码",
+                "该压缩包已加密，请输入解压密码：",
+                "确定",
+                PasswordAction::ExtractArchive(req),
+                false,
+                err,
+                window,
+                cx,
+            );
+        }
+    }
+
+    fn open_password_prompt(
+        &mut self,
+        title: &str,
+        hint: &str,
+        confirm_label: &'static str,
+        action: PasswordAction,
+        allow_empty: bool,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| {
+            let mut st = InputState::new(window, cx).placeholder("密码");
+            st.set_masked(true, window, cx);
+            st
+        });
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this: &mut Omall, _input, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.confirm_password_prompt(window, cx);
+                }
+            },
+        );
+        self.password_prompt = Some(PasswordPrompt {
+            title: title.to_string(),
+            hint: hint.to_string(),
+            confirm_label,
+            input: input.clone(),
+            action,
+            allow_empty,
+            error,
+            _sub: sub,
+        });
+        input.update(cx, |st, cx| st.focus(window, cx));
+        cx.notify();
+    }
+
+    fn confirm_password_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = self.password_prompt.as_ref() else {
+            return;
+        };
+        let pwd = prompt.input.read(cx).value().to_string();
+        if !prompt.allow_empty && pwd.is_empty() {
+            if let Some(p) = self.password_prompt.as_mut() {
+                p.error = Some("请输入密码".into());
+            }
+            cx.notify();
+            return;
+        }
+        let Some(prompt) = self.password_prompt.take() else {
+            return;
+        };
+        match prompt.action {
+            PasswordAction::OpenArchive { path } => {
+                self.archive.open_with_password(path, Some(pwd));
+                cx.notify();
+            }
+            PasswordAction::PreviewArchive { entry, kind } => {
+                self.archive
+                    .retry_preview_with_password(entry, kind, Some(pwd));
+                cx.notify();
+            }
+            PasswordAction::ExtractArchive(req) => {
+                if !req.in_files && self.archive.path.as_deref() == Some(req.path.as_path()) {
+                    self.archive.password = Some(pwd.clone());
+                }
+                self.start_extract(req, Some(pwd), cx);
+            }
+            PasswordAction::CreateArchive { out, files } => {
+                self.do_create_archive(out, files, Some(pwd), window, cx);
+            }
+        }
+    }
+
+    fn cancel_password_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some(prompt) = self.password_prompt.take() else {
+            return;
+        };
+        match prompt.action {
+            PasswordAction::OpenArchive { .. } => {
+                if self.archive.doc.is_none() {
+                    self.archive.error = Some("需要密码，已取消打开".into());
+                }
+            }
+            PasswordAction::PreviewArchive { .. } => {
+                self.archive.notice = Some("已取消输入密码".into());
+            }
+            PasswordAction::ExtractArchive(req) => {
+                if req.in_files {
+                    self.files.notice = Some("已取消解压（需要密码）".into());
+                } else {
+                    self.archive.notice = Some("已取消解压（需要密码）".into());
+                }
+            }
+            PasswordAction::CreateArchive { .. } => {}
+        }
+        cx.notify();
+    }
+
+    fn render_password_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(prompt) = &self.password_prompt else {
+            return div().into_any_element();
+        };
+        let input_el = Input::new(&prompt.input)
+            .appearance(false)
+            .bordered(true)
+            .w_full()
+            .h(px(32.))
+            .px(px(9.))
+            .text_size(px(12.5));
+        let mut card = div()
+            .id("password-modal-card")
+            .w(px(380.))
+            .p(px(18.))
+            .rounded(px(12.))
+            .bg(theme::panel_bg())
+            .border_1()
+            .border_color(theme::stroke_strong())
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::ink())
+                    .child(prompt.title.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(relative(1.5))
+                    .text_color(theme::ink2())
+                    .child(prompt.hint.clone()),
+            )
+            .child(input_el);
+        if let Some(err) = &prompt.error {
+            card = card.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme::danger())
+                    .child(err.clone()),
+            );
+        }
+        card = card.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("password-cancel")
+                        .h(px(28.))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .text_color(theme::ink2())
+                        .bg(theme::hover_strong())
+                        .hover(|s| s.bg(theme::stroke()))
+                        .child("取消")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.cancel_password_prompt(cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id("password-confirm")
+                        .h(px(28.))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::accent())
+                        .bg(theme::accent().opacity(0.14))
+                        .hover(|s| s.bg(theme::accent().opacity(0.22)))
+                        .child(prompt.confirm_label)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.confirm_password_prompt(window, cx);
+                        })),
+                ),
+        );
+        div()
+            .id("password-modal-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::hex(0x000000).opacity(0.35))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(card)
+            .into_any_element()
+    }
+
+    fn wrap_password_modal(&self, base: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        if self.password_prompt.is_some() {
+            div()
+                .size_full()
+                .relative()
+                .child(base)
+                .child(self.render_password_modal(cx))
+                .into_any_element()
+        } else {
+            base
+        }
     }
 
     pub(crate) fn extract_archive_dialog(
@@ -1482,22 +1879,33 @@ impl Omall {
                     && !files.is_empty()
                     && let Some(mut out) = rfd::FileDialog::new()
                         .add_filter("ZIP 压缩包", &["zip"])
+                        .add_filter("RAR 压缩包", &["rar"])
                         .set_file_name("archive.zip")
                         .save_file()
                 {
                     if out.extension().is_none() {
                         out.set_extension("zip");
                     }
-                    match crate::archive::create_zip(&out, &files) {
-                        Ok(sum) => {
-                            self.route_path(out, window, cx);
-                            self.archive.notice = Some(format!(
-                                "已创建压缩包（{} 个文件，{}）",
-                                sum.files,
-                                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
-                            ));
-                        }
-                        Err(e) => self.archive.notice = Some(format!("创建失败：{e}")),
+                    let ext = out
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    if ext == "zip" || ext == "rar" {
+                        self.open_password_prompt(
+                            "创建压缩包",
+                            "设置压缩密码（留空则不加密）：ZIP 使用 AES-256，RAR 使用 RAR5 AES-256",
+                            "创建",
+                            PasswordAction::CreateArchive { out, files },
+                            true,
+                            None,
+                            window,
+                            cx,
+                        );
+                    } else {
+                        self.archive.notice =
+                            Some(format!("仅支持创建 .zip 或 .rar 压缩包（当前 .{ext}）"));
+                        cx.notify();
                     }
                 }
             }
@@ -2347,6 +2755,16 @@ impl Render for Omall {
             self.native_title = native_title;
             window.set_window_title(&self.native_title);
         }
+        if !self.password_prompt_scheduled
+            && self.password_prompt.is_none()
+            && (self.archive.has_pending_password() || self.files.has_pending_password())
+        {
+            self.password_prompt_scheduled = true;
+            cx.defer_in(window, |this, window, cx| {
+                this.password_prompt_scheduled = false;
+                this.present_pending_password_request(window, cx);
+            });
+        }
         // 中间主区域：当前文件对应的功能视图；功能关闭时显示提示。
         let active_enabled = self.active.enabled_in(cx.global::<Prefs>());
         let center: AnyElement = if active_enabled {
@@ -2366,7 +2784,7 @@ impl Render for Omall {
             self.render_disabled_feature(cx)
         };
         if crate::fullscreen::is_fullscreen(window) {
-            return div()
+            let base = div()
                 .id("omall-root-fullscreen")
                 .size_full()
                 .flex()
@@ -2410,6 +2828,7 @@ impl Render for Omall {
                 }))
                 .child(div().size_full().min_h_0().min_w_0().child(center))
                 .into_any_element();
+            return self.wrap_password_modal(base, cx);
         }
         let title = self.render_title_bar(window, cx);
         let app_tabs = self.render_app_tabs(cx);
@@ -2445,9 +2864,10 @@ impl Render for Omall {
                 .child(title)
                 .when_some(app_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
-            return root
+            let base = root
                 .when(self.menu_open, |d| d.child(self.render_menu(cx)))
                 .into_any_element();
+            return self.wrap_password_modal(base, cx);
         }
 
         let toolbar = self.render_toolbar(cx);
@@ -2574,7 +2994,9 @@ impl Render for Omall {
             let menu = self.render_archive_context_menu(window, cx);
             root = root.child(menu);
         }
-        root.when(self.menu_open, |d| d.child(self.render_menu(cx)))
-            .into_any_element()
+        let base = root
+            .when(self.menu_open, |d| d.child(self.render_menu(cx)))
+            .into_any_element();
+        self.wrap_password_modal(base, cx)
     }
 }

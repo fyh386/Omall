@@ -69,7 +69,20 @@ enum PreviewLoaded {
 enum PreviewMsg {
     Done {
         token: u64,
-        data: PreviewLoaded,
+        data: Result<PreviewLoaded, String>,
+    },
+}
+
+#[derive(Clone)]
+pub enum PasswordFailure {
+    Open {
+        path: PathBuf,
+        error: String,
+    },
+    Preview {
+        entry: archive::EntryInfo,
+        kind: PreviewKind,
+        error: String,
     },
 }
 
@@ -94,6 +107,11 @@ pub struct ArchiveState {
     preview_pending: Option<Receiver<PreviewMsg>>,
     op_pending: Option<Receiver<Result<String, String>>>,
     op_cancel: Arc<AtomicBool>,
+    /// 当前压缩包的会话密码（仅内存保存，不落盘）。
+    pub password: Option<String>,
+    password_failure: Option<PasswordFailure>,
+    op_password_error: Option<String>,
+    last_preview_request: Option<(archive::EntryInfo, PreviewKind)>,
 }
 
 impl ArchiveState {
@@ -116,10 +134,21 @@ impl ArchiveState {
             preview_pending: None,
             op_pending: None,
             op_cancel: Arc::new(AtomicBool::new(false)),
+            password: None,
+            password_failure: None,
+            op_password_error: None,
+            last_preview_request: None,
         }
     }
 
     pub fn open(&mut self, path: PathBuf) {
+        self.open_with_password(path, None);
+    }
+
+    pub fn open_with_password(&mut self, path: PathBuf, password: Option<String>) {
+        self.password = password.clone();
+        self.password_failure = None;
+        self.op_password_error = None;
         self.path = Some(path.clone());
         self.file_name = path
             .file_name()
@@ -143,7 +172,7 @@ impl ArchiveState {
         let _ = std::thread::Builder::new()
             .name("omall-archive-open".into())
             .spawn(move || {
-                let result = archive::list(&path);
+                let result = archive::list(&path, password.as_deref());
                 let _ = tx.send(LoadMsg::Loaded { token, result });
             });
     }
@@ -202,16 +231,58 @@ impl ArchiveState {
             };
             return;
         }
+        self.start_preview(path, entry, kind, name);
+    }
+
+    fn start_preview(
+        &mut self,
+        path: PathBuf,
+        entry: archive::EntryInfo,
+        kind: PreviewKind,
+        name: SharedString,
+    ) {
+        self.last_preview_request = Some((entry.clone(), kind));
         let token = self.preview_generation;
         self.preview = Preview::Loading { name };
         let (tx, rx) = mpsc::channel();
         self.preview_pending = Some(rx);
+        let password = self.password.clone();
         let _ = std::thread::Builder::new()
             .name("omall-archive-preview".into())
             .spawn(move || {
-                let data = load_preview(&path, &entry, kind);
+                let data = load_preview(&path, &entry, kind, password.as_deref());
                 let _ = tx.send(PreviewMsg::Done { token, data });
             });
+    }
+
+    /// 输入密码后重试当前加密条目的预览。
+    pub fn retry_preview_with_password(
+        &mut self,
+        entry: archive::EntryInfo,
+        kind: PreviewKind,
+        password: Option<String>,
+    ) -> bool {
+        let Some(path) = self.path.clone() else {
+            return false;
+        };
+        self.password = password;
+        self.password_failure = None;
+        self.cancel_preview();
+        let name: SharedString = entry.name.clone().into();
+        self.start_preview(path, entry, kind, name);
+        true
+    }
+
+    pub fn take_password_failure(&mut self) -> Option<PasswordFailure> {
+        self.password_failure.take()
+    }
+
+    pub fn take_op_password_error(&mut self) -> Option<String> {
+        self.op_password_error.take()
+    }
+
+    pub fn has_pending_password(&self) -> bool {
+        self.password_failure.is_some() || self.op_password_error.is_some()
     }
 
     pub fn enter_dir(&mut self, path: &str) {
@@ -240,7 +311,7 @@ impl ArchiveState {
     }
 
     /// 后台执行解压等耗时操作，完成后更新 notice；取消标记置位或发起新操作会中止上一次解压。
-    pub fn spawn_op(&mut self, f: impl FnOnce(&AtomicBool) -> Result<String, String> + Send + 'static) {
+    pub fn spawn_op(&mut self, f: impl FnOnce(Arc<AtomicBool>) -> Result<String, String> + Send + 'static) {
         self.op_cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.op_cancel = cancel.clone();
@@ -249,7 +320,7 @@ impl ArchiveState {
         let _ = std::thread::Builder::new()
             .name("omall-archive-op".into())
             .spawn(move || {
-                let _ = tx.send(f(&cancel));
+                let _ = tx.send(f(cancel));
             });
     }
 
@@ -271,6 +342,10 @@ impl ArchiveState {
         self.notice = None;
         self.context_menu = None;
         self.error = None;
+        self.password = None;
+        self.password_failure = None;
+        self.op_password_error = None;
+        self.last_preview_request = None;
     }
 
     pub fn is_busy(&self) -> bool {
@@ -288,10 +363,21 @@ impl ArchiveState {
                     self.loading = false;
                     match result {
                         Ok(doc) => {
+                            if doc.encrypted {
+                                self.notice = Some("压缩包包含加密条目，预览或解压需要密码".into());
+                            }
                             self.doc = Some(Rc::new(doc));
                             self.refresh_dir_items();
                         }
-                        Err(e) => self.error = Some(e),
+                        Err(e) => {
+                            if archive::is_password_error(&e) {
+                                let path = self.path.clone().unwrap_or_default();
+                                self.password_failure = Some(PasswordFailure::Open { path, error: e });
+                                self.error = Some("该压缩包已加密，需要输入密码".into());
+                            } else {
+                                self.error = Some(e);
+                            }
+                        }
                     }
                     changed = true;
                 }
@@ -313,25 +399,45 @@ impl ArchiveState {
                 if token == self.preview_generation {
                     self.preview_pending = None;
                     self.preview = match data {
-                        PreviewLoaded::Text {
+                        Ok(PreviewLoaded::Text {
                             name,
                             text,
                             truncated,
-                        } => Preview::Text {
+                        }) => Preview::Text {
                             name: name.into(),
                             text: text.into(),
                             truncated,
                         },
-                        PreviewLoaded::Image { name, png, w, h } => Preview::Image {
+                        Ok(PreviewLoaded::Image { name, png, w, h }) => Preview::Image {
                             name: name.into(),
                             image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
                             w,
                             h,
                         },
-                        PreviewLoaded::Info { name, text } => Preview::Info {
+                        Ok(PreviewLoaded::Info { name, text }) => Preview::Info {
                             name: name.into(),
                             text: text.into(),
                         },
+                        Err(e) => {
+                            if archive::is_password_error(&e) {
+                                if let Some((entry, kind)) = self.last_preview_request.clone() {
+                                    self.password_failure = Some(PasswordFailure::Preview {
+                                        entry,
+                                        kind,
+                                        error: e,
+                                    });
+                                }
+                                Preview::Info {
+                                    name: "加密条目".into(),
+                                    text: "需要输入密码后预览".into(),
+                                }
+                            } else {
+                                Preview::Info {
+                                    name: "预览".into(),
+                                    text: e.into(),
+                                }
+                            }
+                        }
                     };
                     changed = true;
                 }
@@ -353,10 +459,14 @@ impl ArchiveState {
         match op {
             Some(Ok(result)) => {
                 self.op_pending = None;
-                self.notice = Some(match result {
-                    Ok(msg) => msg,
-                    Err(e) => format!("解压失败：{e}"),
-                });
+                match result {
+                    Ok(msg) => self.notice = Some(msg),
+                    Err(e) if archive::is_password_error(&e) => {
+                        self.op_password_error = Some(e);
+                        self.notice = Some("解压需要密码".into());
+                    }
+                    Err(e) => self.notice = Some(format!("解压失败：{e}")),
+                }
                 changed = true;
             }
             Some(Err(TryRecvError::Empty)) => {}
@@ -371,39 +481,46 @@ impl ArchiveState {
     }
 }
 
-fn load_preview(path: &Path, entry: &archive::EntryInfo, kind: PreviewKind) -> PreviewLoaded {
+fn load_preview(
+    path: &Path,
+    entry: &archive::EntryInfo,
+    kind: PreviewKind,
+    password: Option<&str>,
+) -> Result<PreviewLoaded, String> {
     let name = entry.name.clone();
     match kind {
         PreviewKind::Text => match archive::read_entry_capped(
             path,
             entry.index,
             archive::PREVIEW_TEXT_BYTES,
+            password,
         ) {
             Ok(bytes) => {
                 let truncated = entry.size > bytes.len() as u64
                     || (entry.size == 0 && bytes.len() as u64 >= archive::PREVIEW_TEXT_BYTES);
-                PreviewLoaded::Text {
+                Ok(PreviewLoaded::Text {
                     name,
                     text: crate::encoding::decode_text(&bytes),
                     truncated,
-                }
+                })
             }
-            Err(e) => PreviewLoaded::Info {
+            Err(e) if archive::is_password_error(&e) => Err(e),
+            Err(e) => Ok(PreviewLoaded::Info {
                 name,
                 text: format!("预览失败：{e}"),
-            },
+            }),
         },
         PreviewKind::Image => {
             if entry.size > archive::PREVIEW_IMAGE_BYTES {
-                return PreviewLoaded::Info {
+                return Ok(PreviewLoaded::Info {
                     name,
                     text: format!(
                         "图片较大（{}），解压后查看",
                         views::format_size(entry.size.min(usize::MAX as u64) as usize)
                     ),
-                };
+                });
             }
-            match archive::read_entry_capped(path, entry.index, archive::PREVIEW_IMAGE_BYTES) {
+            match archive::read_entry_capped(path, entry.index, archive::PREVIEW_IMAGE_BYTES, password) {
                 Ok(bytes) => match image::load_from_memory(&bytes) {
                     Ok(img) => {
                         let (w, h) = (img.width(), img.height());
@@ -413,26 +530,27 @@ fn load_preview(path: &Path, entry: &archive::EntryInfo, kind: PreviewKind) -> P
                             img
                         };
                         let png = crate::samples::encode_png(&shown);
-                        PreviewLoaded::Image { name, png, w, h }
+                        Ok(PreviewLoaded::Image { name, png, w, h })
                     }
-                    Err(e) => PreviewLoaded::Info {
+                    Err(e) => Ok(PreviewLoaded::Info {
                         name,
                         text: format!("图片解码失败：{e}"),
-                    },
+                    }),
                 },
-                Err(e) => PreviewLoaded::Info {
+                Err(e) if archive::is_password_error(&e) => Err(e),
+                Err(e) => Ok(PreviewLoaded::Info {
                     name,
                     text: format!("预览失败：{e}"),
-                },
+                }),
             }
         }
-        PreviewKind::Other => PreviewLoaded::Info {
+        PreviewKind::Other => Ok(PreviewLoaded::Info {
             name,
             text: format!(
                 "{} · 二进制文件，解压后查看",
                 views::format_size(entry.size.min(usize::MAX as u64) as usize)
             ),
-        },
+        }),
     }
 }
 
@@ -1198,7 +1316,7 @@ mod tests {
         let src = dir.join("hello.txt");
         std::fs::write(&src, b"hello oneSoft archive").unwrap();
         let zip_path = dir.join("sample.zip");
-        archive::create_zip(&zip_path, &[src]).unwrap();
+        archive::create_zip(&zip_path, &[src], None).unwrap();
 
         let mut view = ArchiveState::new();
         view.open(zip_path);

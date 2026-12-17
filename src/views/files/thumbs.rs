@@ -143,5 +143,14 @@ impl FilesState {
     /// 释放缩略图缓存并停止后台线程（文件管理功能关闭或关闭最后一个文件管理标签时调用）。
     pub fn release_background(&mut self) {
         self.image_thumbs.shutdown();
+        self.op_password_error = None;
+    }
+
+    pub fn take_op_password_error(&mut self) -> Option<String> {
+        self.op_password_error.take()
+    }
+
+    pub fn has_pending_password(&self) -> bool {
+        self.op_password_error.is_some()
     }
 }

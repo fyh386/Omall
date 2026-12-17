@@ -281,6 +281,7 @@ pub struct FilesState {
     started: bool,
     pending: Option<Receiver<LoadMsg>>,
     op_pending: Option<Receiver<Result<String, String>>>,
+    op_password_error: Option<String>,
     op_clear_clipboard: bool,
     op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
@@ -459,6 +460,7 @@ impl FilesState {
             started: false,
             pending: None,
             op_pending: None,
+            op_password_error: None,
             op_clear_clipboard: false,
             op_remove_shelf: None,
             generation: 0,
@@ -985,7 +987,12 @@ impl FilesState {
                 self.op_pending = None;
                 self.op_clear_clipboard = false;
                 self.op_remove_shelf = None;
-                self.notice = Some(format!("操作失败：{e}"));
+                if crate::archive::is_password_error(&e) {
+                    self.op_password_error = Some(e);
+                    self.notice = Some("解压需要密码".into());
+                } else {
+                    self.notice = Some(format!("操作失败：{e}"));
+                }
                 changed = true;
             }
             Some(Err(TryRecvError::Empty)) => {}

@@ -6,7 +6,54 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// 加密压缩包未提供密码 / 密码错误时的哨兵错误文案，UI 据此弹出密码输入框重试。
+pub const PW_NEEDED: &str = "需要密码";
+pub const PW_WRONG: &str = "密码错误";
+
+pub fn is_password_error(msg: &str) -> bool {
+    msg == PW_NEEDED || msg == PW_WRONG
+}
+
+fn password_error(had_password: bool) -> String {
+    if had_password {
+        PW_WRONG.into()
+    } else {
+        PW_NEEDED.into()
+    }
+}
+
+fn map_zip_err(e: zip::result::ZipError, had_password: bool, context: &str) -> String {
+    match &e {
+        zip::result::ZipError::InvalidPassword => password_error(had_password),
+        zip::result::ZipError::UnsupportedArchive(msg)
+            if *msg == zip::result::ZipError::PASSWORD_REQUIRED =>
+        {
+            password_error(had_password)
+        }
+        _ => format!("{context}：{e}"),
+    }
+}
+
+fn map_sevenz_err(e: sevenz_rust2::Error, had_password: bool, context: &str) -> String {
+    match &e {
+        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
+            password_error(had_password)
+        }
+        _ => format!("{context}：{e}"),
+    }
+}
+
+fn map_rar_err(e: rar_rs::RarError, had_password: bool, context: &str) -> String {
+    match e.code() {
+        rar_rs::ErrorCode::Encrypted | rar_rs::ErrorCode::WrongPassword => {
+            password_error(had_password)
+        }
+        _ => format!("{context}：{e}"),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchiveItem {
@@ -184,6 +231,8 @@ pub struct ArchiveDoc {
     pub format: Format,
     pub entries: Vec<EntryInfo>,
     pub total_size: u64,
+    /// 是否包含加密条目（预览/解压需要密码）。
+    pub encrypted: bool,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -262,24 +311,57 @@ fn open_reader(path: &Path, fmt: Format) -> Result<Box<dyn Read>, String> {
     Ok(reader)
 }
 
-fn open_rar(path: &Path) -> Result<rar_reader::Archive<BufReader<File>>, String> {
-    let mut limits = rar_reader::Limits::default();
-    limits.max_entries = MAX_ENTRIES as u32;
-    limits.max_entry_size = MAX_ENTRY_BYTES;
-    limits.max_total_size = MAX_TOTAL_BYTES;
-    limits.max_ratio = MAX_RATIO;
-    limits.ratio_floor = RATIO_FLOOR_BYTES;
-    rar_reader::Archive::open_path(path, limits).map_err(|e| format!("RAR 解析失败：{e}"))
+struct RarEntryMeta {
+    id: rar_rs::EntryId,
+    name: String,
+    size: u64,
+    compressed: u64,
+    is_dir: bool,
+    encrypted: bool,
 }
 
-/// RAR 旧版非 Unicode 文件名由归档工具按本机代码页写入，用全局编码探针自适应解码。
-fn rar_entry_name(entry: &rar_reader::Entry) -> String {
-    match entry.name_encoding {
-        rar_reader::NameEncoding::CodePage | rar_reader::NameEncoding::Lossy => {
-            crate::encoding::decode_filename(&entry.raw_name)
-        }
-        _ => entry.name.replace('\\', "/"),
+fn open_rar_reader(
+    path: &Path,
+    password: Option<&str>,
+) -> Result<rar_rs::ArchiveReader, String> {
+    let pwd = password.filter(|p| !p.is_empty());
+    let mut opts = rar_rs::OpenOptions::new();
+    if let Some(p) = pwd {
+        opts = opts.password(p);
     }
+    rar_rs::ArchiveReader::open_with(path, opts).map_err(|e| map_rar_err(e, pwd.is_some(), "RAR 解析失败"))
+}
+
+fn rar_entries(reader: &rar_rs::ArchiveReader) -> Vec<RarEntryMeta> {
+    reader
+        .entries()
+        .map(|r| {
+            let id = r.id();
+            let m = r.metadata();
+            RarEntryMeta {
+                id,
+                name: m.name().replace('\\', "/"),
+                size: if m.is_dir() { 0 } else { m.size() },
+                compressed: if m.is_dir() { 0 } else { m.compressed_size() },
+                is_dir: m.is_dir(),
+                encrypted: m.is_encrypted(),
+            }
+        })
+        .collect()
+}
+
+fn rar_entry_infos(metas: &[RarEntryMeta]) -> Vec<EntryInfo> {
+    metas
+        .iter()
+        .enumerate()
+        .map(|(i, m)| EntryInfo {
+            index: i,
+            name: m.name.clone(),
+            size: m.size,
+            compressed: if m.is_dir { None } else { Some(m.compressed) },
+            is_dir: m.is_dir,
+        })
+        .collect()
 }
 
 struct LimitSink {
@@ -309,24 +391,37 @@ impl io::Write for LimitSink {
     }
 }
 
-fn read_rar_capped(path: &Path, index: usize, limit: u64) -> Result<Vec<u8>, String> {
-    let mut archive = open_rar(path)?;
-    let Some(entry) = archive.entries().get(index) else {
+fn read_rar_capped(
+    path: &Path,
+    index: usize,
+    limit: u64,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let pwd = password.filter(|p| !p.is_empty());
+    let mut reader = open_rar_reader(path, pwd)?;
+    let metas = rar_entries(&reader);
+    let Some(meta) = metas.get(index) else {
         return Err("条目不存在".into());
     };
-    if !entry.is_file() {
+    if meta.is_dir {
         return Err("条目不是文件".into());
     }
+    let id = meta.id;
     let mut sink = LimitSink {
         data: Vec::new(),
         limit,
         hit: false,
     };
-    let result = archive.extract(index, &mut sink);
+    let opts = rar_rs::ExtractOptions {
+        safe_paths: true,
+        skip_links: true,
+        ..Default::default()
+    };
+    let result = reader.copy_entry_to_with_options(id, &mut sink, opts);
     if sink.hit {
         return Ok(sink.data);
     }
-    result.map_err(|e| format!("RAR 读取失败：{e}"))?;
+    result.map_err(|e| map_rar_err(e, pwd.is_some(), "RAR 读取失败"))?;
     Ok(sink.data)
 }
 
@@ -359,7 +454,7 @@ fn validate_limits(entries: &[EntryInfo]) -> Result<u64, String> {
     Ok(total)
 }
 
-pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
+pub fn list(path: &Path, password: Option<&str>) -> Result<ArchiveDoc, String> {
     let file_name = file_name_string(path);
     let fmt = detect_for_path(path)?;
     if fmt.is_single() {
@@ -374,6 +469,7 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 is_dir: false,
             }],
             total_size: 0,
+            encrypted: false,
         });
     }
     match fmt {
@@ -384,12 +480,16 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
             }
             let mut entries = Vec::with_capacity(zip.len());
+            let mut encrypted = false;
             for i in 0..zip.len() {
                 let f = zip
                     .by_index_raw(i)
                     .map_err(|e| format!("读取第 {} 项失败：{e}", i + 1))?;
                 let name = crate::encoding::decode_filename(f.name_raw());
                 let is_dir = f.is_dir();
+                if f.encrypted() {
+                    encrypted = true;
+                }
                 entries.push(EntryInfo {
                     index: i,
                     name,
@@ -403,37 +503,34 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 format: fmt,
                 entries,
                 total_size,
+                encrypted,
             })
         }
         Format::Rar => {
-            let archive = open_rar(path)?;
-            if archive.entries().len() > MAX_ENTRIES {
+            let reader = open_rar_reader(path, password)?;
+            let metas = rar_entries(&reader);
+            if metas.len() > MAX_ENTRIES {
                 return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
             }
-            let entries: Vec<EntryInfo> = archive
-                .entries()
-                .iter()
-                .enumerate()
-                .map(|(i, e)| EntryInfo {
-                    index: i,
-                    name: rar_entry_name(e),
-                    size: if e.is_dir() { 0 } else { e.size },
-                    compressed: if e.is_dir() { None } else { Some(e.packed_size) },
-                    is_dir: e.is_dir(),
-                })
-                .collect();
+            let entries = rar_entry_infos(&metas);
+            let encrypted = metas.iter().any(|m| m.encrypted);
             let total_size = validate_limits(&entries)?;
             Ok(ArchiveDoc {
                 format: fmt,
                 entries,
                 total_size,
+                encrypted,
             })
         }
         Format::SevenZ => {
-            let archive = sevenz_rust2::Archive::open(path).map_err(|e| format!("7Z 解析失败：{e}"))?;
+            let pwd = password.filter(|p| !p.is_empty());
+            let pw = sevenz_rust2::Password::from(pwd.unwrap_or(""));
+            let archive = sevenz_rust2::Archive::open_with_password(path, &pw)
+                .map_err(|e| map_sevenz_err(e, pwd.is_some(), "7Z 解析失败"))?;
             if archive.files.len() > MAX_ENTRIES {
                 return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
             }
+            let encrypted = (0..archive.files.len()).any(|i| archive.is_file_encrypted(i));
             let entries: Vec<EntryInfo> = archive
                 .files
                 .iter()
@@ -455,6 +552,7 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 format: fmt,
                 entries,
                 total_size,
+                encrypted,
             })
         }
         _ => {
@@ -492,6 +590,7 @@ pub fn list(path: &Path) -> Result<ArchiveDoc, String> {
                 format: fmt,
                 entries,
                 total_size,
+                encrypted: false,
             })
         }
     }
@@ -513,7 +612,12 @@ fn read_capped(reader: &mut dyn Read, limit: u64) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-pub fn read_entry_capped(path: &Path, index: usize, limit: u64) -> Result<Vec<u8>, String> {
+pub fn read_entry_capped(
+    path: &Path,
+    index: usize,
+    limit: u64,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
     let fmt = detect_for_path(path)?;
     if fmt.is_single() {
         if index != 0 {
@@ -524,18 +628,31 @@ pub fn read_entry_capped(path: &Path, index: usize, limit: u64) -> Result<Vec<u8
     }
     match fmt {
         Format::Zip => {
+            let pwd = password.filter(|p| !p.is_empty());
             let file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
             let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("ZIP 解析失败：{e}"))?;
-            let mut f = zip
-                .by_index(index)
-                .map_err(|e| format!("读取条目失败：{e}"))?;
+            let encrypted = zip
+                .by_index_raw(index)
+                .map_err(|e| map_zip_err(e, pwd.is_some(), "读取条目失败"))?
+                .encrypted();
+            let mut f = if encrypted {
+                let Some(p) = pwd else {
+                    return Err(PW_NEEDED.into());
+                };
+                zip.by_index_decrypt(index, p.as_bytes())
+                    .map_err(|e| map_zip_err(e, true, "读取条目失败"))?
+            } else {
+                zip.by_index(index)
+                    .map_err(|e| map_zip_err(e, pwd.is_some(), "读取条目失败"))?
+            };
             read_capped(&mut f, limit)
         }
-        Format::Rar => read_rar_capped(path, index, limit),
+        Format::Rar => read_rar_capped(path, index, limit, password),
         Format::SevenZ => {
-            let mut reader =
-                sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
-                    .map_err(|e| format!("7Z 打开失败：{e}"))?;
+            let pwd = password.filter(|p| !p.is_empty());
+            let pw = sevenz_rust2::Password::from(pwd.unwrap_or(""));
+            let mut reader = sevenz_rust2::ArchiveReader::open(path, pw)
+                .map_err(|e| map_sevenz_err(e, pwd.is_some(), "7Z 打开失败"))?;
             let mut data = Vec::new();
             let mut found = false;
             let mut idx = 0usize;
@@ -554,7 +671,7 @@ pub fn read_entry_capped(path: &Path, index: usize, limit: u64) -> Result<Vec<u8
                         Ok(sevenz_rust2::EntryDecision::Continue)
                     }
                 })
-                .map_err(|e| format!("7Z 读取失败：{e}"))?;
+                .map_err(|e| map_sevenz_err(e, pwd.is_some(), "7Z 读取失败"))?;
             if found {
                 Ok(data)
             } else {
@@ -754,8 +871,6 @@ fn sevenz_err(msg: String) -> sevenz_rust2::Error {
     sevenz_rust2::Error::from(io::Error::other(msg))
 }
 
-#[cfg(test)]
-static NEVER_CANCELLED: AtomicBool = AtomicBool::new(false);
 const EXTRACT_CANCELLED: &str = "已取消解压";
 
 fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), String> {
@@ -768,13 +883,15 @@ fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), String> {
 
 #[cfg(test)]
 pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
-    extract_impl(path, dest, None, &NEVER_CANCELLED)
+    let cancel = Arc::new(AtomicBool::new(false));
+    extract_impl(path, dest, None, &cancel, None)
 }
 
 /// 只解压归档内指定条目（文件本身，或目录及其全部子项）。
 #[cfg(test)]
 pub fn extract_entry(path: &Path, dest: &Path, entry: &str) -> Result<ExtractSummary, String> {
-    extract_impl(path, dest, Some(entry), &NEVER_CANCELLED)
+    let cancel = Arc::new(AtomicBool::new(false));
+    extract_impl(path, dest, Some(entry), &cancel, None)
 }
 
 /// 统一的解压成功提示文案（压缩包视图、文件管理右键、CLI 三处入口共用）。
@@ -796,11 +913,12 @@ pub fn extract_to_message(
     path: &Path,
     dest: &Path,
     entry: Option<&str>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
+    password: Option<&str>,
 ) -> Result<String, String> {
     let sum = match entry {
-        Some(entry) => extract_impl(path, dest, Some(entry), cancel)?,
-        None => extract_impl(path, dest, None, cancel)?,
+        Some(entry) => extract_impl(path, dest, Some(entry), cancel, password)?,
+        None => extract_impl(path, dest, None, cancel, password)?,
     };
     Ok(extract_summary_message(sum, dest))
 }
@@ -908,13 +1026,14 @@ fn extract_impl(
     path: &Path,
     dest: &Path,
     only: Option<&str>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
+    password: Option<&str>,
 ) -> Result<ExtractSummary, String> {
     ensure_not_cancelled(cancel)?;
     let fmt = detect_for_path(path)?;
     fs::create_dir_all(dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
     let staging = create_staging_dir(dest)?;
-    let result = extract_into(path, fmt, &staging, only, cancel);
+    let result = extract_into(path, fmt, &staging, only, cancel, password);
     let summary = match result {
         Ok(summary) => summary,
         Err(e) => {
@@ -935,7 +1054,8 @@ fn extract_into(
     fmt: Format,
     root: &Path,
     only: Option<&str>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
+    password: Option<&str>,
 ) -> Result<ExtractSummary, String> {
     ensure_not_cancelled(cancel)?;
     let mut ctx = ExtractCtx::new(root.to_path_buf(), cancel);
@@ -951,6 +1071,7 @@ fn extract_into(
             ctx.write_stream(&rel, &mut reader)?;
         }
         Format::Zip => {
+            let pwd = password.filter(|p| !p.is_empty());
             let file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
             let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("ZIP 解析失败：{e}"))?;
             if zip.len() > MAX_ENTRIES {
@@ -969,7 +1090,7 @@ fn extract_into(
                 });
             }
             validate_limits(&metas)?;
-            let mut plan: Vec<(usize, PathBuf, bool)> = Vec::new();
+            let mut plan: Vec<(usize, PathBuf, bool, bool)> = Vec::new();
             for meta in &metas {
                 if !in_selection(&meta.name, only) {
                     continue;
@@ -979,73 +1100,82 @@ fn extract_into(
                     ctx.summary.skipped += 1;
                     continue;
                 }
-                if f.encrypted() {
-                    return Err("暂不支持加密 ZIP（需要密码）".into());
-                }
+                let encrypted = f.encrypted();
                 let rel = ctx.plan_rel(&meta.name)?;
-                plan.push((meta.index, rel, meta.is_dir));
+                plan.push((meta.index, rel, meta.is_dir, encrypted));
             }
-            for (index, rel, is_dir) in plan {
+            for (index, rel, is_dir, encrypted) in plan {
                 ensure_not_cancelled(cancel)?;
                 if is_dir {
                     fs::create_dir_all(ctx.root.join(&rel)).map_err(|e| format!("创建目录失败：{e}"))?;
                 } else {
-                    let mut f = zip.by_index(index).map_err(|e| format!("读取条目失败：{e}"))?;
+                    let mut f = if encrypted {
+                        let Some(p) = pwd else {
+                            return Err(PW_NEEDED.into());
+                        };
+                        zip.by_index_decrypt(index, p.as_bytes())
+                            .map_err(|e| map_zip_err(e, true, "读取条目失败"))?
+                    } else {
+                        zip.by_index(index)
+                            .map_err(|e| map_zip_err(e, pwd.is_some(), "读取条目失败"))?
+                    };
                     ctx.write_stream(&rel, &mut f)?;
                 }
             }
         }
         Format::Rar => {
-            let mut archive = open_rar(path)?;
-            let entries: Vec<EntryInfo> = archive
-                .entries()
-                .iter()
-                .enumerate()
-                .map(|(i, e)| EntryInfo {
-                    index: i,
-                    name: rar_entry_name(e),
-                    size: if e.is_dir() { 0 } else { e.size },
-                    compressed: if e.is_dir() { None } else { Some(e.packed_size) },
-                    is_dir: e.is_dir(),
-                })
-                .collect();
+            let pwd = password.filter(|p| !p.is_empty());
+            let mut reader = open_rar_reader(path, pwd)?;
+            let metas = rar_entries(&reader);
+            let entries = rar_entry_infos(&metas);
             validate_limits(&entries)?;
-            let mut plan: Vec<(usize, PathBuf, bool)> = Vec::new();
-            for (index, e) in archive.entries().iter().enumerate() {
-                let name = rar_entry_name(e);
-                if !in_selection(&name, only) {
+            let mut ids: Vec<rar_rs::EntryId> = Vec::new();
+            let mut dirs: Vec<PathBuf> = Vec::new();
+            for meta in &metas {
+                if !in_selection(&meta.name, only) {
                     continue;
                 }
-                if e.is_link() {
-                    ctx.summary.skipped += 1;
-                    continue;
-                }
-                if e.encrypted {
-                    return Err("暂不支持加密 RAR（需要密码）".into());
-                }
-                if !e.is_dir() && !e.is_file() {
-                    continue;
-                }
-                let rel = ctx.plan_rel(&name)?;
-                plan.push((index, rel, e.is_dir()));
-            }
-            for (index, rel, is_dir) in plan {
-                ensure_not_cancelled(cancel)?;
-                if is_dir {
-                    fs::create_dir_all(ctx.root.join(&rel))
-                        .map_err(|e| format!("创建目录失败：{e}"))?;
+                let rel = ctx.plan_rel(&meta.name)?;
+                if meta.is_dir {
+                    dirs.push(rel);
                 } else {
-                    ctx.with_output(&rel, |out| {
-                        archive
-                            .extract(index, out)
-                            .map_err(|e| format!("RAR 解压失败：{e}"))?;
-                        Ok(())
-                    })?;
+                    ids.push(meta.id);
+                }
+            }
+            for rel in &dirs {
+                fs::create_dir_all(ctx.root.join(rel))
+                    .map_err(|e| format!("创建目录失败：{e}"))?;
+            }
+            if !ids.is_empty() {
+                match ctx.root.to_str() {
+                    Some(root_str) => {
+                        let opts = rar_rs::ExtractOptions {
+                            safe_paths: true,
+                            skip_links: true,
+                            max_unpacked_bytes: Some(MAX_ENTRY_BYTES),
+                            max_total_unpacked_bytes: Some(MAX_TOTAL_BYTES),
+                            ..Default::default()
+                        }
+                        .with_cancel(cancel.clone());
+                        let report = reader
+                            .extract_ids_with_options(&ids, root_str, opts)
+                            .map_err(|e| map_rar_err(e, pwd.is_some(), "RAR 解压失败"))?;
+                        ctx.summary.files += report.written_count();
+                        for p in report.written() {
+                            ctx.summary.bytes += fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+                        }
+                    }
+                    None => {
+                        return Err("解压目标路径无效".into());
+                    }
                 }
             }
         }
         Format::SevenZ => {
-            let archive = sevenz_rust2::Archive::open(path).map_err(|e| format!("7Z 解析失败：{e}"))?;
+            let pwd = password.filter(|p| !p.is_empty());
+            let pw = sevenz_rust2::Password::from(pwd.unwrap_or(""));
+            let archive = sevenz_rust2::Archive::open_with_password(path, &pw)
+                .map_err(|e| map_sevenz_err(e, pwd.is_some(), "7Z 解析失败"))?;
             if archive.files.len() > MAX_ENTRIES {
                 return Err(format!("条目数量超过安全上限（{MAX_ENTRIES}）"));
             }
@@ -1080,12 +1210,12 @@ fn extract_into(
                 let rel = ctx.plan_rel(&f.name)?;
                 actions.push(Some((rel, f.is_directory)));
             }
-            let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty())
-                .map_err(|e| format!("7Z 打开失败：{e}"))?;
+            let mut reader = sevenz_rust2::ArchiveReader::open(path, pw)
+                .map_err(|e| map_sevenz_err(e, pwd.is_some(), "7Z 打开失败"))?;
             let mut idx = 0usize;
             reader
                 .for_each_entries(|_entry, data| {
-                    ensure_not_cancelled(cancel).map_err(sevenz_err)?;
+                    ensure_not_cancelled(cancel.as_ref()).map_err(sevenz_err)?;
                     let action = actions.get(idx).cloned().flatten();
                     if idx >= actions.len() {
                         return Err(sevenz_err("压缩包条目数量与头部声明不一致".into()));
@@ -1104,7 +1234,7 @@ fn extract_into(
                         }
                     }
                 })
-                .map_err(|e| format!("7Z 解压失败：{e}"))?;
+                .map_err(|e| map_sevenz_err(e, pwd.is_some(), "7Z 解压失败"))?;
         }
         _ => {
             let reader = open_reader(path, fmt)?;
@@ -1181,10 +1311,15 @@ fn collect_files(src: &Path, prefix: &str, out: &mut Vec<(String, PathBuf, bool)
     Ok(())
 }
 
-pub fn create_zip(zip_path: &Path, sources: &[PathBuf]) -> Result<CreateSummary, String> {
+pub fn create_zip(
+    zip_path: &Path,
+    sources: &[PathBuf],
+    password: Option<&str>,
+) -> Result<CreateSummary, String> {
+    let pwd = password.filter(|p| !p.is_empty());
     let file = File::create(zip_path).map_err(|e| format!("创建压缩包失败：{e}"))?;
     let mut zip = zip::ZipWriter::new(file);
-    let file_opts = zip::write::SimpleFileOptions::default()
+    let base_opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .compression_level(Some(6))
         .large_file(true);
@@ -1204,6 +1339,10 @@ pub fn create_zip(zip_path: &Path, sources: &[PathBuf]) -> Result<CreateSummary,
             zip.add_directory(format!("{name}/"), dir_opts)
                 .map_err(|e| format!("写入目录失败：{e}"))?;
         } else {
+            let file_opts = match pwd {
+                Some(p) => base_opts.with_aes_encryption(zip::AesMode::Aes256, p),
+                None => base_opts,
+            };
             zip.start_file(name.clone(), file_opts)
                 .map_err(|e| format!("写入条目失败：{e}"))?;
             let mut f = File::open(path).map_err(|e| format!("读取文件失败：{e}"))?;
@@ -1215,6 +1354,56 @@ pub fn create_zip(zip_path: &Path, sources: &[PathBuf]) -> Result<CreateSummary,
         files: items.iter().filter(|(_, _, is_dir)| !*is_dir).count(),
         bytes: total_bytes,
     })
+}
+
+pub fn create_rar(
+    rar_path: &Path,
+    sources: &[PathBuf],
+    password: Option<&str>,
+) -> Result<CreateSummary, String> {
+    let pwd = password.filter(|p| !p.is_empty());
+    let mut opts = rar_rs::WriterOptions::new();
+    if let Some(p) = pwd {
+        opts = opts.password(p);
+    }
+    let mut writer = rar_rs::ArchiveWriter::create_with(rar_path, opts)
+        .map_err(|e| format!("创建压缩包失败：{e}"))?;
+    let entry_opts = rar_rs::EntryWriteOptions::new()
+        .compression_level(rar_rs::CompressionLevel::NORMAL);
+    for src in sources {
+        writer
+            .add_path(src, entry_opts)
+            .map_err(|e| format!("写入压缩包失败：{e}"))?;
+    }
+    writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+    let mut items: Vec<(String, PathBuf, bool)> = Vec::new();
+    for src in sources {
+        collect_files(src, "", &mut items, rar_path)?;
+    }
+    let files = items.iter().filter(|(_, _, is_dir)| !*is_dir).count();
+    let bytes = items
+        .iter()
+        .filter(|(_, _, is_dir)| !*is_dir)
+        .filter_map(|(_, path, _)| fs::metadata(path).ok().map(|m| m.len()))
+        .sum();
+    Ok(CreateSummary { files, bytes })
+}
+
+/// 按输出扩展名创建压缩包：`.rar` 使用 RAR5（可带密码），其余使用 ZIP（可带密码）。
+pub fn create_archive(
+    out_path: &Path,
+    sources: &[PathBuf],
+    password: Option<&str>,
+) -> Result<CreateSummary, String> {
+    let is_rar = out_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("rar"));
+    if is_rar {
+        create_rar(out_path, sources, password)
+    } else {
+        create_zip(out_path, sources, password)
+    }
 }
 
 #[cfg(test)]
@@ -1234,14 +1423,14 @@ mod tests {
         let src = dir.join("hello.txt");
         fs::write(&src, "hello Omall").unwrap();
         let zip_path = dir.join("pack.zip");
-        let sum = create_zip(&zip_path, &[src]).unwrap();
+        let sum = create_zip(&zip_path, &[src], None).unwrap();
         assert_eq!(sum.files, 1);
 
-        let doc = list(&zip_path).unwrap();
+        let doc = list(&zip_path, None).unwrap();
         assert_eq!(doc.format, Format::Zip);
         assert_eq!(doc.entries.len(), 1);
         assert_eq!(doc.entries[0].name, "hello.txt");
-        let data = read_entry_capped(&zip_path, 0, 1024).unwrap();
+        let data = read_entry_capped(&zip_path, 0, 1024, None).unwrap();
         assert_eq!(data, b"hello Omall");
 
         let out = dir.join("out");
@@ -1259,7 +1448,7 @@ mod tests {
         fs::write(&a, "aaa").unwrap();
         fs::write(&b, "bbb").unwrap();
         let zip_path = dir.join("pack.zip");
-        create_zip(&zip_path, &[a, b]).unwrap();
+        create_zip(&zip_path, &[a, b], None).unwrap();
 
         let out = dir.join("out");
         let sum = extract_entry(&zip_path, &out, "a.txt").unwrap();
@@ -1291,7 +1480,7 @@ mod tests {
         let mut hdr = Vec::with_capacity(header_size as usize);
         hdr.extend_from_slice(&[0, 0]);
         hdr.push(0x74);
-        hdr.extend_from_slice(&0u16.to_le_bytes());
+        hdr.extend_from_slice(&0x8000u16.to_le_bytes()); // LONG_BLOCK：文件头必须携带数据块
         hdr.extend_from_slice(&header_size.to_le_bytes());
         hdr.extend_from_slice(&(data.len() as u32).to_le_bytes());
         hdr.extend_from_slice(&(data.len() as u32).to_le_bytes());
@@ -1343,9 +1532,9 @@ mod tests {
             out
         };
         fs::write(&zip_path, patched).unwrap();
-        let doc = list(&zip_path).unwrap();
+        let doc = list(&zip_path, None).unwrap();
         assert_eq!(doc.entries[0].name, "中文测试.txt");
-        assert_eq!(read_entry_capped(&zip_path, 0, 1024).unwrap(), b"zip gbk content");
+        assert_eq!(read_entry_capped(&zip_path, 0, 1024, None).unwrap(), b"zip gbk content");
         let out = dir.join("out_zip");
         extract(&zip_path, &out).unwrap();
         assert_eq!(fs::read(out.join("中文测试.txt")).unwrap(), b"zip gbk content");
@@ -1354,16 +1543,138 @@ mod tests {
         let (rar_name, _, _) = encoding_rs::GBK.encode("中文文件.txt");
         let rar_path = dir.join("sample.rar");
         fs::write(&rar_path, minimal_rar4_stored(&rar_name, b"rar stored data")).unwrap();
-        let doc = list(&rar_path).unwrap();
+        let doc = list(&rar_path, None).unwrap();
         assert_eq!(doc.format, Format::Rar);
         assert_eq!(doc.format.label(), "RAR");
         assert_eq!(doc.entries.len(), 1);
         assert_eq!(doc.entries[0].name, "中文文件.txt");
-        assert_eq!(read_entry_capped(&rar_path, 0, 1024).unwrap(), b"rar stored data");
+        assert_eq!(read_entry_capped(&rar_path, 0, 1024, None).unwrap(), b"rar stored data");
         let out = dir.join("out_rar");
         let sum = extract(&rar_path, &out).unwrap();
         assert_eq!(sum.files, 1);
         assert_eq!(fs::read(out.join("中文文件.txt")).unwrap(), b"rar stored data");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zip_password_roundtrip_aes256() {
+        let dir = tmp_dir("zip_pwd");
+        let src = dir.join("secret.txt");
+        fs::write(&src, "zip secret payload").unwrap();
+        let zip_path = dir.join("locked.zip");
+        let sum = create_zip(&zip_path, &[src], Some("pw")).unwrap();
+        assert_eq!(sum.files, 1);
+
+        let doc = list(&zip_path, None).unwrap();
+        assert!(doc.encrypted);
+        assert_eq!(read_entry_capped(&zip_path, 0, 1024, None).unwrap_err(), PW_NEEDED);
+        assert_eq!(read_entry_capped(&zip_path, 0, 1024, Some("bad")).unwrap_err(), PW_WRONG);
+        assert_eq!(
+            read_entry_capped(&zip_path, 0, 1024, Some("pw")).unwrap(),
+            b"zip secret payload"
+        );
+
+        let out = dir.join("out");
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert_eq!(
+            extract_impl(&zip_path, &out, None, &cancel, None).unwrap_err(),
+            PW_NEEDED
+        );
+        assert_eq!(
+            extract_impl(&zip_path, &out, None, &cancel, Some("bad")).unwrap_err(),
+            PW_WRONG
+        );
+        let sum = extract_impl(&zip_path, &out, None, &cancel, Some("pw")).unwrap();
+        assert_eq!(sum.files, 1);
+        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"zip secret payload");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rar_password_roundtrip_and_header_encryption() {
+        use rar_rs::{ArchiveReader, ArchiveWriter, OpenOptions, WriterOptions};
+        let dir = tmp_dir("rar_pwd");
+        let src = dir.join("secret.txt");
+        fs::write(&src, "rar secret payload").unwrap();
+
+        let rar_path = dir.join("locked.rar");
+        let sum = create_rar(&rar_path, &[src.clone()], Some("pw")).unwrap();
+        assert_eq!(sum.files, 1);
+        let doc = list(&rar_path, None).unwrap();
+        assert!(doc.encrypted);
+        assert_eq!(read_entry_capped(&rar_path, 0, 1024, None).unwrap_err(), PW_NEEDED);
+        assert_eq!(read_entry_capped(&rar_path, 0, 1024, Some("bad")).unwrap_err(), PW_WRONG);
+        assert_eq!(
+            read_entry_capped(&rar_path, 0, 1024, Some("pw")).unwrap(),
+            b"rar secret payload"
+        );
+        let out = dir.join("out");
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert_eq!(
+            extract_impl(&rar_path, &out, None, &cancel, None).unwrap_err(),
+            PW_NEEDED
+        );
+        assert_eq!(
+            extract_impl(&rar_path, &out, None, &cancel, Some("bad")).unwrap_err(),
+            PW_WRONG
+        );
+        let sum = extract_impl(&rar_path, &out, None, &cancel, Some("pw")).unwrap();
+        assert_eq!(sum.files, 1);
+        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"rar secret payload");
+
+        // 头部加密 RAR：无密码连列表都打不开
+        let hp_path = dir.join("locked_hp.rar");
+        {
+            let opts = WriterOptions::new().password("pw").encrypt_headers(true);
+            let mut w = ArchiveWriter::create_with(&hp_path, opts).unwrap();
+            w.add_path(&src, rar_rs::EntryWriteOptions::new()).unwrap();
+            w.finish().unwrap();
+        }
+        assert_eq!(list(&hp_path, None).unwrap_err(), PW_NEEDED);
+        assert_eq!(list(&hp_path, Some("bad")).unwrap_err(), PW_WRONG);
+        let doc = list(&hp_path, Some("pw")).unwrap();
+        assert_eq!(doc.entries.len(), 1);
+        let reader = ArchiveReader::open_with(&hp_path, OpenOptions::new().password("pw")).unwrap();
+        assert_eq!(reader.entries().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sevenz_password_extract_and_preview() {
+        let dir = tmp_dir("7z_pwd");
+        let src = dir.join("secret.txt");
+        fs::write(&src, "7z secret payload").unwrap();
+        let zpath = dir.join("locked.7z");
+        sevenz_rust2::compress_to_path_encrypted(
+            &src,
+            &zpath,
+            sevenz_rust2::Password::from("pw"),
+        )
+        .unwrap();
+        assert_eq!(list(&zpath, None).unwrap_err(), PW_NEEDED);
+        assert_eq!(list(&zpath, Some("bad")).unwrap_err(), PW_WRONG);
+        let doc = list(&zpath, Some("pw")).unwrap();
+        assert!(doc.encrypted);
+        assert_eq!(doc.entries.len(), 1);
+        assert_eq!(read_entry_capped(&zpath, 0, 1024, None).unwrap_err(), PW_NEEDED);
+        assert_eq!(read_entry_capped(&zpath, 0, 1024, Some("bad")).unwrap_err(), PW_WRONG);
+        assert_eq!(
+            read_entry_capped(&zpath, 0, 1024, Some("pw")).unwrap(),
+            b"7z secret payload"
+        );
+        let out = dir.join("out");
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert_eq!(
+            extract_impl(&zpath, &out, None, &cancel, None).unwrap_err(),
+            PW_NEEDED
+        );
+        assert_eq!(
+            extract_impl(&zpath, &out, None, &cancel, Some("bad")).unwrap_err(),
+            PW_WRONG
+        );
+        let sum = extract_impl(&zpath, &out, None, &cancel, Some("pw")).unwrap();
+        assert_eq!(sum.files, 1);
+        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"7z secret payload");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1424,7 +1735,7 @@ mod tests {
             b.append_path_with_name(&src, "sub/data.txt").unwrap();
             b.finish().unwrap();
         }
-        let doc = list(&tar_path).unwrap();
+        let doc = list(&tar_path, None).unwrap();
         assert_eq!(doc.format, Format::Tar);
         assert_eq!(doc.entries[0].name, "sub/data.txt");
         let out = dir.join("out");
@@ -1440,7 +1751,7 @@ mod tests {
             b.append_path_with_name(&src, "data.txt").unwrap();
             b.finish().unwrap();
         }
-        let doc = list(&tgz_path).unwrap();
+        let doc = list(&tgz_path, None).unwrap();
         assert_eq!(doc.format, Format::TarGz);
         let out2 = dir.join("out2");
         assert!(extract(&tgz_path, &out2).is_ok());
@@ -1459,6 +1770,7 @@ mod tests {
                 EntryInfo { index: 3, name: "loose.txt".into(), size: 3, compressed: Some(2), is_dir: false },
             ],
             total_size: 33,
+            encrypted: false,
         };
         let root = list_children(&doc, "");
         let names: Vec<&str> = root.iter().map(|i| i.name.as_str()).collect();
