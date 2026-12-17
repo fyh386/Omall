@@ -46,6 +46,7 @@ const MAX_ROWS: usize = 300;
 const DOUBLE_CLICK_MS: u128 = 450;
 const TREE_CHILD_LIMIT: usize = 120;
 const COLUMN_ITEM_LIMIT: usize = 400;
+const AUTO_REFRESH_INTERVAL: Duration = Duration::from_millis(2000);
 pub(super) const CONTEXT_MENU_W: f32 = 224.0;
 pub(super) const CONTEXT_MENU_MAX_H: f32 = 440.0;
 
@@ -317,6 +318,14 @@ enum LoadMsg {
     },
 }
 
+struct AutoDirMsg {
+    token: u64,
+    tab: usize,
+    pane: usize,
+    path: PathBuf,
+    result: Result<Arc<Vec<FileEntry>>, String>,
+}
+
 struct TreeMsg {
     path: PathBuf,
     dirs: Vec<PathBuf>,
@@ -339,6 +348,8 @@ pub struct FilesState {
     active_tab: usize,
     started: bool,
     pending: Option<Receiver<LoadMsg>>,
+    auto_pending: Option<Receiver<AutoDirMsg>>,
+    last_auto_refresh: Instant,
     op_pending: Option<Receiver<Result<String, String>>>,
     op_password_error: Option<String>,
     pending_blocked: Option<String>,
@@ -555,6 +566,8 @@ impl FilesState {
             active_tab,
             started: false,
             pending: None,
+            auto_pending: None,
+            last_auto_refresh: Instant::now(),
             op_pending: None,
             op_password_error: None,
             pending_blocked: None,
@@ -702,6 +715,63 @@ impl FilesState {
             self.started = true;
             self.load_active_pane(true);
         }
+    }
+
+    /// 切回文件管理标签：首次进入走正常加载，之后立即刷新当前目录。
+    pub fn activate(&mut self) {
+        if !self.started {
+            self.ensure_started();
+            return;
+        }
+        self.ensure_drives_loaded();
+        self.last_auto_refresh = Instant::now();
+        match self.active_pane().location {
+            Location::Dir(_) => self.trigger_auto_refresh(),
+            _ => self.refresh(),
+        }
+    }
+
+    /// 当前目录停留时按固定间隔后台检查变化；内容不变时不触发重绘。
+    pub fn auto_refresh_if_due(&mut self, active: bool) {
+        if !active || !self.started || self.auto_pending.is_some() || self.pending.is_some() {
+            return;
+        }
+        if self.last_auto_refresh.elapsed() < AUTO_REFRESH_INTERVAL {
+            return;
+        }
+        if !matches!(self.active_pane().location, Location::Dir(_)) {
+            self.last_auto_refresh = Instant::now();
+            return;
+        }
+        self.trigger_auto_refresh();
+    }
+
+    fn trigger_auto_refresh(&mut self) {
+        if self.auto_pending.is_some() || self.pending.is_some() || self.op_pending.is_some() {
+            return;
+        }
+        let Location::Dir(path) = self.active_pane().location.clone() else {
+            return;
+        };
+        let token = self.generation;
+        let tab = self.active_tab;
+        let pane = self.active_tab().active_pane;
+        let (tx, rx) = mpsc::channel();
+        self.auto_pending = Some(rx);
+        self.last_auto_refresh = Instant::now();
+        let list_path = path.clone();
+        let _ = std::thread::Builder::new()
+            .name("omall-files-auto".into())
+            .spawn(move || {
+                let result = files::list_dir(&list_path, true).map(Arc::new);
+                let _ = tx.send(AutoDirMsg {
+                    token,
+                    tab,
+                    pane,
+                    path,
+                    result,
+                });
+            });
     }
 
     fn active_tab(&self) -> &TabState {
@@ -949,6 +1019,34 @@ impl FilesState {
                     changed = true;
                 }
             }
+        }
+        let auto_msg = self.auto_pending.as_ref().map(|rx| rx.try_recv());
+        match auto_msg {
+            Some(Ok(msg)) => {
+                self.auto_pending = None;
+                let same_target = msg.token == self.generation
+                    && msg.tab < self.tabs.len()
+                    && msg.pane < self.tabs[msg.tab].panes.len()
+                    && self.tabs[msg.tab].active_pane == msg.pane
+                    && self.tabs[msg.tab].panes[msg.pane].location.dir() == Some(&msg.path);
+                if same_target
+                    && let Ok(raw) = msg.result
+                    && self.tabs[msg.tab].panes[msg.pane].raw.as_ref() != raw.as_ref()
+                {
+                    self.tabs[msg.tab].panes[msg.pane].raw = raw;
+                    self.tabs[msg.tab].panes[msg.pane].loading = false;
+                    self.column_cache.clear();
+                    self.column_pending.clear();
+                    self.column_loading.clear();
+                    self.spawn_filter();
+                    changed = true;
+                }
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.auto_pending = None;
+            }
+            None => {}
         }
         let msg = self.pending.as_ref().map(|rx| rx.try_recv());
         match msg {
