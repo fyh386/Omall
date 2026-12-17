@@ -45,6 +45,12 @@ impl SettingsView {
             )
             .child(
                 div()
+                    .text_size(px(12.))
+                    .text_color(theme::ink2())
+                    .child("作者 @fangyihang · 全程使用 deepseek-flash 制作"),
+            )
+            .child(
+                div()
                     .mt(px(8.))
                     .w(px(520.))
                     .max_w_full()

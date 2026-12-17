@@ -4,6 +4,7 @@
   <p><strong>Windows 装机必备的极简全家桶</strong><br />
   一个入口，装下所有小工具。</p>
   <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 系统清理 · AI 对话</p>
+  <p><strong>作者：<a href="https://github.com/fangyihang">@fangyihang</a></strong> · 全程使用 deepseek-flash 制作</p>
 
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
