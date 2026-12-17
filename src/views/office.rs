@@ -89,6 +89,42 @@ impl OfficeState {
     }
 }
 
+enum OfficeMdSegment {
+    Text(String),
+    Image { alt: String, id: String },
+}
+
+fn split_office_markdown(md: &str) -> Vec<OfficeMdSegment> {
+    let mut out = Vec::new();
+    let mut text = String::new();
+    for line in md.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("![")
+            && let Some((alt, src)) = rest.split_once("](")
+            && let Some(id) = src
+                .strip_prefix("omall-office://")
+                .and_then(|s| s.strip_suffix(')'))
+        {
+            if !text.trim().is_empty() {
+                out.push(OfficeMdSegment::Text(std::mem::take(&mut text)));
+            } else {
+                text.clear();
+            }
+            out.push(OfficeMdSegment::Image {
+                alt: alt.to_string(),
+                id: id.to_string(),
+            });
+            continue;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    if !text.trim().is_empty() {
+        out.push(OfficeMdSegment::Text(text));
+    }
+    out
+}
+
 fn office_markdown_view(
     md: String,
     scale: f32,
@@ -98,6 +134,71 @@ fn office_markdown_view(
     let mut text_style = TextViewStyle::default();
     text_style.heading_base_font_size = px(15. * scale);
     text_style.is_dark = colors.is_dark;
+    let mut children: Vec<AnyElement> = Vec::new();
+    for (idx, seg) in split_office_markdown(&md).into_iter().enumerate() {
+        match seg {
+            OfficeMdSegment::Text(text) => {
+                children.push(
+                    TextView::markdown(
+                        SharedString::from(format!("office-markdown-{idx}")),
+                        text,
+                    )
+                    .selectable(true)
+                    .style(text_style.clone())
+                    .w_full()
+                    .into_any_element(),
+                );
+            }
+            OfficeMdSegment::Image { alt, id } => {
+                let el = match images.get(&id) {
+                    Some(handle) => div()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .my(px(6.))
+                        .child(
+                            img(handle.clone())
+                                .max_w_full()
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .into_any_element(),
+                    None => {
+                        let label = if alt.trim().is_empty() {
+                            format!("[图片无法加载：{id}]")
+                        } else {
+                            format!("[图片无法加载：{}]", alt.trim())
+                        };
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .my(px(6.))
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(6.))
+                                    .rounded(px(6.))
+                                    .bg(colors.soft)
+                                    .text_size(px(12.))
+                                    .text_color(colors.muted)
+                                    .child(label),
+                            )
+                            .into_any_element()
+                    }
+                };
+                children.push(el);
+            }
+        }
+    }
+    if children.is_empty() {
+        children.push(
+            TextView::markdown("office-markdown", md)
+                .selectable(true)
+                .style(text_style)
+                .w_full()
+                .into_any_element(),
+        );
+    }
     div()
         .w_full()
         .flex()
@@ -112,23 +213,10 @@ fn office_markdown_view(
                 .border_1()
                 .border_color(colors.stroke)
                 .overflow_x_scrollbar()
-                .child(
-                    TextView::markdown("office-markdown", md)
-                        .selectable(true)
-                        .image_source(move |uri| {
-                            let key = uri
-                                .as_ref()
-                                .strip_prefix("omall-office://")
-                                .unwrap_or("");
-                            if let Some(handle) = images.get(key) {
-                                ImageSource::Image(handle.clone())
-                            } else {
-                                ImageSource::from(uri.clone())
-                            }
-                        })
-                        .style(text_style)
-                        .w_full(),
-                ),
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .children(children),
         )
         .into_any_element()
 }
@@ -312,5 +400,21 @@ impl Omall {
             });
 
         card.child(body).child(status).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OfficeMdSegment, split_office_markdown};
+
+    #[test]
+    fn splits_office_markdown_image_blocks() {
+        let md = "## 幻灯片 1\n\n![配图](omall-office://img1)\n\n正文\n\n![图2](omall-office://img2)";
+        let segs = split_office_markdown(md);
+        assert_eq!(segs.len(), 4);
+        assert!(matches!(&segs[0], OfficeMdSegment::Text(t) if t.contains("幻灯片 1")));
+        assert!(matches!(&segs[1], OfficeMdSegment::Image { alt, id } if alt == "配图" && id == "img1"));
+        assert!(matches!(&segs[2], OfficeMdSegment::Text(t) if t.trim() == "正文"));
+        assert!(matches!(&segs[3], OfficeMdSegment::Image { alt, id } if alt == "图2" && id == "img2"));
     }
 }
