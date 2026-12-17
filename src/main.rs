@@ -20,6 +20,7 @@ mod office;
 mod prefs;
 mod samples;
 mod settings;
+mod taskbar_monitor;
 mod theme;
 mod views;
 

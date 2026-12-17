@@ -33,6 +33,7 @@ impl SettingsView {
             PanelId::Files => "文件管理",
             PanelId::Ai => "AI 对话",
             PanelId::Clean => "系统清理",
+            PanelId::Taskbar => "任务栏监控",
         }
     }
 
@@ -49,6 +50,7 @@ impl SettingsView {
             PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 暂存架 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
             PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
             PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
+            PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
         }
     }
 
@@ -153,6 +155,7 @@ impl SettingsView {
             PanelId::Files,
             PanelId::Ai,
             PanelId::Clean,
+            PanelId::Taskbar,
         ] {
             cards.push(self.feature_card(
                 cx,
@@ -418,6 +421,40 @@ impl SettingsView {
                 ),
             ],
             PanelId::Clean => Vec::new(),
+            PanelId::Taskbar => vec![
+                Self::choice_row(
+                    cx,
+                    "显示 CPU",
+                    "layout-taskbar-cpu",
+                    prefs.taskbar_monitor.show_cpu,
+                    &[(true, "显示"), (false, "隐藏")],
+                    |p, v| p.taskbar_monitor.show_cpu = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "显示内存",
+                    "layout-taskbar-memory",
+                    prefs.taskbar_monitor.show_memory,
+                    &[(true, "显示"), (false, "隐藏")],
+                    |p, v| p.taskbar_monitor.show_memory = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "显示网速",
+                    "layout-taskbar-network",
+                    prefs.taskbar_monitor.show_network,
+                    &[(true, "显示"), (false, "隐藏")],
+                    |p, v| p.taskbar_monitor.show_network = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "刷新间隔",
+                    "layout-taskbar-interval",
+                    prefs.taskbar_monitor.interval_ms,
+                    &[(1000u64, "1 秒"), (2000, "2 秒"), (5000, "5 秒")],
+                    |p, v| p.taskbar_monitor.interval_ms = v,
+                ),
+            ],
             PanelId::Ai => {
                 let btn = action_btn("layout-ai-open-config".into(), "打开 AI 对话配置")
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {

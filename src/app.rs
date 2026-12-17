@@ -12,6 +12,7 @@ use crate::instance::CliRequest;
 use crate::manifest::{self, BuiltinManifests};
 use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
+use crate::taskbar_monitor::{MonitorConfig, TaskbarMonitor};
 use crate::theme;
 use crate::views::ai::AiState;
 use crate::views::archive::ArchiveState;
@@ -204,6 +205,7 @@ pub struct Omall {
     pub files: FilesState,
     pub ai: AiState,
     pub clean: CleanState,
+    pub taskbar_monitor: TaskbarMonitor,
     pub history: History,
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
@@ -313,6 +315,7 @@ impl Omall {
         let download = DownloadState::new(window, cx);
         let ai = AiState::new(window, cx);
         let clean = CleanState::new();
+        let taskbar_monitor = TaskbarMonitor::new();
         let arg_path = cli.path.clone();
         let arg_is_file = arg_path
             .as_ref()
@@ -468,6 +471,23 @@ impl Omall {
                     if this.clean.poll() {
                         changed = true;
                     }
+                    if this.taskbar_monitor.take_close_request() {
+                        let mut p = cx.global::<Prefs>().clone();
+                        p.layout.taskbar.enabled = false;
+                        p.save();
+                        cx.set_global(p);
+                        cx.refresh_windows();
+                        changed = true;
+                    }
+                    let monitor_prefs = cx.global::<Prefs>().clone();
+                    this.taskbar_monitor.sync(MonitorConfig {
+                        enabled: monitor_prefs.layout.taskbar.enabled,
+                        show_cpu: monitor_prefs.taskbar_monitor.show_cpu,
+                        show_memory: monitor_prefs.taskbar_monitor.show_memory,
+                        show_network: monitor_prefs.taskbar_monitor.show_network,
+                        interval_ms: monitor_prefs.taskbar_monitor.interval_ms,
+                        dark: monitor_prefs.is_dark(),
+                    });
                     if changed {
                         cx.notify();
                     }
@@ -493,6 +513,7 @@ impl Omall {
             files,
             ai,
             clean,
+            taskbar_monitor,
             history: History::load(),
             history_hovered: false,
             image_focus,
@@ -1900,6 +1921,7 @@ impl Omall {
             PanelId::Files => (self.manifests.files.name.clone(), Icon::Files),
             PanelId::Ai => (self.manifests.ai.name.clone(), Icon::Ai),
             PanelId::Clean => (self.manifests.clean.name.clone(), Icon::Clean),
+            PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
             .h(px(32.))
@@ -1988,6 +2010,7 @@ impl Omall {
             PanelId::Files => self.render_files(window, cx),
             PanelId::Ai => self.render_ai(window, cx),
             PanelId::Clean => self.render_clean(window, cx),
+            PanelId::Taskbar => div().into_any_element(),
         };
         div()
             .size_full()

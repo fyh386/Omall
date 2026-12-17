@@ -137,6 +137,7 @@ pub enum PanelId {
     Files,
     Ai,
     Clean,
+    Taskbar,
 }
 
 impl PanelId {
@@ -153,6 +154,7 @@ impl PanelId {
             PanelId::Files => "files",
             PanelId::Ai => "ai",
             PanelId::Clean => "clean",
+            PanelId::Taskbar => "taskbar",
         }
     }
 }
@@ -191,6 +193,8 @@ pub struct LayoutPrefs {
     pub ai: PanelLayout,
     #[serde(default = "default_clean")]
     pub clean: PanelLayout,
+    #[serde(default = "default_taskbar")]
+    pub taskbar: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -207,6 +211,7 @@ impl Default for LayoutPrefs {
             files: default_files(),
             ai: default_ai(),
             clean: default_clean(),
+            taskbar: default_taskbar(),
         }
     }
 }
@@ -288,6 +293,13 @@ fn default_clean() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_taskbar() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
 
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
@@ -303,6 +315,7 @@ impl LayoutPrefs {
             PanelId::Files => self.files,
             PanelId::Ai => self.ai,
             PanelId::Clean => self.clean,
+            PanelId::Taskbar => self.taskbar,
         }
     }
 
@@ -319,6 +332,7 @@ impl LayoutPrefs {
             PanelId::Files => &mut self.files,
             PanelId::Ai => &mut self.ai,
             PanelId::Clean => &mut self.clean,
+            PanelId::Taskbar => &mut self.taskbar,
         }
     }
 }
@@ -332,6 +346,33 @@ pub struct AssocRule {
 
 fn default_assoc_rules() -> Vec<AssocRule> {
     crate::assoc::default_rules()
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct TaskbarPrefs {
+    #[serde(default = "default_true")]
+    pub show_cpu: bool,
+    #[serde(default = "default_true")]
+    pub show_memory: bool,
+    #[serde(default = "default_true")]
+    pub show_network: bool,
+    #[serde(default = "default_taskbar_interval")]
+    pub interval_ms: u64,
+}
+
+fn default_taskbar_interval() -> u64 {
+    1000
+}
+
+impl Default for TaskbarPrefs {
+    fn default() -> Self {
+        Self {
+            show_cpu: true,
+            show_memory: true,
+            show_network: true,
+            interval_ms: default_taskbar_interval(),
+        }
+    }
 }
 
 const PREFS_SCHEMA: u32 = 5;
@@ -392,6 +433,8 @@ pub struct Prefs {
     pub files_preview_width: f32,
     #[serde(default)]
     pub feature_styles: HashMap<String, StyleOverride>,
+    #[serde(default)]
+    pub taskbar_monitor: TaskbarPrefs,
 }
 
 fn default_history_width() -> f32 {
@@ -582,6 +625,7 @@ impl Default for Prefs {
             history_panel_width: default_history_width(),
             files_preview_width: default_files_preview_width(),
             feature_styles: HashMap::new(),
+            taskbar_monitor: TaskbarPrefs::default(),
         }
     }
 }
