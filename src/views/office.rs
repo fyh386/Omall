@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::text::{TextView, TextViewStyle};
@@ -7,9 +9,8 @@ use gpui_kit::*;
 
 use crate::app::Omall;
 use crate::assets::{self, Icon};
-use crate::docx::{Block, Span};
 use crate::manifest::Manifest;
-use crate::office::{self, OfficeDoc, XlsxPreview};
+use crate::office::{self, OfficeDoc};
 use crate::prefs::Prefs;
 use crate::theme;
 
@@ -19,6 +20,7 @@ pub struct OfficeState {
     pub format_label: String,
     pub size_label: String,
     pub doc: Option<OfficeDoc>,
+    pub image_handles: Arc<HashMap<String, Arc<Image>>>,
     pub error: Option<String>,
     pub notice: Option<String>,
 }
@@ -31,6 +33,7 @@ impl OfficeState {
             format_label: "—".into(),
             size_label: "—".into(),
             doc: None,
+            image_handles: Arc::new(HashMap::new()),
             error: None,
             notice: None,
         }
@@ -43,6 +46,7 @@ impl OfficeState {
         self.format_label = "—".into();
         self.size_label = "—".into();
         self.doc = None;
+        self.image_handles = Arc::new(HashMap::new());
         self.error = None;
         self.notice = None;
     }
@@ -63,193 +67,34 @@ impl OfficeState {
             .map(|m| crate::views::format_size(m.len().min(usize::MAX as u64) as usize))
             .unwrap_or_else(|_| "—".into());
         self.doc = None;
+        self.image_handles = Arc::new(HashMap::new());
         self.error = None;
         self.notice = None;
         match office::load(&path) {
-            Ok(doc) => self.doc = Some(doc),
+            Ok(doc) => {
+                let mut handles = HashMap::new();
+                if let OfficeDoc::Converted(converted) = &doc {
+                    for (id, image) in &converted.images {
+                        handles.insert(
+                            id.clone(),
+                            Arc::new(Image::from_bytes(ImageFormat::Png, image.png.clone())),
+                        );
+                    }
+                }
+                self.image_handles = Arc::new(handles);
+                self.doc = Some(doc);
+            }
             Err(e) => self.error = Some(e),
         }
     }
 }
 
-fn escape_md(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 8);
-    for ch in text.chars() {
-        match ch {
-            '\\' | '*' | '_' | '`' | '[' | ']' | '#' | '<' | '>' | '|' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            '\r' => {}
-            '\n' => out.push(' '),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-fn spans_md(spans: &[Span]) -> String {
-    let mut out = String::new();
-    for span in spans {
-        let text = escape_md(&span.text);
-        if text.is_empty() {
-            continue;
-        }
-        if span.bold && span.italic {
-            out.push_str("***");
-            out.push_str(&text);
-            out.push_str("***");
-        } else if span.bold {
-            out.push_str("**");
-            out.push_str(&text);
-            out.push_str("**");
-        } else if span.italic {
-            out.push('*');
-            out.push_str(&text);
-            out.push('*');
-        } else {
-            out.push_str(&text);
-        }
-    }
-    out
-}
-
-fn table_row(cells: &[String]) -> String {
-    let mut line = String::from("|");
-    for cell in cells {
-        line.push(' ');
-        line.push_str(cell);
-        line.push_str(" |");
-    }
-    line.push('\n');
-    line
-}
-
-fn docx_markdown(blocks: &[Block]) -> String {
-    let mut md = String::new();
-    for block in blocks {
-        match block {
-            Block::Heading { level, spans } => {
-                let hashes = "#".repeat((*level).clamp(1, 6) as usize);
-                md.push_str(&hashes);
-                md.push(' ');
-                md.push_str(&spans_md(spans));
-                md.push_str("\n\n");
-            }
-            Block::Paragraph(spans) => {
-                let text = spans_md(spans);
-                if !text.trim().is_empty() {
-                    md.push_str(&text);
-                    md.push_str("\n\n");
-                }
-            }
-            Block::ListItem { depth, spans } => {
-                for _ in 0..*depth {
-                    md.push_str("  ");
-                }
-                md.push_str("- ");
-                md.push_str(&spans_md(spans));
-                md.push('\n');
-            }
-            Block::Table(rows) => {
-                if rows.is_empty() {
-                    continue;
-                }
-                let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
-                if cols == 0 {
-                    continue;
-                }
-                let cells = |row: &Vec<Vec<Span>>| -> Vec<String> {
-                    (0..cols)
-                        .map(|i| row.get(i).map(|s| spans_md(s)).unwrap_or_default())
-                        .collect()
-                };
-                md.push_str(&table_row(&cells(&rows[0])));
-                let sep: Vec<String> = (0..cols).map(|_| "---".to_string()).collect();
-                md.push_str(&table_row(&sep));
-                for row in rows.iter().skip(1) {
-                    md.push_str(&table_row(&cells(row)));
-                }
-                md.push('\n');
-            }
-        }
-    }
-    if md.trim().is_empty() {
-        "（空文档）".to_string()
-    } else {
-        md
-    }
-}
-
-fn xlsx_markdown(x: &XlsxPreview) -> String {
-    let mut md = format!(
-        "## {}\n\n",
-        if x.sheet_name.is_empty() {
-            "Sheet1"
-        } else {
-            &x.sheet_name
-        }
-    );
-    if x.sheet_count > 1 {
-        md.push_str(&format!(
-            "> 共 {} 个工作表，仅预览第一个\n\n",
-            x.sheet_count
-        ));
-    }
-    if x.truncated_rows || x.truncated_cols {
-        md.push_str("> 仅预览前 100 行 / 24 列\n\n");
-    }
-    if x.rows.is_empty() {
-        md.push_str("（空工作表）");
-        return md;
-    }
-    let cols = x.rows.iter().map(Vec::len).max().unwrap_or(0);
-    let mut header: Vec<String> = vec!["#".to_string()];
-    for i in 0..cols {
-        header.push(((b'A' + (i % 26) as u8) as char).to_string());
-    }
-    md.push_str(&table_row(&header));
-    let sep: Vec<String> = (0..=cols).map(|_| "---".to_string()).collect();
-    md.push_str(&table_row(&sep));
-    for (ri, row) in x.rows.iter().enumerate() {
-        let mut cells: Vec<String> = vec![format!("{}", ri + 1)];
-        for ci in 0..cols {
-            cells.push(row.get(ci).map(|v| escape_md(v)).unwrap_or_default());
-        }
-        md.push_str(&table_row(&cells));
-    }
-    md
-}
-
-fn pptx_markdown(slides: &[Vec<String>], truncated: bool) -> String {
-    let mut md = String::new();
-    if slides.is_empty() {
-        return "（演示文稿没有可预览的文本）".to_string();
-    }
-    for (si, slide) in slides.iter().enumerate() {
-        md.push_str(&format!("## 幻灯片 {}\n\n", si + 1));
-        if slide.is_empty() {
-            md.push_str("（本页无文本）\n\n");
-            continue;
-        }
-        for (li, line) in slide.iter().enumerate() {
-            if li == 0 {
-                md.push_str("### ");
-                md.push_str(&escape_md(line));
-                md.push_str("\n\n");
-            } else {
-                md.push_str(&escape_md(line));
-                md.push_str("\n\n");
-            }
-        }
-    }
-    if truncated {
-        md.push_str("> 仅预览前 80 页\n");
-    }
-    md
-}
-
-fn office_markdown_view(md: String, scale: f32, colors: &theme::ContentColors) -> AnyElement {
+fn office_markdown_view(
+    md: String,
+    scale: f32,
+    colors: &theme::ContentColors,
+    images: Arc<HashMap<String, Arc<Image>>>,
+) -> AnyElement {
     let mut text_style = TextViewStyle::default();
     text_style.heading_base_font_size = px(15. * scale);
     text_style.is_dark = colors.is_dark;
@@ -270,6 +115,17 @@ fn office_markdown_view(md: String, scale: f32, colors: &theme::ContentColors) -
                 .child(
                     TextView::markdown("office-markdown", md)
                         .selectable(true)
+                        .image_source(move |uri| {
+                            let key = uri
+                                .as_ref()
+                                .strip_prefix("omall-office://")
+                                .unwrap_or("");
+                            if let Some(handle) = images.get(key) {
+                                ImageSource::Image(handle.clone())
+                            } else {
+                                ImageSource::from(uri.clone())
+                            }
+                        })
                         .style(text_style)
                         .w_full(),
                 ),
@@ -332,14 +188,14 @@ impl Omall {
                 )
                 .into_any_element()
         } else if let Some(doc) = &self.office.doc {
+            let handles = self.office.image_handles.clone();
             let content: AnyElement = match doc {
-                OfficeDoc::Docx(blocks) => {
-                    office_markdown_view(docx_markdown(blocks), scale, &colors)
-                }
-                OfficeDoc::Xlsx(x) => office_markdown_view(xlsx_markdown(x), scale, &colors),
-                OfficeDoc::Pptx(p) => {
-                    office_markdown_view(pptx_markdown(&p.slides, p.truncated), scale, &colors)
-                }
+                OfficeDoc::Converted(converted) => office_markdown_view(
+                    converted.markdown.clone(),
+                    scale,
+                    &colors,
+                    handles,
+                ),
                 OfficeDoc::Legacy(msg) => div()
                     .flex_1()
                     .flex()
@@ -365,7 +221,7 @@ impl Omall {
                     )
                     .into_any_element(),
             };
-            let pad = if matches!(doc, OfficeDoc::Xlsx(_)) { 18.0 } else { 24.0 };
+            let pad = 24.0;
             div()
                 .id("office-scroll")
                 .flex_1()
@@ -396,7 +252,7 @@ impl Omall {
                     div()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("支持 DOCX / XLSX / PPTX 内嵌预览；DOC / XLS / PPT 可点击工具栏「编辑」用系统 Office 打开"),
+                        .child("支持 DOCX / XLSX / PPTX 内嵌预览（含图片）；DOC / XLS / PPT 可点击工具栏「编辑」用系统 Office 打开"),
                 )
                 .child(
                     div()

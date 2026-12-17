@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -13,6 +15,66 @@ pub mod markdown;
 pub mod media;
 pub mod office;
 pub mod text;
+
+/// 图片预览长边上限：统一在解码边界缩放，避免大图占满内存。
+pub const IMAGE_ASSET_MAX_SIDE: u32 = 1600;
+const IMAGE_ASSET_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// 把常见图片字节统一解码并转成缩略受限的 PNG。
+pub fn decode_image_png(bytes: &[u8], max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let img = ::image::load_from_memory(bytes).ok()?;
+    let (w, h) = (img.width(), img.height());
+    let img = if w.max(h) > max_side {
+        img.thumbnail(max_side, max_side)
+    } else {
+        img
+    };
+    let (dw, dh) = (img.width(), img.height());
+    Some((crate::samples::encode_png(&img), dw, dh))
+}
+
+/// 按 key 缓存的 GPUI 图片句柄，供 Markdown / Office 内嵌图片复用。
+#[derive(Default)]
+pub struct ImageAssetCache {
+    entries: HashMap<String, Option<Arc<Image>>>,
+}
+
+impl ImageAssetCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub fn get_or_load(
+        &mut self,
+        key: &str,
+        max_side: u32,
+        load: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> Option<Arc<Image>> {
+        if let Some(hit) = self.entries.get(key) {
+            return hit.clone();
+        }
+        let handle = load()
+            .and_then(|bytes| decode_image_png(&bytes, max_side))
+            .map(|(png, _, _)| Arc::new(Image::from_bytes(ImageFormat::Png, png)));
+        self.entries.insert(key.to_string(), handle.clone());
+        handle
+    }
+
+    pub fn get_or_load_path(&mut self, path: &Path, max_side: u32) -> Option<Arc<Image>> {
+        let key = format!("path:{}", path.to_string_lossy());
+        self.get_or_load(&key, max_side, || {
+            let len = std::fs::metadata(path).ok()?.len();
+            if len == 0 || len > IMAGE_ASSET_MAX_BYTES {
+                return None;
+            }
+            std::fs::read(path).ok()
+        })
+    }
+}
 
 /// 统一的可预览图片扩展名（与 image 插件的 file_bindings 对齐）。
 pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];

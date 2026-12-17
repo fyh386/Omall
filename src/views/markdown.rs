@@ -1,5 +1,7 @@
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -62,6 +64,7 @@ pub struct MarkdownState {
     cached_value: SharedString,
     cached_meta: views::TextMeta,
     cached_parsed: Rc<ParsedMd>,
+    image_cache: views::ImageAssetCache,
     sample_loaded: bool,
 }
 
@@ -82,6 +85,7 @@ impl MarkdownState {
                 blocks: Vec::new(),
                 outline: Vec::new(),
             }),
+            image_cache: views::ImageAssetCache::new(),
             sample_loaded: false,
         }
     }
@@ -124,6 +128,7 @@ impl MarkdownState {
             self.file_name = name.to_string_lossy().to_string();
         }
         self.path = Some(path);
+        self.image_cache.clear();
         let prefs = cx.global::<Prefs>();
         self.mode = if prefs.markdown_default_split {
             MdMode::Split
@@ -318,6 +323,10 @@ impl MarkdownState {
 
 // ---------------- Markdown 解析 ----------------
 
+const MD_IMG_OPEN: char = '\u{1e}';
+const MD_IMG_MID: char = '\u{1f}';
+const MD_IMG_CLOSE: char = '\u{1d}';
+
 #[derive(Clone)]
 pub enum MdBlock {
     Heading { level: u8, text: String },
@@ -352,6 +361,7 @@ struct Builder {
     table: Option<Vec<Vec<String>>>,
     cell: String,
     in_cell: bool,
+    image: Option<(String, String)>,
 }
 
 impl Builder {
@@ -367,6 +377,7 @@ impl Builder {
             table: None,
             cell: String::new(),
             in_cell: false,
+            image: None,
         }
     }
 
@@ -430,6 +441,17 @@ pub fn parse_markdown(src: &str) -> ParsedMd {
     let mut b = Builder::new();
 
     for event in parser {
+        if let Some((_, alt)) = b.image.as_mut() {
+            if let Event::Text(text) = &event {
+                alt.push_str(text);
+            }
+            if matches!(event, Event::End(TagEnd::Image)) {
+                let (src, alt) = b.image.take().unwrap_or_default();
+                let alt = alt.replace([MD_IMG_OPEN, MD_IMG_MID, MD_IMG_CLOSE], " ");
+                b.push_text(&format!("{MD_IMG_OPEN}{alt}{MD_IMG_MID}{src}{MD_IMG_CLOSE}"));
+            }
+            continue;
+        }
         match event {
             Event::Start(tag) => match tag {
                 Tag::Heading { level, .. } => {
@@ -467,7 +489,10 @@ pub fn parse_markdown(src: &str) -> ParsedMd {
                     b.cell.clear();
                     b.in_cell = true;
                 }
-                Tag::Link { .. } | Tag::Image { .. } => {}
+                Tag::Image { dest_url, .. } => {
+                    b.image = Some((dest_url.to_string(), String::new()));
+                }
+                Tag::Link { .. } => {}
                 _ => {}
             },
             Event::End(tag) => match tag {
@@ -656,6 +681,295 @@ fn inline_row(
         .into_any_element()
 }
 
+enum MdPiece {
+    Text(String),
+    Image { alt: String, src: String },
+}
+
+fn split_md_images(text: &str) -> Vec<MdPiece> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(MD_IMG_OPEN) {
+        if open > 0 {
+            pieces.push(MdPiece::Text(rest[..open].to_string()));
+        }
+        let after_open = &rest[open + MD_IMG_OPEN.len_utf8()..];
+        let Some(mid) = after_open.find(MD_IMG_MID) else {
+            pieces.push(MdPiece::Text(rest[open..].to_string()));
+            return pieces;
+        };
+        let after_mid = &after_open[mid + MD_IMG_MID.len_utf8()..];
+        let Some(close) = after_mid.find(MD_IMG_CLOSE) else {
+            pieces.push(MdPiece::Text(rest[open..].to_string()));
+            return pieces;
+        };
+        pieces.push(MdPiece::Image {
+            alt: after_open[..mid].to_string(),
+            src: after_mid[..close].to_string(),
+        });
+        rest = &after_mid[close + MD_IMG_CLOSE.len_utf8()..];
+    }
+    if !rest.is_empty() {
+        pieces.push(MdPiece::Text(rest.to_string()));
+    }
+    pieces
+}
+
+fn each_block_text(block: &MdBlock, f: &mut impl FnMut(&str)) {
+    match block {
+        MdBlock::Heading { text, .. } | MdBlock::Paragraph(text) | MdBlock::Quote(text) => {
+            f(text);
+        }
+        MdBlock::List { items, .. } => {
+            for item in items {
+                f(item);
+            }
+        }
+        MdBlock::Table { head, rows } => {
+            for cell in head {
+                f(cell);
+            }
+            for row in rows {
+                for cell in row {
+                    f(cell);
+                }
+            }
+        }
+        MdBlock::Code { .. } | MdBlock::Rule => {}
+    }
+}
+
+fn collect_md_image_srcs(parsed: &ParsedMd) -> Vec<String> {
+    let mut out = Vec::new();
+    for block in &parsed.blocks {
+        each_block_text(block, &mut |text| {
+            for piece in split_md_images(text) {
+                if let MdPiece::Image { src, .. } = piece
+                    && !out.contains(&src)
+                {
+                    out.push(src);
+                }
+            }
+        });
+    }
+    out
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for b in bytes {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u8> {
+        match c {
+            b'A'..=b'Z' => Some(c - b'A'),
+            b'a'..=b'z' => Some(c - b'a' + 26),
+            b'0'..=b'9' => Some(c - b'0' + 52),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let v = val(b)? as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn resolve_md_image(
+    src: &str,
+    base_dir: Option<&Path>,
+    cache: &mut views::ImageAssetCache,
+) -> Option<Arc<Image>> {
+    let src = src.trim();
+    if src.is_empty() {
+        return None;
+    }
+    let lower = src.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("//") {
+        return None;
+    }
+    if lower.starts_with("data:") {
+        let body = &src["data:".len()..];
+        let (meta, data) = body.split_once(',')?;
+        if !meta.to_ascii_lowercase().contains(";base64") {
+            return None;
+        }
+        let bytes = decode_base64(data.trim())?;
+        let key = format!("data:{:016x}", fnv1a64(&bytes));
+        return cache.get_or_load(&key, views::IMAGE_ASSET_MAX_SIDE, || Some(bytes));
+    }
+    let decoded = percent_encoding::percent_decode_str(src)
+        .decode_utf8_lossy()
+        .to_string();
+    let path = if lower.starts_with("file://") {
+        url::Url::parse(src).ok()?.to_file_path().ok()?
+    } else {
+        PathBuf::from(decoded)
+    };
+    let resolved = if path.is_absolute() {
+        path
+    } else {
+        base_dir?.join(path)
+    };
+    cache.get_or_load_path(&resolved, views::IMAGE_ASSET_MAX_SIDE)
+}
+
+fn render_md_image(
+    src: &str,
+    alt: &str,
+    images: &HashMap<String, Option<Arc<Image>>>,
+    color: Hsla,
+    code_bg: Hsla,
+) -> AnyElement {
+    match images.get(src).cloned().flatten() {
+        Some(handle) => div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .my(px(4.))
+            .child(
+                img(handle)
+                    .max_w_full()
+                    .max_h(px(560.))
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element(),
+        None => {
+            let lower = src.to_ascii_lowercase();
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                return div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .my(px(4.))
+                    .child(
+                        img(ImageSource::from(src.to_string()))
+                            .max_w_full()
+                            .max_h(px(560.))
+                            .object_fit(ObjectFit::Contain),
+                    )
+                    .into_any_element();
+            }
+            let alt = alt.trim();
+            let label = if alt.is_empty() {
+                format!("图片无法加载：{src}")
+            } else {
+                format!("图片无法加载：{alt}（{src}）")
+            };
+            div()
+                .self_start()
+                .px(px(10.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .bg(code_bg)
+                .text_size(px(12.))
+                .text_color(color.opacity(0.7))
+                .child(label)
+                .into_any_element()
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_rich_text(
+    text: &str,
+    family: SharedString,
+    size: f32,
+    color: Hsla,
+    mono: SharedString,
+    code_bg: Hsla,
+    images: &HashMap<String, Option<Arc<Image>>>,
+) -> AnyElement {
+    let pieces = split_md_images(text);
+    if !pieces
+        .iter()
+        .any(|p| matches!(p, MdPiece::Image { .. }))
+    {
+        return inline_row(text, family, size, color, mono, code_bg);
+    }
+    let mut children: Vec<AnyElement> = Vec::new();
+    for piece in pieces {
+        match piece {
+            MdPiece::Text(part) => {
+                let part = part.trim();
+                if !part.is_empty() {
+                    children.push(inline_row(
+                        part,
+                        family.clone(),
+                        size,
+                        color,
+                        mono.clone(),
+                        code_bg,
+                    ));
+                }
+            }
+            MdPiece::Image { alt, src } => {
+                children.push(render_md_image(&src, &alt, images, color, code_bg));
+            }
+        }
+    }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .children(children)
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MdPiece, decode_base64, each_block_text, parse_markdown, split_md_images};
+
+    #[test]
+    fn parses_markdown_image_into_pieces() {
+        let parsed = parse_markdown("# 标题\n\n前文 ![示意图](img/demo.png) 后文\n\n![独占](<C:/pic/a b.png>)\n");
+        let mut texts = Vec::new();
+        for block in &parsed.blocks {
+            each_block_text(block, &mut |t| texts.push(t.to_string()));
+        }
+        assert!(texts.iter().any(|t| t.contains("示意图") && t.contains("img/demo.png")));
+        let mut pieces = Vec::new();
+        for text in &texts {
+            for piece in split_md_images(text) {
+                if let MdPiece::Image { alt, src } = piece {
+                    pieces.push((alt, src));
+                }
+            }
+        }
+        assert!(pieces.contains(&("示意图".to_string(), "img/demo.png".to_string())));
+        assert!(pieces.contains(&("独占".to_string(), "C:/pic/a b.png".to_string())));
+    }
+
+    #[test]
+    fn decodes_base64_data_url_payloads() {
+        assert_eq!(decode_base64("aGVsbG8="), Some(b"hello".to_vec()));
+        assert_eq!(decode_base64("5Lit5paH"), Some("中文".as_bytes().to_vec()));
+        assert!(decode_base64("@@@").is_none());
+    }
+}
+
 impl Omall {
     pub fn render_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.md.ensure_sample(window, cx);
@@ -716,6 +1030,17 @@ impl Omall {
         };
         let parsed = self.md.cached_parsed.clone();
         let scroll_handle = self.md.scroll.clone();
+        let base_dir = self
+            .md
+            .path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf);
+        let mut image_handles: HashMap<String, Option<Arc<Image>>> = HashMap::new();
+        for src in collect_md_image_srcs(&parsed) {
+            let handle = resolve_md_image(&src, base_dir.as_deref(), &mut self.md.image_cache);
+            image_handles.insert(src, handle);
+        }
 
         // ---- outline sidebar ----
         let mut outline_rows: Vec<AnyElement> = Vec::new();
@@ -886,13 +1211,14 @@ impl Omall {
                                 div()
                                     .font_weight(FontWeight::BOLD)
                                     .line_height(relative(1.35))
-                                    .child(inline_row(
+                                    .child(render_rich_text(
                                         text,
                                         serif.clone(),
                                         size,
                                         ink,
                                         mono.clone(),
                                         code_bg,
+                                        &image_handles,
                                     )),
                             )
                             .into_any_element()
@@ -902,13 +1228,14 @@ impl Omall {
                         .max_w(px(780.))
                         .mx_auto()
                         .line_height(relative(1.85))
-                        .child(inline_row(
+                        .child(render_rich_text(
                             text,
                             serif.clone(),
                             body_size,
                             ink,
                             mono.clone(),
                             code_bg,
+                            &image_handles,
                         ))
                         .into_any_element(),
                     MdBlock::Quote(text) => div()
@@ -929,13 +1256,14 @@ impl Omall {
                                 .flex_1()
                                 .min_w_0()
                                 .line_height(relative(1.8))
-                                .child(inline_row(
+                                .child(render_rich_text(
                                     text,
                                     serif.clone(),
                                     body_size,
                                     muted,
                                     mono.clone(),
                                     code_bg,
+                                    &image_handles,
                                 )),
                         )
                         .into_any_element(),
@@ -993,13 +1321,14 @@ impl Omall {
                                             .flex_1()
                                             .min_w_0()
                                             .line_height(relative(1.8))
-                                            .child(inline_row(
+                                            .child(render_rich_text(
                                                 item,
                                                 serif.clone(),
                                                 body_size,
                                                 ink,
                                                 mono.clone(),
                                                 code_bg,
+                                                &image_handles,
                                             )),
                                     )
                                     .into_any_element(),
@@ -1040,13 +1369,14 @@ impl Omall {
                                         .min_w_0()
                                         .px(px(10.))
                                         .py(px(6.))
-                                        .child(inline_row(
+                                        .child(render_rich_text(
                                             c,
                                             serif.clone(),
                                             13.5,
                                             ink,
                                             mono.clone(),
                                             code_bg,
+                                            &image_handles,
                                         )),
                                 );
                             }

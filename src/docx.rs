@@ -13,14 +13,25 @@ pub struct Span {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocImage {
+    pub data: Vec<u8>,
+    pub alt: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
     Heading { level: u8, spans: Vec<Span> },
     Paragraph(Vec<Span>),
     ListItem { depth: u8, spans: Vec<Span> },
     Table(Vec<Vec<Vec<Span>>>),
+    Image(DocImage),
 }
 
 const MAX_DOC_XML: usize = 32 * 1024 * 1024;
+const MAX_DOC_IMAGE: usize = 32 * 1024 * 1024;
+const MAX_DOC_MEDIA_TOTAL: usize = 160 * 1024 * 1024;
 
 pub fn load(path: &Path) -> Result<Vec<Block>, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("无法打开文档：{e}"))?;
@@ -28,9 +39,78 @@ pub fn load(path: &Path) -> Result<Vec<Block>, String> {
     let styles = read_part(&mut zip, "word/styles.xml")
         .map(|xml| parse_styles(&xml))
         .unwrap_or_default();
+    let rels = read_part(&mut zip, "word/_rels/document.xml.rels")
+        .map(|xml| parse_rels(&xml))
+        .unwrap_or_default();
     let xml = read_part(&mut zip, "word/document.xml")
         .ok_or_else(|| "不是有效的 DOCX 文档（缺少 word/document.xml）".to_string())?;
-    Ok(parse_document(&xml, &styles))
+    let mut media: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut total = 0usize;
+    for part in rels.values() {
+        if media.contains_key(part) || total >= MAX_DOC_MEDIA_TOTAL {
+            continue;
+        }
+        if let Some(bytes) = read_binary(&mut zip, part, MAX_DOC_IMAGE) {
+            total = total.saturating_add(bytes.len());
+            media.insert(part.clone(), bytes);
+        }
+    }
+    Ok(parse_document_full(&xml, &styles, &rels, &media))
+}
+
+fn read_binary(zip: &mut zip::ZipArchive<std::fs::File>, name: &str, limit: usize) -> Option<Vec<u8>> {
+    let f = zip.by_name(name).ok()?;
+    if f.size() as usize > limit {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    f.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > limit {
+        return None;
+    }
+    Some(bytes)
+}
+
+fn normalize_part(base: &str, target: &str) -> Option<String> {
+    let target = target.trim();
+    if target.is_empty() || target.contains("://") {
+        return None;
+    }
+    let joined = if let Some(rest) = target.strip_prefix('/') {
+        rest.to_string()
+    } else {
+        format!("{base}/{target}")
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in joined.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+fn parse_rels(xml: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for tok in Tokenizer::new(xml) {
+        if let Tok::Start { name, attrs, .. } = tok
+            && name == "Relationship"
+            && let Some(id) = attr(&attrs, "Id")
+            && let Some(target) = attr(&attrs, "Target")
+            && let Some(part) = normalize_part("word", &target)
+        {
+            map.insert(id, part);
+        }
+    }
+    map
 }
 
 fn read_part(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<String> {
@@ -161,10 +241,26 @@ struct Builder {
     in_text: bool,
     text_buf: String,
     skip_depth: usize,
+    rels: HashMap<String, String>,
+    media: HashMap<String, Vec<u8>>,
+    drawing_depth: usize,
+    drawing_rid: Option<String>,
+    drawing_alt: String,
+    drawing_w: Option<u32>,
+    drawing_h: Option<u32>,
 }
 
 impl Builder {
+    #[cfg(test)]
     fn new(styles: HashMap<String, StyleInfo>) -> Self {
+        Self::with_media(styles, HashMap::new(), HashMap::new())
+    }
+
+    fn with_media(
+        styles: HashMap<String, StyleInfo>,
+        rels: HashMap<String, String>,
+        media: HashMap<String, Vec<u8>>,
+    ) -> Self {
         Self {
             blocks: Vec::new(),
             styles,
@@ -182,6 +278,64 @@ impl Builder {
             in_text: false,
             text_buf: String::new(),
             skip_depth: 0,
+            rels,
+            media,
+            drawing_depth: 0,
+            drawing_rid: None,
+            drawing_alt: String::new(),
+            drawing_w: None,
+            drawing_h: None,
+        }
+    }
+
+    fn finish_drawing(&mut self) {
+        if self.drawing_depth > 0 {
+            return;
+        }
+        let rid = self.drawing_rid.take();
+        let alt = std::mem::take(&mut self.drawing_alt);
+        let width = self.drawing_w.take();
+        let height = self.drawing_h.take();
+        let Some(rid) = rid else {
+            return;
+        };
+        let Some(part) = self.rels.get(&rid).cloned() else {
+            return;
+        };
+        let Some(data) = self.media.get(&part).cloned() else {
+            return;
+        };
+        let image = DocImage {
+            data,
+            alt: alt.trim().to_string(),
+            width,
+            height,
+        };
+        if self.in_table && self.in_cell {
+            let label = if image.alt.is_empty() {
+                "[图片]".to_string()
+            } else {
+                format!("[图片：{}]", image.alt)
+            };
+            self.cell_spans.push(Span {
+                text: label,
+                bold: false,
+                italic: false,
+            });
+            return;
+        }
+        let continuation = self.para.as_ref().map(|p| (p.style.clone(), p.list, p.ilvl));
+        if self.para.as_ref().is_some_and(|p| !p.spans.is_empty()) {
+            self.finish_paragraph();
+        }
+        self.blocks.push(Block::Image(image));
+        if let Some((style, list, ilvl)) = continuation {
+            self.para = Some(ParaBuild {
+                style,
+                list,
+                ilvl,
+                spans: Vec::new(),
+            });
         }
     }
 
@@ -349,6 +503,44 @@ impl Builder {
                     self.push_text("\n");
                 }
             }
+            "drawing" | "pict" if !empty => {
+                if self.drawing_depth == 0 {
+                    self.drawing_rid = None;
+                    self.drawing_alt.clear();
+                    self.drawing_w = None;
+                    self.drawing_h = None;
+                }
+                self.drawing_depth += 1;
+            }
+            "docPr" if self.drawing_depth > 0 => {
+                if let Some(descr) = attr(attrs, "descr")
+                    && !descr.trim().is_empty()
+                {
+                    self.drawing_alt = descr;
+                } else if self.drawing_alt.is_empty()
+                    && let Some(name) = attr(attrs, "name")
+                {
+                    self.drawing_alt = name;
+                }
+            }
+            "extent" | "ext" if self.drawing_depth > 0 => {
+                let to_px = |v: Option<String>| -> Option<u32> {
+                    let emu: u64 = v?.trim().parse().ok()?;
+                    Some(((emu + 4762) / 9525).clamp(1, 20000) as u32)
+                };
+                self.drawing_w = to_px(attr(attrs, "cx"));
+                self.drawing_h = to_px(attr(attrs, "cy"));
+            }
+            "blip" if self.drawing_depth > 0 => {
+                if let Some(rid) = attr(attrs, "embed") {
+                    self.drawing_rid = Some(rid);
+                }
+            }
+            "imagedata" if self.drawing_depth > 0 => {
+                if let Some(rid) = attr(attrs, "id") {
+                    self.drawing_rid = Some(rid);
+                }
+            }
             _ => {}
         }
     }
@@ -394,6 +586,12 @@ impl Builder {
                     self.push_text(&text);
                 }
             }
+            "drawing" | "pict" if self.drawing_depth > 0 => {
+                self.drawing_depth -= 1;
+                if self.drawing_depth == 0 {
+                    self.finish_drawing();
+                }
+            }
             _ => {}
         }
     }
@@ -423,8 +621,23 @@ fn attr(attrs: &[(String, String)], local: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
+#[cfg(test)]
 fn parse_document(xml: &str, styles: &HashMap<String, StyleInfo>) -> Vec<Block> {
-    let mut b = Builder::new(styles.clone());
+    parse_document_full(
+        xml,
+        styles,
+        &HashMap::new(),
+        &HashMap::new(),
+    )
+}
+
+fn parse_document_full(
+    xml: &str,
+    styles: &HashMap<String, StyleInfo>,
+    rels: &HashMap<String, String>,
+    media: &HashMap<String, Vec<u8>>,
+) -> Vec<Block> {
+    let mut b = Builder::with_media(styles.clone(), rels.clone(), media.clone());
     for tok in Tokenizer::new(xml) {
         match tok {
             Tok::Start { name, attrs, empty } => b.start(&name, &attrs, empty),
@@ -651,6 +864,7 @@ mod tests {
         let bolds = blocks.iter().filter(|b| match b {
             Block::Paragraph(s) | Block::Heading { spans: s, .. } | Block::ListItem { spans: s, .. } => s.iter().any(|x| x.bold),
             Block::Table(rows) => rows.iter().flatten().flatten().any(|x| x.bold),
+            Block::Image(_) => false,
         }).count();
         eprintln!("DOCX blocks={} headings={} lists={} tables={} boldBlocks={} first={:?}", blocks.len(), headings, lists, tables, bolds, blocks.first());
         assert_eq!(blocks.is_empty(), false);

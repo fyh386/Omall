@@ -396,6 +396,26 @@ pub(crate) fn render_docx(
                         .into_any_element(),
                 );
             }
+            Block::Image(img) => {
+                let label = if img.alt.trim().is_empty() {
+                    "[图片]".to_string()
+                } else {
+                    format!("[图片：{}]", img.alt.trim())
+                };
+                els.push(
+                    div()
+                        .px(px(8.))
+                        .py(px(5.))
+                        .rounded(px(6.))
+                        .bg(card)
+                        .border_1()
+                        .border_color(line)
+                        .text_size(px(11.5 * font_scale))
+                        .text_color(ink2)
+                        .child(label)
+                        .into_any_element(),
+                );
+            }
         }
     }
     if els.is_empty() {
