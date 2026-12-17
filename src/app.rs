@@ -13,10 +13,11 @@ use crate::assets::{self, Icon};
 use crate::history::History;
 use crate::instance::CliRequest;
 use crate::manifest::{self, BuiltinManifests};
-use crate::prefs::{DockSide, PanelId, PanelMode, Prefs};
+use crate::prefs::{CloseAction, DockSide, PanelId, PanelMode, Prefs};
 use crate::settings::{SettingsTab, SettingsView};
 use crate::taskbar_monitor::{MonitorConfig, TaskbarMonitor};
 use crate::theme;
+use crate::tray::{Tray, TrayEvent};
 use crate::views::ai::AiState;
 use crate::views::archive::ArchiveState;
 use crate::views::clean::CleanState;
@@ -258,6 +259,9 @@ pub struct Omall {
     pub ai: AiState,
     pub clean: CleanState,
     pub taskbar_monitor: TaskbarMonitor,
+    tray: Tray,
+    close_prompt: bool,
+    close_remember: bool,
     pub history: History,
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
@@ -548,6 +552,19 @@ impl Omall {
                     if layout.clean.enabled && this.clean.poll() {
                         changed = true;
                     }
+                    for ev in this.tray.poll() {
+                        match ev {
+                            TrayEvent::Restore => {
+                                cx.refresh_windows();
+                                changed = true;
+                            }
+                            TrayEvent::Quit => {
+                                this.tray.stop();
+                                cx.quit();
+                                changed = true;
+                            }
+                        }
+                    }
                     if this.taskbar_monitor.take_close_request() {
                         let mut p = cx.global::<Prefs>().clone();
                         p.layout.taskbar.enabled = false;
@@ -610,6 +627,9 @@ impl Omall {
             ai,
             clean,
             taskbar_monitor,
+            tray: Tray::new(),
+            close_prompt: false,
+            close_remember: false,
             history: History::load(),
             history_hovered: false,
             image_focus,
@@ -640,6 +660,12 @@ impl Omall {
             _ipc_task: None,
         };
         crate::startup::mark("omall.new_done");
+        let close_weak = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            close_weak
+                .update(cx, |this, cx| this.handle_window_close(window, cx))
+                .unwrap_or(true)
+        });
 
         // 无参数启动默认显示文件管理；传入目录直接打开该目录；传入文件则按已绑定格式打开查看窗口。
         if arg_is_file {
@@ -1564,6 +1590,251 @@ impl Omall {
         cx.notify();
     }
 
+    fn handle_window_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let action = cx.global::<Prefs>().close_action;
+        match action {
+            CloseAction::Exit => {
+                self.tray.stop();
+                true
+            }
+            CloseAction::MinimizeToTray => {
+                self.minimize_to_tray(window, cx);
+                false
+            }
+            CloseAction::Ask => {
+                if !self.close_prompt {
+                    self.close_prompt = true;
+                    self.close_remember = false;
+                    cx.notify();
+                }
+                false
+            }
+        }
+    }
+
+    fn minimize_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_prompt = false;
+        self.close_remember = false;
+        let hwnd = crate::tray::window_hwnd(window);
+        if hwnd != 0 {
+            self.tray.show(hwnd);
+            unsafe {
+                use windows_sys::Win32::Foundation::HWND;
+                use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+                ShowWindow(hwnd as HWND, SW_HIDE);
+            }
+        } else {
+            window.minimize_window();
+        }
+        cx.notify();
+    }
+
+    fn close_prompt_choose(
+        &mut self,
+        action: CloseAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remember = self.close_remember;
+        self.close_prompt = false;
+        self.close_remember = false;
+        if remember {
+            let mut prefs = cx.global::<Prefs>().clone();
+            prefs.close_action = action;
+            prefs.save();
+            cx.set_global(prefs);
+            cx.refresh_windows();
+        }
+        match action {
+            CloseAction::MinimizeToTray => self.minimize_to_tray(window, cx),
+            CloseAction::Exit => {
+                self.tray.stop();
+                cx.quit();
+            }
+            CloseAction::Ask => {}
+        }
+        cx.notify();
+    }
+
+    fn cancel_close_prompt(&mut self, cx: &mut Context<Self>) {
+        self.close_prompt = false;
+        self.close_remember = false;
+        cx.notify();
+    }
+
+    fn render_close_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let box_el: AnyElement = if self.close_remember {
+            div()
+                .w(px(16.))
+                .h(px(16.))
+                .rounded(px(4.))
+                .bg(theme::accent())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme::hex(0xffffff))
+                        .child("✓"),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .w(px(16.))
+                .h(px(16.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(theme::stroke_strong())
+                .into_any_element()
+        };
+        let checkbox = div()
+            .id("close-remember-toggle")
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.close_remember = !this.close_remember;
+                cx.notify();
+            }))
+            .child(box_el)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::ink2())
+                    .child("下次不再提醒"),
+            );
+
+        let min_btn = div()
+            .id("close-minimize-tray")
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .p(px(12.))
+            .rounded(px(9.))
+            .bg(theme::accent().opacity(0.12))
+            .border_1()
+            .border_color(theme::accent().opacity(0.35))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::accent().opacity(0.2)))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::accent())
+                    .child("最小化到任务栏"),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(relative(1.5))
+                    .text_color(theme::ink2())
+                    .child("隐藏到任务栏通知区域，点击托盘图标可恢复"),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.close_prompt_choose(CloseAction::MinimizeToTray, window, cx);
+            }));
+        let exit_btn = div()
+            .id("close-exit-direct")
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .p(px(12.))
+            .rounded(px(9.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::hover_strong()))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink())
+                    .child("直接退出"),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(relative(1.5))
+                    .text_color(theme::ink2())
+                    .child("关闭窗口并结束 omall 进程"),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.close_prompt_choose(CloseAction::Exit, window, cx);
+            }));
+        let cancel_btn = div()
+            .id("close-prompt-cancel")
+            .h(px(28.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .text_color(theme::ink2())
+            .bg(theme::hover_strong())
+            .hover(|s| s.bg(theme::stroke()))
+            .child("取消")
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.cancel_close_prompt(cx);
+            }));
+
+        let card = div()
+            .id("close-modal-card")
+            .w(px(460.))
+            .p(px(18.))
+            .rounded(px(12.))
+            .bg(theme::panel_bg())
+            .border_1()
+            .border_color(theme::stroke_strong())
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::ink())
+                    .child("关闭 omall"),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(relative(1.5))
+                    .text_color(theme::ink2())
+                    .child("点击关闭按钮时希望如何处理？可在 设置 → 功能开关 → 窗口行为 中修改。"),
+            )
+            .child(div().flex().gap(px(10.)).child(min_btn).child(exit_btn))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(checkbox)
+                    .child(div().flex_1())
+                    .child(cancel_btn),
+            );
+        div()
+            .id("close-modal-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::hex(0x000000).opacity(0.35))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(card)
+            .into_any_element()
+    }
+
     fn render_password_modal(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(prompt) = &self.password_prompt else {
             return div().into_any_element();
@@ -1669,17 +1940,24 @@ impl Omall {
             .into_any_element()
     }
 
-    fn wrap_password_modal(&self, base: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    fn wrap_password_modal(&self, mut base: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         if self.password_prompt.is_some() {
-            div()
+            base = div()
                 .size_full()
                 .relative()
                 .child(base)
                 .child(self.render_password_modal(cx))
-                .into_any_element()
-        } else {
-            base
+                .into_any_element();
         }
+        if self.close_prompt {
+            base = div()
+                .size_full()
+                .relative()
+                .child(base)
+                .child(self.render_close_modal(cx))
+                .into_any_element();
+        }
+        base
     }
 
     pub(crate) fn extract_archive_dialog(

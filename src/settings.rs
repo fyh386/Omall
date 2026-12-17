@@ -8,7 +8,7 @@ use crate::app;
 use crate::assoc;
 use crate::assets::{self, Icon};
 use crate::manifest;
-use crate::prefs::{DockSide, ImageWheelMode, PanelId, PanelMode, Prefs, ThemePref};
+use crate::prefs::{CloseAction, DockSide, ImageWheelMode, PanelId, PanelMode, Prefs, ThemePref};
 use crate::theme;
 
 mod about;

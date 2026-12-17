@@ -185,6 +185,7 @@ impl SettingsView {
         if let Some(pid) = self.feature_detail {
             return self.render_feature_detail(pid, cx);
         }
+        let window_prefs = cx.global::<Prefs>().clone();
         let mut cards: Vec<AnyElement> = Vec::new();
         for pid in [
             PanelId::History,
@@ -216,6 +217,29 @@ impl SettingsView {
                 "每个功能（包括文件历史栏）均可独立开启或关闭；点击各功能的「设置」进入详情页配置布局与样式。",
             ))
             .children(cards)
+            .child(Self::detail_section(
+                "窗口行为",
+                vec![
+                    Self::choice_row(
+                        cx,
+                        "点击关闭按钮时",
+                        "layout-close-action",
+                        window_prefs.close_action,
+                        &[
+                            (CloseAction::Ask, "每次询问"),
+                            (CloseAction::MinimizeToTray, "最小化到任务栏"),
+                            (CloseAction::Exit, "直接退出"),
+                        ],
+                        |p, v| p.close_action = v,
+                    ),
+                    div()
+                        .text_size(px(11.5))
+                        .line_height(relative(1.65))
+                        .text_color(theme::ink2())
+                        .child("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。")
+                        .into_any_element(),
+                ],
+            ))
             .child(
                 div()
                     .text_size(px(11.5))

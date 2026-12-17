@@ -28,6 +28,15 @@ impl ImageWheelMode {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "kebab-case")]
+pub enum CloseAction {
+    #[default]
+    Ask,
+    MinimizeToTray,
+    Exit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "kebab-case")]
 pub enum ThemePref {
     Light,
     Dark,
@@ -484,6 +493,8 @@ pub struct Prefs {
     pub theme: ThemePref,
     #[serde(default)]
     pub theme_override: ThemeOverride,
+    #[serde(default)]
+    pub close_action: CloseAction,
     #[serde(default = "default_assoc_rules")]
     pub assoc_rules: Vec<AssocRule>,
     #[serde(default)]
@@ -704,6 +715,7 @@ impl Default for Prefs {
             schema_version: PREFS_SCHEMA,
             theme: ThemePref::default(),
             theme_override: ThemeOverride::default(),
+            close_action: CloseAction::default(),
             assoc_rules: default_assoc_rules(),
             previous_defaults: HashMap::new(),
             layout: LayoutPrefs::default(),

@@ -24,6 +24,7 @@ mod settings;
 mod startup;
 mod taskbar_monitor;
 mod theme;
+mod tray;
 mod views;
 
 use gpui_kit::prelude::*;
