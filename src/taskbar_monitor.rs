@@ -185,13 +185,13 @@ mod imp {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows_sys::Win32::System::Threading::GetSystemTimes;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
-        FindWindowW, GW_CHILD, GW_HWNDNEXT, GetClassNameW, GetMessageW,
-        GetWindow, GetWindowRect, HTCLIENT, IsWindow, MA_NOACTIVATE, MSG, PostQuitMessage,
-        RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SWP_SHOWWINDOW,
-        SetTimer, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_CLOSE,
-        WM_DESTROY, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
-        WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_VISIBLE,
+        CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+        FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect, MA_NOACTIVATE, MSG,
+        PostQuitMessage, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
+        SWP_SHOWWINDOW, SetTimer, SetWindowPos, SetWindowsHookExW, ShowWindow, TranslateMessage,
+        ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WM_CLOSE, WM_DESTROY,
+        WM_MOUSEACTIVATE, WM_PAINT, WM_RBUTTONDOWN, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     };
 
     const WM_USER_TIMER: usize = 1;
@@ -388,30 +388,6 @@ mod imp {
         [line1, line2]
     }
 
-    fn class_name(hwnd: HWND) -> String {
-        let mut buf = [0u16; 64];
-        let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
-        if n <= 0 {
-            String::new()
-        } else {
-            String::from_utf16_lossy(&buf[..n as usize])
-        }
-    }
-
-    unsafe fn find_descendant(parent: HWND, class: &str) -> Option<HWND> {
-        let mut child = unsafe { GetWindow(parent, GW_CHILD) };
-        while !child.is_null() {
-            if class_name(child).eq_ignore_ascii_case(class) {
-                return Some(child);
-            }
-            if let Some(found) = unsafe { find_descendant(child, class) } {
-                return Some(found);
-            }
-            child = unsafe { GetWindow(child, GW_HWNDNEXT) };
-        }
-        None
-    }
-
     fn taskbar_geometry() -> Option<(HWND, RECT, i32, i32)> {
         unsafe {
             let taskbar = FindWindowW(wide("Shell_TrayWnd").as_ptr(), ptr::null());
@@ -419,7 +395,10 @@ mod imp {
                 return None;
             }
             let mut tb = RECT::default();
-            if GetWindowRect(taskbar, &mut tb) == 0 || tb.right <= tb.left {
+            if GetWindowRect(taskbar, &mut tb) == 0
+                || tb.right <= tb.left
+                || tb.bottom <= tb.top
+            {
                 return None;
             }
             let tray = FindWindowExW(
@@ -431,7 +410,11 @@ mod imp {
             let fallback = tb.right - (tb.bottom - tb.top) * 5;
             let tray_left = if !tray.is_null() {
                 let mut tr = RECT::default();
-                if GetWindowRect(tray, &mut tr) != 0 {
+                if GetWindowRect(tray, &mut tr) != 0
+                    && tr.right > tr.left
+                    && tr.left >= tb.left
+                    && tr.left <= tb.right
+                {
                     tr.left
                 } else {
                     fallback
@@ -439,6 +422,9 @@ mod imp {
             } else {
                 fallback
             };
+            if tray_left <= tb.left + 40 || tray_left > tb.right {
+                return None;
+            }
             Some((taskbar, tb, tray_left, tb.bottom - tb.top))
         }
     }
@@ -646,7 +632,6 @@ mod imp {
         rows: Rows,
         last_sample: Instant,
         last_pos: Instant,
-        reserved_tasks: isize,
     }
 
     impl WindowState {
@@ -672,7 +657,6 @@ mod imp {
                 rows,
                 last_sample: now,
                 last_pos: now.checked_sub(Duration::from_secs(2)).unwrap_or(now),
-                reserved_tasks: 0,
             }
         }
 
@@ -685,15 +669,20 @@ mod imp {
 
         fn reposition_and_render(&mut self, hwnd: HWND, cfg: &MonitorConfig) {
             let Some((taskbar, tb, tray_left, _)) = taskbar_geometry() else {
-                return;
-            };
-            if tb.bottom - tb.top > tb.right - tb.left {
                 unsafe {
                     ShowWindow(hwnd, SW_HIDE);
                 }
+                clear_hit_rect();
+                return;
+            };
+            let tb_h = tb.bottom - tb.top;
+            if tb_h > tb.right - tb.left || tb_h < 20 {
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                clear_hit_rect();
                 return;
             }
-            let tb_h = (tb.bottom - tb.top).max(24);
             let scale = (tb_h as f32 / 40.0).clamp(1.0, 3.0);
             let gap = (4.0 * scale).round() as i32;
             let pad = (6.0 * scale).round() as i32;
@@ -719,7 +708,17 @@ mod imp {
                 }
             };
             let width = width.max((48.0 * scale) as i32);
-            let x_screen = (tray_left - width - gap).max(tb.left);
+            // 不修改系统任务栏内部窗口布局；监控窗口完全鼠标穿透，只占用托盘左侧空白区域显示。
+            let min_x = tb.left + tb_h;
+            let max_width = (tray_left - gap - min_x).max(0);
+            if max_width < width {
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                clear_hit_rect();
+                return;
+            }
+            let x_screen = (tray_left - width - gap).max(min_x);
             let mut pt = POINT {
                 x: x_screen,
                 y: tb.top,
@@ -735,63 +734,9 @@ mod imp {
                     tb_h,
                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
                 );
-                if let Some(tasks) = find_descendant(taskbar, "MSTaskSwWClass") {
-                    let mut rect = RECT::default();
-                    if GetWindowRect(tasks, &mut rect) != 0 {
-                        let max_right = tray_left - gap;
-                        let desired_right = (x_screen - gap).min(max_right);
-                        let new_width = (desired_right - rect.left).max(40);
-                        if new_width != rect.right - rect.left {
-                            SetWindowPos(
-                                tasks,
-                                ptr::null_mut(),
-                                0,
-                                0,
-                                new_width,
-                                rect.bottom - rect.top,
-                                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                            );
-                            self.reserved_tasks = tasks as isize;
-                        }
-                    }
-                }
-            }
-            unsafe {
                 render_layered(hwnd, cfg, &self.rows, width, tb_h);
             }
-        }
-
-        fn restore_taskbar(&mut self) {
-            if self.reserved_tasks == 0 {
-                return;
-            }
-            unsafe {
-                let tasks = self.reserved_tasks as HWND;
-                self.reserved_tasks = 0;
-                if IsWindow(tasks) == 0 {
-                    return;
-                }
-                let Some((_, _, tray_left, _)) = taskbar_geometry() else {
-                    return;
-                };
-                let mut rect = RECT::default();
-                if GetWindowRect(tasks, &mut rect) == 0 {
-                    return;
-                }
-                let gap = (4 * (rect.bottom - rect.top).max(24) / 40).max(2);
-                let desired = (tray_left - gap - rect.left).max(40);
-                if desired > rect.right - rect.left {
-                    SetWindowPos(
-                        tasks,
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        desired,
-                        rect.bottom - rect.top,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
-            }
+            set_hit_rect(x_screen, tb.top, x_screen + width, tb.top + tb_h, hwnd);
         }
 
         fn tick(&mut self, hwnd: HWND) {
@@ -800,6 +745,7 @@ mod imp {
                 unsafe {
                     ShowWindow(hwnd, SW_HIDE);
                 }
+                clear_hit_rect();
                 return;
             }
             let now = Instant::now();
@@ -828,6 +774,53 @@ mod imp {
 
     thread_local! {
         static STATE: RefCell<Option<WindowState>> = const { RefCell::new(None) };
+        // 当前监控窗口屏幕矩形与句柄：窗口鼠标穿透后通过低级右键钩子实现“右键监控区域关闭”。
+        static HIT_RECT: std::cell::Cell<(i32, i32, i32, i32)> = const { std::cell::Cell::new((0, 0, 0, 0)) };
+        static HIT_HWND: std::cell::Cell<HWND> = const { std::cell::Cell::new(ptr::null_mut()) };
+    }
+
+    fn set_hit_rect(l: i32, t: i32, r: i32, b: i32, hwnd: HWND) {
+        HIT_RECT.with(|c| c.set((l, t, r, b)));
+        HIT_HWND.with(|c| c.set(hwnd));
+    }
+
+    fn clear_hit_rect() {
+        HIT_RECT.with(|c| c.set((0, 0, 0, 0)));
+        HIT_HWND.with(|c| c.set(ptr::null_mut()));
+    }
+
+    unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code >= 0 && wparam as u32 == WM_RBUTTONDOWN {
+            let _ = lparam;
+            let mut cursor = POINT::default();
+            if unsafe { GetCursorPos(&mut cursor) } == 0 {
+                return unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) };
+            }
+            let (l, t, r, b) = HIT_RECT.with(|c| c.get());
+            if r > l
+                && cursor.x >= l
+                && cursor.x < r
+                && cursor.y >= t
+                && cursor.y < b
+            {
+                let hwnd = HIT_HWND.with(|c| c.get());
+                if !hwnd.is_null() {
+                    STATE.with(|cell| {
+                        if let Ok(b) = cell.try_borrow() {
+                            if let Some(st) = b.as_ref() {
+                                st.close_requested.store(true, Ordering::SeqCst);
+                            }
+                        }
+                    });
+                    clear_hit_rect();
+                    unsafe {
+                        ShowWindow(hwnd, SW_HIDE);
+                    }
+                    return 1;
+                }
+            }
+        }
+        unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) }
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -838,7 +831,6 @@ mod imp {
     ) -> LRESULT {
         unsafe {
             match msg {
-                WM_NCHITTEST => HTCLIENT as LRESULT,
                 WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
                 WM_TIMER => {
                     if wparam == WM_USER_TIMER {
@@ -858,29 +850,12 @@ mod imp {
                     EndPaint(hwnd, &ps);
                     0
                 }
-                WM_RBUTTONUP => {
-                    STATE.with(|cell| {
-                        if let Ok(b) = cell.try_borrow() {
-                            if let Some(st) = b.as_ref() {
-                                st.close_requested.store(true, Ordering::SeqCst);
-                            }
-                        }
-                    });
-                    ShowWindow(hwnd, SW_HIDE);
-                    0
-                }
                 WM_CLOSE => {
                     DestroyWindow(hwnd);
                     0
                 }
                 WM_DESTROY => {
-                    STATE.with(|cell| {
-                        if let Ok(mut b) = cell.try_borrow_mut() {
-                            if let Some(st) = b.as_mut() {
-                                st.restore_taskbar();
-                            }
-                        }
-                    });
+                    clear_hit_rect();
                     PostQuitMessage(0);
                     0
                 }
@@ -924,10 +899,10 @@ mod imp {
                 ));
             });
             let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
                 class_w.as_ptr(),
                 wide("omall taskbar monitor").as_ptr(),
-                WS_CHILD | WS_VISIBLE,
+                WS_CHILD,
                 0,
                 0,
                 10,
@@ -942,6 +917,7 @@ mod imp {
                 return;
             }
             hwnd_slot.store(hwnd as isize, Ordering::SeqCst);
+            let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), hinst, 0);
             SetTimer(hwnd, WM_USER_TIMER, 500, None);
             STATE.with(|cell| {
                 if let Ok(mut b) = cell.try_borrow_mut() {
@@ -955,6 +931,10 @@ mod imp {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            if !hook.is_null() {
+                UnhookWindowsHookEx(hook);
+            }
+            clear_hit_rect();
             hwnd_slot.store(0, Ordering::SeqCst);
             STATE.with(|cell| *cell.borrow_mut() = None);
         }
