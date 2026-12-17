@@ -588,7 +588,7 @@ fn state() -> RwLockReadGuard<'static, ThemeState> {
     STATE
         .get_or_init(|| {
             RwLock::new(ThemeState::for_pref(
-                ThemePref::Dark,
+                ThemePref::GitHubLight,
                 &ThemeOverride::default(),
             ))
         })

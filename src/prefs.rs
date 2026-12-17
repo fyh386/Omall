@@ -30,13 +30,13 @@ impl ImageWheelMode {
 #[serde(rename_all = "kebab-case")]
 pub enum ThemePref {
     Light,
-    #[default]
     Dark,
     OneDark,
     Dracula,
     Nord,
     TokyoNight,
     Monokai,
+    #[default]
     GitHubLight,
     SolarizedLight,
 }

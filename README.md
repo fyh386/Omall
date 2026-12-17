@@ -64,8 +64,8 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
     <td><img src="assets/screenshots/markdown-dark.webp" alt="Markdown 暗黑主题" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Markdown</b> · 大纲、衬线阅读与编辑模式</sub></td>
-    <td align="center"><sub><b>双主题</b> · 白天暖纸与暗黑界面全局一致</sub></td>
+    <td align="center"><sub><b>Markdown</b> · 大纲、阅读 / 编辑 / 分栏实时预览</sub></td>
+    <td align="center"><sub><b>多主题</b> · 默认 GitHub Light，另有暖纸、Solarized 与 6 套深色预设</sub></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/archive.webp" alt="压缩包浏览" /></td>
@@ -103,7 +103,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留。
 - **AI 对话（插件）**：支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；服务地址、模型与 API Key 在 设置 → AI 对话 配置，Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
 - **系统清理（插件）**：无需管理员权限的当前用户级清理，涵盖用户临时文件、崩溃转储、GPU 着色器缓存、浏览器缓存、AI 工具缓存（Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao 等）与社交软件缓存（微信 / QQ / 钉钉 / 飞书等）；仅按白名单目录名或临时目录内容扫描，二次确认后清理并报告失败项，分类规则外置在 `plugins/clean/rules.json`。
-- **功能开关与样式注入**：设置 → 功能开关中每个功能卡片可进入独立设置详情页，配置功能开关、布局宽度（历史栏 / 文件预览栏）与按功能样式注入（JSON 覆盖 manifest 样式 token，校验后即时生效）；白天暖纸与暗黑两套 token 覆盖文件管理、设置、查看器与编辑器。
+- **功能开关与样式注入**：设置 → 功能开关中每个功能卡片可进入独立设置详情页，配置功能开关、布局宽度（历史栏 / 文件预览栏）与按功能样式注入（JSON 覆盖 manifest 样式 token，校验后即时生效）；内置 9 套主题（默认 GitHub Light，另有白天暖纸、Solarized Light 与 One Dark / Dracula / Nord / Tokyo Night / Monokai / 暗黑 Argus），全局覆盖文件管理、设置、查看器与编辑器。
 
 ## 快速开始
 
