@@ -242,38 +242,22 @@ pub struct Omall {
 
 /// 同步 GPUI Component 的输入组件主题（Textarea 等）到当前全局主题。
 pub fn apply_component_theme(window: &mut Window, cx: &mut App) {
-    let dark = theme::is_dark();
-    Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
+    let p = theme::component_palette();
+    Theme::change(if p.dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
     let theme = Theme::global_mut(cx);
-    if dark {
-        theme.colors.background = theme::hex(0x17191d);
-        theme.colors.foreground = theme::hex(0xe7e9ef);
-        theme.colors.primary = theme::hex(0x4cc2ff);
-        theme.colors.primary_foreground = theme::hex(0x00213b);
-        theme.colors.border = theme::hex(0x272a33);
-        theme.colors.muted = theme::hex(0x20232a);
-        theme.colors.muted_foreground = theme::hex(0x8d94a4);
-        theme.colors.input = theme::hex(0x1d2026);
-        theme.colors.ring = theme::hex(0x4cc2ff);
-        theme.colors.secondary = theme::hex(0x22252c);
-        theme.colors.secondary_foreground = theme::hex(0xe7e9ef);
-        theme.colors.accent = theme::hex(0x262a33);
-        theme.colors.accent_foreground = theme::hex(0xe7e9ef);
-    } else {
-        theme.colors.background = theme::hex(0xfaf7f0);
-        theme.colors.foreground = theme::hex(0x26231d);
-        theme.colors.primary = theme::hex(0xb45309);
-        theme.colors.primary_foreground = theme::hex(0xffffff);
-        theme.colors.border = theme::hex(0xe6dfd1);
-        theme.colors.muted = theme::hex(0xf3eee3);
-        theme.colors.muted_foreground = theme::hex(0x8c8475);
-        theme.colors.input = theme::hex(0xfffdf8);
-        theme.colors.ring = theme::hex(0xb45309);
-        theme.colors.secondary = theme::hex(0xf3eee3);
-        theme.colors.secondary_foreground = theme::hex(0x26231d);
-        theme.colors.accent = theme::hex(0xede6d8);
-        theme.colors.accent_foreground = theme::hex(0x26231d);
-    }
+    theme.colors.background = p.background;
+    theme.colors.foreground = p.foreground;
+    theme.colors.primary = p.primary;
+    theme.colors.primary_foreground = p.primary_foreground;
+    theme.colors.border = p.border;
+    theme.colors.muted = p.muted;
+    theme.colors.muted_foreground = p.muted_foreground;
+    theme.colors.input = p.input;
+    theme.colors.ring = p.ring;
+    theme.colors.secondary = p.secondary;
+    theme.colors.secondary_foreground = p.secondary_foreground;
+    theme.colors.accent = p.accent;
+    theme.colors.accent_foreground = p.accent_foreground;
     theme.font_family = theme::FONT_UI.to_string().into();
     theme.mono_font_family = theme::FONT_MONO.to_string().into();
 }

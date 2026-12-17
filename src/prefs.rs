@@ -7,6 +7,7 @@ use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{StyleOverride, ViewStyle};
+use crate::theme::ThemeOverride;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -26,11 +27,81 @@ impl ImageWheelMode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum ThemePref {
     Light,
     #[default]
     Dark,
+    OneDark,
+    Dracula,
+    Nord,
+    TokyoNight,
+    Monokai,
+    GitHubLight,
+    SolarizedLight,
+}
+
+impl ThemePref {
+    pub const ALL: [ThemePref; 9] = [
+        ThemePref::Light,
+        ThemePref::Dark,
+        ThemePref::OneDark,
+        ThemePref::Dracula,
+        ThemePref::Nord,
+        ThemePref::TokyoNight,
+        ThemePref::Monokai,
+        ThemePref::GitHubLight,
+        ThemePref::SolarizedLight,
+    ];
+
+    pub fn is_dark(self) -> bool {
+        !matches!(
+            self,
+            ThemePref::Light | ThemePref::GitHubLight | ThemePref::SolarizedLight
+        )
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            ThemePref::Light => "light",
+            ThemePref::Dark => "dark",
+            ThemePref::OneDark => "one-dark",
+            ThemePref::Dracula => "dracula",
+            ThemePref::Nord => "nord",
+            ThemePref::TokyoNight => "tokyo-night",
+            ThemePref::Monokai => "monokai",
+            ThemePref::GitHubLight => "github-light",
+            ThemePref::SolarizedLight => "solarized-light",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemePref::Light => "白天 · 暖纸",
+            ThemePref::Dark => "暗黑 · Argus",
+            ThemePref::OneDark => "One Dark",
+            ThemePref::Dracula => "Dracula",
+            ThemePref::Nord => "Nord",
+            ThemePref::TokyoNight => "Tokyo Night",
+            ThemePref::Monokai => "Monokai",
+            ThemePref::GitHubLight => "GitHub Light",
+            ThemePref::SolarizedLight => "Solarized Light",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            ThemePref::Light => "暖纸面浅色样式，文本与 Markdown 保持纸面色彩。",
+            ThemePref::Dark => "Argus 风格深色样式，整体低对比护眼。",
+            ThemePref::OneDark => "Atom One Dark 经典配色，蓝色强调。",
+            ThemePref::Dracula => "高对比深色搭配紫色强调。",
+            ThemePref::Nord => "北欧冷色调，柔和蓝灰配色。",
+            ThemePref::TokyoNight => "东京夜，深蓝底色与亮蓝强调。",
+            ThemePref::Monokai => "经典 Monokai 深色，绿色强调。",
+            ThemePref::GitHubLight => "GitHub 浅色界面，清爽白底蓝强调。",
+            ThemePref::SolarizedLight => "Solarized 浅色，柔和米黄底色。",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
@@ -411,6 +482,8 @@ pub struct Prefs {
     pub schema_version: u32,
     #[serde(default)]
     pub theme: ThemePref,
+    #[serde(default)]
+    pub theme_override: ThemeOverride,
     #[serde(default = "default_assoc_rules")]
     pub assoc_rules: Vec<AssocRule>,
     #[serde(default)]
@@ -570,7 +643,7 @@ impl Prefs {
     }
 
     pub fn is_dark(&self) -> bool {
-        self.theme == ThemePref::Dark
+        self.theme.is_dark()
     }
 
     /// 合并某功能的用户样式覆盖（设置 → 功能开关 → 样式注入）。
@@ -630,6 +703,7 @@ impl Default for Prefs {
         Self {
             schema_version: PREFS_SCHEMA,
             theme: ThemePref::default(),
+            theme_override: ThemeOverride::default(),
             assoc_rules: default_assoc_rules(),
             previous_defaults: HashMap::new(),
             layout: LayoutPrefs::default(),
@@ -663,7 +737,7 @@ impl Default for Prefs {
 
 pub fn init(cx: &mut App) {
     let prefs = Prefs::load();
-    crate::theme::set_dark(prefs.is_dark());
+    crate::theme::configure(prefs.theme, &prefs.theme_override);
     cx.set_global(prefs);
 }
 

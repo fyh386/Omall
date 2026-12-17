@@ -44,6 +44,7 @@ pub struct SettingsView {
     download_headers: Entity<TextareaState>,
     pub(super) feature_detail: Option<PanelId>,
     pub(super) style_editor: Entity<TextareaState>,
+    pub(super) theme_editor: Entity<TextareaState>,
     taskbar_font: Entity<InputState>,
     taskbar_cpu_color: Entity<InputState>,
     taskbar_memory_color: Entity<InputState>,
@@ -106,6 +107,19 @@ Referer: https://example.com")
                 .auto_grow(3, 8)
                 .placeholder("{ \"accent\": \"#ff8800\" }")
         });
+        let theme_editor = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, 10)
+                .placeholder("{ \"accent\": \"#7aa2f7\", \"window_bg\": \"#16161e\" }")
+        });
+        let theme_override_text = if prefs.theme_override.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string_pretty(&prefs.theme_override).unwrap_or_default()
+        };
+        theme_editor.update(cx, |state, cx| {
+            state.set_value(&theme_override_text, window, cx);
+        });
         let taskbar_font = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Microsoft YaHei UI")
         });
@@ -139,6 +153,7 @@ Referer: https://example.com")
             download_headers: dl_headers,
             feature_detail: None,
             style_editor,
+            theme_editor,
             taskbar_font,
             taskbar_cpu_color,
             taskbar_memory_color,
