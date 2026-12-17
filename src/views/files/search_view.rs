@@ -329,9 +329,16 @@ impl Omall {
     ) {
         if hit.is_dir {
             self.files.open_dir(hit.path.clone(), window, cx);
-        } else {
+        } else if self.is_omall_managed(&hit.path, cx) {
             self.route_path(hit.path.clone(), window, cx);
+            self.files.notice = Some(format!("已在标签页打开：{}", hit.name));
+        } else {
+            match files::open_with_system(&hit.path) {
+                Ok(()) => self.files.notice = Some(format!("已用系统默认程序打开：{}", hit.name)),
+                Err(e) => self.files.notice = Some(e),
+            }
         }
+        cx.notify();
     }
 }
 

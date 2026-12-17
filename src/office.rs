@@ -982,7 +982,7 @@ fn load_pptx(path: &Path) -> Result<ConvertedOffice, String> {
 
 /// 调用系统“打开方式”对话框，让用户选择本机 Office 编辑软件打开文件。
 pub fn open_as_with_editor(path: &Path) -> Result<(), String> {
-    crate::files::shell_execute_async("openas", path.as_os_str())
+    crate::files::open_with_dialog(path)
 }
 
 #[cfg(test)]

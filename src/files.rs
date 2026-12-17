@@ -1620,9 +1620,52 @@ pub fn permanent_delete_many(paths: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
-/// 调用 Windows“打开方式”对话框选择应用。
+/// 调用 Windows“打开方式”对话框选择应用（对照 Arke：以 Unknown 类的 openas 动词启动，
+/// 失败时回退 SHOpenWithDialog）。
 pub fn open_with_dialog(path: &Path) -> Result<(), String> {
-    spawn_shell_execute("openas", path.as_os_str(), None)
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        OAIF_EXEC, OPENASINFO, SEE_MASK_CLASSNAME, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+        SHOpenWithDialog, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    if path.as_os_str().is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    let path = path.to_path_buf();
+    std::thread::Builder::new()
+        .name("omall-open-with".into())
+        .spawn(move || unsafe {
+            let com = CoInitializeEx(
+                ptr::null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            );
+            let verb = wide_null("openas");
+            let class = wide_null("Unknown");
+            let file = wide_os_null(path.as_os_str());
+            let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            info.fMask = SEE_MASK_NOASYNC | SEE_MASK_CLASSNAME | SEE_MASK_FLAG_NO_UI;
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = file.as_ptr();
+            info.lpClass = class.as_ptr();
+            info.nShow = SW_SHOWNORMAL;
+            if ShellExecuteExW(&mut info) == 0 {
+                let open_info = OPENASINFO {
+                    pcszFile: file.as_ptr(),
+                    pcszClass: ptr::null(),
+                    oaifInFlags: OAIF_EXEC,
+                };
+                SHOpenWithDialog(ptr::null_mut(), &open_info);
+            }
+            if com >= 0 {
+                CoUninitialize();
+            }
+        })
+        .map_err(|e| format!("无法启动打开方式：{e}"))?;
+    Ok(())
 }
 
 /// 系统剪贴板中的文件列表（CF_HDROP）及是否剪切。

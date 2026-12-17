@@ -271,14 +271,7 @@ impl Omall {
             return true;
         }
         if alt && key == "enter" {
-            let Some(entry) = self.files.selected_entries().into_iter().next() else {
-                self.files.notice = Some("请先选择一个项目".into());
-                return true;
-            };
-            match crate::files::shell_execute_async("properties", entry.path.as_os_str()) {
-                Ok(()) => self.files.notice = Some("已打开属性窗口".into()),
-                Err(e) => self.files.notice = Some(e),
-            }
+            self.files.open_entry_properties();
             return true;
         }
         if ctrl && shift {
