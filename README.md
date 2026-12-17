@@ -64,7 +64,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
     <td><img src="assets/screenshots/markdown-dark.webp" alt="Markdown 暗黑主题" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Markdown</b> · 大纲、阅读 / 编辑 / 分栏实时预览</sub></td>
+    <td align="center"><sub><b>Markdown</b> · 大纲、阅读 / 编辑 / 分栏实时预览，支持图片渲染</sub></td>
     <td align="center"><sub><b>多主题</b> · 默认 GitHub Light，另有暖纸、Solarized 与 6 套深色预设</sub></td>
   </tr>
   <tr>
@@ -73,7 +73,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
   </tr>
   <tr>
     <td align="center"><sub><b>压缩包</b> · 目录层级浏览、右键解压所选与安全校验</sub></td>
-    <td align="center"><sub><b>Office 查看</b> · DOCX / XLSX / PPTX 预览，可拖选复制</sub></td>
+    <td align="center"><sub><b>Office 查看</b> · Rust 版 MarkItDown 引擎，DOCX / XLSX / PPTX 转 Markdown（含图片），可拖选复制</sub></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/download.webp" alt="文件下载" /></td>
@@ -91,8 +91,8 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 - **文件管理**：Arke 风格整屏布局，左侧收藏夹 / 回收站 / 暂存架 / 此电脑 / 网络（映射驱动器与 Windows 网络位置，可刷新发现）/ 标签页；支持详细信息、列表、图标、分栏与照片视图，图片文件在各视图直接显示缩略图；多选、批量复制移动、重命名、移入回收站、实时搜索与隐藏文件切换；右侧预览面板可预览图片、文本与 DOCX。
 - **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图，滚轮可设为缩放或上一张 / 下一张，支持旋转、适应窗口与设为桌面壁纸。
-- **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑切换与衬线排版。
-- **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；DOCX 结构化标题 / 段落 / 列表 / 表格，XLSX 工作表网格，PPTX 幻灯片文本；预览内容支持鼠标拖选与 `Ctrl+C` 复制，也可交给本机 Office 编辑。
+- **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑 / 分栏实时预览、编辑工具栏与衬线排版，支持 `![alt](src)` 图片渲染（相对 / 绝对路径、`file://`、`data:` base64 与 http(s) 链接）。
+- **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；内置纯 Rust 版 MarkItDown 转换引擎（不调用 Office / COM），统一把文档转为 Markdown 后预览：DOCX 保留标题 / 段落 / 列表 / 表格 / 粗斜体与内嵌图片，XLSX 转换全部工作表表格与绘图图片，PPTX 转换多页文字 / 表格与图片；预览内容支持鼠标拖选与 `Ctrl+C` 复制，也可交给本机 Office 编辑。
 - **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览、解压与新建 ZIP；列表右键可只解压所选文件或文件夹；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
 - **媒体播放**：基于 mpv / libmpv 全格式解码，硬件解码优先，可在播放中切换软解；支持外挂字幕、0.5x–2.0x 倍速、音量记忆与 Win32 真全屏（无边框覆盖整屏，F11 / Esc 退出）；缺失 `libmpv-2.dll` 时可在错误页从公开开源渠道下载驱动。
 
@@ -103,7 +103,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留。
 - **AI 对话（插件）**：支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；服务地址、模型与 API Key 在 设置 → AI 对话 配置，Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
 - **系统清理（插件）**：无需管理员权限的当前用户级清理，涵盖用户临时文件、崩溃转储、GPU 着色器缓存、浏览器缓存、AI 工具缓存（Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao 等）与社交软件缓存（微信 / QQ / 钉钉 / 飞书等）；仅按白名单目录名或临时目录内容扫描，二次确认后清理并报告失败项，分类规则外置在 `plugins/clean/rules.json`。
-- **功能开关与样式注入**：设置 → 功能开关中每个功能卡片可进入独立设置详情页，配置功能开关、布局宽度（历史栏 / 文件预览栏）与按功能样式注入（JSON 覆盖 manifest 样式 token，校验后即时生效）；内置 9 套主题（默认 GitHub Light，另有白天暖纸、Solarized Light 与 One Dark / Dracula / Nord / Tokyo Night / Monokai / 暗黑 Argus），全局覆盖文件管理、设置、查看器与编辑器。
+- **功能开关与样式注入**：设置 → 功能开关中每个功能卡片可进入独立设置详情页，配置功能开关、布局宽度（历史栏 / 文件预览栏）与按功能样式注入（JSON 覆盖 manifest 样式 token，校验后即时生效）；内置 9 套主题（默认 GitHub Light，另有白天暖纸、Solarized Light 与 One Dark / Dracula / Nord / Tokyo Night / Monokai / 暗黑 Argus），主题页支持全局自定义样式注入（JSON 覆盖全局样式 token），全局覆盖文件管理、设置、查看器与编辑器。
 
 ## 快速开始
 
@@ -229,7 +229,7 @@ omall/
 │  ├─ fullscreen.rs         # Win32 真全屏
 │  ├─ large_text.rs         # 大文本内存映射与稀疏索引
 │  ├─ download.rs           # HTTP / HLS / BT 下载引擎
-│  ├─ office.rs / docx.rs   # Office 预览解析
+│  ├─ office.rs / docx.rs   # 纯 Rust 版 MarkItDown：Office → Markdown 预览引擎（含内嵌图片）
 │  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean
 ├─ _docs/                   # 设计思路与实现说明
 └─ _outPut/                 # 本地发布包（不纳入 Git）
@@ -243,8 +243,8 @@ omall/
 - **文件关联**：Windows 10/11 保护系统应用（如「照片」）的 UserChoice，程序无法静默替换；`全部设为默认` 会打开系统「默认应用」设置由用户确认。旧品牌 `OneSoft.*` 关联会在启动时迁移到当前 omall.exe。
 - **文件管理**：搜索仅筛选当前文件夹；复制 / 移动使用标准文件 API，无系统传输进度窗与撤销；重命名为单项；回收站仅枚举本机磁盘；标签页、当前目录与按目录视图记忆跨重启恢复（拆分窗格不恢复）；分栏视图为简化版。
 - **图像 / PDF**：PDF 逐页渲染但不提供文本选择与搜索；图片双击放大尚未接入。
-- **文本 / Markdown**：普通编辑区无行号；≥1 MB 大文件模式只读、按 UTF-8 与 `\n` 建索引，暂不支持大文件内搜索与选区复制。
-- **Office**：DOCX 为结构化文本 / 表格预览，不含图片、分页与完整样式；XLSX 仅首个工作表前 100 行 × 24 列；PPTX 仅提取文本；旧版 DOC / XLS / PPT 需交给本机 Office。
+- **文本 / Markdown**：普通编辑区无行号；≥1 MB 大文件模式只读、按 UTF-8 与 `\n` 建索引，暂不支持大文件内搜索与选区复制；Markdown 图片按原始宽高比自适应展示，暂不支持点击放大。
+- **Office**：DOCX 为结构化文本 / 表格 / 内嵌图片预览，不含分页与完整样式；XLSX 最多预览 20 个工作表、每表前 200 行 × 32 列；PPTX 最多 80 页、每页 80 行文字，转换文字 / 表格与图片，不含图表与动画；SVG / WMF / EMF 等非位图图片会跳过；旧版 DOC / XLS / PPT 需交给本机 Office。
 - **压缩包**：解压采用有界流式处理，不保留 Unix 权限 / 所有者；RAR 仅读取，不创建。
 - **媒体**：支持加载外挂字幕与 0.5x–2.0x 倍速，记住音量；暂不支持播放列表、多字幕/音轨切换；视频输出长边上限 1920。
 - **下载**：HTTP / HLS 支持代理、Cookie 与自定义请求头（BT 不经过该代理）；BT 依赖 DHT / Tracker / 公网 Peer，冷门资源不保证速度；HLS 不支持 DRM 与 SAMPLE-AES；限速为全局预设档位，暂不支持队列并发数与单任务限速。
