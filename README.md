@@ -1,3 +1,4 @@
+<a id="zh"></a>
 <div align="center">
   <img src="assets/omall-icon-256.png" width="92" alt="omall" />
   <h1>omall</h1>
@@ -5,6 +6,11 @@
   一个入口，装下所有小工具。</p>
   <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 系统清理 · AI 对话</p>
   <p><strong>作者：<a href="https://github.com/fangyihang">@fangyihang</a></strong> · 全程使用 deepseek-flash 制作</p>
+
+  <p>
+    <a href="#zh">中文</a> ·
+    <a href="#en">English</a>
+  </p>
 
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
@@ -77,11 +83,11 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
     <td align="center"><sub><b>Office 查看</b> · Rust 版 MarkItDown 引擎，DOCX / XLSX / PPTX 转 Markdown（含图片），可拖选复制</sub></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/download.webp" alt="文件下载" /></td>
+    <td><img src="assets/screenshots/download.webp" alt="下载" /></td>
     <td><img src="assets/screenshots/settings.webp" alt="功能开关" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>文件下载</b> · 种子文件可勾选部分下载，断点续传与限速</sub></td>
+    <td align="center"><sub><b>下载</b> · 种子文件可勾选部分下载，断点续传与限速</sub></td>
     <td align="center"><sub><b>功能开关</b> · 每个能力独立开关与配置，修改即时生效</sub></td>
   </tr>
 </table>
@@ -99,7 +105,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 ### 获取与系统集成
 
-- **文件下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。
+- **下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。
 - **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）；文本 / Markdown / Office / 压缩包 / 媒体 / 下载使用带格式小标的内嵌图标，图片不写默认图标，交由系统缩略图预览。
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留。
 - **AI 对话（插件）**：支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；服务地址、模型与 API Key 在 设置 → AI 对话 配置，Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
@@ -122,7 +128,7 @@ omall.exe D:\docs\manual.pdf            :: PDF 页面渲染
 omall.exe D:\notes\readme.md            :: Markdown
 omall.exe D:\logs\app.log               :: 文本编辑器
 omall.exe D:\video\demo.mp4             :: 媒体播放
-omall.exe D:\downloads\demo.torrent     :: 文件下载
+omall.exe D:\downloads\demo.torrent     :: 下载
 ```
 
 > 环境要求：Windows 10 / 11 x64，无需 .NET 或 WebView2。可通过环境变量 `OMALL_MPV_DLL` 指定其他位置的 `libmpv-2.dll`；媒体驱动下载地址可用 `OMALL_MPV_DRIVER_URL` 覆盖。
@@ -290,4 +296,305 @@ omall 建立在许多优秀开源项目之上：
 
 <div align="center">
   <sub>omall — 把臃肿的软件，收进一个轻桌面。</sub>
+</div>
+---
+
+<a id="en"></a>
+<div align="center">
+  <img src="assets/omall-icon-256.png" width="92" alt="omall" />
+  <h1>omall</h1>
+  <p><strong>The minimalist all-in-one toolkit for a fresh Windows install</strong><br />
+  One entry point for all your small utilities.</p>
+  <p>File manager · Images / PDF · Text / Markdown · Office · Archives · Audio / Video · Downloads · System cleanup · AI chat</p>
+  <p><strong>Author: <a href="https://github.com/fangyihang">@fangyihang</a></strong> · Built entirely with deepseek-flash</p>
+
+  <p>
+    <a href="#zh">中文</a> ·
+    <a href="#en">English</a>
+  </p>
+
+  <p>
+    <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
+    <a href="#build-from-source"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.22.0"><img src="https://img.shields.io/badge/version-0.22.0-2ea44f" alt="v0.22.0" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
+  </p>
+
+  <p>
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#core-capabilities">Core capabilities</a> ·
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#plugin-model">Plugin model</a> ·
+    <a href="#build-from-source">Build from source</a>
+  </p>
+</div>
+
+<p align="center">
+  <img src="assets/screenshots/hero.webp" alt="omall file manager" width="100%" />
+</p>
+
+omall gathers the scattered image viewers, archive tools, document readers, text editors, media players and downloaders on Windows into one native window. All formats are associated with the same program, and double-clicking a file switches to the right view automatically. Features you do not need can be turned off, so nothing sits idle or bloats the app.
+
+**Native Rust + GPUI rendering, no WebView2**. Apart from audio and video playback, you only need a single `omall.exe`.
+
+---
+
+## Why omall
+
+| | |
+| --- | --- |
+| **One entry point** | File manager, images / PDF, text, Markdown, Office, archives, media and downloads share the same window, tabs and theme, and are routed automatically by file type. |
+| **Native and lightweight** | Rust + GPUI with a self-drawn UI; no Chromium / Electron / WebView2 bundle. The main program is about 23 MB, and media support loads `libmpv-2.dll` on demand. |
+| **Local first** | Files stay on your machine by default. Theme, associations, history and download checkpoints are stored locally; no telemetry is collected. |
+| **Declarative plugins** | File bindings, toolbar commands, status-bar fields and UI layout for each feature are declared in `plugins/*/manifest.json`, and rendered by the host. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/files.webp" alt="File manager" /></td>
+    <td width="50%"><img src="assets/screenshots/image-viewer.webp" alt="Image viewer" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>File manager</b> · Tabs, multiple views, recycle bin, shelf and live preview</sub></td>
+    <td align="center"><sub><b>Image viewer</b> · Thumbnails from the same folder, wheel zoom and set as wallpaper</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/pdf-viewer.webp" alt="PDF reader" /></td>
+    <td><img src="assets/screenshots/media-player.webp" alt="Media player" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>PDF reader</b> · Pure Rust rendering with lazy page loading</sub></td>
+    <td align="center"><sub><b>Media player</b> · mpv core, hardware decoding first, one-click software decoding</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/markdown-light.webp" alt="Markdown reader" /></td>
+    <td><img src="assets/screenshots/markdown-dark.webp" alt="Markdown dark theme" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Markdown</b> · Outline, reading / editing / split live preview, image rendering</sub></td>
+    <td align="center"><sub><b>Multiple themes</b> · GitHub Light by default, plus warm paper, Solarized and six dark presets</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/archive.webp" alt="Archive browser" /></td>
+    <td><img src="assets/screenshots/office.webp" alt="Office preview" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Archives</b> · Folder-level browsing, password-protected create / extract and safety checks</sub></td>
+    <td align="center"><sub><b>Office viewer</b> · Rust MarkItDown engine; DOCX / XLSX / PPTX to Markdown (with images), selectable and copyable</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/download.webp" alt="Downloads" /></td>
+    <td><img src="assets/screenshots/settings.webp" alt="Feature toggles" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Downloads</b> · Pick individual files from torrents, resume support and speed limits</sub></td>
+    <td align="center"><sub><b>Feature toggles</b> · Independent switches and settings for every capability, applied instantly</sub></td>
+  </tr>
+</table>
+
+## Core capabilities
+
+### Files and reading
+
+- **File manager**: Arke-style full-screen layout with favorites / recycle bin / shelf / This PC / Network (mapped drives and Windows network locations with refreshable discovery) / tabs on the left. Supports details, list, icons, columns and photo views; image thumbnails are shown directly in every view. Multi-select, batch copy and move, rename, move to recycle bin, live search and hidden-file toggling are included. The right preview panel previews images, text and DOCX files.
+- **Images / PDF**: Supports png / jpg / jpeg / gif / webp / bmp and PDF pages. The viewer scans the same folder for thumbnails, lets the wheel zoom or go to the previous / next image, and supports rotation, fit-to-window and set-as-wallpaper.
+- **Text / Markdown**: Full-height editing with live line and column counts for small files. Files of 1 MB or larger automatically switch to a read-only speed mode (memory mapping + sparse line index) so large files do not freeze the app. Markdown offers an outline, reading / editing / split live preview, an editing toolbar and serif typography, and renders images from both `![alt](src)` and HTML `<img src="...">` (relative / absolute paths, `file://`, `data:` base64 and http(s) links).
+- **Office viewer**: Double-click doc / docx / xls / xlsx / ppt / pptx to open a dedicated viewer. The built-in pure Rust MarkItDown conversion engine (no Office / COM) converts documents to Markdown for preview: DOCX keeps headings, paragraphs, lists, tables, bold / italic text and embedded images; XLSX converts every worksheet table and drawing image; PPTX converts text, tables and images across pages. Preview content supports mouse selection and `Ctrl+C`, and can also be handed to the local Office installation for editing.
+- **Archives**: zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 and single-file gz / xz / zst / bz2. Browse by folder hierarchy, preview entries and extract files. Password-protected extraction supports ZIP (ZipCrypto / AES) / 7Z (AES-256) / RAR (RAR4/5/7). New archives can be password protected: ZIP uses AES-256 and RAR uses RAR5 AES-256 (pure Rust rar-rs, no WinRAR required). The list context menu can extract only the selected files or folders. File names and text share a global encoding probe, and path traversal, archive bombs and dangerous entries are rejected.
+- **Media playback**: Full-format decoding based on mpv / libmpv, with hardware decoding preferred and the ability to switch to software decoding during playback. External subtitles, 0.5x–2.0x speed, volume memory and Win32 true fullscreen (borderless over the whole screen, F11 / Esc to exit) are supported. If `libmpv-2.dll` is missing, the error page can download the driver from public open-source channels.
+
+### Acquisition and system integration
+
+- **Downloads**: HTTP Range chunks, resumable downloads, magnet / `.torrent`, m3u8 / HLS (AES-128 and fMP4), global speed limits, pause / resume / remove / delete files. After magnet / torrent metadata is ready, individual files can be selected for download; completed tasks can be double-clicked to jump to their location in the file manager.
+- **File associations**: Freely add or remove extensions per feature; if the same format is claimed by multiple features, the conflict is rejected with a prompt. Registers Windows default-app capabilities and Explorer context menus (view / edit / play / extract). Text / Markdown / Office / archive / media / download use embedded icons with format badges; images do not write default icons and are left to the system thumbnail preview.
+- **Single-window tabs**: Double-clicking a bound format in the file manager opens a new feature tab in the current window. Launching omall again from outside (double-clicking a file in Explorer / command line) is forwarded to the existing window through a single-instance named pipe, so no extra omall windows appear. Tabs support drag reordering and closing, and text state is preserved.
+- **AI chat (plugin)**: Supports OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini, with streaming output. Configure the endpoint, model and API key in Settings → AI Chat; the key is encrypted with Windows DPAPI and stored locally, never written to settings.json.
+- **System cleanup (plugin)**: Current-user cleanup without administrator rights, covering user temp files, crash dumps, GPU shader caches, browser caches, AI tool caches (Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao, etc.) and social app caches (WeChat / QQ / DingTalk / Feishu, etc.). Only whitelisted directory names or the contents of temp directories are scanned; cleanup runs after a second confirmation and reports failures. Classification rules live outside the code in `plugins/clean/rules.json`.
+- **Feature toggles and style injection**: In Settings → Feature toggles, each feature card opens a dedicated settings page to configure the feature switch, layout widths (history panel / file preview panel) and per-feature style injection (JSON overrides of manifest style tokens, validated and applied immediately). Nine built-in themes are included (GitHub Light by default, plus warm paper, Solarized Light and One Dark / Dracula / Nord / Tokyo Night / Monokai / dark Argus). The theme page also supports global custom style injection (JSON overrides of global style tokens), covering the file manager, settings, viewers and editors.
+
+## Quick start
+
+### Using a release
+
+1. Download and extract `20261217_omall-v0.22.0-win64.zip` from [Releases](https://github.com/fyh386/Omall/releases/tag/v0.22.0).
+2. Keep `omall.exe` and `libmpv-2.dll` in the same folder (the DLL can be removed if you do not use media playback).
+3. Double-click `omall.exe` to open the file manager by default.
+
+```bat
+omall.exe                               :: file manager (default)
+omall.exe D:\downloads                  :: open a directory
+omall.exe D:\pictures\photo.png         :: image viewer
+omall.exe D:\docs\manual.pdf            :: PDF page rendering
+omall.exe D:\notes\readme.md            :: Markdown
+omall.exe D:\logs\app.log               :: text editor
+omall.exe D:\video\demo.mp4             :: media playback
+omall.exe D:\downloads\demo.torrent     :: downloads
+```
+
+> Requirements: Windows 10 / 11 x64, no .NET or WebView2 needed. Use the `OMALL_MPV_DLL` environment variable to point to a `libmpv-2.dll` in another location; the media driver download URL can be overridden with `OMALL_MPV_DRIVER_URL`.
+
+### Build from source
+
+```bash
+# Rust 1.100+ (x86_64-pc-windows-msvc)
+cargo build --release
+# Output: target/release/omall.exe
+
+cargo test                                   # unit tests
+OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # optional: real media decoding verification
+```
+
+Release packages ship `libmpv-2.dll` separately; it is not embedded in the exe, which keeps the main program small and respects license boundaries.
+
+### Common shortcuts
+
+| Context | Shortcut |
+| --- | --- |
+| New / close / switch tab | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` |
+| Search the current folder | `Ctrl+F` |
+| Show hidden files | `Ctrl+H` |
+| Select all / rename | `Ctrl+A` / `F2` |
+| Add to shelf | `Ctrl+Shift+A` |
+| Previous / next image | `←` / `→` |
+
+## Plugin model
+
+A feature only declares a `manifest.json`; the host handles file routing, toolbars, status bars and UI rendering:
+
+```json
+{
+  "id": "omall.viewer.image",
+  "name": "Image viewer",
+  "file_bindings": [
+    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp"], "view": "main", "priority": 100 }
+  ],
+  "commands": [
+    { "id": "image.open", "title": "Open image" },
+    { "id": "image.zoom_in", "title": "Zoom in" },
+    { "id": "image.rotate", "title": "Rotate right" }
+  ],
+  "menus": [
+    { "slot": "viewer.toolbar", "items": ["image.open", "image.prev", "image.next", "image.zoom_in", "image.rotate", "image.fit"] }
+  ],
+  "views": {
+    "main": {
+      "style": { "surface": "light", "accent": "#b45309" },
+      "layout": {
+        "type": "stack",
+        "children": [
+          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "image_viewport", "props": { "fit": "contain" } },
+          { "type": "status_bar", "fields": ["dimensions", "size", "zoom", "index"] }
+        ]
+      }
+    }
+  }
+}
+```
+
+- `file_bindings` is the single source of truth for file routing;
+- `commands` / `menus` define toolbar buttons and their order;
+- `views.*.layout` describes the component tree, and `style` provides color tokens for that view.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Language / build | Rust 2024, Cargo, Windows x64 MSVC |
+| UI | GPUI / `gpui-kit`, native GPU rendering, no WebView2 |
+| Media | mpv / libmpv (dynamically loaded, software-rendered BGRA frames) |
+| Documents | `docx`, pure Rust DOCX / XLSX / PPTX parsing |
+| Images / PDF | `image`, `hayro` (PDF rendering) |
+| Archives | `zip`, `sevenz-rust2`, `rar-rs`, `tar`, `flate2`, `lzma-rust2`, `ruzstd`, `bzip2-rs` |
+| Downloads | `reqwest`, `tokio`, `rustls`, `librqbit`, AES-CBC |
+| AI chat | OpenAI-compatible / Anthropic / Gemini SSE, Windows DPAPI key encryption |
+| System cleanup | User-level directory scanning, whitelisted cache directory matching, confirmed cleanup (no administrator rights) |
+| System integration | `windows-sys`, `winreg`, Windows Shell / file associations / named-pipe single instance / Win32 true fullscreen |
+
+## Project structure
+
+```text
+omall/
+├─ plugins/                 # Built-in feature declarations (single source of configuration)
+│  ├─ files/ image/ office/ text/ markdown/
+│  ├─ archive/ media/ download/ ai/
+│  └─ clean/                # System cleanup plugin (manifest.json + rules.json classification rules)
+├─ assets/
+│  ├─ icons/                # Monochrome SVG icons
+│  ├─ screenshots/          # README screenshots
+│  ├─ omall*.ico            # App icon and Explorer association icons for each format
+│  └─ omall-icon-256.png    # Brand PNG
+├─ src/
+│  ├─ app.rs                # Title bar, tabs, tool menu and command dispatch
+│  ├─ settings.rs           # Feature settings pages / associations / themes / plugin market / about
+│  ├─ files.rs              # File manager backend
+│  ├─ clean.rs              # System cleanup scanning and deletion backend
+│  ├─ ai.rs                 # AI chat requests (three mainstream formats / SSE / DPAPI)
+│  ├─ archive.rs            # Archive backend
+│  ├─ media.rs              # libmpv playback engine and driver download
+│  ├─ instance.rs           # Single-instance named-pipe forwarding
+│  ├─ fullscreen.rs         # Win32 true fullscreen
+│  ├─ large_text.rs         # Large-text memory mapping and sparse index
+│  ├─ download.rs           # HTTP / HLS / BT download engine
+│  ├─ office.rs / docx.rs   # Pure Rust MarkItDown: Office → Markdown preview engine (with embedded images)
+│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean
+├─ _docs/                   # Design and implementation notes
+└─ _outPut/                 # Local release packages (not tracked by Git)
+```
+
+## Known limitations
+
+<details>
+<summary>Expand to see current boundaries of each module</summary>
+
+- **File associations**: Windows 10/11 protects UserChoice for system apps (such as Photos), so the program cannot silently replace it. `Set all as default` opens the system Default Apps settings for the user to confirm. Legacy `OneSoft.*` associations are migrated to the current omall.exe at startup.
+- **File manager**: Search filters only the current folder. Copy / move use standard file APIs, without the system transfer progress window or undo. Rename is single-item. The recycle bin enumerates local disks only. Tabs, current directory and per-directory view mode are restored across restarts (split panes are not restored). The columns view is simplified.
+- **Images / PDF**: PDF pages are rendered one by one, but there is no text selection or search. Double-click-to-zoom for images is not wired up yet.
+- **Text / Markdown**: The normal editor has no line numbers. The ≥1 MB large-file mode is read-only and indexes by UTF-8 and `\n`; search and selection copy inside large files are not supported yet. Markdown images are displayed with their original aspect ratio and cannot be clicked to zoom yet.
+- **Office**: DOCX preview is structured text / tables / embedded images, without pagination or full styling. XLSX previews at most 20 worksheets, each limited to the first 200 rows × 32 columns. PPTX previews at most 80 pages and 80 lines of text per page, including text, tables and images but not charts or animations. Non-bitmap images such as SVG / WMF / EMF are skipped. Legacy DOC / XLS / PPT are handed to the local Office installation.
+- **Archives**: Extraction uses bounded streaming and does not preserve Unix permissions or ownership. Encrypted archives support ZIP (AES-256) and RAR (RAR5 AES-256); 7Z only supports password-protected extraction. RAR reading supports RAR4 / RAR5 / RAR7.
+- **Media**: External subtitles and 0.5x–2.0x speed are supported, and volume is remembered. Playlists and multiple subtitle / audio-track switching are not supported yet. Video output is capped at 1920 on the long edge.
+- **Downloads**: HTTP / HLS support proxies, cookies and custom request headers (BT does not use that proxy). BT relies on DHT / trackers / public peers, so rare resources may be slow. HLS does not support DRM or SAMPLE-AES. Speed limits use global presets; per-queue concurrency and per-task limits are not supported yet.
+- **System cleanup**: Only directories writable by the current user are scanned. Administrator-level system cleanup (Windows Update cache, Windows.old, Prefs, drivers, registry and system Temp) is not included. Chat history, login state and personal files are not cleaned. Files in use may fail to clean and are kept.
+- **AI chat**: Conversations live only in the current session (not persisted). It currently ships as a built-in plugin; runtime installation / removal of third-party plugin packages is not open yet.
+- **Plugin market**: Currently a showcase page; installation / removal of third-party plugin packages is not open yet.
+
+</details>
+
+## Acknowledgements
+
+omall builds on many excellent open-source projects:
+
+- [Zed GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) / `gpui-pre` / `gpui-component` / `gpui-kit` — native GPU UI framework
+- [Ray-lea/Argus](https://github.com/Ray-lea/Argus) — visual tokens and GPUI practice reference
+- [Koimsurai/Arke](https://github.com/Koimsurai/Arke) — file manager interaction and UI are further developed from its source code
+- [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) — ideas for fast large-text opening and navigation
+- [Chunyu33/light-c](https://github.com/Chunyu33/light-c) — cleanup category and whitelist design reference for system cleanup (independently implemented for the no-admin cleanup scenario, without copying source code)
+- [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) — media core and Windows builds
+- [librqbit](https://github.com/ikatson/rqbit) — pure Rust BitTorrent core
+- [hayro](https://crates.io/crates/hayro) — PDF page rendering
+- [rar-rs](https://github.com/yjdyamv/rar-rs) — pure Rust RAR read/write and encryption (RAR4 / RAR5 / RAR7, BSD-2-Clause)
+- Other Rust ecosystem crates such as `image`, `zip`, `sevenz-rust2`, `rar-rs`, `chardetng` / `encoding_rs` and `pulldown-cmark`
+
+See [`Cargo.lock`](Cargo.lock) for the full dependency list and versions.
+
+Design details:
+
+- [`_docs/20261216_omall-设计思路.md`](_docs/20261216_omall-设计思路.md)
+- [`_docs/20261216_omall-rust实现说明.md`](_docs/20261216_omall-rust实现说明.md)
+
+## License and disclaimer
+
+- omall source code is released under **AGPL-3.0**; see [`LICENSE`](LICENSE).
+- The file manager is further developed from the [Koimsurai/Arke](https://github.com/Koimsurai/Arke) source code. Copyright remains with its original authors, and it is also distributed under AGPL-3.0.
+- The `libmpv-2.dll` bundled with release packages is an mpv / FFmpeg build and is covered by **GPL / LGPL**, not the AGPL-3.0 of this repository. Follow the corresponding license when redistributing it.
+- File management, archive creation and extraction, deleting to the recycle bin, downloads, system cleanup and batch copy / move operations really modify files or network data on your machine. Back up important data before use.
+- File associations and default-app settings write to the current user's registry (`HKCU\Software\Classes`, etc.). omall is not affiliated with or sponsored by Microsoft, Windows, Zed, Arke, Argus, mpv or FFmpeg.
+- The download feature is only a transport tool. Make sure downloaded content, sources and usage comply with local laws, copyright and the terms of the target sites.
+
+---
+
+<div align="center">
+  <sub>omall — shrink bloated software into one lightweight desktop.</sub>
 </div>
