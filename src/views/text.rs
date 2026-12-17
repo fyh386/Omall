@@ -95,15 +95,12 @@ pub struct TextState {
     pub notice: Option<String>,
     pub large: Option<LargeView>,
     viewport: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
+    sample_loaded: bool,
 }
 
 impl TextState {
     pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
-        let editor = cx.new(|cx| {
-            let mut state = TextareaState::new(window, cx);
-            state.set_value(samples::SAMPLE_TEXT, window, cx);
-            state
-        });
+        let editor = cx.new(|cx| TextareaState::new(window, cx));
         let goto_input = cx.new(|cx| InputState::new(window, cx));
         let large_focus = cx.focus_handle();
         Self {
@@ -117,10 +114,24 @@ impl TextState {
             notice: None,
             large: None,
             viewport: Rc::new(Cell::new(None)),
+            sample_loaded: false,
+        }
+    }
+
+    /// 首次进入文本视图且未打开文件时才载入示例文本，避免启动期做示例排版。
+    pub fn ensure_sample(&mut self, window: &mut Window, cx: &mut Context<Omall>) {
+        if self.sample_loaded {
+            return;
+        }
+        self.sample_loaded = true;
+        if self.path.is_none() && self.editor.read(cx).value().is_empty() {
+            self.editor
+                .update(cx, |state, cx| state.set_value(samples::SAMPLE_TEXT, window, cx));
         }
     }
 
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut App) {
+        crate::startup::mark("text.open.begin");
         self.notice = None;
         let size = std::fs::metadata(&path).map(|m| m.len()).ok().unwrap_or(0);
         let threshold = cx
@@ -153,10 +164,13 @@ impl TextState {
             self.notice = Some("读取失败".into());
             return;
         };
+        crate::startup::mark("text.open.read_done");
         let text = crate::encoding::decode_text(&bytes);
+        crate::startup::mark("text.open.decoded");
         self.large.take();
         self.editor
             .update(cx, |state, cx| state.set_value(text, window, cx));
+        crate::startup::mark("text.open.editor_set");
         if let Some(name) = path.file_name() {
             self.file_name = name.to_string_lossy().to_string();
         }
@@ -445,9 +459,19 @@ impl TextState {
 
 impl Omall {
     pub fn render_text(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        static FIRST_TEXT_RENDER: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        static FIRST_TEXT_RENDER_DONE: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if !FIRST_TEXT_RENDER.swap(true, std::sync::atomic::Ordering::Relaxed)
+            && crate::startup::enabled()
+        {
+            crate::startup::mark("render.text.begin");
+        }
         if self.text.large.is_some() {
             return self.render_large_text(window, cx);
         }
+        self.text.ensure_sample(window, cx);
         let manifest = &self.manifests.text;
         let style = cx.global::<Prefs>().style_for("text", manifest.style());
         let fields = manifest.status_fields();
@@ -540,7 +564,7 @@ impl Omall {
                 )
             });
 
-        div()
+        let out = div()
             .size_full()
             .flex()
             .flex_col()
@@ -551,7 +575,13 @@ impl Omall {
             .overflow_hidden()
             .child(editor)
             .child(status_bar)
-            .into_any_element()
+            .into_any_element();
+        if !FIRST_TEXT_RENDER_DONE.swap(true, std::sync::atomic::Ordering::Relaxed)
+            && crate::startup::enabled()
+        {
+            crate::startup::mark("render.text.end");
+        }
+        out
     }
 
     pub fn render_large_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

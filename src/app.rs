@@ -307,7 +307,9 @@ impl Omall {
         cli: CliRequest,
         ipc_rx: Option<Receiver<CliRequest>>,
     ) -> Self {
+        crate::startup::mark("omall.new.begin");
         let manifests = manifest::builtin().clone();
+        crate::startup::mark("omall.manifests_loaded");
         let image = ImageView::new();
         let image_focus = cx.focus_handle();
         let text = TextState::new(window, cx);
@@ -315,10 +317,13 @@ impl Omall {
         let office = OfficeState::new();
         let archive = ArchiveState::new();
         let media = MediaState::new(cx.global::<Prefs>().media_volume);
+        crate::startup::mark("omall.views_basic");
         let download = DownloadState::new(window, cx);
+        crate::startup::mark("omall.download_done");
         let ai = AiState::new(window, cx);
         let clean = CleanState::new();
         let taskbar_monitor = TaskbarMonitor::new();
+        crate::startup::mark("omall.views_rest");
         let arg_path = cli.path.clone();
         let arg_is_file = arg_path
             .as_ref()
@@ -328,8 +333,8 @@ impl Omall {
             .as_ref()
             .filter(|p| p.is_dir())
             .cloned();
-        let files_enabled = Tab::Files.enabled_in(cx.global::<Prefs>());
-        let files = FilesState::new(window, cx, !arg_is_file && files_enabled, arg_dir);
+        let files = FilesState::new(window, cx, arg_dir);
+        crate::startup::mark("omall.files_done");
 
         let mut subs = Vec::new();
         let text_editor = text.editor.clone();
@@ -421,6 +426,7 @@ impl Omall {
             },
         ));
 
+        crate::startup::mark("omall.subs_done");
         // 自适应轮询：播放中 16ms；文件后台操作 33ms；下载/预览/索引/压缩包 100ms；空闲 250ms。
         let media_tick = cx.spawn(async move |this, cx| {
             let mut interval_ms = 100u64;
@@ -536,6 +542,7 @@ impl Omall {
             }
         });
 
+        crate::startup::mark("omall.history_begin");
         let mut this = Self {
             manifests,
             active: Tab::Files,
@@ -575,11 +582,13 @@ impl Omall {
             _media_tick: media_tick,
             _ipc_task: None,
         };
+        crate::startup::mark("omall.new_done");
 
         // 无参数启动默认显示文件管理；传入目录直接打开该目录；传入文件则按已绑定格式打开查看窗口。
         if arg_is_file {
             this.handle_cli_request(cli, window, cx);
         }
+        crate::startup::mark("omall.cli_handled");
         if let Some(rx) = ipc_rx {
             this._ipc_task = Some(cx.spawn_in(window, async move |this, cx| {
                 loop {
@@ -594,6 +603,7 @@ impl Omall {
                             this.handle_cli_request(req, window, cx);
                         }
                         if any {
+                            crate::startup::mark("ipc.request");
                             cx.notify();
                         }
                     });
@@ -608,6 +618,7 @@ impl Omall {
         }
         this.native_title = format!("omall | {}", this.current_file_name());
         window.set_window_title(&this.native_title);
+        crate::startup::mark("omall.new_complete");
         this
     }
 
@@ -683,6 +694,7 @@ impl Omall {
         }
         let tab = self.resolve_file_feature(&path, cx).unwrap_or(Tab::Text);
         let kind = tab.key();
+        crate::startup::mark_detail("route.begin", kind);
         if let Some(existing) = self
             .tabs
             .iter()
@@ -707,6 +719,7 @@ impl Omall {
                 Tab::Files | Tab::Ai | Tab::Clean => {}
             }
         }
+        crate::startup::mark_detail("route.opened", kind);
         let label = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -720,6 +733,7 @@ impl Omall {
             self.image_focus.focus(window, cx);
         }
         self.history.record(&path, kind);
+        crate::startup::mark("route.done");
     }
 
     fn ensure_app_tab(&mut self, kind: Tab, path: Option<std::path::PathBuf>, label: String) -> u64 {
@@ -880,7 +894,7 @@ impl Omall {
                 self.active = Tab::Files;
             }
             Tab::Download => {
-                self.download.refresh();
+                self.download.activate();
                 self.active = Tab::Download;
             }
             Tab::Ai => {
@@ -2320,6 +2334,14 @@ impl Omall {
 
 impl Render for Omall {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        static FIRST_RENDER: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if !FIRST_RENDER.swap(true, std::sync::atomic::Ordering::Relaxed)
+            && crate::startup::enabled()
+        {
+            crate::startup::mark("render.first");
+            window.on_next_frame(|_, _| crate::startup::mark("render.first_frame_painted"));
+        }
         let native_title = format!("omall | {}", self.current_file_name());
         if self.native_title != native_title {
             self.native_title = native_title;

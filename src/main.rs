@@ -20,6 +20,7 @@ mod office;
 mod prefs;
 mod samples;
 mod settings;
+mod startup;
 mod taskbar_monitor;
 mod theme;
 mod views;
@@ -28,17 +29,28 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 fn main() {
+    if startup::enabled() {
+        startup::mark_detail("process.enter", &format!("pid={}", std::process::id()));
+    }
     let cli = instance::CliRequest::from_env();
     let ipc_rx = match instance::startup(&cli) {
-        instance::Startup::Forwarded => return,
+        instance::Startup::Forwarded => {
+            startup::mark("process.forwarded_exit");
+            return;
+        }
         instance::Startup::Primary(rx) => rx,
     };
+    startup::mark("process.instance_ready");
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
+            startup::mark("ui.run_begin");
             gpui_kit::init(cx);
+            startup::mark("ui.gpui_init");
             prefs::init(cx);
+            startup::mark("ui.prefs_init");
             assoc::refresh_capabilities_async(cx.global::<prefs::Prefs>().assoc_rules.clone());
+            startup::mark("ui.assoc_spawned");
             let bounds = WindowBounds::centered(None, size(px(1280.), px(840.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(bounds),
@@ -52,9 +64,14 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
+                startup::mark("ui.root_build_begin");
                 app::apply_component_theme(window, cx);
-                cx.new(|cx| app::Omall::new(window, cx, cli, ipc_rx))
+                startup::mark("ui.theme_applied");
+                let root = cx.new(|cx| app::Omall::new(window, cx, cli, ipc_rx));
+                startup::mark("ui.root_built");
+                root
             })
             .expect("failed to open omall window");
+            startup::mark("ui.open_window_returned");
         });
 }

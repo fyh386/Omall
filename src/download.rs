@@ -284,11 +284,15 @@ struct Shared {
     persist_version: u64,
     controls: HashMap<u64, Control>,
     session: Option<Arc<Session>>,
-    client: Client,
+    client: Option<Client>,
+    network_proxy: Option<String>,
+    network_headers: Vec<String>,
+    loaded: bool,
 }
 
 pub struct DownloadManager {
-    runtime: Option<tokio::runtime::Runtime>,
+    /// tokio 运行时懒创建：首次真正发起下载任务时才建（含 2 个 worker 线程）。
+    runtime: Mutex<Option<tokio::runtime::Runtime>>,
     shared: Arc<Mutex<Shared>>,
     limiter: Arc<SpeedLimiter>,
     session_lock: Arc<tokio::sync::Mutex<()>>,
@@ -299,7 +303,7 @@ pub struct DownloadManager {
 
 impl Drop for DownloadManager {
     fn drop(&mut self) {
-        if let Some(rt) = self.runtime.take() {
+        if let Some(rt) = self.runtime.lock().unwrap_or_else(|e| e.into_inner()).take() {
             rt.shutdown_background();
         }
     }
@@ -560,8 +564,39 @@ impl DownloadManager {
     }
 
     fn new_at(persist_sibling: Option<PathBuf>, persist_fallback: PathBuf) -> Self {
-        let loaded = read_persist(&persist_sibling, &persist_fallback);
-        let speed_limit = loaded.speed_limit;
+        let shared = Arc::new(Mutex::new(Shared {
+            tasks: Vec::new(),
+            next_id: 1,
+            speed_limit: None,
+            persist_version: 0,
+            controls: HashMap::new(),
+            session: None,
+            client: None,
+            network_proxy: None,
+            network_headers: Vec::new(),
+            loaded: false,
+        }));
+        Self {
+            runtime: Mutex::new(None),
+            shared,
+            limiter: Arc::new(SpeedLimiter::new(None)),
+            session_lock: Arc::new(tokio::sync::Mutex::new(())),
+            persist_sibling,
+            persist_fallback,
+            last_persist_version: 0,
+        }
+    }
+
+    /// 首次真正使用下载功能时才读取 downloads.json（启动期不读盘）；返回是否刚刚载入。
+    pub fn ensure_loaded(&self) -> bool {
+        if lock(&self.shared).loaded {
+            return false;
+        }
+        let loaded = read_persist(&self.persist_sibling, &self.persist_fallback);
+        let mut s = lock(&self.shared);
+        if s.loaded {
+            return false;
+        }
         let mut tasks = Vec::new();
         let mut max_id = 0u64;
         for p in loaded.tasks {
@@ -593,38 +628,54 @@ impl DownloadManager {
                 progress,
             });
         }
-        let next_id = loaded.next_id.max(max_id + 1).max(1);
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("omall-download")
-            .enable_all()
-            .build()
-            .ok();
-        let shared = Arc::new(Mutex::new(Shared {
-            tasks,
-            next_id,
-            speed_limit,
-            persist_version: 0,
-            controls: HashMap::new(),
-            session: None,
-            client: build_client(None, &[]),
-        }));
-        Self {
-            runtime,
-            shared,
-            limiter: Arc::new(SpeedLimiter::new(speed_limit)),
-            session_lock: Arc::new(tokio::sync::Mutex::new(())),
-            persist_sibling,
-            persist_fallback,
-            last_persist_version: 0,
+        s.tasks = tasks;
+        s.next_id = s.next_id.max(loaded.next_id).max(max_id + 1).max(1);
+        if s.persist_version == 0 {
+            s.speed_limit = loaded.speed_limit;
+            self.limiter.set(s.speed_limit);
         }
+        s.loaded = true;
+        true
     }
 
-    /// 更新 HTTP/HLS 的代理与默认请求头（Cookie 等作为默认头发送）。
-    pub fn configure_network(&self, proxy: Option<String>, headers: Vec<String>) {
-        let client = build_client(proxy.as_deref(), &headers);
+    /// 执行需要 tokio 运行时的任务；运行时在首次真正启动任务时才创建。
+    fn with_runtime<R>(&self, f: impl FnOnce(&tokio::runtime::Runtime) -> R) -> Option<R> {
+        let mut guard = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("omall-download")
+                .enable_all()
+                .build()
+                .ok()?;
+            *guard = Some(rt);
+        }
+        guard.as_ref().map(f)
+    }
+
+    /// 首次真正发起 HTTP/HLS 任务时才构建 reqwest Client（含 TLS 初始化、代理与请求头）。
+    fn client(&self) -> Client {
+        if let Some(c) = &lock(&self.shared).client {
+            return c.clone();
+        }
+        let (proxy, headers) = {
+            let s = lock(&self.shared);
+            (s.network_proxy.clone(), s.network_headers.clone())
+        };
+        let built = build_client(proxy.as_deref(), &headers);
         let mut s = lock(&self.shared);
-        s.client = client;
+        if s.client.is_none() {
+            s.client = Some(built.clone());
+        }
+        s.client.clone().unwrap_or(built)
+    }
+
+    /// 更新 HTTP/HLS 的代理与默认请求头（Cookie 等作为默认头发送）；延迟到新任务发起时重建客户端。
+    pub fn configure_network(&self, proxy: Option<String>, headers: Vec<String>) {
+        let mut s = lock(&self.shared);
+        s.network_proxy = proxy;
+        s.network_headers = headers;
+        s.client = None;
     }
 
     pub fn snapshot(&self) -> Vec<TaskInfo> {
@@ -657,6 +708,13 @@ impl DownloadManager {
     }
 
     fn maybe_persist(&mut self) {
+        let dirty_before_load = {
+            let s = lock(&self.shared);
+            !s.loaded && s.persist_version != self.last_persist_version
+        };
+        if dirty_before_load {
+            self.ensure_loaded();
+        }
         let (version, data) = {
             let s = lock(&self.shared);
             if s.persist_version == self.last_persist_version {
@@ -710,6 +768,7 @@ impl DownloadManager {
     }
 
     pub fn add(&mut self, raw_source: &str, save_dir: &Path) -> Result<u64, String> {
+        self.ensure_loaded();
         let src = raw_source.trim();
         if src.is_empty() {
             return Err("请输入 http(s) / m3u8 / magnet 链接或 .torrent 文件路径".into());
@@ -763,10 +822,7 @@ impl DownloadManager {
     }
 
     pub fn resume(&self, id: u64) {
-        let Some(rt) = self.runtime.as_ref() else {
-            self.set_failed(id, "下载运行时不可用".into());
-            return;
-        };
+        self.ensure_loaded();
         enum Start {
             Http { source: String, save_dir: String, output: String, progress: Arc<Progress> },
             Hls { source: String, save_dir: String, output: String, progress: Arc<Progress> },
@@ -824,10 +880,15 @@ impl DownloadManager {
             Start::Http { source, save_dir, output, progress } => {
                 let shared = self.shared.clone();
                 let limiter = self.limiter.clone();
-                let client = lock(&self.shared).client.clone();
-                let join = rt.spawn(run_http_task(
-                    shared.clone(), limiter, client, id, source, save_dir, output, progress,
-                ));
+                let client = self.client();
+                let Some(join) = self.with_runtime(move |rt| {
+                    rt.spawn(run_http_task(
+                        shared.clone(), limiter, client, id, source, save_dir, output, progress,
+                    ))
+                }) else {
+                    self.set_failed(id, "下载运行时不可用".into());
+                    return;
+                };
                 let abort = join.abort_handle();
                 let mut s = lock(&self.shared);
                 if s.tasks.iter().any(|t| t.id == id) {
@@ -839,10 +900,15 @@ impl DownloadManager {
             Start::Hls { source, save_dir, output, progress } => {
                 let shared = self.shared.clone();
                 let limiter = self.limiter.clone();
-                let client = lock(&self.shared).client.clone();
-                let join = rt.spawn(run_hls_task(
-                    shared.clone(), limiter, client, id, source, save_dir, output, progress,
-                ));
+                let client = self.client();
+                let Some(join) = self.with_runtime(move |rt| {
+                    rt.spawn(run_hls_task(
+                        shared.clone(), limiter, client, id, source, save_dir, output, progress,
+                    ))
+                }) else {
+                    self.set_failed(id, "下载运行时不可用".into());
+                    return;
+                };
                 let abort = join.abort_handle();
                 let mut s = lock(&self.shared);
                 if s.tasks.iter().any(|t| t.id == id) {
@@ -854,9 +920,14 @@ impl DownloadManager {
             Start::Torrent(Some(handle)) => {
                 let session = lock(&self.shared).session.clone();
                 if let Some(session) = session {
-                    rt.spawn(async move {
-                        let _ = session.unpause(&handle).await;
+                    let spawned = self.with_runtime(move |rt| {
+                        rt.spawn(async move {
+                            let _ = session.unpause(&handle).await;
+                        });
                     });
+                    if spawned.is_none() {
+                        self.set_failed(id, "下载运行时不可用".into());
+                    }
                 } else {
                     self.set_failed(id, "BT 引擎尚未初始化".into());
                 }
@@ -864,7 +935,12 @@ impl DownloadManager {
             Start::Torrent(None) => {
                 let shared = self.shared.clone();
                 let session_lock = self.session_lock.clone();
-                let join = rt.spawn(run_torrent_add(shared.clone(), session_lock, id));
+                let Some(join) = self.with_runtime(move |rt| {
+                    rt.spawn(run_torrent_add(shared.clone(), session_lock, id))
+                }) else {
+                    self.set_failed(id, "下载运行时不可用".into());
+                    return;
+                };
                 let abort = join.abort_handle();
                 let mut s = lock(&self.shared);
                 if s.tasks.iter().any(|t| t.id == id)
@@ -933,23 +1009,24 @@ impl DownloadManager {
         let session = session.ok_or_else(|| "BT 引擎尚未初始化".to_string())?;
         let chosen: HashSet<usize> = selected.into_iter().collect();
         let shared = self.shared.clone();
-        let rt = self
-            .runtime
-            .as_ref()
-            .ok_or_else(|| "下载运行时不可用".to_string())?;
-        rt.spawn(async move {
-            let result = session.update_only_files(&handle, &chosen).await;
-            if let Err(e) = result {
-                let mut s = lock(&shared);
-                if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
-                    t.status = TaskStatus::Failed;
-                    t.error = Some(format!("设置下载文件失败：{e}"));
-                    s.persist_version += 1;
+        let spawned = self.with_runtime(move |rt| {
+            rt.spawn(async move {
+                let result = session.update_only_files(&handle, &chosen).await;
+                if let Err(e) = result {
+                    let mut s = lock(&shared);
+                    if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
+                        t.status = TaskStatus::Failed;
+                        t.error = Some(format!("设置下载文件失败：{e}"));
+                        s.persist_version += 1;
+                    }
+                    return;
                 }
-                return;
-            }
-            let _ = session.unpause(&handle).await;
+                let _ = session.unpause(&handle).await;
+            });
         });
+        if spawned.is_none() {
+            return Err("下载运行时不可用".into());
+        }
         Ok(())
     }
 
@@ -991,9 +1068,11 @@ impl DownloadManager {
             Some(Control::Abort(h)) => h.abort(),
             Some(Control::Torrent { handle, .. }) => {
                 let session = lock(&self.shared).session.clone();
-                if let (Some(rt), Some(session)) = (self.runtime.as_ref(), session) {
-                    rt.spawn(async move {
-                        let _ = session.pause(&handle).await;
+                if let Some(session) = session {
+                    self.with_runtime(move |rt| {
+                        rt.spawn(async move {
+                            let _ = session.pause(&handle).await;
+                        });
                     });
                 }
             }
@@ -1014,6 +1093,7 @@ impl DownloadManager {
     }
 
     pub fn resume_all(&self) {
+        self.ensure_loaded();
         let ids: Vec<u64> = self
             .snapshot()
             .into_iter()
@@ -1080,9 +1160,7 @@ impl DownloadManager {
         match &control {
             Some(Control::Abort(h)) => {
                 h.abort();
-                if task.status.is_active()
-                    && let Some(rt) = self.runtime.as_ref()
-                {
+                if task.status.is_active() {
                     let out = if delete_files && !task.output_path.is_empty() {
                         Some(task.output_path.clone())
                     } else {
@@ -1090,20 +1168,22 @@ impl DownloadManager {
                     };
                     let temp = temp_dir.clone();
                     let sc = sidecar.clone();
-                    rt.spawn(async move {
-                        // 等待被中止的任务释放文件句柄后再删除（Windows 不允许删除仍被打开的文件）。
-                        tokio::time::sleep(Duration::from_millis(STOP_WAIT_MS)).await;
-                        if let Some(sc) = sc {
-                            let _ = tokio::fs::remove_file(sc).await;
-                        }
-                        if let Some(temp) = temp {
-                            let _ = tokio::fs::remove_dir_all(&temp).await;
-                        }
-                        if let Some(out) = out
-                            && !out.is_empty()
-                        {
-                            let _ = tokio::fs::remove_file(&out).await;
-                        }
+                    self.with_runtime(move |rt| {
+                        rt.spawn(async move {
+                            // 等待被中止的任务释放文件句柄后再删除（Windows 不允许删除仍被打开的文件）。
+                            tokio::time::sleep(Duration::from_millis(STOP_WAIT_MS)).await;
+                            if let Some(sc) = sc {
+                                let _ = tokio::fs::remove_file(sc).await;
+                            }
+                            if let Some(temp) = temp {
+                                let _ = tokio::fs::remove_dir_all(&temp).await;
+                            }
+                            if let Some(out) = out
+                                && !out.is_empty()
+                            {
+                                let _ = tokio::fs::remove_file(&out).await;
+                            }
+                        });
                     });
                     return Ok(());
                 }
@@ -1111,19 +1191,23 @@ impl DownloadManager {
             Some(Control::Torrent { torrent_id, .. }) => {
                 let tid = *torrent_id;
                 let session = lock(&self.shared).session.clone();
-                if let (Some(rt), Some(session)) = (self.runtime.as_ref(), session) {
-                    rt.spawn(async move {
-                        let _ = session
-                            .delete(TorrentIdOrHash::Id(tid), delete_files)
-                            .await;
+                if let Some(session) = session {
+                    let spawned = self.with_runtime(move |rt| {
+                        rt.spawn(async move {
+                            let _ = session
+                                .delete(TorrentIdOrHash::Id(tid), delete_files)
+                                .await;
+                        });
                     });
-                    if let Some(sc) = sidecar {
-                        let _ = fs::remove_file(sc);
+                    if spawned.is_some() {
+                        if let Some(sc) = sidecar {
+                            let _ = fs::remove_file(sc);
+                        }
+                        if let Some(temp) = &temp_dir {
+                            let _ = fs::remove_dir_all(temp);
+                        }
+                        return Ok(());
                     }
-                    if let Some(temp) = &temp_dir {
-                        let _ = fs::remove_dir_all(temp);
-                    }
-                    return Ok(());
                 }
             }
             None => {}

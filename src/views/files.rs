@@ -296,6 +296,7 @@ pub struct FilesState {
     drives: Vec<DriveInfo>,
     pub(super) network_places: Vec<NetworkPlace>,
     drives_pending: Option<Receiver<(Vec<DriveInfo>, Vec<NetworkPlace>)>>,
+    drives_loaded: bool,
     recycle_lookup: HashMap<PathBuf, RecycleItem>,
     column_cache: HashMap<PathBuf, Rc<Vec<FileEntry>>>,
     column_pending: Vec<Receiver<ColumnMsg>>,
@@ -402,7 +403,6 @@ impl FilesState {
     pub fn new(
         window: &mut Window,
         cx: &mut Context<Omall>,
-        auto_start: bool,
         initial_dir: Option<PathBuf>,
     ) -> Self {
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("输入路径后回车"));
@@ -474,6 +474,7 @@ impl FilesState {
             drives: Vec::new(),
             network_places: Vec::new(),
             drives_pending: None,
+            drives_loaded: false,
             recycle_lookup: HashMap::new(),
             column_cache: HashMap::new(),
             column_pending: Vec::new(),
@@ -500,11 +501,6 @@ impl FilesState {
             nav_events: Vec::new(),
         };
         state.sync_inputs(window, cx);
-        state.load_drives_async();
-        if auto_start {
-            state.started = true;
-            state.load_active_pane(true);
-        }
         state
     }
 
@@ -520,6 +516,14 @@ impl FilesState {
 
     pub(super) fn refresh_network(&mut self) {
         self.load_drives_async();
+    }
+
+    /// 首次进入文件管理时才加载驱动器与网络位置（启动期不起线程）。
+    pub fn ensure_drives_loaded(&mut self) {
+        if !self.drives_loaded {
+            self.drives_loaded = true;
+            self.load_drives_async();
+        }
     }
 
     fn load_drives_async(&mut self) {
@@ -572,6 +576,7 @@ impl FilesState {
     }
 
     pub fn ensure_started(&mut self) {
+        self.ensure_drives_loaded();
         if !self.started {
             self.started = true;
             self.load_active_pane(true);

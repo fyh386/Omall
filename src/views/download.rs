@@ -132,7 +132,7 @@ impl DownloadState {
         let manager = DownloadManager::new();
         manager.configure_network(network_proxy.clone(), network_headers.clone());
         let last_version = manager.version();
-        let mut state = Self {
+        Self {
             manager,
             input,
             save_dir,
@@ -144,9 +144,13 @@ impl DownloadState {
             last_version,
             network_proxy,
             network_headers,
-        };
-        state.refresh();
-        state
+        }
+    }
+
+    /// 进入下载视图时调用：首次载入 downloads.json（启动期不读盘），再刷新任务快照。
+    pub fn activate(&mut self) {
+        self.manager.ensure_loaded();
+        self.refresh();
     }
 
     pub fn refresh(&mut self) -> bool {

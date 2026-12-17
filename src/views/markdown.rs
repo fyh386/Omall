@@ -62,15 +62,12 @@ pub struct MarkdownState {
     cached_value: SharedString,
     cached_meta: views::TextMeta,
     cached_parsed: Rc<ParsedMd>,
+    sample_loaded: bool,
 }
 
 impl MarkdownState {
     pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
-        let editor = cx.new(|cx| {
-            let mut state = TextareaState::new(window, cx);
-            state.set_value(samples::SAMPLE_MARKDOWN, window, cx);
-            state
-        });
+        let editor = cx.new(|cx| TextareaState::new(window, cx));
         Self {
             editor,
             file_name: "omall-readme.md".into(),
@@ -85,6 +82,20 @@ impl MarkdownState {
                 blocks: Vec::new(),
                 outline: Vec::new(),
             }),
+            sample_loaded: false,
+        }
+    }
+
+    /// 首次进入 Markdown 视图且未打开文件时才载入示例文档，避免启动期解析示例内容。
+    pub fn ensure_sample(&mut self, window: &mut Window, cx: &mut Context<Omall>) {
+        if self.sample_loaded {
+            return;
+        }
+        self.sample_loaded = true;
+        if self.path.is_none() && self.editor.read(cx).value().is_empty() {
+            self.editor.update(cx, |state, cx| {
+                state.set_value(samples::SAMPLE_MARKDOWN, window, cx)
+            });
         }
     }
 
@@ -646,7 +657,8 @@ fn inline_row(
 }
 
 impl Omall {
-    pub fn render_markdown(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.md.ensure_sample(window, cx);
         let manifest = &self.manifests.markdown;
         let style = cx.global::<Prefs>().style_for("markdown", manifest.style());
         let fields = manifest.status_fields();

@@ -2,6 +2,8 @@ use super::*;
 
 impl Omall {
     pub fn render_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // 首次进入文件管理时才启动目录读取与驱动器加载线程，避免启动期阻塞首帧。
+        self.files.ensure_started();
         let bg = theme::window_bg();
         let card = theme::card();
         let ink = theme::ink();
