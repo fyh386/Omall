@@ -405,14 +405,26 @@ impl SettingsView {
                 ],
                 |p, v| p.text_large_threshold_kb = v,
             )],
-            PanelId::Markdown => vec![Self::choice_row(
-                cx,
-                "打开默认模式",
-                "layout-md",
-                prefs.markdown_default_edit,
-                &[(false, "阅读"), (true, "编辑")],
-                |p, v| p.markdown_default_edit = v,
-            )],
+            PanelId::Markdown => {
+                let mode_val: u8 = if prefs.markdown_default_split {
+                    2
+                } else if prefs.markdown_default_edit {
+                    1
+                } else {
+                    0
+                };
+                vec![Self::choice_row(
+                    cx,
+                    "打开默认模式",
+                    "layout-md",
+                    mode_val,
+                    &[(0u8, "阅读"), (1, "编辑"), (2, "分栏")],
+                    |p, v| {
+                        p.markdown_default_split = v == 2;
+                        p.markdown_default_edit = v == 1;
+                    },
+                )]
+            }
             PanelId::Office => vec![Self::choice_row(
                 cx,
                 "预览字号",

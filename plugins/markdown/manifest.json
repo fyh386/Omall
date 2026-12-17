@@ -3,7 +3,7 @@
   "id": "omall.viewer.markdown",
   "name": "Markdown",
   "version": "1.0.0",
-  "description": "左侧大纲 + 阅读 / 编辑切换的 Markdown 视图，衬线阅读预览。",
+  "description": "左侧大纲 + 阅读 / 编辑 / 分栏同屏实时预览的 Markdown 视图，附编辑格式工具栏。",
   "icon": "icons/markdown.svg",
   "tab_icon": "icons/markdown.svg",
   "capabilities": ["fs.read:text/markdown", "fs.write:text/markdown"],
@@ -13,7 +13,7 @@
   "commands": [
     { "id": "md.open", "title": "打开 Markdown", "shortcut": "Ctrl+O" },
     { "id": "md.save", "title": "保存", "shortcut": "Ctrl+S" },
-    { "id": "md.toggle", "title": "切换阅读 / 编辑", "shortcut": "Ctrl+E" }
+    { "id": "md.toggle", "title": "切换阅读 / 编辑 / 分栏", "shortcut": "Ctrl+E" }
   ],
   "menus": [
     { "slot": "viewer.toolbar", "items": ["md.open", "md.save", "md.toggle"] }
@@ -45,7 +45,7 @@
             "props": { "sidebar": "outline", "sidebar_width": 220 },
             "children": [
               { "type": "outline" },
-              { "type": "tabs", "props": { "tabs": ["阅读", "编辑"] } },
+              { "type": "tabs", "props": { "tabs": ["阅读", "编辑", "分栏"] } },
               { "type": "markdown_preview", "props": { "font": "serif" } }
             ]
           },

@@ -1427,7 +1427,8 @@ impl Omall {
             "md.toggle" => {
                 self.md.mode = match self.md.mode {
                     MdMode::Read => MdMode::Edit,
-                    MdMode::Edit => MdMode::Read,
+                    MdMode::Edit => MdMode::Split,
+                    MdMode::Split => MdMode::Read,
                 };
             }
             "office.open" => {

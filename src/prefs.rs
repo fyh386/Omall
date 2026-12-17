@@ -430,6 +430,8 @@ pub struct Prefs {
     #[serde(default)]
     pub markdown_default_edit: bool,
     #[serde(default = "default_true")]
+    pub markdown_default_split: bool,
+    #[serde(default = "default_true")]
     pub archive_preview_enabled: bool,
     #[serde(default)]
     pub media_software_decode: bool,
@@ -637,6 +639,7 @@ impl Default for Prefs {
             image_wheel_mode: ImageWheelMode::default(),
             text_large_threshold_kb: default_text_threshold_kb(),
             markdown_default_edit: false,
+            markdown_default_split: true,
             archive_preview_enabled: default_true(),
             media_software_decode: false,
             files_show_hidden: false,

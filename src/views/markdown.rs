@@ -17,6 +17,38 @@ use crate::views;
 pub enum MdMode {
     Read,
     Edit,
+    Split,
+}
+
+#[derive(Clone, Copy)]
+pub enum MdFormat {
+    Heading,
+    Bold,
+    Italic,
+    Strike,
+    Code,
+    CodeBlock,
+    Quote,
+    Bullet,
+    Ordered,
+    Link,
+    Image,
+    Table,
+    Rule,
+}
+
+fn prefix_lines(text: &str, ordered: bool) -> String {
+    text.split('\n')
+        .enumerate()
+        .map(|(i, line)| {
+            if ordered {
+                format!("{}. {}", i + 1, line)
+            } else {
+                format!("- {}", line)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub struct MarkdownState {
@@ -81,7 +113,10 @@ impl MarkdownState {
             self.file_name = name.to_string_lossy().to_string();
         }
         self.path = Some(path);
-        self.mode = if cx.global::<Prefs>().markdown_default_edit {
+        let prefs = cx.global::<Prefs>();
+        self.mode = if prefs.markdown_default_split {
+            MdMode::Split
+        } else if prefs.markdown_default_edit {
             MdMode::Edit
         } else {
             MdMode::Read
@@ -111,6 +146,162 @@ impl MarkdownState {
             }
             Err(_) => self.notice = Some("保存失败".into()),
         }
+    }
+
+    pub fn apply_format(&mut self, fmt: MdFormat, window: &mut Window, cx: &mut App) {
+        self.editor.update(cx, |state, cx| {
+            let range = state.selected_range();
+            let selected = state.selected_text().to_string();
+            let has_sel = !selected.is_empty();
+            let (text, inner): (String, Option<(usize, usize)>) = match fmt {
+                MdFormat::Heading => {
+                    if has_sel {
+                        let body = selected
+                            .split('\n')
+                            .map(|line| format!("## {line}"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        (body, None)
+                    } else {
+                        let body = "## 标题".to_string();
+                        let start = 3;
+                        let end = start + "标题".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Bold => {
+                    if has_sel {
+                        let body = format!("**{selected}**");
+                        let start = 2;
+                        let end = start + selected.len();
+                        (body, Some((start, end)))
+                    } else {
+                        let body = "**粗体**".to_string();
+                        let start = 2;
+                        let end = start + "粗体".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Italic => {
+                    if has_sel {
+                        let body = format!("*{selected}*");
+                        let start = 1;
+                        let end = start + selected.len();
+                        (body, Some((start, end)))
+                    } else {
+                        let body = "*斜体*".to_string();
+                        let start = 1;
+                        let end = start + "斜体".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Strike => {
+                    if has_sel {
+                        let body = format!("~~{selected}~~");
+                        let start = 2;
+                        let end = start + selected.len();
+                        (body, Some((start, end)))
+                    } else {
+                        let body = "~~删除线~~".to_string();
+                        let start = 2;
+                        let end = start + "删除线".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Code => {
+                    if has_sel {
+                        let body = format!("`{selected}`");
+                        let start = 1;
+                        let end = start + selected.len();
+                        (body, Some((start, end)))
+                    } else {
+                        let body = "`代码`".to_string();
+                        let start = 1;
+                        let end = start + "代码".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::CodeBlock => {
+                    if has_sel {
+                        (format!("```\n{selected}\n```"), None)
+                    } else {
+                        let body = "```\n代码\n```".to_string();
+                        let start = 4;
+                        let end = start + "代码".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Quote => {
+                    if has_sel {
+                        let body = selected
+                            .split('\n')
+                            .map(|line| format!("> {line}"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        (body, None)
+                    } else {
+                        let body = "> 引用".to_string();
+                        let start = 2;
+                        let end = start + "引用".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Bullet => {
+                    if has_sel {
+                        (prefix_lines(&selected, false), None)
+                    } else {
+                        let body = "- 列表项".to_string();
+                        let start = 2;
+                        let end = start + "列表项".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Ordered => {
+                    if has_sel {
+                        (prefix_lines(&selected, true), None)
+                    } else {
+                        let body = "1. 列表项".to_string();
+                        let start = 3;
+                        let end = start + "列表项".len();
+                        (body, Some((start, end)))
+                    }
+                }
+                MdFormat::Link => {
+                    let body = if has_sel {
+                        format!("[{selected}](url)")
+                    } else {
+                        "[链接文字](url)".to_string()
+                    };
+                    let start = body.find("(url)").map(|i| i + 1).unwrap_or(0);
+                    let end = start + 3;
+                    (body, Some((start, end)))
+                }
+                MdFormat::Image => {
+                    let body = if has_sel {
+                        format!("![{selected}](url)")
+                    } else {
+                        "![图片描述](url)".to_string()
+                    };
+                    let start = body.find("(url)").map(|i| i + 1).unwrap_or(0);
+                    let end = start + 3;
+                    (body, Some((start, end)))
+                }
+                MdFormat::Table => {
+                    let body = "| 列1 | 列2 |\n| --- | --- |\n| 内容 | 内容 |".to_string();
+                    let start = 2;
+                    let end = start + "列1".len();
+                    (body, Some((start, end)))
+                }
+                MdFormat::Rule => ("\n---\n".to_string(), None),
+            };
+            state.replace(text, window, cx);
+            if let Some((a, b)) = inner {
+                let start = range.start + a;
+                let end = range.start + b;
+                state.set_selected_range(start..end, cx);
+            }
+            state.focus(window, cx);
+        });
     }
 }
 
@@ -472,7 +663,7 @@ impl Omall {
                         .collect()
                 })
             })
-            .unwrap_or_else(|| vec!["阅读".into(), "编辑".into()]);
+            .unwrap_or_else(|| vec!["阅读".into(), "编辑".into(), "分栏".into()]);
 
         let colors = theme::content_colors(&style);
         let paper = colors.paper;
@@ -594,13 +785,17 @@ impl Omall {
                     .children(outline_rows),
             );
 
-        // ---- segmented read/edit tabs ----
+        // ---- segmented read/edit/split tabs ----
         let mut tab_els: Vec<AnyElement> = Vec::new();
+        let tab_modes = [MdMode::Read, MdMode::Edit, MdMode::Split];
         for (i, label) in tab_labels.iter().enumerate() {
-            let is_read = i == 0;
-            let active = (is_read && mode == MdMode::Read) || (!is_read && mode == MdMode::Edit);
-            let icon = if is_read { Icon::Read } else { Icon::Edit };
-            let target = if is_read { MdMode::Read } else { MdMode::Edit };
+            let target = tab_modes.get(i).copied().unwrap_or(MdMode::Read);
+            let active = mode == target;
+            let icon = match target {
+                MdMode::Read => Icon::Read,
+                MdMode::Edit => Icon::Edit,
+                MdMode::Split => Icon::SplitPane,
+            };
             tab_els.push(
                 div()
                     .id(SharedString::from(format!("md-tab-{i}")))
@@ -649,15 +844,15 @@ impl Omall {
                 div()
                     .text_size(px(11.5))
                     .text_color(muted)
-                    .child(if mode == MdMode::Read {
-                        "衬线阅读预览"
-                    } else {
-                        "Markdown 源码编辑"
+                    .child(match mode {
+                        MdMode::Read => "衬线阅读预览",
+                        MdMode::Edit => "Markdown 源码编辑",
+                        MdMode::Split => "编辑与实时预览同屏",
                     }),
             );
 
         // ---- content ----
-        let content: AnyElement = if mode == MdMode::Read {
+        let render_preview = |scroll: ScrollHandle| -> AnyElement {
             let mut children: Vec<AnyElement> = Vec::new();
             let body_size = 15.0f32;
             for block in &parsed.blocks {
@@ -870,13 +1065,14 @@ impl Omall {
                 .id("md-preview-scroll")
                 .size_full()
                 .overflow_y_scroll()
-                .track_scroll(&scroll_handle)
+                .track_scroll(&scroll)
                 .px(px(40.))
                 .py(px(26.))
                 .bg(paper)
                 .children(children)
                 .into_any_element()
-        } else {
+        };
+        let render_editor = || -> AnyElement {
             div()
                 .size_full()
                 .bg(paper)
@@ -896,6 +1092,89 @@ impl Omall {
                 )
                 .into_any_element()
         };
+        let content: AnyElement = match mode {
+            MdMode::Read => render_preview(scroll_handle.clone()),
+            MdMode::Edit => render_editor(),
+            MdMode::Split => div()
+                .size_full()
+                .flex()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .border_r_1()
+                        .border_color(line)
+                        .child(render_editor()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .child(render_preview(scroll_handle.clone())),
+                )
+                .into_any_element(),
+        };
+
+        let format_toolbar: Option<AnyElement> = if mode == MdMode::Read {
+            None
+        } else {
+            let buttons: Vec<(&'static str, &'static str, MdFormat)> = vec![
+                ("md-fmt-heading", "H", MdFormat::Heading),
+                ("md-fmt-bold", "B", MdFormat::Bold),
+                ("md-fmt-italic", "I", MdFormat::Italic),
+                ("md-fmt-strike", "S", MdFormat::Strike),
+                ("md-fmt-code", "`代码`", MdFormat::Code),
+                ("md-fmt-codeblock", "```代码块```", MdFormat::CodeBlock),
+                ("md-fmt-quote", "引用", MdFormat::Quote),
+                ("md-fmt-bullet", "• 列表", MdFormat::Bullet),
+                ("md-fmt-ordered", "1. 列表", MdFormat::Ordered),
+                ("md-fmt-link", "链接", MdFormat::Link),
+                ("md-fmt-image", "图片", MdFormat::Image),
+                ("md-fmt-table", "表格", MdFormat::Table),
+                ("md-fmt-rule", "分隔线", MdFormat::Rule),
+            ];
+            let mut els: Vec<AnyElement> = Vec::new();
+            for (id, label, fmt) in buttons {
+                els.push(
+                    div()
+                        .id(id)
+                        .h(px(26.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ink)
+                        .hover(move |s| s.bg(softer_bg))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.md.apply_format(fmt, window, cx);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+            Some(
+                div()
+                    .h(px(36.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .px(px(12.))
+                    .bg(toolbar_bg)
+                    .border_b_1()
+                    .border_color(line)
+                    .children(els)
+                    .into_any_element(),
+            )
+        };
 
         let main_col = div()
             .flex_1()
@@ -904,6 +1183,7 @@ impl Omall {
             .flex()
             .flex_col()
             .child(tabs_row)
+            .when_some(format_toolbar, |d, t| d.child(t))
             .child(div().flex_1().min_h_0().child(content));
 
         // ---- status bar ----
@@ -915,10 +1195,10 @@ impl Omall {
                 "words" => Some(format!("{} 词", meta.words)),
                 "encoding" => Some("UTF-8".into()),
                 "mode" => Some(
-                    if mode == MdMode::Read {
-                        "阅读模式"
-                    } else {
-                        "编辑模式"
+                    match mode {
+                        MdMode::Read => "阅读模式",
+                        MdMode::Edit => "编辑模式",
+                        MdMode::Split => "分栏模式",
                     }
                     .into(),
                 ),
