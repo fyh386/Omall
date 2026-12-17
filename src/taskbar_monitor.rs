@@ -1,6 +1,6 @@
 //! 任务栏监控（无需管理员权限）：后台采样 CPU / 内存 / 网络速率，并在
-//! `Shell_TrayWnd` 下创建无焦点子窗口显示两行读数。关闭开关后停止采样线程并移除窗口；
-//! 右键监控区域可选择关闭。
+//! `Shell_TrayWnd` 下创建透明分层子窗口显示两行读数。关闭开关后停止采样线程并移除窗口；
+//! 右键监控区域直接关闭监控。
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -11,7 +11,7 @@ use std::time::Instant;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MonitorConfig {
     pub enabled: bool,
     pub show_cpu: bool,
@@ -19,6 +19,10 @@ pub struct MonitorConfig {
     pub show_network: bool,
     pub interval_ms: u64,
     pub dark: bool,
+    pub font_family: String,
+    pub cpu_color: [u8; 3],
+    pub memory_color: [u8; 3],
+    pub network_color: [u8; 3],
 }
 
 impl Default for MonitorConfig {
@@ -30,6 +34,10 @@ impl Default for MonitorConfig {
             show_network: true,
             interval_ms: 1000,
             dark: true,
+            font_family: "Microsoft YaHei UI".into(),
+            cpu_color: [0x6E, 0xC8, 0xFF],
+            memory_color: [0xBC, 0xAA, 0xFF],
+            network_color: [0x7F, 0xE0, 0xC0],
         }
     }
 }
@@ -38,6 +46,23 @@ impl MonitorConfig {
     pub fn active(&self) -> bool {
         self.enabled && (self.show_cpu || self.show_memory || self.show_network)
     }
+}
+
+/// 解析 `#RGB` / `#RRGGBB` 颜色，非法时使用 `fallback`。
+pub fn parse_color(raw: &str, fallback: [u8; 3]) -> [u8; 3] {
+    let v = raw.trim().trim_start_matches('#');
+    let full = if v.len() == 3 {
+        v.chars().flat_map(|c| [c, c]).collect::<String>()
+    } else if v.len() == 6 {
+        v.to_string()
+    } else {
+        return fallback;
+    };
+    if !full.chars().all(|c| c.is_ascii_hexdigit()) {
+        return fallback;
+    }
+    let parse = |i: usize| u8::from_str_radix(&full[i..i + 2], 16).unwrap_or(0);
+    [parse(0), parse(2), parse(4)]
 }
 
 pub struct TaskbarMonitor {
@@ -141,13 +166,16 @@ mod imp {
     use std::ptr;
     use std::time::{Duration, Instant};
 
-    use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Foundation::{
+        FILETIME, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    };
     use windows_sys::Win32::Graphics::Gdi::{
-        BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-        CreateCompatibleDC, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH,
-        DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect,
-        InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ScreenToClient, SelectObject, SetBkMode,
-        SetTextColor, SRCCOPY, TRANSPARENT, VARIABLE_PITCH,
+        AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
+        BLENDFUNCTION, BeginPaint, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection,
+        CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT, DT_SINGLELINE, DT_VCENTER,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, DrawTextW, EndPaint, GetDC, GetTextExtentPoint32W,
+        HDC, HFONT, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject,
+        SetBkMode, SetTextColor, TRANSPARENT, VARIABLE_PITCH,
     };
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
@@ -157,14 +185,13 @@ mod imp {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows_sys::Win32::System::Threading::GetSystemTimes;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-        DispatchMessageW, FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GetClassNameW,
-        GetClientRect, GetCursorPos, GetMessageW, GetParent, GetWindow, GetWindowRect, IsWindow,
-        LWA_ALPHA, MF_STRING, MSG, PostQuitMessage, RegisterClassExW, SW_HIDE,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow,
-        SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TPM_RETURNCMD,
-        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_PAINT,
-        WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_VISIBLE,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
+        FindWindowW, GW_CHILD, GW_HWNDNEXT, GetClassNameW, GetMessageW,
+        GetWindow, GetWindowRect, HTCLIENT, IsWindow, MA_NOACTIVATE, MSG, PostQuitMessage,
+        RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SWP_SHOWWINDOW,
+        SetTimer, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_CLOSE,
+        WM_DESTROY, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
+        WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_VISIBLE,
     };
 
     const WM_USER_TIMER: usize = 1;
@@ -173,16 +200,25 @@ mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    fn rgb(r: u8, g: u8, b: u8) -> u32 {
-        (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+    fn rgb(c: [u8; 3]) -> u32 {
+        (c[0] as u32) | ((c[1] as u32) << 8) | ((c[2] as u32) << 16)
     }
 
+    #[derive(Clone, Copy)]
     struct Reading {
         cpu: f32,
         mem: f32,
         rx_bps: f64,
         tx_bps: f64,
     }
+
+    #[derive(Clone)]
+    struct Segment {
+        text: String,
+        color: [u8; 3],
+    }
+
+    type Rows = [Vec<Segment>; 2];
 
     struct Sampler {
         cpu_prev: (u64, u64, u64),
@@ -227,9 +263,7 @@ mod imp {
                 let rows = (*table).Table.as_ptr();
                 for i in 0..count {
                     let row = &*rows.add(i);
-                    if row.OperStatus == IfOperStatusUp
-                        && row.Type != IF_TYPE_SOFTWARE_LOOPBACK
-                    {
+                    if row.OperStatus == IfOperStatusUp && row.Type != IF_TYPE_SOFTWARE_LOOPBACK {
                         rx = rx.saturating_add(row.InOctets);
                         tx = tx.saturating_add(row.OutOctets);
                     }
@@ -315,37 +349,43 @@ mod imp {
         }
     }
 
-    fn build_lines(cfg: &MonitorConfig, reading: &Reading) -> (String, String) {
+    fn build_rows(cfg: &MonitorConfig, reading: &Reading) -> Rows {
+        let mut line1: Vec<Segment> = Vec::new();
+        let mut line2: Vec<Segment> = Vec::new();
         if !cfg.show_cpu && !cfg.show_memory && cfg.show_network {
-            return (
-                format!("↓ {}", format_rate(reading.rx_bps)),
-                format!("↑ {}", format_rate(reading.tx_bps)),
-            );
+            line1.push(Segment {
+                text: format!("↓ {}", format_rate(reading.rx_bps)),
+                color: cfg.network_color,
+            });
+            line2.push(Segment {
+                text: format!("↑ {}", format_rate(reading.tx_bps)),
+                color: cfg.network_color,
+            });
+            return [line1, line2];
         }
-        let mut line1: Vec<String> = Vec::new();
-        let mut line2: Vec<String> = Vec::new();
         if cfg.show_cpu {
-            line1.push(format!("CPU {:.0}%", reading.cpu));
+            line1.push(Segment {
+                text: format!("CPU {:.0}%", reading.cpu),
+                color: cfg.cpu_color,
+            });
         }
         if cfg.show_memory {
-            line2.push(format!("内存 {:.0}%", reading.mem));
+            line2.push(Segment {
+                text: format!("内存 {:.0}%", reading.mem),
+                color: cfg.memory_color,
+            });
         }
         if cfg.show_network {
-            line1.push(format!("↓ {}", format_rate(reading.rx_bps)));
-            line2.push(format!("↑ {}", format_rate(reading.tx_bps)));
+            line1.push(Segment {
+                text: format!("↓ {}", format_rate(reading.rx_bps)),
+                color: cfg.network_color,
+            });
+            line2.push(Segment {
+                text: format!("↑ {}", format_rate(reading.tx_bps)),
+                color: cfg.network_color,
+            });
         }
-        (line1.join("  "), line2.join("  "))
-    }
-
-    fn window_width(cfg: &MonitorConfig, scale: f32) -> i32 {
-        let mut logical = 14.0f32;
-        if cfg.show_cpu || cfg.show_memory {
-            logical += 70.0;
-        }
-        if cfg.show_network {
-            logical += 108.0;
-        }
-        (logical * scale).round().max(48.0) as i32
+        [line1, line2]
     }
 
     fn class_name(hwnd: HWND) -> String {
@@ -372,7 +412,7 @@ mod imp {
         None
     }
 
-    fn taskbar_geometry() -> Option<(HWND, RECT, i32)> {
+    fn taskbar_geometry() -> Option<(HWND, RECT, i32, i32)> {
         unsafe {
             let taskbar = FindWindowW(wide("Shell_TrayWnd").as_ptr(), ptr::null());
             if taskbar.is_null() {
@@ -399,7 +439,201 @@ mod imp {
             } else {
                 fallback
             };
-            Some((taskbar, tb, tray_left))
+            Some((taskbar, tb, tray_left, tb.bottom - tb.top))
+        }
+    }
+
+    unsafe fn make_font(font_family: &str, height: i32) -> HFONT {
+        let face = wide(font_family);
+        unsafe {
+            CreateFontW(
+                -height,
+                0,
+                0,
+                0,
+                600,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                OUT_DEFAULT_PRECIS as u32,
+                CLIP_DEFAULT_PRECIS as u32,
+                ANTIALIASED_QUALITY as u32,
+                (DEFAULT_PITCH | VARIABLE_PITCH) as u32,
+                face.as_ptr(),
+            )
+        }
+    }
+
+    unsafe fn measure_row(hdc: HDC, row: &[Segment], gap: i32) -> i32 {
+        let mut total = 0;
+        for (i, seg) in row.iter().enumerate() {
+            if i > 0 {
+                total += gap;
+            }
+            let w = wide(&seg.text);
+            let mut size = SIZE { cx: 0, cy: 0 };
+            unsafe {
+                GetTextExtentPoint32W(
+                    hdc,
+                    w.as_ptr(),
+                    seg.text.encode_utf16().count() as i32,
+                    &mut size,
+                );
+            }
+            total += size.cx;
+        }
+        total
+    }
+
+    unsafe fn render_layered(hwnd: HWND, cfg: &MonitorConfig, rows: &Rows, width: i32, height: i32) {
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        unsafe {
+            let screen_dc = GetDC(ptr::null_mut());
+            if screen_dc.is_null() {
+                return;
+            }
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            if mem_dc.is_null() {
+                ReleaseDC(ptr::null_mut(), screen_dc);
+                return;
+            }
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width,
+                    biHeight: -height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut c_void = ptr::null_mut();
+            let dib = CreateDIBSection(
+                mem_dc,
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut bits,
+                ptr::null_mut(),
+                0,
+            );
+            if dib.is_null() || bits.is_null() {
+                DeleteDC(mem_dc);
+                ReleaseDC(ptr::null_mut(), screen_dc);
+                return;
+            }
+            let old_bmp = SelectObject(mem_dc, dib);
+            ptr::write_bytes(bits as *mut u8, 0, (width * height * 4) as usize);
+
+            let scale = (height as f32 / 40.0).clamp(1.0, 3.0);
+            let font_h = ((13.0 * scale).round() as i32).max(10);
+            let font = make_font(&cfg.font_family, font_h);
+            let old_font = SelectObject(mem_dc, font);
+            let _ = SetBkMode(mem_dc, TRANSPARENT as i32);
+
+            let pad = (6.0 * scale).round() as i32;
+            let gap = (9.0 * scale).round() as i32;
+            let half = height / 2;
+            let mut ranges: Vec<(i32, i32, i32, i32, [u8; 3])> = Vec::new();
+            for (ri, row) in rows.iter().enumerate() {
+                let (top, bottom) = if ri == 0 { (0, half) } else { (half, height) };
+                let mut x = pad;
+                for seg in row {
+                    let w = wide(&seg.text);
+                    let n = seg.text.encode_utf16().count() as i32;
+                    let mut size = SIZE { cx: 0, cy: 0 };
+                    GetTextExtentPoint32W(mem_dc, w.as_ptr(), n, &mut size);
+                    let seg_w = size.cx;
+                    let mut rect = RECT {
+                        left: x,
+                        top,
+                        right: x + seg_w,
+                        bottom,
+                    };
+                    SetTextColor(mem_dc, rgb(seg.color));
+                    DrawTextW(
+                        mem_dc,
+                        w.as_ptr(),
+                        n,
+                        &mut rect,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    ranges.push((x, x + seg_w, top, bottom, seg.color));
+                    x += seg_w + gap;
+                }
+            }
+
+            // GDI 在透明（黑）底上画出抗锯齿文字，这里把覆盖率还原为预乘 alpha 通道。
+            let pixels = bits as *mut u8;
+            for y in 0..height {
+                let row_base = (y * width * 4) as usize;
+                for x in 0..width {
+                    let off = row_base + (x * 4) as usize;
+                    let p = pixels.add(off);
+                    let b = *p;
+                    let g = *p.add(1);
+                    let r = *p.add(2);
+                    if r == 0 && g == 0 && b == 0 {
+                        *p = 0;
+                        *p.add(1) = 0;
+                        *p.add(2) = 0;
+                        // 保留极低 alpha 以命中鼠标（透明区域也可右键关闭）
+                        *p.add(3) = 1;
+                        continue;
+                    }
+                    let seg = ranges
+                        .iter()
+                        .find(|(x0, x1, y0, y1, _)| x >= *x0 && x < *x1 && y >= *y0 && y < *y1)
+                        .map(|(_, _, _, _, c)| *c)
+                        .unwrap_or(cfg.cpu_color);
+                    let mut cov = 0.0f32;
+                    if seg[0] > 0 {
+                        cov = cov.max(r as f32 / seg[0] as f32);
+                    }
+                    if seg[1] > 0 {
+                        cov = cov.max(g as f32 / seg[1] as f32);
+                    }
+                    if seg[2] > 0 {
+                        cov = cov.max(b as f32 / seg[2] as f32);
+                    }
+                    let a = (cov.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    *p.add(3) = a.max(1);
+                }
+            }
+
+            SelectObject(mem_dc, old_font);
+            DeleteObject(font);
+
+            let size = SIZE {
+                cx: width,
+                cy: height,
+            };
+            let src = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            let _ = UpdateLayeredWindow(
+                hwnd,
+                screen_dc,
+                ptr::null(),
+                &size,
+                mem_dc,
+                &src,
+                0,
+                &blend,
+                ULW_ALPHA,
+            );
+            SelectObject(mem_dc, old_bmp);
+            DeleteObject(dib);
+            DeleteDC(mem_dc);
+            ReleaseDC(ptr::null_mut(), screen_dc);
         }
     }
 
@@ -407,8 +641,9 @@ mod imp {
         config: Arc<Mutex<MonitorConfig>>,
         close_requested: Arc<AtomicBool>,
         sampler: Sampler,
-        line1: String,
-        line2: String,
+        last_cfg: MonitorConfig,
+        last_reading: Reading,
+        rows: Rows,
         last_sample: Instant,
         last_pos: Instant,
         reserved_tasks: isize,
@@ -426,29 +661,30 @@ mod imp {
                 rx_bps: 0.0,
                 tx_bps: 0.0,
             };
-            let (line1, line2) = build_lines(&initial, &reading);
+            let rows = build_rows(&initial, &reading);
             let now = Instant::now();
             Self {
                 config,
                 close_requested,
                 sampler: Sampler::new(),
-                line1,
-                line2,
+                last_cfg: initial,
+                last_reading: reading,
+                rows,
                 last_sample: now,
-                last_pos: now
-                    .checked_sub(Duration::from_secs(2))
-                    .unwrap_or(now),
+                last_pos: now.checked_sub(Duration::from_secs(2)).unwrap_or(now),
                 reserved_tasks: 0,
             }
         }
 
         fn cfg(&self) -> MonitorConfig {
-            self.config.lock().map(|c| *c).unwrap_or_default()
+            self.config
+                .lock()
+                .map(|c| c.clone())
+                .unwrap_or_default()
         }
 
-        fn reposition(&mut self, hwnd: HWND) {
-            let cfg = self.cfg();
-            let Some((taskbar, tb, tray_left)) = taskbar_geometry() else {
+        fn reposition_and_render(&mut self, hwnd: HWND, cfg: &MonitorConfig) {
+            let Some((taskbar, tb, tray_left, _)) = taskbar_geometry() else {
                 return;
             };
             if tb.bottom - tb.top > tb.right - tb.left {
@@ -459,8 +695,30 @@ mod imp {
             }
             let tb_h = (tb.bottom - tb.top).max(24);
             let scale = (tb_h as f32 / 40.0).clamp(1.0, 3.0);
-            let width = window_width(&cfg, scale);
             let gap = (4.0 * scale).round() as i32;
+            let pad = (6.0 * scale).round() as i32;
+            let seg_gap = (9.0 * scale).round() as i32;
+            let width = unsafe {
+                let dc = CreateCompatibleDC(ptr::null_mut());
+                let mut max_w = 0;
+                if !dc.is_null() {
+                    let font_h = ((13.0 * scale).round() as i32).max(10);
+                    let font = make_font(&cfg.font_family, font_h);
+                    let old = SelectObject(dc, font);
+                    for row in &self.rows {
+                        max_w = max_w.max(measure_row(dc, row, seg_gap));
+                    }
+                    SelectObject(dc, old);
+                    DeleteObject(font);
+                    DeleteDC(dc);
+                }
+                if max_w == 0 {
+                    (160.0 * scale) as i32
+                } else {
+                    max_w + pad * 2
+                }
+            };
+            let width = width.max((48.0 * scale) as i32);
             let x_screen = (tray_left - width - gap).max(tb.left);
             let mut pt = POINT {
                 x: x_screen,
@@ -475,7 +733,7 @@ mod imp {
                     pt.y,
                     width,
                     tb_h,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
                 );
                 if let Some(tasks) = find_descendant(taskbar, "MSTaskSwWClass") {
                     let mut rect = RECT::default();
@@ -498,6 +756,9 @@ mod imp {
                     }
                 }
             }
+            unsafe {
+                render_layered(hwnd, cfg, &self.rows, width, tb_h);
+            }
         }
 
         fn restore_taskbar(&mut self) {
@@ -510,7 +771,7 @@ mod imp {
                 if IsWindow(tasks) == 0 {
                     return;
                 }
-                let Some((_taskbar, _tb, tray_left)) = taskbar_geometry() else {
+                let Some((_, _, tray_left, _)) = taskbar_geometry() else {
                     return;
                 };
                 let mut rect = RECT::default();
@@ -542,156 +803,31 @@ mod imp {
                 return;
             }
             let now = Instant::now();
-            if now.duration_since(self.last_pos) >= Duration::from_millis(1000) {
-                self.last_pos = now;
-                self.reposition(hwnd);
+            let mut redraw = false;
+            if cfg != self.last_cfg {
+                self.last_cfg = cfg.clone();
+                self.rows = build_rows(&cfg, &self.last_reading);
+                redraw = true;
             }
             let interval = Duration::from_millis(cfg.interval_ms.clamp(250, 60_000));
             if now.duration_since(self.last_sample) >= interval {
                 self.last_sample = now;
-                let reading = self.sampler.sample();
-                let (l1, l2) = build_lines(&cfg, &reading);
-                self.line1 = l1;
-                self.line2 = l2;
-                unsafe {
-                    InvalidateRect(hwnd, ptr::null(), 0);
-                }
+                self.last_reading = self.sampler.sample();
+                self.rows = build_rows(&cfg, &self.last_reading);
+                redraw = true;
+            }
+            if now.duration_since(self.last_pos) >= Duration::from_millis(1000) {
+                self.last_pos = now;
+                redraw = true;
+            }
+            if redraw {
+                self.reposition_and_render(hwnd, &cfg);
             }
         }
     }
 
     thread_local! {
         static STATE: RefCell<Option<WindowState>> = const { RefCell::new(None) };
-    }
-
-    unsafe fn paint(hwnd: HWND) {
-        let Some((dark, line1, line2)) = STATE.with(|cell| {
-            cell.try_borrow().ok().and_then(|b| {
-                b.as_ref()
-                    .map(|st| (st.cfg().dark, st.line1.clone(), st.line2.clone()))
-            })
-        }) else {
-            return;
-        };
-        unsafe {
-            let mut ps = PAINTSTRUCT::default();
-            let hdc = BeginPaint(hwnd, &mut ps);
-            let mut rc = RECT::default();
-            GetClientRect(hwnd, &mut rc);
-            let (w, h) = (rc.right.max(1), rc.bottom.max(1));
-            let mem = CreateCompatibleDC(hdc);
-            let bmp = CreateCompatibleBitmap(hdc, w, h);
-            let old_bmp = SelectObject(mem, bmp);
-
-            let (bg, color1, color2) = if dark {
-                (rgb(26, 28, 34), rgb(110, 200, 255), rgb(188, 170, 255))
-            } else {
-                (rgb(243, 243, 243), rgb(0, 102, 170), rgb(72, 56, 160))
-            };
-            let brush = CreateSolidBrush(bg);
-            FillRect(mem, &rc, brush);
-            DeleteObject(brush);
-
-            let _ = SetBkMode(mem, TRANSPARENT as i32);
-            let scale = (h as f32 / 40.0).clamp(1.0, 3.0);
-            let font_h = -((13.0 * scale).round() as i32).max(10);
-            let face = wide("Microsoft YaHei UI");
-            let font = CreateFontW(
-                font_h,
-                0,
-                0,
-                0,
-                600,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32,
-                CLEARTYPE_QUALITY as u32,
-                (DEFAULT_PITCH | VARIABLE_PITCH) as u32,
-                face.as_ptr(),
-            );
-            let old_font = SelectObject(mem, font);
-            let pad = (5.0 * scale).round() as i32;
-            let half = h / 2;
-
-            let mut r1 = RECT {
-                left: pad,
-                top: 0,
-                right: w - pad,
-                bottom: half,
-            };
-            let w1 = wide(&line1);
-            SetTextColor(mem, color1);
-            DrawTextW(
-                mem,
-                w1.as_ptr(),
-                -1,
-                &mut r1,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            let mut r2 = RECT {
-                left: pad,
-                top: half,
-                right: w - pad,
-                bottom: h,
-            };
-            let w2 = wide(&line2);
-            SetTextColor(mem, color2);
-            DrawTextW(
-                mem,
-                w2.as_ptr(),
-                -1,
-                &mut r2,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-
-            BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
-            SelectObject(mem, old_font);
-            DeleteObject(font);
-            SelectObject(mem, old_bmp);
-            DeleteObject(bmp);
-            DeleteDC(mem);
-            EndPaint(hwnd, &ps);
-        }
-    }
-
-    unsafe fn show_close_menu(hwnd: HWND) {
-        unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            let label = wide("关闭任务栏监控");
-            AppendMenuW(menu, MF_STRING, 1, label.as_ptr());
-            let mut pt = POINT::default();
-            GetCursorPos(&mut pt);
-            let parent = GetParent(hwnd);
-            if !parent.is_null() {
-                SetForegroundWindow(parent);
-            }
-            let cmd = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                pt.x,
-                pt.y,
-                0,
-                hwnd,
-                ptr::null(),
-            );
-            DestroyMenu(menu);
-            if cmd == 1 {
-                STATE.with(|cell| {
-                    if let Ok(b) = cell.try_borrow() {
-                        if let Some(st) = b.as_ref() {
-                            st.close_requested.store(true, Ordering::SeqCst);
-                        }
-                    }
-                });
-                ShowWindow(hwnd, SW_HIDE);
-            }
-        }
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -702,6 +838,8 @@ mod imp {
     ) -> LRESULT {
         unsafe {
             match msg {
+                WM_NCHITTEST => HTCLIENT as LRESULT,
+                WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
                 WM_TIMER => {
                     if wparam == WM_USER_TIMER {
                         STATE.with(|cell| {
@@ -715,11 +853,20 @@ mod imp {
                     0
                 }
                 WM_PAINT => {
-                    paint(hwnd);
+                    let mut ps = PAINTSTRUCT::default();
+                    BeginPaint(hwnd, &mut ps);
+                    EndPaint(hwnd, &ps);
                     0
                 }
                 WM_RBUTTONUP => {
-                    show_close_menu(hwnd);
+                    STATE.with(|cell| {
+                        if let Ok(b) = cell.try_borrow() {
+                            if let Some(st) = b.as_ref() {
+                                st.close_requested.store(true, Ordering::SeqCst);
+                            }
+                        }
+                    });
+                    ShowWindow(hwnd, SW_HIDE);
                     0
                 }
                 WM_CLOSE => {
@@ -765,10 +912,10 @@ mod imp {
                 hIconSm: ptr::null_mut(),
             };
             RegisterClassExW(&wc);
-            let Some((taskbar, _tb, _tray_left)) = taskbar_geometry() else {
+            let Some((taskbar, _tb, _tray_left, _)) = taskbar_geometry() else {
                 return;
             };
-            let initial = config.lock().map(|c| *c).unwrap_or_default();
+            let initial = config.lock().map(|c| c.clone()).unwrap_or_default();
             STATE.with(|cell| {
                 *cell.borrow_mut() = Some(WindowState::new(
                     config.clone(),
@@ -794,9 +941,15 @@ mod imp {
                 STATE.with(|cell| *cell.borrow_mut() = None);
                 return;
             }
-            let _ = SetLayeredWindowAttributes(hwnd, 0, 235, LWA_ALPHA);
             hwnd_slot.store(hwnd as isize, Ordering::SeqCst);
             SetTimer(hwnd, WM_USER_TIMER, 500, None);
+            STATE.with(|cell| {
+                if let Ok(mut b) = cell.try_borrow_mut() {
+                    if let Some(st) = b.as_mut() {
+                        st.tick(hwnd);
+                    }
+                }
+            });
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);

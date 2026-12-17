@@ -358,10 +358,34 @@ pub struct TaskbarPrefs {
     pub show_network: bool,
     #[serde(default = "default_taskbar_interval")]
     pub interval_ms: u64,
+    #[serde(default = "default_taskbar_font")]
+    pub font_family: String,
+    #[serde(default = "default_taskbar_cpu_color")]
+    pub cpu_color: String,
+    #[serde(default = "default_taskbar_memory_color")]
+    pub memory_color: String,
+    #[serde(default = "default_taskbar_network_color")]
+    pub network_color: String,
 }
 
 fn default_taskbar_interval() -> u64 {
     1000
+}
+
+fn default_taskbar_font() -> String {
+    "Microsoft YaHei UI".into()
+}
+
+fn default_taskbar_cpu_color() -> String {
+    "#6EC8FF".into()
+}
+
+fn default_taskbar_memory_color() -> String {
+    "#BCAAFF".into()
+}
+
+fn default_taskbar_network_color() -> String {
+    "#7FE0C0".into()
 }
 
 impl Default for TaskbarPrefs {
@@ -371,6 +395,10 @@ impl Default for TaskbarPrefs {
             show_memory: true,
             show_network: true,
             interval_ms: default_taskbar_interval(),
+            font_family: default_taskbar_font(),
+            cpu_color: default_taskbar_cpu_color(),
+            memory_color: default_taskbar_memory_color(),
+            network_color: default_taskbar_network_color(),
         }
     }
 }

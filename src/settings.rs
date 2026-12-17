@@ -44,6 +44,10 @@ pub struct SettingsView {
     download_headers: Entity<TextareaState>,
     pub(super) feature_detail: Option<PanelId>,
     pub(super) style_editor: Entity<TextareaState>,
+    taskbar_font: Entity<InputState>,
+    taskbar_cpu_color: Entity<InputState>,
+    taskbar_memory_color: Entity<InputState>,
+    taskbar_network_color: Entity<InputState>,
 }
 
 impl SettingsView {
@@ -102,6 +106,25 @@ Referer: https://example.com")
                 .auto_grow(3, 8)
                 .placeholder("{ \"accent\": \"#ff8800\" }")
         });
+        let taskbar_font = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Microsoft YaHei UI")
+        });
+        let tb_prefs = prefs.taskbar_monitor.clone();
+        taskbar_font.update(cx, |state, cx| {
+            state.set_value(&tb_prefs.font_family, window, cx);
+        });
+        let taskbar_cpu_color = cx.new(|cx| InputState::new(window, cx).placeholder("#6EC8FF"));
+        taskbar_cpu_color.update(cx, |state, cx| {
+            state.set_value(&tb_prefs.cpu_color, window, cx);
+        });
+        let taskbar_memory_color = cx.new(|cx| InputState::new(window, cx).placeholder("#BCAAFF"));
+        taskbar_memory_color.update(cx, |state, cx| {
+            state.set_value(&tb_prefs.memory_color, window, cx);
+        });
+        let taskbar_network_color = cx.new(|cx| InputState::new(window, cx).placeholder("#7FE0C0"));
+        taskbar_network_color.update(cx, |state, cx| {
+            state.set_value(&tb_prefs.network_color, window, cx);
+        });
         Self {
             tab,
             prefs,
@@ -116,6 +139,10 @@ Referer: https://example.com")
             download_headers: dl_headers,
             feature_detail: None,
             style_editor,
+            taskbar_font,
+            taskbar_cpu_color,
+            taskbar_memory_color,
+            taskbar_network_color,
         }
     }
 

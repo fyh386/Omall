@@ -480,13 +480,31 @@ impl Omall {
                         changed = true;
                     }
                     let monitor_prefs = cx.global::<Prefs>().clone();
+                    let tb = &monitor_prefs.taskbar_monitor;
                     this.taskbar_monitor.sync(MonitorConfig {
                         enabled: monitor_prefs.layout.taskbar.enabled,
-                        show_cpu: monitor_prefs.taskbar_monitor.show_cpu,
-                        show_memory: monitor_prefs.taskbar_monitor.show_memory,
-                        show_network: monitor_prefs.taskbar_monitor.show_network,
-                        interval_ms: monitor_prefs.taskbar_monitor.interval_ms,
+                        show_cpu: tb.show_cpu,
+                        show_memory: tb.show_memory,
+                        show_network: tb.show_network,
+                        interval_ms: tb.interval_ms,
                         dark: monitor_prefs.is_dark(),
+                        font_family: if tb.font_family.trim().is_empty() {
+                            "Microsoft YaHei UI".to_string()
+                        } else {
+                            tb.font_family.trim().to_string()
+                        },
+                        cpu_color: crate::taskbar_monitor::parse_color(
+                            &tb.cpu_color,
+                            [0x6E, 0xC8, 0xFF],
+                        ),
+                        memory_color: crate::taskbar_monitor::parse_color(
+                            &tb.memory_color,
+                            [0xBC, 0xAA, 0xFF],
+                        ),
+                        network_color: crate::taskbar_monitor::parse_color(
+                            &tb.network_color,
+                            [0x7F, 0xE0, 0xC0],
+                        ),
                     });
                     if changed {
                         cx.notify();

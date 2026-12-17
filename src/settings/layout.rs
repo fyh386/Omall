@@ -1,6 +1,49 @@
 use super::*;
 use crate::manifest::StyleOverride;
 
+fn normalize_hex_color(raw: &str) -> Result<String, String> {
+    let v = raw.trim();
+    let hex = v.strip_prefix('#').ok_or_else(|| format!("需要 #RRGGBB 颜色值：{v}"))?;
+    if !(hex.len() == 3 || hex.len() == 6) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("需要 #RRGGBB 颜色值：{v}"));
+    }
+    let full = if hex.len() == 3 {
+        hex.chars().flat_map(|c| [c, c]).collect::<String>()
+    } else {
+        hex.to_string()
+    };
+    Ok(format!("#{}", full.to_ascii_uppercase()))
+}
+
+fn labeled_input(label: &'static str, state: &Entity<InputState>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(theme::ink2())
+                .child(label),
+        )
+        .child(
+            div()
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .child(
+                    Input::new(state)
+                        .appearance(false)
+                        .bordered(true)
+                        .w_full()
+                        .h(px(32.))
+                        .px(px(9.))
+                        .text_size(px(12.)),
+                ),
+        )
+        .into_any_element()
+}
+
 fn action_btn(id: String, label: &'static str) -> Stateful<Div> {
     div()
         .id(SharedString::from(id))
@@ -421,40 +464,126 @@ impl SettingsView {
                 ),
             ],
             PanelId::Clean => Vec::new(),
-            PanelId::Taskbar => vec![
-                Self::choice_row(
-                    cx,
-                    "显示 CPU",
-                    "layout-taskbar-cpu",
-                    prefs.taskbar_monitor.show_cpu,
-                    &[(true, "显示"), (false, "隐藏")],
-                    |p, v| p.taskbar_monitor.show_cpu = v,
-                ),
-                Self::choice_row(
-                    cx,
-                    "显示内存",
-                    "layout-taskbar-memory",
-                    prefs.taskbar_monitor.show_memory,
-                    &[(true, "显示"), (false, "隐藏")],
-                    |p, v| p.taskbar_monitor.show_memory = v,
-                ),
-                Self::choice_row(
-                    cx,
-                    "显示网速",
-                    "layout-taskbar-network",
-                    prefs.taskbar_monitor.show_network,
-                    &[(true, "显示"), (false, "隐藏")],
-                    |p, v| p.taskbar_monitor.show_network = v,
-                ),
-                Self::choice_row(
-                    cx,
-                    "刷新间隔",
-                    "layout-taskbar-interval",
-                    prefs.taskbar_monitor.interval_ms,
-                    &[(1000u64, "1 秒"), (2000, "2 秒"), (5000, "5 秒")],
-                    |p, v| p.taskbar_monitor.interval_ms = v,
-                ),
-            ],
+            PanelId::Taskbar => {
+                let mut rows = vec![
+                    Self::choice_row(
+                        cx,
+                        "显示 CPU",
+                        "layout-taskbar-cpu",
+                        prefs.taskbar_monitor.show_cpu,
+                        &[(true, "显示"), (false, "隐藏")],
+                        |p, v| p.taskbar_monitor.show_cpu = v,
+                    ),
+                    Self::choice_row(
+                        cx,
+                        "显示内存",
+                        "layout-taskbar-memory",
+                        prefs.taskbar_monitor.show_memory,
+                        &[(true, "显示"), (false, "隐藏")],
+                        |p, v| p.taskbar_monitor.show_memory = v,
+                    ),
+                    Self::choice_row(
+                        cx,
+                        "显示网速",
+                        "layout-taskbar-network",
+                        prefs.taskbar_monitor.show_network,
+                        &[(true, "显示"), (false, "隐藏")],
+                        |p, v| p.taskbar_monitor.show_network = v,
+                    ),
+                    Self::choice_row(
+                        cx,
+                        "刷新间隔",
+                        "layout-taskbar-interval",
+                        prefs.taskbar_monitor.interval_ms,
+                        &[(1000u64, "1 秒"), (2000, "2 秒"), (5000, "5 秒")],
+                        |p, v| p.taskbar_monitor.interval_ms = v,
+                    ),
+                ];
+                let font_state = self.taskbar_font.clone();
+                let cpu_state = self.taskbar_cpu_color.clone();
+                let mem_state = self.taskbar_memory_color.clone();
+                let net_state = self.taskbar_network_color.clone();
+                rows.push(labeled_input(
+                    "字体（本机字体名，如 Microsoft YaHei UI / Segoe UI）",
+                    &font_state,
+                ));
+                rows.push(labeled_input("CPU 颜色（#RRGGBB）", &cpu_state));
+                rows.push(labeled_input("内存 颜色（#RRGGBB）", &mem_state));
+                rows.push(labeled_input("网速 颜色（#RRGGBB）", &net_state));
+                let save_btn = action_btn("layout-taskbar-appearance-save".into(), "保存外观")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        let font = this.taskbar_font.read(cx).value().trim().to_string();
+                        if font.is_empty() {
+                            this.message = Some("字体名称不能为空".into());
+                            cx.notify();
+                            return;
+                        }
+                        let cpu_raw = this.taskbar_cpu_color.read(cx).value().to_string();
+                        let mem_raw = this.taskbar_memory_color.read(cx).value().to_string();
+                        let net_raw = this.taskbar_network_color.read(cx).value().to_string();
+                        let cpu = match normalize_hex_color(&cpu_raw) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                this.message = Some(format!("CPU 颜色：{e}"));
+                                cx.notify();
+                                return;
+                            }
+                        };
+                        let memory = match normalize_hex_color(&mem_raw) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                this.message = Some(format!("内存 颜色：{e}"));
+                                cx.notify();
+                                return;
+                            }
+                        };
+                        let network = match normalize_hex_color(&net_raw) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                this.message = Some(format!("网速 颜色：{e}"));
+                                cx.notify();
+                                return;
+                            }
+                        };
+                        this.apply_prefs_change(cx, move |p| {
+                            p.taskbar_monitor.font_family = font;
+                            p.taskbar_monitor.cpu_color = cpu;
+                            p.taskbar_monitor.memory_color = memory;
+                            p.taskbar_monitor.network_color = network;
+                        });
+                        this.message = Some("任务栏监控外观已保存".into());
+                        cx.notify();
+                    }));
+                let reset_btn = action_btn("layout-taskbar-appearance-reset".into(), "恢复默认")
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        let defaults = crate::prefs::TaskbarPrefs::default();
+                        this.taskbar_font.update(cx, |state, cx| {
+                            state.set_value(&defaults.font_family, window, cx)
+                        });
+                        this.taskbar_cpu_color.update(cx, |state, cx| {
+                            state.set_value(&defaults.cpu_color, window, cx)
+                        });
+                        this.taskbar_memory_color.update(cx, |state, cx| {
+                            state.set_value(&defaults.memory_color, window, cx)
+                        });
+                        this.taskbar_network_color.update(cx, |state, cx| {
+                            state.set_value(&defaults.network_color, window, cx)
+                        });
+                        this.apply_prefs_change(cx, |p| p.taskbar_monitor = defaults);
+                        this.message = Some("已恢复默认外观".into());
+                        cx.notify();
+                    }));
+                rows.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(save_btn.into_any_element())
+                        .child(reset_btn.into_any_element())
+                        .into_any_element(),
+                );
+                rows
+            }
             PanelId::Ai => {
                 let btn = action_btn("layout-ai-open-config".into(), "打开 AI 对话配置")
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
