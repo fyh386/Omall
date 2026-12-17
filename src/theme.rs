@@ -9,8 +9,14 @@ use serde::{Deserialize, Serialize};
 use crate::manifest::ViewStyle;
 use crate::prefs::ThemePref;
 
+#[cfg(not(target_os = "macos"))]
 pub const FONT_UI: &str = "Segoe UI Variable Text";
+#[cfg(target_os = "macos")]
+pub const FONT_UI: &str = "PingFang SC";
+#[cfg(not(target_os = "macos"))]
 pub const FONT_MONO: &str = "Cascadia Code";
+#[cfg(target_os = "macos")]
+pub const FONT_MONO: &str = "SF Mono";
 pub const FONT_SERIF: &str = "Georgia";
 
 pub fn hex(v: u32) -> Hsla {

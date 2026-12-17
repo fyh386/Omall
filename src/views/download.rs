@@ -47,7 +47,11 @@ pub struct DownloadState {
 }
 
 fn default_download_dir() -> PathBuf {
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    if let Some(profile) = home {
         let p = PathBuf::from(profile).join("Downloads");
         if p.parent().is_some() {
             return p;

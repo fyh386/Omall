@@ -1,5 +1,6 @@
-//! 系统清理后端（无需管理员权限）：按 `plugins/clean/rules.json` 扫描用户级临时文件与缓存，
-//! 仅接受白名单目录名或临时目录内容作为清理目标，删除前由界面二次确认。
+//! 系统清理后端（无需管理员权限）：按 `plugins/clean/rules.json`（macOS 使用
+//! `rules-macos.json`）扫描用户级临时文件与缓存，仅接受白名单目录名或临时目录内容作为清理目标，
+//! 删除前由界面二次确认。
 
 use std::collections::HashSet;
 use std::fs;
@@ -44,8 +45,11 @@ static RULES: OnceLock<RulesFile> = OnceLock::new();
 
 fn rules() -> &'static RulesFile {
     RULES.get_or_init(|| {
-        serde_json::from_str(include_str!("../plugins/clean/rules.json"))
-            .expect("valid plugins/clean/rules.json")
+        #[cfg(target_os = "macos")]
+        let raw = include_str!("../plugins/clean/rules-macos.json");
+        #[cfg(not(target_os = "macos"))]
+        let raw = include_str!("../plugins/clean/rules.json");
+        serde_json::from_str(raw).expect("valid plugins/clean/rules.json")
     })
 }
 
@@ -83,19 +87,38 @@ pub struct CleanOutcome {
 
 fn expand_path(raw: &str) -> Option<PathBuf> {
     let mut out = String::new();
-    let mut rest = raw;
-    while let Some(start) = rest.find('%') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        let end = after.find('%')?;
-        let name = &after[..end];
-        let value = std::env::var(name)
-            .or_else(|_| std::env::var(name.to_ascii_uppercase()))
-            .ok()?;
-        out.push_str(&value);
-        rest = &after[end + 1..];
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '%' {
+            let end = chars[i + 1..].iter().position(|&ch| ch == '%')? + i + 1;
+            let name: String = chars[i + 1..end].iter().collect();
+            let value = std::env::var(&name)
+                .or_else(|_| std::env::var(name.to_ascii_uppercase()))
+                .ok()?;
+            out.push_str(&value);
+            i = end + 1;
+        } else if c == '$' && chars.get(i + 1).is_some_and(|ch| ch.is_ascii_alphabetic() || *ch == '_') {
+            let mut end = i + 1;
+            while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_') {
+                end += 1;
+            }
+            let name: String = chars[i + 1..end].iter().collect();
+            let value = std::env::var(&name).ok()?;
+            out.push_str(&value);
+            i = end;
+        } else if c == '~' && out.is_empty() && matches!(chars.get(i + 1), None | Some('/')) {
+            let home = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .ok()?;
+            out.push_str(&home);
+            i += 1;
+        } else {
+            out.push(c);
+            i += 1;
+        }
     }
-    out.push_str(rest);
     let path = PathBuf::from(out.trim());
     if path.as_os_str().is_empty() {
         None

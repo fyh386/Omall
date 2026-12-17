@@ -1,6 +1,7 @@
 //! AI 对话后端：OpenAI 兼容 / Anthropic / Gemini 三种主流请求格式，
-//! SSE 流式增量、取消与 Windows DPAPI 加密保存 API Key。
+//! SSE 流式增量、取消与系统密钥存储（Windows DPAPI 文件 / macOS 钥匙串）。
 
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +12,9 @@ use futures_util::StreamExt;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde_json::{Value, json};
 
-use crate::prefs::{AiFormat, AiPrefs, Prefs};
+use crate::prefs::{AiFormat, AiPrefs};
+#[cfg(windows)]
+use crate::prefs::Prefs;
 
 const REQUEST_TIMEOUT_SECS: u64 = 120;
 const CONNECT_TIMEOUT_SECS: u64 = 20;
@@ -60,10 +63,23 @@ impl AiConfig {
     }
 }
 
+#[cfg(windows)]
 fn key_file() -> PathBuf {
     Prefs::dir().join("ai_key.dat")
 }
 
+#[cfg(target_os = "macos")]
+const KEYCHAIN_SERVICE: &str = "omall";
+#[cfg(target_os = "macos")]
+const KEYCHAIN_ACCOUNT: &str = "ai_api_key";
+
+#[cfg(target_os = "macos")]
+pub const KEY_STORAGE_HINT: &str = "保存在 macOS 钥匙串（服务名 omall）中";
+
+#[cfg(windows)]
+pub const KEY_STORAGE_HINT: &str = "单独加密保存在 %APPDATA%\\omall\\ai_key.dat";
+
+#[cfg(windows)]
 pub fn load_api_key() -> String {
     let Ok(data) = std::fs::read(key_file()) else {
         return String::new();
@@ -74,6 +90,7 @@ pub fn load_api_key() -> String {
         .unwrap_or_default()
 }
 
+#[cfg(windows)]
 pub fn save_api_key(key: &str) -> Result<(), String> {
     let file = key_file();
     if key.trim().is_empty() {
@@ -85,6 +102,31 @@ pub fn save_api_key(key: &str) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败：{e}"))?;
     }
     std::fs::write(file, protected).map_err(|e| format!("保存 API Key 失败：{e}"))
+}
+
+#[cfg(target_os = "macos")]
+pub fn load_api_key() -> String {
+    security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+pub fn save_api_key(key: &str) -> Result<(), String> {
+    if key.trim().is_empty() {
+        let _ = security_framework::passwords::delete_generic_password(
+            KEYCHAIN_SERVICE,
+            KEYCHAIN_ACCOUNT,
+        );
+        return Ok(());
+    }
+    security_framework::passwords::set_generic_password(
+        KEYCHAIN_SERVICE,
+        KEYCHAIN_ACCOUNT,
+        key.trim().as_bytes(),
+    )
+    .map_err(|e| format!("保存 API Key 到钥匙串失败：{e}"))
 }
 
 #[cfg(windows)]

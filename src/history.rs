@@ -23,10 +23,17 @@ pub struct History {
 
 impl History {
     /// 程序同级目录下的 history.json；若已有历史在 %APPDATA% 回退路径则沿用后者。
+    /// macOS 的 .app 包内不可写，统一使用应用数据目录。
+    #[cfg(windows)]
     fn sibling_file() -> Option<PathBuf> {
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("history.json")))
+    }
+
+    #[cfg(not(windows))]
+    fn sibling_file() -> Option<PathBuf> {
+        None
     }
 
     fn fallback_file() -> PathBuf {

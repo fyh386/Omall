@@ -34,7 +34,11 @@ impl Default for MonitorConfig {
             show_network: true,
             interval_ms: 1000,
             dark: true,
-            font_family: "Microsoft YaHei UI".into(),
+            font_family: if cfg!(target_os = "macos") {
+                "PingFang SC".into()
+            } else {
+                "Microsoft YaHei UI".into()
+            },
             cpu_color: [0x6E, 0xC8, 0xFF],
             memory_color: [0xBC, 0xAA, 0xFF],
             network_color: [0x7F, 0xE0, 0xC0],
@@ -121,11 +125,14 @@ impl TaskbarMonitor {
     fn stop(&mut self) {
         if let Some(handle) = self.thread.take() {
             let h = self.hwnd.swap(0, Ordering::SeqCst);
+            #[cfg(windows)]
             if h != 0 {
                 unsafe {
                     PostMessageW(h as *mut std::ffi::c_void, WM_CLOSE, 0, 0);
                 }
             }
+            #[cfg(not(windows))]
+            let _ = h;
             let _ = handle.join();
         }
     }

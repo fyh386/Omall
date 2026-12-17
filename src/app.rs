@@ -1615,15 +1615,23 @@ impl Omall {
     fn minimize_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_prompt = false;
         self.close_remember = false;
-        let hwnd = crate::tray::window_hwnd(window);
-        if hwnd != 0 {
-            self.tray.show(hwnd);
-            unsafe {
-                use windows_sys::Win32::Foundation::HWND;
-                use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
-                ShowWindow(hwnd as HWND, SW_HIDE);
+        #[cfg(windows)]
+        {
+            let hwnd = crate::tray::window_hwnd(window);
+            if hwnd != 0 {
+                self.tray.show(hwnd);
+                unsafe {
+                    use windows_sys::Win32::Foundation::HWND;
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+                    ShowWindow(hwnd as HWND, SW_HIDE);
+                }
+            } else {
+                window.minimize_window();
             }
-        } else {
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = &self.tray;
             window.minimize_window();
         }
         cx.notify();
@@ -1725,14 +1733,22 @@ impl Omall {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::accent())
-                    .child("最小化到任务栏"),
+                    .child(if cfg!(target_os = "macos") {
+                        "最小化到 Dock"
+                    } else {
+                        "最小化到任务栏"
+                    }),
             )
             .child(
                 div()
                     .text_size(px(11.5))
                     .line_height(relative(1.5))
                     .text_color(theme::ink2())
-                    .child("隐藏到任务栏通知区域，点击托盘图标可恢复"),
+                    .child(if cfg!(target_os = "macos") {
+                        "隐藏到程序坞，点击 Dock 图标可恢复"
+                    } else {
+                        "隐藏到任务栏通知区域，点击托盘图标可恢复"
+                    }),
             )
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.close_prompt_choose(CloseAction::MinimizeToTray, window, cx);
@@ -2002,7 +2018,7 @@ impl Omall {
         for part in shortcut.split('+') {
             let lower = part.trim().to_ascii_lowercase();
             match lower.as_str() {
-                "ctrl" | "control" => ctrl = true,
+                "ctrl" | "control" | "cmd" | "meta" => ctrl = true,
                 "shift" => shift = true,
                 "alt" => alt = true,
                 "" => key = "+".to_string(),
@@ -2013,7 +2029,13 @@ impl Omall {
             return false;
         }
         let m = &ev.keystroke.modifiers;
-        m.control == ctrl
+        // 清单中的 Ctrl 快捷键在 macOS 上使用 Command 键触发
+        let primary = if cfg!(target_os = "macos") {
+            m.platform && !m.control
+        } else {
+            m.control
+        };
+        primary == ctrl
             && m.shift == shift
             && m.alt == alt
             && ev.keystroke.key.eq_ignore_ascii_case(&key)

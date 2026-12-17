@@ -1,4 +1,7 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
+#[cfg(not(any(windows, target_os = "macos")))]
+compile_error!("omall 目前仅支持 Windows 与 macOS");
 
 mod app;
 mod ai;
@@ -24,6 +27,10 @@ mod settings;
 mod startup;
 mod taskbar_monitor;
 mod theme;
+#[cfg(windows)]
+mod tray;
+#[cfg(target_os = "macos")]
+#[path = "tray_mac.rs"]
 mod tray;
 mod views;
 

@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -819,7 +820,7 @@ impl ImageView {
         opened
     }
 
-    /// 将当前显示的图片（含 PDF 当前页）导出为 PNG 并设为 Windows 桌面壁纸。
+    /// 将当前显示的图片（含 PDF 当前页）导出为 PNG 并设为系统桌面壁纸。
     pub fn set_wallpaper(&mut self) -> Result<(), String> {
         self.ensure_rendered(self.active);
         let item = self
@@ -834,7 +835,7 @@ impl ImageView {
         std::fs::create_dir_all(&dir).map_err(|e| format!("创建壁纸目录失败：{e}"))?;
         let file = dir.join("wallpaper.png");
         std::fs::write(&file, png).map_err(|e| format!("写入壁纸文件失败：{e}"))?;
-        set_windows_wallpaper(&file)
+        set_desktop_wallpaper(&file)
     }
 }
 
@@ -917,7 +918,8 @@ fn render_pdf_page(path: &std::path::Path, page_index: usize) -> Result<DynamicI
     image::load_from_memory(&png).map_err(|e| format!("PDF 页面解码失败：{e}"))
 }
 
-fn set_windows_wallpaper(path: &std::path::Path) -> Result<(), String> {
+#[cfg(windows)]
+fn set_desktop_wallpaper(path: &std::path::Path) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
     };
@@ -938,6 +940,22 @@ fn set_windows_wallpaper(path: &std::path::Path) -> Result<(), String> {
         Err("系统拒绝设置桌面壁纸".into())
     } else {
         Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn set_desktop_wallpaper(path: &std::path::Path) -> Result<(), String> {
+    let script = "on run argv\n tell application \"Finder\" to set desktop picture to POSIX file (item 1 of argv)\nend run";
+    let status = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(script)
+        .arg(path)
+        .status()
+        .map_err(|e| format!("调用 osascript 失败：{e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("系统拒绝设置桌面壁纸".into())
     }
 }
 

@@ -453,7 +453,14 @@ fn default_taskbar_interval() -> u64 {
 }
 
 fn default_taskbar_font() -> String {
-    "Microsoft YaHei UI".into()
+    #[cfg(target_os = "macos")]
+    {
+        "PingFang SC".into()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "Microsoft YaHei UI".into()
+    }
 }
 
 fn default_taskbar_cpu_color() -> String {
@@ -577,9 +584,11 @@ fn default_media_volume() -> f64 {
 
 impl Global for Prefs {}
 
+#[cfg(windows)]
 const LEGACY_APP_DIR: &str = "OneSoft";
 
 impl Prefs {
+    #[cfg(windows)]
     pub fn dir() -> PathBuf {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -587,6 +596,15 @@ impl Prefs {
             .join("omall")
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn dir() -> PathBuf {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Library/Application Support/omall")
+    }
+
+    #[cfg(windows)]
     fn migrate_legacy_files() {
         let Some(base) = std::env::var_os("APPDATA").map(PathBuf::from) else {
             return;
@@ -605,6 +623,9 @@ impl Prefs {
             }
         }
     }
+
+    #[cfg(not(windows))]
+    fn migrate_legacy_files() {}
 
     pub fn file() -> PathBuf {
         Self::dir().join("settings.json")

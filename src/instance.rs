@@ -91,6 +91,7 @@ fn frame(req: &CliRequest) -> Vec<u8> {
     msg
 }
 
+#[cfg(windows)]
 fn pipe_name() -> Vec<u16> {
     let user = std::env::var("USERNAME").unwrap_or_default();
     let user: String = user
@@ -334,13 +335,109 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::time::{Duration, Instant};
 
-    pub(super) fn primary_channel() -> Option<Receiver<CliRequest>> {
-        None
+    const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+    const CONNECT_TIMEOUT_MS: u64 = 2000;
+    const CONNECT_STEP_MS: u64 = 100;
+
+    fn socket_path() -> PathBuf {
+        let user = std::env::var("USER").unwrap_or_default();
+        let user: String = user
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        std::env::temp_dir().join(format!("omall-instance-{user}.sock"))
     }
 
-    pub(super) fn forward_request(_req: &CliRequest) -> bool {
-        false
+    pub(super) fn primary_channel() -> Option<Receiver<CliRequest>> {
+        primary_channel_at(&socket_path())
+    }
+
+    fn primary_channel_at(path: &Path) -> Option<Receiver<CliRequest>> {
+        // 已有存活实例时放弃成为主实例；残留的旧 socket 文件清理后重新绑定
+        if UnixStream::connect(path).is_ok() {
+            return None;
+        }
+        let _ = std::fs::remove_file(path);
+        let listener = UnixListener::bind(path).ok()?;
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("omall-instance".into())
+            .spawn(move || serve(listener, tx));
+        if spawned.is_err() {
+            let _ = std::fs::remove_file(path);
+            return None;
+        }
+        Some(rx)
+    }
+
+    fn serve(listener: UnixListener, tx: mpsc::Sender<CliRequest>) {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let req = read_request(&mut stream);
+            let ack = [u8::from(req.is_some())];
+            if stream.write_all(&ack).is_err() {
+                continue;
+            }
+            let _ = stream.flush();
+            if let Some(req) = req {
+                if tx.send(req).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn read_request(stream: &mut UnixStream) -> Option<CliRequest> {
+        let mut len_buf = [0u8; 4];
+        stream.read_exact(&mut len_buf).ok()?;
+        let len = u32::from_le_bytes(len_buf) as usize;
+        if len == 0 || len > MAX_MESSAGE_BYTES {
+            return None;
+        }
+        let mut body = vec![0u8; len];
+        stream.read_exact(&mut body).ok()?;
+        decode_request(&body)
+    }
+
+    pub(super) fn forward_request(req: &CliRequest) -> bool {
+        forward_at(&socket_path(), &frame(req))
+    }
+
+    fn forward_at(path: &Path, msg: &[u8]) -> bool {
+        let start = Instant::now();
+        loop {
+            if let Ok(mut stream) = UnixStream::connect(path) {
+                let ok = (|| -> std::io::Result<bool> {
+                    stream.write_all(msg)?;
+                    stream.flush()?;
+                    let mut ack = [0u8; 1];
+                    stream.read_exact(&mut ack)?;
+                    Ok(ack[0] == 1)
+                })()
+                .unwrap_or(false);
+                return ok;
+            }
+            if start.elapsed() >= Duration::from_millis(CONNECT_TIMEOUT_MS) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(CONNECT_STEP_MS));
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_channel(path: &Path) -> Option<Receiver<CliRequest>> {
+        primary_channel_at(path)
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_forward(path: &Path, req: &CliRequest) -> bool {
+        forward_at(path, &frame(req))
     }
 }
 
@@ -401,5 +498,26 @@ mod tests {
         };
         assert!(imp::test_forward(&name, &second));
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(second));
+    }
+
+    #[cfg(all(unix, test))]
+    #[test]
+    fn forwards_request_to_primary_socket() {
+        let path = std::env::temp_dir().join(format!("omall-test-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let rx = imp::test_channel(&path).expect("primary socket");
+        let req = CliRequest {
+            path: Some(PathBuf::from("/tmp/视频.mp4")),
+            extract: false,
+        };
+        assert!(imp::test_forward(&path, &req));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(req));
+        let second = CliRequest {
+            path: Some(PathBuf::from("/tmp/资料")),
+            extract: true,
+        };
+        assert!(imp::test_forward(&path, &second));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(second));
+        let _ = std::fs::remove_file(&path);
     }
 }

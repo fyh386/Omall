@@ -406,10 +406,31 @@ pub struct FilesState {
     pub nav_events: Vec<FileNavEvent>,
 }
 
+/// 主修饰键：macOS 为 Command，其他平台为 Ctrl。
+pub(super) fn primary_mod(m: &gpui_kit::Modifiers) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        m.platform
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        m.control
+    }
+}
+
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir())
+    #[cfg(windows)]
+    {
+        std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+    }
 }
 
 fn default_location(prefs: &Prefs) -> Location {
@@ -2354,7 +2375,7 @@ impl FilesState {
             return false;
         }
         let key = ev.keystroke.key.as_str();
-        let ctrl = ev.keystroke.modifiers.control;
+        let ctrl = primary_mod(&ev.keystroke.modifiers);
         let shift = ev.keystroke.modifiers.shift;
         match key {
             "up" => {

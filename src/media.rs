@@ -2,7 +2,9 @@
 //! 通过 render API 软件后端输出 BGRA 帧供 GPUI 绘制，音频由 mpv 直接输出到系统。
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+#[cfg(windows)]
 use std::fs::File;
+#[cfg(windows)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::ptr;
@@ -11,6 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+#[cfg(windows)]
 use futures_util::StreamExt;
 
 /// 软件渲染输出帧的最大边长，避免超大视频占用过多 CPU / 内存。
@@ -37,12 +40,26 @@ const RENDER_PARAM_SW_STRIDE: c_int = 19;
 const RENDER_PARAM_SW_POINTER: c_int = 20;
 const RENDER_UPDATE_FRAME: u64 = 1;
 
-/// 驱动获取渠道：mpv 官方 Windows 构建（shinchiro/mpv-winbuild-cmake，GPL / LGPL 开源发布）。
-/// 可用环境变量 OMALL_MPV_DRIVER_URL 覆盖（多个地址用 `;` 分隔）。
+/// libmpv 动态库文件名（平台对应）。
+#[cfg(windows)]
+pub const MPV_LIB_FILE: &str = "libmpv-2.dll";
+#[cfg(target_os = "macos")]
+pub const MPV_LIB_FILE: &str = "libmpv.dylib";
+
+/// 是否支持应用内自动下载播放驱动（仅 Windows 有 shinchiro 构建渠道）。
+pub fn driver_download_supported() -> bool {
+    cfg!(windows)
+}
+
+#[cfg(windows)]
 const DRIVER_URL_ENV: &str = "OMALL_MPV_DRIVER_URL";
+#[cfg(windows)]
 const DRIVER_DEFAULT_URL: &str = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z";
+#[cfg(windows)]
 const DRIVER_ARCHIVE_ENTRY: &str = "libmpv-2.dll";
+#[cfg(windows)]
 const DRIVER_CONNECT_TIMEOUT_SECS: u64 = 15;
+#[cfg(windows)]
 const DRIVER_READ_TIMEOUT_SECS: u64 = 60;
 
 const PROP_PAUSE: u64 = 1;
@@ -171,13 +188,8 @@ impl MpvLib {
         if let Some(p) = std::env::var_os("OMALL_MPV_DLL") {
             candidates.push(PathBuf::from(p));
         }
-        if let Ok(exe) = std::env::current_exe()
-            && let Some(dir) = exe.parent()
-        {
-            candidates.push(dir.join("libmpv-2.dll"));
-            candidates.push(dir.join("mpv").join("libmpv-2.dll"));
-        }
-        candidates.push(PathBuf::from("libmpv-2.dll"));
+        candidates.extend(mpv_lib_candidates());
+        candidates.push(PathBuf::from(MPV_LIB_FILE));
 
         let mut last_error = String::new();
         for path in candidates {
@@ -197,9 +209,7 @@ impl MpvLib {
         } else {
             tried.join("；")
         };
-        Err(format!(
-            "未找到 libmpv-2.dll（请将其放在 omall.exe 同目录，或设置环境变量 OMALL_MPV_DLL）。{detail}"
-        ))
+        Err(format!("未找到 {MPV_LIB_FILE}（{}）。{detail}", mpv_lib_hint()))
     }
 
     fn from_library(lib: libloading::Library) -> Result<Self, String> {
@@ -237,6 +247,49 @@ fn mpv_lib() -> Result<&'static MpvLib, String> {
     Ok(LIB.get_or_init(|| loaded))
 }
 
+/// 未找到 libmpv 时的提示文案。
+#[cfg(windows)]
+fn mpv_lib_hint() -> &'static str {
+    "请将其放在 omall.exe 同目录，或设置环境变量 OMALL_MPV_DLL"
+}
+
+#[cfg(target_os = "macos")]
+fn mpv_lib_hint() -> &'static str {
+    "请将其放入应用包 Frameworks 目录，或安装 mpv（如 brew install mpv）后设置环境变量 OMALL_MPV_DLL=/opt/homebrew/lib/libmpv.dylib"
+}
+
+/// 除同名直接加载外的平台候选路径。
+fn mpv_lib_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    else {
+        return out;
+    };
+    #[cfg(windows)]
+    {
+        out.push(dir.join("libmpv-2.dll"));
+        out.push(dir.join("mpv").join("libmpv-2.dll"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        const NAMES: &[&str] = &["libmpv.dylib", "libmpv.2.dylib"];
+        for name in NAMES {
+            out.push(dir.join(name));
+            out.push(dir.join("../Frameworks").join(name));
+            out.push(dir.join("../Resources").join(name));
+        }
+        for base in ["/opt/homebrew/lib", "/usr/local/lib"] {
+            for name in NAMES {
+                out.push(PathBuf::from(base).join(name));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
 fn driver_urls() -> Vec<String> {
     match std::env::var(DRIVER_URL_ENV) {
         Ok(raw) if !raw.trim().is_empty() => raw
@@ -250,6 +303,7 @@ fn driver_urls() -> Vec<String> {
 }
 
 /// 从公网开源渠道下载 libmpv-2.dll 并写入 omall.exe 同目录，返回驱动路径。
+#[cfg(windows)]
 pub fn download_driver(progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("无法定位 omall.exe：{e}"))?;
     let dir = exe
@@ -290,6 +344,16 @@ pub fn download_driver(progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, St
     result
 }
 
+/// macOS 无对应的官方驱动下载渠道，随应用包附带 libmpv.dylib。
+#[cfg(target_os = "macos")]
+pub fn download_driver(_progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, String> {
+    Err(format!(
+        "未找到 {MPV_LIB_FILE}：{}",
+        mpv_lib_hint()
+    ))
+}
+
+#[cfg(windows)]
 fn extract_driver_dll(archive: &Path, staged: &Path) -> Result<(), String> {
     let mut reader = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty())
         .map_err(|e| format!("解压失败：{e}"))?;
@@ -331,6 +395,7 @@ fn extract_driver_dll(archive: &Path, staged: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn download_to_file(
     url: &str,
     dest: &Path,
@@ -1257,6 +1322,7 @@ mod tests {
     }
 
     /// 需要设置 OMALL_TEST_DRIVER_DOWNLOAD=1 时运行（联网）：验证从公网渠道下载并解出 libmpv-2.dll。
+    #[cfg(windows)]
     #[test]
     fn downloads_driver_from_public_channel() {
         if std::env::var_os("OMALL_TEST_DRIVER_DOWNLOAD").is_none() {

@@ -651,6 +651,18 @@ fn drive_roots() -> Vec<PathBuf> {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        roots.push(PathBuf::from("/"));
+        if let Ok(rd) = fs::read_dir("/Volumes") {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if p.is_dir() {
+                    roots.push(p);
+                }
+            }
+        }
+    }
     roots
 }
 

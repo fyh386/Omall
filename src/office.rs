@@ -982,7 +982,15 @@ fn load_pptx(path: &Path) -> Result<ConvertedOffice, String> {
 
 /// 调用系统“打开方式”对话框，让用户选择本机 Office 编辑软件打开文件。
 pub fn open_as_with_editor(path: &Path) -> Result<(), String> {
-    crate::files::open_with_dialog(path)
+    #[cfg(windows)]
+    {
+        crate::files::open_with_dialog(path)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // macOS 无“打开方式”系统对话框，交给默认应用打开
+        crate::files::open_with_system(path)
+    }
 }
 
 #[cfg(test)]

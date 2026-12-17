@@ -179,7 +179,10 @@ impl SettingsView {
                     .text_size(px(11.))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("对话入口：标题栏菜单 → AI 对话。API Key 不会写入 settings.json，单独加密保存在 %APPDATA%\\omall\\ai_key.dat。"),
+                    .child(format!(
+                        "对话入口：标题栏菜单 → AI 对话。API Key 不会写入 settings.json，{}。",
+                        crate::ai::KEY_STORAGE_HINT
+                    )),
             )
             .into_any_element()
     }

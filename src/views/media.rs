@@ -152,7 +152,8 @@ impl MediaState {
             }
             Some(Ok(Err(e))) => {
                 self.pending = None;
-                self.needs_driver = e.contains("libmpv-2.dll");
+                self.needs_driver =
+                    e.contains(crate::media::MPV_LIB_FILE) && crate::media::driver_download_supported();
                 self.error = Some(e);
                 changed = true;
             }
@@ -282,7 +283,10 @@ impl MediaState {
             Ok(_) => {
                 self.driver_download = Some(rx);
                 self.driver_progress = Some((0, 0));
-                self.error = Some("未找到 libmpv-2.dll，正在从公网开源渠道下载播放引擎驱动…".into());
+                self.error = Some(format!(
+                    "未找到 {}，正在从公网开源渠道下载播放引擎驱动…",
+                    crate::media::MPV_LIB_FILE
+                ));
             }
             Err(e) => {
                 self.error = Some(format!("启动驱动下载线程失败：{e}"));

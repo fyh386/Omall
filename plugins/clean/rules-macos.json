@@ -1,0 +1,106 @@
+{
+  "skip_names": [
+    "node_modules", "extensions", "plugins", "sessions", "projects", "workspace", "workspaces",
+    "worktrees", "bin", "bases", "sandbox_runtime", "WebStorage", "IndexedDB", "Local Storage",
+    "Session Storage", "Network", "Backups", "User", "ModularData", ".git", "vendor", "target",
+    "resources", "locales", "snapshots", "Service Worker", "Databases", "models", "model",
+    "checkpoints", "loras"
+  ],
+  "categories": [
+    {
+      "key": "temp",
+      "name": "用户临时文件",
+      "description": "当前用户的 TMPDIR 临时目录内容；被占用的文件会自动跳过。",
+      "risk": 1,
+      "mode": "contents",
+      "roots": ["$TMPDIR"]
+    },
+    {
+      "key": "crash",
+      "name": "崩溃诊断与日志",
+      "description": "用户级崩溃报告（DiagnosticReports）等诊断文件，不影响应用数据。",
+      "risk": 1,
+      "mode": "contents",
+      "roots": ["~/Library/Logs/DiagnosticReports"]
+    },
+    {
+      "key": "shader",
+      "name": "GPU 着色器缓存",
+      "description": "Metal 着色器编译缓存，删除后首次运行应用时会自动重新生成。",
+      "risk": 1,
+      "mode": "contents",
+      "roots": [
+        "~/Library/Caches/com.apple.metal",
+        "~/Library/Caches/com.apple.MetalPerformanceShaders"
+      ]
+    },
+    {
+      "key": "browser",
+      "name": "浏览器缓存",
+      "description": "Chrome / Safari / Firefox / Brave / Edge 的网页与代码缓存（不含 Cookie、密码、书签与登录状态）。",
+      "risk": 2,
+      "mode": "whitelist",
+      "max_depth": 3,
+      "whitelist": ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "GPUPersistentCache", "cache2"],
+      "roots": [
+        "~/Library/Application Support/Google/Chrome",
+        "~/Library/Caches/Google/Chrome",
+        "~/Library/Application Support/BraveSoftware/Brave-Browser",
+        "~/Library/Caches/BraveSoftware/Brave-Browser",
+        "~/Library/Caches/Microsoft Edge",
+        "~/Library/Application Support/Microsoft Edge",
+        "~/Library/Application Support/Firefox/Profiles",
+        "~/Library/Caches/Firefox/Profiles",
+        "~/Library/Caches/com.apple.Safari"
+      ]
+    },
+    {
+      "key": "ai_tools",
+      "name": "AI 工具缓存",
+      "description": "Claude Code / Codex / Cursor / Trae / Windsurf / Continue / CodeBuddy / Gemini CLI 等客户端缓存（仅匹配 Cache、日志、崩溃报告等明确缓存目录）。",
+      "risk": 2,
+      "mode": "whitelist",
+      "max_depth": 4,
+      "whitelist": ["Cache", "cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData", "CachedExtensions", "logs", "log", "Crashpad", "crash-reports", "ScriptCache", "tmp"],
+      "roots": [
+        "~/.claude",
+        "~/.cache/claude",
+        "~/.codex",
+        "~/.cache/codex-runtimes",
+        "~/Library/Application Support/Cursor",
+        "~/Library/Application Support/Trae",
+        "~/Library/Application Support/Trae CN",
+        "~/Library/Application Support/TRAE SOLO CN",
+        "~/Library/Application Support/Windsurf",
+        "~/.codeium",
+        "~/.continue",
+        "~/.codebuddy",
+        "~/.gemini",
+        "~/Library/Application Support/Antigravity",
+        "~/Library/Application Support/kimi-desktop",
+        "~/Library/Application Support/WorkBuddy",
+        "~/.workbuddy",
+        "~/.devin"
+      ]
+    },
+    {
+      "key": "social",
+      "name": "社交软件缓存",
+      "description": "微信 / QQ / 钉钉 / 飞书 等聊天软件的临时缓存与日志（仅匹配明确的 Cache / Temp / Log 等目录名，不清理聊天记录、图片和接收文件）。",
+      "risk": 2,
+      "mode": "whitelist",
+      "max_depth": 4,
+      "whitelist": ["Cache", "cache", "Temp", "temp", "tmp", "Thumb", "thumb", "Thumbnails", "Log", "Logs", "logs", "log", "webcache", "WebCache"],
+      "roots": [
+        "~/Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support/com.tencent.xinWeChat",
+        "~/Library/Application Support/QQ",
+        "~/Library/Containers/com.tencent.qq/Data/Library/Application Support/QQ",
+        "~/Library/Application Support/DingTalk",
+        "~/Library/Application Support/LarkShell",
+        "~/Library/Application Support/Feishu",
+        "~/Library/Application Support/Telegram Desktop",
+        "~/Library/Application Support/WhatsApp"
+      ]
+    }
+  ]
+}

@@ -53,7 +53,7 @@ pub(super) struct DragKeys {
 impl DragKeys {
     pub(super) fn from_modifiers(m: &Modifiers) -> Self {
         Self {
-            ctrl: m.control,
+            ctrl: super::primary_mod(m),
             shift: m.shift,
             alt: m.alt,
         }
@@ -64,20 +64,34 @@ fn path_key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
-/// 卷标识：本地盘符或 UNC `\\server\share`（Arke dnd::volume）。
+/// 卷标识：本地盘符或 UNC `\\server\share`（Arke dnd::volume）；macOS 为挂载点。
 fn volume_of(path: &Path) -> String {
-    let s = path.to_string_lossy();
-    if let Some(rest) = s.strip_prefix(r"\\") {
-        let mut it = rest.split('\\');
-        let server = it.next().unwrap_or("");
-        let share = it.next().unwrap_or("");
-        return format!("\\\\{}\\{}", server.to_lowercase(), share.to_lowercase());
+    #[cfg(target_os = "macos")]
+    {
+        let s = path.to_string_lossy();
+        if let Some(rest) = s.strip_prefix("/Volumes/") {
+            let name = rest.split('/').next().unwrap_or("");
+            if !name.is_empty() {
+                return format!("/Volumes/{name}");
+            }
+        }
+        return "/".into();
     }
-    let b = s.as_bytes();
-    if b.len() >= 2 && b[1] == b':' {
-        return s[..2].to_ascii_uppercase();
+    #[cfg(not(target_os = "macos"))]
+    {
+        let s = path.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\") {
+            let mut it = rest.split('\\');
+            let server = it.next().unwrap_or("");
+            let share = it.next().unwrap_or("");
+            return format!("\\\\{}\\{}", server.to_lowercase(), share.to_lowercase());
+        }
+        let b = s.as_bytes();
+        if b.len() >= 2 && b[1] == b':' {
+            return s[..2].to_ascii_uppercase();
+        }
+        String::new()
     }
-    String::new()
 }
 
 fn same_volume(a: &Path, b: &Path) -> bool {
@@ -309,7 +323,11 @@ impl FilesState {
             let Some(name) = p.file_name().map(|n| n.to_string_lossy().to_string()) else {
                 continue;
             };
-            let base = format!("{name} - 快捷方式.lnk");
+            let base = if cfg!(target_os = "macos") {
+                format!("{name} 快捷方式")
+            } else {
+                format!("{name} - 快捷方式.lnk")
+            };
             let Ok(lnk) = files::plan_unique_file(&dest, &base) else {
                 continue;
             };

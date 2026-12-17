@@ -6,17 +6,25 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
+#[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::ptr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
+#[cfg(windows)]
+use std::time::{Duration, UNIX_EPOCH};
 
+#[cfg(windows)]
 use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, GetDiskFreeSpaceExW, GetDriveTypeW,
     GetLogicalDrives, GetVolumeInformationW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{
     SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
 };
@@ -76,6 +84,7 @@ impl FileEntry {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub enum DriveKind {
     Local,
     Removable,
@@ -85,6 +94,7 @@ pub enum DriveKind {
 }
 
 impl DriveKind {
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn label(self) -> &'static str {
         match self {
             DriveKind::Local => "本地磁盘",
@@ -103,6 +113,7 @@ impl DriveKind {
 #[derive(Clone, Debug)]
 pub struct DriveInfo {
     pub root: PathBuf,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub letter: char,
     pub label: String,
     pub unc: Option<String>,
@@ -118,6 +129,7 @@ pub struct NetworkPlace {
 }
 
 /// 读取 Windows「网络位置」并解析 UNC 目标；与资源管理器 / Arke 的 NetHood 数据源一致。
+#[cfg(windows)]
 pub fn list_network_places() -> Vec<NetworkPlace> {
     let Some(appdata) = std::env::var_os("APPDATA") else {
         return Vec::new();
@@ -151,8 +163,15 @@ pub fn list_network_places() -> Vec<NetworkPlace> {
     out
 }
 
+/// macOS 无「网络位置」（NetHood）概念，网络共享直接挂载在 /Volumes 下。
+#[cfg(target_os = "macos")]
+pub fn list_network_places() -> Vec<NetworkPlace> {
+    Vec::new()
+}
+
 /// 从 .lnk 中提取 `\\server\\share` 目标。快捷方式同时保存 UTF-16 与 ANSI 路径，
 /// 这里按两种编码扫描，避免为了几个网络位置引入完整 Shell COM。
+#[cfg(windows)]
 fn shortcut_unc_target(path: &Path) -> Option<String> {
     const MAX_LNK: usize = 256 * 1024;
     let bytes = fs::read(path).ok()?;
@@ -199,6 +218,7 @@ fn shortcut_unc_target(path: &Path) -> Option<String> {
     None
 }
 
+#[cfg(windows)]
 fn is_unc_share(text: &str) -> bool {
     let t = text.trim().trim_end_matches(['\\', '/']);
     let rest = t.strip_prefix("\\\\").or_else(|| t.strip_prefix("//"));
@@ -218,6 +238,7 @@ fn is_unc_share(text: &str) -> bool {
 }
 
 impl DriveInfo {
+    #[cfg(windows)]
     pub fn display_name(&self) -> String {
         if self.kind.is_network() && self.label.is_empty() {
             if let Some(unc) = &self.unc {
@@ -225,6 +246,11 @@ impl DriveInfo {
             }
         }
         format!("{} ({}:)", self.label, self.letter)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn display_name(&self) -> String {
+        self.label.clone()
     }
 
     pub fn free_label(&self) -> String {
@@ -290,20 +316,24 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
     a.len().cmp(&b.len())
 }
 
+#[cfg(windows)]
 fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+#[cfg(windows)]
 fn wide_os_null(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
+#[cfg(windows)]
 fn wide_to_string(buf: &[u16]) -> String {
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end])
 }
 
 /// 通过 Shell 查询扩展名对应的类型描述（如 "DOCX 文档" / "360压缩 ZIP 文件"）。
+#[cfg(windows)]
 fn shell_type_name(ext: &str) -> Option<String> {
     if ext.is_empty() {
         return Some("文件".into());
@@ -325,6 +355,15 @@ fn shell_type_name(ext: &str) -> Option<String> {
     let s = wide_to_string(&info.szTypeName);
     let s = s.trim().to_string();
     (!s.is_empty()).then_some(s)
+}
+
+/// macOS 暂不查询系统类型描述，统一使用扩展名回退文案。
+#[cfg(target_os = "macos")]
+fn shell_type_name(ext: &str) -> Option<String> {
+    if ext.is_empty() {
+        return Some("文件".into());
+    }
+    Some(fallback_kind(ext))
 }
 
 fn fallback_kind(ext: &str) -> String {
@@ -387,10 +426,18 @@ pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String
             is_dir = fs::metadata(&p).map(|m| m.is_dir()).unwrap_or(false);
         }
         let hidden = name.starts_with('.')
-            || meta
-                .as_ref()
-                .map(|m| (m.file_attributes() & FILE_ATTRIBUTE_HIDDEN) != 0)
-                .unwrap_or(false);
+            || {
+                #[cfg(windows)]
+                {
+                    meta.as_ref()
+                        .map(|m| (m.file_attributes() & FILE_ATTRIBUTE_HIDDEN) != 0)
+                        .unwrap_or(false)
+                }
+                #[cfg(not(windows))]
+                {
+                    false
+                }
+            };
         if hidden && !show_hidden {
             continue;
         }
@@ -458,6 +505,7 @@ pub fn filter_sort(
     v
 }
 
+#[cfg(windows)]
 fn drive_space(root: &str) -> (u64, u64) {
     let wide = wide_null(root);
     let mut free = 0u64;
@@ -478,6 +526,7 @@ fn drive_space(root: &str) -> (u64, u64) {
     }
 }
 
+#[cfg(windows)]
 fn volume_label(root: &str) -> String {
     let wide = wide_null(root);
     let mut buf = [0u16; 261];
@@ -500,6 +549,7 @@ fn volume_label(root: &str) -> String {
     }
 }
 
+#[cfg(windows)]
 fn network_unc(letter: char) -> Option<String> {
     let local = wide_null(&format!("{letter}:"));
     let mut buf = vec![0u16; 512];
@@ -519,6 +569,7 @@ fn network_unc(letter: char) -> Option<String> {
 }
 
 /// 带容量、卷标与类型的磁盘列表（此电脑 / 网络）。
+#[cfg(windows)]
 pub fn list_drives_detailed() -> Vec<DriveInfo> {
     let mask = unsafe { GetLogicalDrives() };
     let mut out = Vec::new();
@@ -569,6 +620,58 @@ pub fn list_drives_detailed() -> Vec<DriveInfo> {
     out
 }
 
+#[cfg(target_os = "macos")]
+fn disk_usage(root: &Path) -> (u64, u64) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = CString::new(root.as_os_str().as_bytes()) else {
+        return (0, 0);
+    };
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0 {
+        let frsize = st.f_frsize as u64;
+        ((st.f_bavail as u64) * frsize, (st.f_blocks as u64) * frsize)
+    } else {
+        (0, 0)
+    }
+}
+
+/// macOS 卷列表：根卷 + /Volumes 下挂载的宗卷（外置盘 / DMG / 网络共享）。
+#[cfg(target_os = "macos")]
+pub fn list_drives_detailed() -> Vec<DriveInfo> {
+    let mut roots = vec![PathBuf::from("/")];
+    if let Ok(rd) = fs::read_dir("/Volumes") {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.is_dir() {
+                roots.push(p);
+            }
+        }
+    }
+    roots
+        .into_iter()
+        .map(|root| {
+            let label = if root == Path::new("/") {
+                "Macintosh HD".to_string()
+            } else {
+                root.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "磁盘".into())
+            };
+            let (free, total) = disk_usage(&root);
+            DriveInfo {
+                root,
+                letter: '/',
+                label,
+                unc: None,
+                kind: DriveKind::Local,
+                free,
+                total,
+            }
+        })
+        .collect()
+}
+
 /// 枚举逻辑磁盘（此电脑）。
 #[cfg(test)]
 pub fn list_drives() -> Vec<FileEntry> {
@@ -603,21 +706,31 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
     if t.len() > MAX_NAME_LEN {
         return Err("名称过长".into());
     }
-    if t.chars()
-        .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
+    #[cfg(windows)]
     {
-        return Err("名称包含非法字符（< > : \" / \\ | ? *）".into());
+        if t.chars()
+            .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
+        {
+            return Err("名称包含非法字符（< > : \" / \\ | ? *）".into());
+        }
+        if t.ends_with(['.', ' ']) {
+            return Err("名称不能以点或空格结尾".into());
+        }
+        let stem = t.split('.').next().unwrap_or(t).to_ascii_uppercase();
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.len() == 4
+                && stem.as_bytes()[3].is_ascii_digit())
+        {
+            return Err("名称是 Windows 保留设备名".into());
+        }
     }
-    if t.ends_with(['.', ' ']) {
-        return Err("名称不能以点或空格结尾".into());
-    }
-    let stem = t.split('.').next().unwrap_or(t).to_ascii_uppercase();
-    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit())
+    #[cfg(target_os = "macos")]
     {
-        return Err("名称是 Windows 保留设备名".into());
+        // APFS 仅禁止 '/' 与 NUL；':' 在 Finder 中显示为 '/'，一并拒绝避免混淆
+        if t.chars().any(|c| c.is_control() || matches!(c, '/' | ':')) {
+            return Err("名称包含非法字符（/ 或 :）".into());
+        }
     }
     Ok(t.to_string())
 }
@@ -1025,7 +1138,7 @@ impl TransferScanner {
             let child_rel = if rel.is_empty() {
                 item.name.clone()
             } else {
-                format!("{}\\{}", rel, item.name)
+                format!("{rel}{}{}", std::path::MAIN_SEPARATOR, item.name)
             };
             match there.get(&item.name.to_lowercase()) {
                 None => {
@@ -1473,6 +1586,7 @@ pub fn plan_rename(old: &Path, new_name: &str) -> Result<Option<FileAction>, Str
 }
 
 /// 通过 Windows 脚本宿主创建 .lnk 快捷方式（不依赖额外 COM 绑定）。
+#[cfg(windows)]
 pub fn create_shortcut(lnk_path: &Path, target: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:OMALL_LNK);$s.TargetPath=$env:OMALL_TGT;$s.Save()";
@@ -1492,7 +1606,15 @@ pub fn create_shortcut(lnk_path: &Path, target: &Path) -> Result<(), String> {
     }
 }
 
+/// macOS 以符号链接作为快捷方式。
+#[cfg(target_os = "macos")]
+pub fn create_shortcut(lnk_path: &Path, target: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(target, lnk_path)
+        .map_err(|e| format!("创建快捷方式失败：{e}"))
+}
+
 /// 在系统终端（cmd）中打开目录。
+#[cfg(windows)]
 pub fn open_terminal(dir: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -1516,13 +1638,24 @@ pub fn open_terminal(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 在系统终端（Terminal.app）中打开目录。
+#[cfg(target_os = "macos")]
+pub fn open_terminal(dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err("不是文件夹".into());
+    }
+    spawn_detached(OsStr::new("open"), &[OsStr::new("-a"), OsStr::new("Terminal"), dir.as_os_str()])
+}
+
 /// 在后台线程调用 ShellExecuteW 交给系统接管。
 /// 同步调用会进入嵌套消息泵，若发生在 GPUI 事件回调内会重入任务调度，
 /// 触发 App 借用 panic（0xc0000409），因此统一放到后台线程执行。
+#[cfg(windows)]
 pub fn shell_execute_async(verb: &str, target: &OsStr) -> Result<(), String> {
     spawn_shell_execute(verb, target, None)
 }
 
+#[cfg(windows)]
 fn spawn_shell_execute(verb: &str, target: &OsStr, params: Option<&OsStr>) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -1545,12 +1678,36 @@ fn spawn_shell_execute(verb: &str, target: &OsStr, params: Option<&OsStr>) -> Re
     Ok(())
 }
 
-/// 调用 Windows 默认程序打开文件（资源管理器/ShellExecuteW）。
+/// 在后台线程用系统 `open` 交给默认程序接管（行为等价于 Windows ShellExecuteW）。
+#[cfg(target_os = "macos")]
+pub fn shell_execute_async(verb: &str, target: &OsStr) -> Result<(), String> {
+    if target.is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    match verb {
+        "open" => spawn_detached(OsStr::new("open"), &[target]),
+        "properties" => Err("macOS 暂不支持系统“属性”窗口".into()),
+        _ => Err(format!("macOS 暂不支持操作：{verb}")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_detached(program: &OsStr, args: &[&OsStr]) -> Result<(), String> {
+    let program = program.to_os_string();
+    let args: Vec<std::ffi::OsString> = args.iter().map(|a| a.to_os_string()).collect();
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new(program).args(args).spawn();
+    });
+    Ok(())
+}
+
+/// 调用系统默认程序打开文件（Windows：资源管理器/ShellExecuteW；macOS：open）。
 pub fn open_with_system(path: &Path) -> Result<(), String> {
     shell_execute_async("open", path.as_os_str())
 }
 
-/// 在系统资源管理器中打开所在目录并选中目标路径。
+/// 在系统文件管理器中打开所在目录并选中目标路径。
+#[cfg(windows)]
 pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     if path.as_os_str().is_empty() {
         return Err("目标路径为空".to_string());
@@ -1561,6 +1718,16 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     spawn_shell_execute("open", OsStr::new("explorer.exe"), Some(&params))
 }
 
+/// 在 Finder 中打开所在目录并选中目标路径（`open -R`）。
+#[cfg(target_os = "macos")]
+pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    spawn_detached(OsStr::new("open"), &[OsStr::new("-R"), path.as_os_str()])
+}
+
+#[cfg(windows)]
 pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
         FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
@@ -1603,6 +1770,23 @@ pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+/// 通过 NSFileManager 把文件移入系统废纸篓。
+#[cfg(target_os = "macos")]
+pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let fm = NSFileManager::defaultManager();
+    for p in paths {
+        let s = NSString::from_str(&p.to_string_lossy());
+        let url = NSURL::fileURLWithPath(&s);
+        fm.trashItemAtURL_resultingItemURL_error(&url, None)
+            .map_err(|e| format!("移入废纸篓失败（{}）：{}", p.display(), e.localizedDescription()))?;
+    }
+    Ok(())
+}
+
 pub fn delete_path(path: &Path) -> Result<(), String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("无法访问 {}：{e}", path.display()))?;
     if meta.is_dir() && !meta.file_type().is_symlink() {
@@ -1622,6 +1806,7 @@ pub fn permanent_delete_many(paths: &[PathBuf]) -> Result<(), String> {
 
 /// 调用 Windows“打开方式”对话框选择应用（对照 Arke：以 Unknown 类的 openas 动词启动，
 /// 失败时回退 SHOpenWithDialog）。
+#[cfg(windows)]
 pub fn open_with_dialog(path: &Path) -> Result<(), String> {
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -1668,18 +1853,37 @@ pub fn open_with_dialog(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// macOS 没有等价的系统“打开方式”对话框，提示用户在 Finder 中选择应用。
+#[cfg(target_os = "macos")]
+pub fn open_with_dialog(path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    Err("macOS 暂不支持“打开方式”选择对话框，请在 Finder 中右键选择打开应用".into())
+}
+
 /// 系统剪贴板中的文件列表（CF_HDROP）及是否剪切。
 pub struct ClipboardFiles {
     pub paths: Vec<PathBuf>,
     pub cut: bool,
 }
 
+#[cfg(windows)]
 const CF_HDROP: u32 = 15;
+#[cfg(windows)]
 const CF_DIB: u32 = 8;
+#[cfg(windows)]
 const CF_UNICODETEXT: u32 = 13;
+#[cfg(windows)]
 const DROPEFFECT_COPY: u32 = 1;
+#[cfg(windows)]
 const DROPEFFECT_MOVE: u32 = 2;
 
+/// macOS 自定义剪贴板类型：标记文件剪贴板中的“剪切”状态。
+#[cfg(target_os = "macos")]
+const PB_CUT_TYPE: &str = "com.omall.clipboard.cut";
+
+#[cfg(windows)]
 fn preferred_drop_effect_format() -> u32 {
     static FMT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *FMT.get_or_init(|| {
@@ -1689,12 +1893,25 @@ fn preferred_drop_effect_format() -> u32 {
     })
 }
 
+#[cfg(windows)]
 pub fn clipboard_has_files() -> bool {
     use windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable;
     unsafe { IsClipboardFormatAvailable(CF_HDROP) != 0 }
 }
 
+#[cfg(target_os = "macos")]
+pub fn clipboard_has_files() -> bool {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL};
+    use objc2_foundation::NSArray;
+    let pb = NSPasteboard::generalPasteboard();
+    // extern static 在 edition 2024 中需要 unsafe 读取
+    let file_type = unsafe { NSPasteboardTypeFileURL };
+    let types = NSArray::from_slice(&[file_type]);
+    pb.availableTypeFromArray(&types).is_some()
+}
+
 /// 把文件列表写入 Windows 系统剪贴板（CF_HDROP + Preferred DropEffect），供资源管理器等外部程序粘贴。
+#[cfg(windows)]
 pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -1768,7 +1985,36 @@ pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// 把文件列表写入 macOS 剪贴板（file-url 对象），剪切状态用自定义类型标记。
+#[cfg(target_os = "macos")]
+pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardWriting};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    if paths.is_empty() {
+        return Err("没有可复制的文件".into());
+    }
+    let mut urls: Vec<objc2::rc::Retained<ProtocolObject<dyn NSPasteboardWriting>>> =
+        Vec::with_capacity(paths.len());
+    for p in paths {
+        let s = NSString::from_str(&p.to_string_lossy());
+        urls.push(ProtocolObject::from_retained(NSURL::fileURLWithPath(&s)));
+    }
+    let objects = NSArray::from_retained_slice(&urls);
+    let pb = NSPasteboard::generalPasteboard();
+    pb.clearContents();
+    if !pb.writeObjects(&objects) {
+        return Err("写入文件剪贴板失败".into());
+    }
+    if cut {
+        let key = NSString::from_str(PB_CUT_TYPE);
+        pb.setString_forType(&NSString::from_str("1"), &key);
+    }
+    Ok(())
+}
+
 /// 读取系统剪贴板中的文件列表；没有 CF_HDROP 时返回 None。
+#[cfg(windows)]
 pub fn clipboard_files() -> Result<Option<ClipboardFiles>, String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, OpenClipboard,
@@ -1822,9 +2068,40 @@ pub fn clipboard_files() -> Result<Option<ClipboardFiles>, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn clipboard_files() -> Result<Option<ClipboardFiles>, String> {
+    use objc2::ClassType;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    let pb = NSPasteboard::generalPasteboard();
+    let file_type = unsafe { NSPasteboardTypeFileURL };
+    let types = NSArray::from_slice(&[file_type]);
+    if pb.availableTypeFromArray(&types).is_none() {
+        return Ok(None);
+    }
+    let classes = NSArray::from_slice(&[NSURL::class()]);
+    let Some(objects) = (unsafe { pb.readObjectsForClasses_options(&classes, None) }) else {
+        return Ok(None);
+    };
+    let mut paths = Vec::new();
+    for obj in objects.iter() {
+        if let Some(url) = obj.downcast_ref::<NSURL>()
+            && let Some(p) = url.path()
+        {
+            paths.push(PathBuf::from(p.to_string()));
+        }
+    }
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let cut = pb
+        .stringForType(&NSString::from_str(PB_CUT_TYPE))
+        .is_some_and(|v| v.to_string() == "1");
+    Ok(Some(ClipboardFiles { paths, cut }))
+}
+
 /// 移动粘贴完成后：仅当剪贴板仍是同一批“剪切”文件时才清空（避免清掉用户后来复制的东西）。
 pub fn finish_move_clipboard(paths: &[PathBuf]) {
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard};
     let Ok(Some(clip)) = clipboard_files() else {
         return;
     };
@@ -1834,16 +2111,29 @@ pub fn finish_move_clipboard(paths: &[PathBuf]) {
     let norm = |p: &Path| p.to_string_lossy().to_lowercase();
     let same = paths.iter().all(|p| clip.paths.iter().any(|q| norm(p) == norm(q)));
     if same {
-        unsafe {
-            if OpenClipboard(ptr::null_mut()) != 0 {
-                let _ = EmptyClipboard();
-                CloseClipboard();
-            }
+        clear_clipboard_contents();
+    }
+}
+
+#[cfg(windows)]
+fn clear_clipboard_contents() {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard};
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) != 0 {
+            let _ = EmptyClipboard();
+            CloseClipboard();
         }
     }
 }
 
+#[cfg(target_os = "macos")]
+fn clear_clipboard_contents() {
+    use objc2_app_kit::NSPasteboard;
+    NSPasteboard::generalPasteboard().clearContents();
+}
+
 /// 读取系统剪贴板文本（CF_UNICODETEXT）。
+#[cfg(windows)]
 pub fn clipboard_text() -> Result<Option<String>, String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, OpenClipboard,
@@ -1873,7 +2163,17 @@ pub fn clipboard_text() -> Result<Option<String>, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn clipboard_text() -> Result<Option<String>, String> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    let pb = NSPasteboard::generalPasteboard();
+    Ok(pb
+        .stringForType(unsafe { NSPasteboardTypeString })
+        .map(|s| s.to_string()))
+}
+
 /// 读取系统剪贴板图片（CF_DIB）并转为 PNG。
+#[cfg(windows)]
 pub fn clipboard_image_png() -> Result<Option<Vec<u8>>, String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, OpenClipboard,
@@ -1908,6 +2208,18 @@ pub fn clipboard_image_png() -> Result<Option<Vec<u8>>, String> {
     Ok(Some(crate::samples::encode_png(&img)))
 }
 
+/// 读取系统剪贴板中的 PNG 数据（Finder“拷贝图像”等提供 public.png 时直接返回）。
+#[cfg(target_os = "macos")]
+pub fn clipboard_image_png() -> Result<Option<Vec<u8>>, String> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
+    let pb = NSPasteboard::generalPasteboard();
+    let Some(data) = pb.dataForType(unsafe { NSPasteboardTypePNG }) else {
+        return Ok(None);
+    };
+    Ok(Some(data.to_vec()))
+}
+
+#[cfg(windows)]
 fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     if dib.len() < 40 {
         return None;
@@ -1942,6 +2254,7 @@ fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// 写入系统剪贴板文本（用于预览面板“复制路径”）。
+#[cfg(windows)]
 pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -1976,7 +2289,21 @@ pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 回收站中的一个项目（解析 $Recycle.Bin 下的 $I / $R 文件对）。
+#[cfg(target_os = "macos")]
+pub fn set_clipboard_text(text: &str) -> Result<(), String> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    use objc2_foundation::NSString;
+    let pb = NSPasteboard::generalPasteboard();
+    pb.clearContents();
+    let s = NSString::from_str(text);
+    if pb.setString_forType(&s, unsafe { NSPasteboardTypeString }) {
+        Ok(())
+    } else {
+        Err("写入系统剪贴板失败".into())
+    }
+}
+
+/// 回收站中的一个项目（Windows 解析 $Recycle.Bin 下的 $I / $R 文件对；macOS 为 ~/.Trash 条目）。
 #[derive(Clone, Debug)]
 pub struct RecycleItem {
     pub name: String,
@@ -1986,9 +2313,11 @@ pub struct RecycleItem {
     pub is_dir: bool,
     pub kind: String,
     pub r_path: PathBuf,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub i_path: PathBuf,
 }
 
+#[cfg(windows)]
 fn filetime_to_system_time(ft: u64) -> Option<SystemTime> {
     const EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
     if ft <= EPOCH_DIFF_100NS {
@@ -1999,6 +2328,7 @@ fn filetime_to_system_time(ft: u64) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::new(secs, nanos as u32))
 }
 
+#[cfg(windows)]
 fn decode_utf16_bytes(bytes: &[u8], max_chars: usize) -> String {
     let mut units = Vec::new();
     for chunk in bytes.chunks_exact(2).take(max_chars) {
@@ -2011,6 +2341,7 @@ fn decode_utf16_bytes(bytes: &[u8], max_chars: usize) -> String {
     String::from_utf16_lossy(&units)
 }
 
+#[cfg(windows)]
 fn parse_recycle_info(bytes: &[u8]) -> Option<(PathBuf, u64, Option<SystemTime>)> {
     if bytes.len() < 28 {
         return None;
@@ -2034,6 +2365,7 @@ fn parse_recycle_info(bytes: &[u8]) -> Option<(PathBuf, u64, Option<SystemTime>)
     Some((PathBuf::from(path_text), size, deleted))
 }
 
+#[cfg(windows)]
 pub fn list_recycle_bin() -> Vec<RecycleItem> {
     let mut out = Vec::new();
     for drive in list_drives_detailed() {
@@ -2115,6 +2447,54 @@ pub fn list_recycle_bin() -> Vec<RecycleItem> {
     out
 }
 
+/// macOS 废纸篓（~/.Trash）。系统不记录原路径，original_path 留空、还原不可用。
+#[cfg(target_os = "macos")]
+pub fn list_recycle_bin() -> Vec<RecycleItem> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let Ok(rd) = fs::read_dir(home.join(".Trash")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for ent in rd.flatten() {
+        let name = ent.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let p = ent.path();
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        let is_dir = meta.is_dir();
+        let ext = if is_dir {
+            String::new()
+        } else {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        };
+        let kind = if is_dir {
+            "文件夹".into()
+        } else {
+            shell_type_name(&ext).unwrap_or_else(|| fallback_kind(&ext))
+        };
+        out.push(RecycleItem {
+            name,
+            original_path: PathBuf::new(),
+            deleted: meta.modified().ok(),
+            size: if is_dir { 0 } else { meta.len() },
+            is_dir,
+            kind,
+            r_path: p,
+            i_path: PathBuf::new(),
+        });
+    }
+    out.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+    out
+}
+
 fn move_path(src: &Path, dest: &Path) -> Result<(), String> {
     if fs::rename(src, dest).is_ok() {
         return Ok(());
@@ -2123,6 +2503,7 @@ fn move_path(src: &Path, dest: &Path) -> Result<(), String> {
     delete_path(src)
 }
 
+#[cfg(windows)]
 pub fn restore_recycle_item(item: &RecycleItem) -> Result<PathBuf, String> {
     let parent = item
         .original_path
@@ -2144,10 +2525,21 @@ pub fn restore_recycle_item(item: &RecycleItem) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
+#[cfg(windows)]
 pub fn delete_recycle_item(item: &RecycleItem) -> Result<(), String> {
     delete_path(&item.r_path)?;
-    let _ = fs::remove_file(&item.i_path);
+    let _ = std::fs::remove_file(&item.i_path);
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn restore_recycle_item(_item: &RecycleItem) -> Result<PathBuf, String> {
+    Err("macOS 系统废纸篓不记录原位置，暂不支持还原到原目录".into())
+}
+
+#[cfg(target_os = "macos")]
+pub fn delete_recycle_item(item: &RecycleItem) -> Result<(), String> {
+    delete_path(&item.r_path)
 }
 
 #[cfg(test)]
@@ -2243,6 +2635,7 @@ mod tests {
         let _ = list_recycle_bin();
     }
 
+    #[cfg(windows)]
     #[test]
     fn parses_network_shortcut_targets() {
         let root = std::env::temp_dir().join(format!("omall_net_lnk_{}", std::process::id()));
@@ -2262,6 +2655,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn parses_recycle_info_v2() {
         let mut bytes = Vec::new();
@@ -2329,7 +2723,10 @@ mod tests {
         let scan = scan_transfer(&[src.join("sub")], &dest, false);
         assert!(scan.merges);
         assert_eq!(scan.conflicts.len(), 1);
-        assert_eq!(scan.conflicts[0].rel, "sub\\y.txt");
+        assert_eq!(
+            scan.conflicts[0].rel,
+            format!("sub{}y.txt", std::path::MAIN_SEPARATOR)
+        );
         let settled = settle_transfer(&scan, &[ConflictChoice::KeepBoth]);
         for a in &settled.actions {
             a.apply(false).unwrap();

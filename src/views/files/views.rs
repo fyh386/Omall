@@ -127,7 +127,7 @@ impl Omall {
         } else {
             self.files.last_click = Some((idx, now));
             self.files
-                .click_select(idx, ev.modifiers.control, ev.modifiers.shift);
+                .click_select(idx, super::primary_mod(&ev.modifiers), ev.modifiers.shift);
             self.files.focus.focus(window, cx);
         }
         cx.stop_propagation();
@@ -182,7 +182,7 @@ impl Omall {
             return handled;
         }
         let key = ev.keystroke.key.as_str();
-        let ctrl = ev.keystroke.modifiers.control;
+        let ctrl = super::primary_mod(&ev.keystroke.modifiers);
         let shift = ev.keystroke.modifiers.shift;
         let alt = ev.keystroke.modifiers.alt;
         if self.files.search_active() && !ctrl && !alt {
@@ -1699,7 +1699,7 @@ impl Omall {
             let color = if ratio >= 0.9 { theme::danger() } else { accent };
             drive_cards.push(
                 div()
-                    .id(SharedString::from(format!("files-home-drive-{}", d.letter)))
+                    .id(SharedString::from(format!("files-home-drive-{}", d.root.display())))
                     .w(px(230.))
                     .flex()
                     .flex_col()

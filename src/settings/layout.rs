@@ -82,7 +82,11 @@ impl SettingsView {
 
     fn feature_desc(pid: PanelId) -> &'static str {
         match pid {
-            PanelId::History => "已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮",
+            PanelId::History => if cfg!(target_os = "macos") {
+                "已打开文件的历史记录；数据保存在应用数据目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮"
+            } else {
+                "已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮"
+            },
             PanelId::Image => "图片 / PDF 页面查看、同级目录缩略图、拖拽打开与壁纸；白天主题自动跟随浅色样式",
             PanelId::Text => "纯文本编辑 + 实时统计；达到阈值自动进入只读大文件极速模式（内存映射 + 稀疏行索引）",
             PanelId::Markdown => "大纲 + 阅读 / 编辑切换 + 衬线预览",
@@ -93,7 +97,11 @@ impl SettingsView {
             PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 暂存架 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
             PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
             PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
-            PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
+            PanelId::Taskbar => if cfg!(target_os = "macos") {
+                "macOS 第一版暂未实现任务栏 / 菜单栏监控，开启后不生效"
+            } else {
+                "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭"
+            },
         }
     }
 
