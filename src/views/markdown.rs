@@ -327,6 +327,11 @@ const MD_IMG_OPEN: char = '\u{1e}';
 const MD_IMG_MID: char = '\u{1f}';
 const MD_IMG_CLOSE: char = '\u{1d}';
 
+fn image_marker(alt: &str, src: &str) -> String {
+    let alt = alt.replace([MD_IMG_OPEN, MD_IMG_MID, MD_IMG_CLOSE], " ");
+    format!("{MD_IMG_OPEN}{alt}{MD_IMG_MID}{src}{MD_IMG_CLOSE}")
+}
+
 #[derive(Clone)]
 pub enum MdBlock {
     Heading { level: u8, text: String },
@@ -447,8 +452,7 @@ pub fn parse_markdown(src: &str) -> ParsedMd {
             }
             if matches!(event, Event::End(TagEnd::Image)) {
                 let (src, alt) = b.image.take().unwrap_or_default();
-                let alt = alt.replace([MD_IMG_OPEN, MD_IMG_MID, MD_IMG_CLOSE], " ");
-                b.push_text(&format!("{MD_IMG_OPEN}{alt}{MD_IMG_MID}{src}{MD_IMG_CLOSE}"));
+                b.push_text(&image_marker(&alt, &src));
             }
             continue;
         }
@@ -569,6 +573,17 @@ pub fn parse_markdown(src: &str) -> ParsedMd {
             Event::Code(c) => b.push_text(&format!("`{c}`")),
             Event::SoftBreak => b.push_text(" "),
             Event::HardBreak => b.push_text(" "),
+            Event::Html(html) => {
+                let pieces = html_pieces(&html);
+                if b.in_item || b.in_cell || b.code.is_some() {
+                    push_html_pieces_inline(&mut b, pieces);
+                } else {
+                    push_html_blocks(&mut b, pieces);
+                }
+            }
+            Event::InlineHtml(html) => {
+                push_html_pieces_inline(&mut b, html_pieces(&html));
+            }
             Event::Rule => b.blocks.push(MdBlock::Rule),
             Event::TaskListMarker(checked) => {
                 b.push_text(if checked { "[x] " } else { "[ ] " });
@@ -577,6 +592,324 @@ pub fn parse_markdown(src: &str) -> ParsedMd {
         }
     }
     b.finish()
+}
+
+enum HtmlPiece {
+    Text(String),
+    Image { alt: String, src: String },
+    Break,
+}
+
+fn is_html_block_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "body"
+            | "center"
+            | "dd"
+            | "details"
+            | "div"
+            | "dl"
+            | "dt"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hr"
+            | "li"
+            | "main"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "section"
+            | "summary"
+            | "table"
+            | "tbody"
+            | "td"
+            | "tfoot"
+            | "th"
+            | "thead"
+            | "tr"
+            | "ul"
+    )
+}
+
+fn decode_html_entities(src: &str) -> String {
+    if !src.contains('&') {
+        return src.to_string();
+    }
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < src.len() {
+        let ch = src[i..].chars().next().unwrap();
+        if ch != '&' {
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        let Some(semi) = src[i..].find(';') else {
+            out.push('&');
+            i += 1;
+            continue;
+        };
+        let ent = &src[i + 1..i + semi];
+        let decoded = match ent {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+            }
+            _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        if let Some(c) = decoded {
+            out.push(c);
+            i += semi + 1;
+        } else {
+            out.push('&');
+            i += 1;
+        }
+    }
+    out
+}
+
+fn html_attr(tag_inner: &str, want: &str) -> Option<String> {
+    let bytes = tag_inner.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'/' {
+        i += 1;
+    }
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'/') {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let ks = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'/'
+            && bytes[i] != b'>'
+        {
+            i += 1;
+        }
+        let key = tag_inner[ks..i].to_ascii_lowercase();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            if key == want {
+                return Some(String::new());
+            }
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let quote = bytes[i];
+        let val = if quote == b'"' || quote == b'\'' {
+            i += 1;
+            let vs = i;
+            while i < bytes.len() && bytes[i] != quote {
+                i += 1;
+            }
+            let v = &tag_inner[vs..i.min(tag_inner.len())];
+            if i < bytes.len() {
+                i += 1;
+            }
+            v
+        } else {
+            let vs = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            &tag_inner[vs..i]
+        };
+        if key == want {
+            return Some(decode_html_entities(val));
+        }
+    }
+    None
+}
+
+fn flush_html_text(raw: &str, pieces: &mut Vec<HtmlPiece>) {
+    if raw.is_empty() {
+        return;
+    }
+    let decoded = decode_html_entities(raw);
+    let leading = decoded.chars().next().is_some_and(char::is_whitespace);
+    let trailing = decoded.chars().last().is_some_and(char::is_whitespace);
+    let mut core = String::new();
+    let mut ws = false;
+    for ch in decoded.chars() {
+        if ch.is_whitespace() {
+            ws = true;
+            continue;
+        }
+        if ws && !core.is_empty() {
+            core.push(' ');
+        }
+        ws = false;
+        core.push(ch);
+    }
+    if core.is_empty() {
+        return;
+    }
+    let mut out = String::new();
+    if leading {
+        out.push(' ');
+    }
+    out.push_str(&core);
+    if trailing {
+        out.push(' ');
+    }
+    pieces.push(HtmlPiece::Text(out));
+}
+
+fn html_pieces(html: &str) -> Vec<HtmlPiece> {
+    let mut pieces = Vec::new();
+    let mut text = String::new();
+    let bytes = html.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if html[i..].starts_with("<!--") {
+            flush_html_text(&text, &mut pieces);
+            text.clear();
+            i = html[i + 4..]
+                .find("-->")
+                .map(|p| i + 4 + p + 3)
+                .unwrap_or(bytes.len());
+            continue;
+        }
+        if bytes[i] != b'<' {
+            let ch = html[i..].chars().next().unwrap();
+            text.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        let mut j = i + 1;
+        let mut quote = None;
+        while j < bytes.len() {
+            let b = bytes[j];
+            match quote {
+                Some(q) if b == q => quote = None,
+                None if b == b'"' || b == b'\'' => quote = Some(b),
+                None if b == b'>' => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        if j >= bytes.len() {
+            let ch = html[i..].chars().next().unwrap();
+            text.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        flush_html_text(&text, &mut pieces);
+        text.clear();
+        let inner = html[i + 1..j].trim();
+        i = j + 1;
+        if inner.starts_with('!') || inner.starts_with('?') {
+            continue;
+        }
+        let closing = inner.starts_with('/');
+        let body = inner.trim_start_matches('/').trim_start();
+        let name_end = body
+            .find(|c: char| c.is_whitespace() || c == '/' || c == '>')
+            .unwrap_or(body.len());
+        let name = body[..name_end].to_ascii_lowercase();
+        if !closing && (name == "script" || name == "style") {
+            let close = format!("</{name}");
+            let lower = html[i..].to_ascii_lowercase();
+            if let Some(pos) = lower.find(&close) {
+                let after = i + pos + close.len();
+                i = html[after..]
+                    .find('>')
+                    .map(|p| after + p + 1)
+                    .unwrap_or(bytes.len());
+            } else {
+                i = bytes.len();
+            }
+            continue;
+        }
+        if name == "img" && !closing {
+            let src = html_attr(body, "src").unwrap_or_default();
+            let alt = html_attr(body, "alt").unwrap_or_default();
+            if !src.trim().is_empty() {
+                pieces.push(HtmlPiece::Image {
+                    alt,
+                    src: src.trim().to_string(),
+                });
+            }
+        } else if name == "br" || (is_html_block_tag(&name) && !closing) || (closing && is_html_block_tag(&name)) {
+            pieces.push(HtmlPiece::Break);
+        }
+    }
+    flush_html_text(&text, &mut pieces);
+    pieces
+}
+
+fn push_html_pieces_inline(b: &mut Builder, pieces: Vec<HtmlPiece>) {
+    for piece in pieces {
+        match piece {
+            HtmlPiece::Text(t) => b.push_text(&t),
+            HtmlPiece::Image { alt, src } => b.push_text(&image_marker(&alt, &src)),
+            HtmlPiece::Break => b.push_text(" "),
+        }
+    }
+}
+
+fn push_html_blocks(b: &mut Builder, pieces: Vec<HtmlPiece>) {
+    let mut text = String::new();
+    let flush = |b: &mut Builder, text: &mut String| {
+        let t = text.trim().to_string();
+        text.clear();
+        if !t.is_empty() {
+            if b.quote > 0 {
+                b.blocks.push(MdBlock::Quote(t));
+            } else {
+                b.blocks.push(MdBlock::Paragraph(t));
+            }
+        }
+    };
+    for piece in pieces {
+        match piece {
+            HtmlPiece::Text(t) => text.push_str(&t),
+            HtmlPiece::Image { alt, src } => {
+                flush(b, &mut text);
+                let marker = image_marker(&alt, &src);
+                if b.quote > 0 {
+                    b.blocks.push(MdBlock::Quote(marker));
+                } else {
+                    b.blocks.push(MdBlock::Paragraph(marker));
+                }
+            }
+            HtmlPiece::Break => flush(b, &mut text),
+        }
+    }
+    flush(b, &mut text);
 }
 
 // ---------------- 行内样式解析 ----------------
@@ -940,7 +1273,10 @@ fn render_rich_text(
 
 #[cfg(test)]
 mod tests {
-    use super::{MdPiece, decode_base64, each_block_text, parse_markdown, split_md_images};
+    use super::{
+        MdPiece, collect_md_image_srcs, decode_base64, each_block_text, parse_markdown,
+        split_md_images,
+    };
 
     #[test]
     fn parses_markdown_image_into_pieces() {
@@ -967,6 +1303,43 @@ mod tests {
         assert_eq!(decode_base64("aGVsbG8="), Some(b"hello".to_vec()));
         assert_eq!(decode_base64("5Lit5paH"), Some("中文".as_bytes().to_vec()));
         assert!(decode_base64("@@@").is_none());
+    }
+
+    #[test]
+    fn parses_html_images_and_text_in_project_readme() {
+        let parsed = parse_markdown(include_str!("../../README.md"));
+        let srcs = collect_md_image_srcs(&parsed);
+        assert!(
+            srcs.iter().any(|s| s == "assets/screenshots/hero.webp"),
+            "README HTML img 未解析：{srcs:?}"
+        );
+        assert!(srcs.iter().any(|s| s == "assets/omall-icon-256.png"));
+        assert!(srcs.iter().any(|s| s.starts_with("https://img.shields.io/")));
+        assert!(srcs.iter().any(|s| s == "assets/screenshots/office.webp"));
+
+        let mut texts = Vec::new();
+        for block in &parsed.blocks {
+            each_block_text(block, &mut |t| texts.push(t.to_string()));
+        }
+        let all = texts.join("\n");
+        assert!(all.contains("作者：@fangyihang"));
+        assert!(all.contains("全程使用 deepseek-flash 制作"));
+        assert!(all.contains("文件管理") && all.contains("图像查看"));
+    }
+
+    #[test]
+    fn decodes_readme_local_image_files() {
+        assert!(
+            crate::views::decode_image_png(include_bytes!("../../assets/omall-icon-256.png"), 96)
+                .is_some()
+        );
+        assert!(
+            crate::views::decode_image_png(
+                include_bytes!("../../assets/screenshots/hero.webp"),
+                128
+            )
+            .is_some()
+        );
     }
 }
 
