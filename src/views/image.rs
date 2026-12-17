@@ -27,6 +27,7 @@ const PDF_MAX_PAGES: usize = 2000;
 const THUMB_MAX_W: u32 = 160;
 const THUMB_MAX_H: u32 = 120;
 const THUMB_CACHE_LIMIT: usize = 128;
+const IMAGE_CANVAS_PAD: f32 = 26.0;
 pub(crate) const GALLERY_PANEL_W: f32 = 236.0;
 /// 缩略图预检上限：超大图不整图解码，避免内存暴涨。
 const THUMB_MAX_SOURCE_SIDE: u32 = 12000;
@@ -124,6 +125,9 @@ pub struct ImageView {
     pub items: Vec<ImageItem>,
     pub active: usize,
     pub zoom: f32,
+    pub pan_x: f32,
+    pub pan_y: f32,
+    drag_origin: Option<(f32, f32, f32, f32)>,
     pub path: Option<PathBuf>,
     pub notice: Option<String>,
     pub drag_hover: bool,
@@ -150,6 +154,9 @@ impl ImageView {
             items: Vec::new(),
             active: 0,
             zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            drag_origin: None,
             path: None,
             notice: None,
             drag_hover: false,
@@ -272,7 +279,7 @@ impl ImageView {
         }
         let n = self.items.len();
         self.active = (self.active + n - 1) % n;
-        self.zoom = 1.0;
+        self.reset_view();
     }
 
     pub fn next(&mut self) {
@@ -286,7 +293,7 @@ impl ImageView {
         }
         let n = self.items.len();
         self.active = (self.active + 1) % n;
-        self.zoom = 1.0;
+        self.reset_view();
     }
 
     /// 点击同级目录缩略图或上一张/下一张时切换到目录中的图片。
@@ -295,7 +302,7 @@ impl ImageView {
             return;
         };
         self.gallery_active = Some(index);
-        self.zoom = 1.0;
+        self.reset_view();
         self.request_thumbnail(index);
         if let Some(i) = self
             .items
@@ -442,7 +449,7 @@ impl ImageView {
                                 }
                                 self.items.splice(start_idx..=start_idx, pages);
                                 self.active = start_idx;
-                                self.zoom = 1.0;
+                                self.reset_view();
                                 self.path = Some(path);
                                 self.notice = Some(format!("已打开 PDF：共 {total} 页"));
                                 self.ensure_rendered(start_idx);
@@ -557,7 +564,7 @@ impl ImageView {
         self.pdf_generation += 1;
         self.items.clear();
         self.active = 0;
-        self.zoom = 1.0;
+        self.reset_view();
         self.path = None;
         self.notice = None;
         self.gallery.clear();
@@ -568,14 +575,83 @@ impl ImageView {
 
     pub fn zoom_in(&mut self) {
         self.zoom = (self.zoom * 1.25).min(4.0);
+        self.reset_pan();
     }
 
     pub fn zoom_out(&mut self) {
         self.zoom = (self.zoom / 1.25).max(0.25);
+        self.reset_pan();
     }
 
     pub fn fit(&mut self) {
         self.zoom = 1.0;
+        self.reset_pan();
+    }
+
+    fn reset_view(&mut self) {
+        self.zoom = 1.0;
+        self.reset_pan();
+    }
+
+    fn reset_pan(&mut self) {
+        self.pan_x = 0.0;
+        self.pan_y = 0.0;
+        self.drag_origin = None;
+    }
+
+    pub fn is_panning(&self) -> bool {
+        self.drag_origin.is_some()
+    }
+
+    pub fn begin_pan(&mut self, x: f32, y: f32) {
+        self.drag_origin = Some((x, y, self.pan_x, self.pan_y));
+    }
+
+    pub fn end_pan(&mut self) {
+        self.drag_origin = None;
+    }
+
+    /// 拖拽平移并限制在可移动范围内；返回平移量是否发生变化。
+    pub fn drag_pan(&mut self, x: f32, y: f32) -> bool {
+        let Some((sx, sy, base_x, base_y)) = self.drag_origin else {
+            return false;
+        };
+        let (nx, ny) = self.clamp_pan(base_x + (x - sx), base_y + (y - sy));
+        if (nx - self.pan_x).abs() < 0.01 && (ny - self.pan_y).abs() < 0.01 {
+            return false;
+        }
+        self.pan_x = nx;
+        self.pan_y = ny;
+        true
+    }
+
+    fn pan_limits(&self) -> (f32, f32) {
+        let Some((_, _, bw, bh)) = self.canvas_bounds.get() else {
+            return (0.0, 0.0);
+        };
+        let item = self.current();
+        let (img_w, img_h) = (item.width as f32, item.height as f32);
+        if img_w <= 0.0 || img_h <= 0.0 || bw <= 1.0 || bh <= 1.0 {
+            return (0.0, 0.0);
+        }
+        let fit = (((bw - IMAGE_CANVAS_PAD * 2.0) / img_w)
+            .min((bh - IMAGE_CANVAS_PAD * 2.0) / img_h))
+            .max(0.01);
+        let scale = fit * self.zoom;
+        let dw = img_w * scale;
+        let dh = img_h * scale;
+        (((dw - bw) / 2.0).max(0.0), ((dh - bh) / 2.0).max(0.0))
+    }
+
+    fn clamp_pan(&self, x: f32, y: f32) -> (f32, f32) {
+        let (max_x, max_y) = self.pan_limits();
+        (x.clamp(-max_x, max_x), y.clamp(-max_y, max_y))
+    }
+
+    pub fn clamp_pan_to_bounds(&mut self) {
+        let (nx, ny) = self.clamp_pan(self.pan_x, self.pan_y);
+        self.pan_x = nx;
+        self.pan_y = ny;
     }
 
     pub fn rotate_right(&mut self) {
@@ -590,7 +666,10 @@ impl ImageView {
         let source = item.source_path.clone();
         let mut rebuilt = build_item(name, rotated, Some(size));
         rebuilt.source_path = source;
+        let zoom = self.zoom;
         *item = rebuilt;
+        self.zoom = zoom;
+        self.reset_pan();
     }
 
     pub fn open_path(&mut self, path: PathBuf) {
@@ -606,7 +685,7 @@ impl ImageView {
         {
             self.active = index;
             self.path = Some(path);
-            self.zoom = 1.0;
+            self.reset_view();
             self.notice = None;
             return;
         }
@@ -644,7 +723,7 @@ impl ImageView {
                 source_path: Some(path.clone()),
             });
             self.active = index;
-            self.zoom = 1.0;
+            self.reset_view();
             self.path = Some(path.clone());
             self.notice = Some("正在读取 PDF…".into());
             let (tx, rx) = mpsc::channel();
@@ -676,7 +755,7 @@ impl ImageView {
             source_path: Some(path.clone()),
         });
         self.active = index;
-        self.zoom = 1.0;
+        self.reset_view();
         self.path = Some(path.clone());
         self.image_queue.push_back((index, path.clone()));
         if rescan_gallery {
@@ -879,6 +958,7 @@ impl Omall {
         }
         self.image.ensure_samples();
         self.image.ensure_rendered(self.image.active);
+        self.image.clamp_pan_to_bounds();
         let manifest: &Manifest = &self.manifests.image;
         let style = cx.global::<Prefs>().style_for("image", manifest.style());
         let fields = manifest.status_fields();
@@ -909,6 +989,9 @@ impl Omall {
             format!("{} / {}", self.image.active + 1, self.image.items.len())
         };
         let zoom = self.image.zoom;
+        let pan_x = self.image.pan_x;
+        let pan_y = self.image.pan_y;
+        let panning = self.image.is_panning();
         let drag_hover = self.image.drag_hover;
         let context_menu = self.image.context_menu;
         let current_wheel = cx.global::<Prefs>().image_wheel_mode;
@@ -969,7 +1052,18 @@ impl Omall {
                 let Some(render) = render_image.clone() else {
                     return;
                 };
-                crate::views::paint_fitted_image(window, bounds, render, img_w, img_h, 26.0, zoom, 6.0);
+                crate::views::paint_fitted_image(
+                    window,
+                    bounds,
+                    render,
+                    img_w,
+                    img_h,
+                    IMAGE_CANVAS_PAD,
+                    zoom,
+                    pan_x,
+                    pan_y,
+                    6.0,
+                );
             },
         )
         .size_full();
@@ -982,6 +1076,13 @@ impl Omall {
             .min_h_0()
             .bg(canvas_bg)
             .overflow_hidden()
+            .cursor(if panning {
+                CursorStyle::ClosedHand
+            } else if zoom > 1.0 {
+                CursorStyle::OpenHand
+            } else {
+                CursorStyle::Arrow
+            })
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
                 let delta_y = match ev.delta {
                     ScrollDelta::Lines(p) => p.y,
@@ -993,19 +1094,35 @@ impl Omall {
                 }
                 let dir = this.image.wheel_accum.signum();
                 this.image.wheel_accum = 0.0;
-                match cx.global::<Prefs>().image_wheel_mode {
-                    ImageWheelMode::Zoom => {
-                        if dir > 0.0 {
-                            this.image.zoom_in();
-                        } else {
-                            this.image.zoom_out();
-                        }
+                let is_pdf = this.image.current().pdf.is_some();
+                // PDF 默认滚轮翻页，Ctrl+滚轮缩放；普通图片保持全局滚轮设置。
+                if is_pdf && ev.modifiers.control {
+                    if dir > 0.0 {
+                        this.image.zoom_in();
+                    } else {
+                        this.image.zoom_out();
                     }
-                    ImageWheelMode::PrevNext => {
-                        if dir > 0.0 {
-                            this.image.prev();
-                        } else {
-                            this.image.next();
+                } else if is_pdf {
+                    if dir > 0.0 {
+                        this.image.prev();
+                    } else {
+                        this.image.next();
+                    }
+                } else {
+                    match cx.global::<Prefs>().image_wheel_mode {
+                        ImageWheelMode::Zoom => {
+                            if dir > 0.0 {
+                                this.image.zoom_in();
+                            } else {
+                                this.image.zoom_out();
+                            }
+                        }
+                        ImageWheelMode::PrevNext => {
+                            if dir > 0.0 {
+                                this.image.prev();
+                            } else {
+                                this.image.next();
+                            }
                         }
                     }
                 }
@@ -1031,11 +1148,13 @@ impl Omall {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _ev: &MouseDownEvent, _window, cx| {
+                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
                     if this.image.context_menu.is_some() {
                         this.image.context_menu = None;
                         cx.notify();
                     }
+                    this.image
+                        .begin_pan(ev.position.x.as_f32(), ev.position.y.as_f32());
                 }),
             )
             .child(canvas_el)
@@ -1447,6 +1566,28 @@ impl Omall {
                     this.image_focus.focus(window, cx);
                 }),
             )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
+                if ev.dragging() {
+                    if this
+                        .image
+                        .drag_pan(ev.position.x.as_f32(), ev.position.y.as_f32())
+                    {
+                        cx.notify();
+                    }
+                } else if this.image.is_panning() {
+                    this.image.end_pan();
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _ev: &MouseUpEvent, _window, cx| {
+                    if this.image.is_panning() {
+                        this.image.end_pan();
+                        cx.notify();
+                    }
+                }),
+            )
             .child(body)
             .child(status_bar)
             .when_some(drop_overlay, |d, o| d.child(o))
@@ -1609,5 +1750,41 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drag_pan_clamps_to_zoomed_bounds() {
+        let mut view = ImageView::new();
+        let (handle, data) = super::dummy_image();
+        view.items.push(super::ImageItem {
+            name: "portrait".into(),
+            width: 100,
+            height: 400,
+            size_label: String::new(),
+            handle,
+            data,
+            pdf: None,
+            rendered: true,
+            loading: false,
+            source_path: None,
+        });
+        view.canvas_bounds.set(Some((0.0, 0.0, 400.0, 300.0)));
+        view.zoom = 2.0;
+        let (max_x, max_y) = view.pan_limits();
+        assert_eq!(max_x, 0.0);
+        assert!(max_y > 0.0);
+
+        view.begin_pan(10.0, 10.0);
+        assert!(view.is_panning());
+        assert!(view.drag_pan(10.0, 500.0));
+        assert_eq!(view.pan_x, 0.0);
+        assert!((view.pan_y - max_y).abs() < 0.01);
+
+        assert!(view.drag_pan(10.0, -1000.0));
+        assert!((view.pan_y + max_y).abs() < 0.01);
+
+        view.zoom_in();
+        assert_eq!((view.pan_x, view.pan_y), (0.0, 0.0));
+        assert!(!view.is_panning());
     }
 }

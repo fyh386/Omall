@@ -169,7 +169,8 @@ pub fn format_size(bytes: usize) -> String {
 }
 
 
-/// 在画布 bounds 内按 Contain 方式居中绘制图片（含内边距与缩放倍率）。
+/// 在画布 bounds 内按 Contain 方式居中绘制图片（含内边距、缩放倍率与拖拽平移偏移）。
+#[allow(clippy::too_many_arguments)]
 pub fn paint_fitted_image(
     window: &mut Window,
     bounds: Bounds<Pixels>,
@@ -178,6 +179,8 @@ pub fn paint_fitted_image(
     img_h: f32,
     pad: f32,
     zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
     radius: f32,
 ) {
     if img_w <= 0. || img_h <= 0. {
@@ -194,8 +197,8 @@ pub fn paint_fitted_image(
     let scale = fit * zoom;
     let dw = img_w * scale;
     let dh = img_h * scale;
-    let ox = bounds.left() + px((bw - dw) / 2.);
-    let oy = bounds.top() + px((bh - dh) / 2.);
+    let ox = bounds.left() + px((bw - dw) / 2. + pan_x);
+    let oy = bounds.top() + px((bh - dh) / 2. + pan_y);
     let img_bounds = Bounds::new(point(ox, oy), size(px(dw), px(dh)));
     let _ = window.paint_image(bounds, img_bounds, Corners::all(px(radius)), render, 0, false);
 }
