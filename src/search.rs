@@ -1,0 +1,819 @@
+//! 文件搜索（对照 Arke core index_query/filter 语法）：
+//! 范围：当前文件夹 / 子文件夹 / 整台电脑；过滤：类型、扩展名、大小、修改时间、文件/文件夹、
+//! 通配符、folder\name 路径限定、content: 文件内容；当前文件夹模糊匹配，子文件夹/整机按原文匹配并收集相似项。
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_RESULTS: usize = 2000;
+const MAX_CONTENT_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SearchScope {
+    Current,
+    Subfolders,
+    Computer,
+}
+
+impl SearchScope {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Current => "当前文件夹",
+            Self::Subfolders => "子文件夹",
+            Self::Computer => "此电脑",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SearchHit {
+    pub path: PathBuf,
+    pub name: String,
+    pub parent: PathBuf,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    pub similar: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ParsedQuery {
+    pub text: String,
+    pub words: Vec<String>,
+    pub folder_words: Vec<String>,
+    pub exact: bool,
+    pub ext: Vec<String>,
+    pub kind_folder: bool,
+    pub kind_file: bool,
+    pub types: Vec<String>,
+    pub size: Option<(u64, u64)>,
+    pub modified: Option<(i64, i64)>,
+    pub content: Option<String>,
+    pub globs: Vec<String>,
+    pub has_filters: bool,
+}
+
+impl ParsedQuery {
+    pub fn content_needle(&self) -> Option<&str> {
+        self.content.as_deref().filter(|c| !c.trim().is_empty())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && !self.has_filters && self.content_needle().is_none()
+    }
+}
+
+fn tokenize(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for ch in input.chars() {
+        match quote {
+            Some(q) => {
+                if ch == q {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' && cur.is_empty() {
+                    // 开头的单引号表示只做原文匹配（'report）
+                    if ch == '\'' {
+                        cur.push('\'');
+                    } else {
+                        quote = Some(ch);
+                    }
+                } else if ch == '"' {
+                    quote = Some(ch);
+                } else if ch.is_whitespace() {
+                    if !cur.is_empty() {
+                        out.push(std::mem::take(&mut cur));
+                    }
+                } else {
+                    cur.push(ch);
+                }
+            }
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn parse_size_num(s: &str) -> Option<u64> {
+    let s = s.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    let (num, mult) = if let Some(v) = s.strip_suffix("gb") {
+        (v, 1024u64 * 1024 * 1024)
+    } else if let Some(v) = s.strip_suffix("mb") {
+        (v, 1024u64 * 1024)
+    } else if let Some(v) = s.strip_suffix("kb") {
+        (v, 1024u64)
+    } else if let Some(v) = s.strip_suffix('b') {
+        (v, 1u64)
+    } else if let Some(v) = s.strip_suffix('g') {
+        (v, 1024u64 * 1024 * 1024)
+    } else if let Some(v) = s.strip_suffix('m') {
+        (v, 1024u64 * 1024)
+    } else if let Some(v) = s.strip_suffix('k') {
+        (v, 1024u64)
+    } else {
+        (s.as_str(), 1u64)
+    };
+    let n: f64 = num.parse().ok()?;
+    if n < 0.0 {
+        return None;
+    }
+    Some((n * mult as f64) as u64)
+}
+
+fn parse_size(s: &str) -> Option<(u64, u64)> {
+    let s = s.trim().to_ascii_lowercase();
+    let keyword = |name: &str| -> Option<(u64, u64)> {
+        Some(match name {
+            "empty" | "空" => (0, 0),
+            "tiny" | "极小" => (1, 16 * 1024),
+            "small" | "小" => (1, 100 * 1024),
+            "medium" | "中" => (100 * 1024 + 1, 1024 * 1024),
+            "large" | "大" => (1024 * 1024 + 1, 16 * 1024 * 1024),
+            "huge" | "巨大" => (16 * 1024 * 1024 + 1, 128 * 1024 * 1024),
+            "gigantic" | "超大" => (128 * 1024 * 1024 + 1, u64::MAX),
+            _ => return None,
+        })
+    };
+    if let Some(r) = keyword(&s) {
+        return Some(r);
+    }
+    if let Some((a, b)) = s.split_once("..") {
+        let lo = parse_size_num(a)?;
+        let hi = parse_size_num(b)?;
+        return Some((lo, hi));
+    }
+    if let Some(v) = s.strip_prefix(">=") {
+        return Some((parse_size_num(v)?, u64::MAX));
+    }
+    if let Some(v) = s.strip_prefix('>') {
+        return Some((parse_size_num(v)? + 1, u64::MAX));
+    }
+    if let Some(v) = s.strip_prefix("<=") {
+        return Some((0, parse_size_num(v)?));
+    }
+    if let Some(v) = s.strip_prefix('<') {
+        let hi = parse_size_num(v)?;
+        return Some((0, hi.saturating_sub(1)));
+    }
+    let v = parse_size_num(&s)?;
+    Some((v, v))
+}
+
+fn local_offset_secs() -> i64 {
+    time::OffsetDateTime::now_local()
+        .map(|n| n.offset().whole_seconds() as i64)
+        .unwrap_or(0)
+}
+
+fn local_day_bounds(y: i32, m: u32, d: u32) -> Option<(i64, i64)> {
+    let date = time::Date::from_calendar_date(y, time::Month::try_from(m as u8).ok()?, d as u8).ok()?;
+    let offset = local_offset_secs();
+    let start = time::PrimitiveDateTime::new(date, time::Time::MIDNIGHT)
+        .assume_offset(time::UtcOffset::from_whole_seconds(offset as i32).ok()?)
+        .unix_timestamp();
+    Some((start, start + 86_400))
+}
+
+fn local_month_bounds(y: i32, m: u32) -> Option<(i64, i64)> {
+    let first = local_day_bounds(y, m, 1)?;
+    let next = if m == 12 {
+        local_day_bounds(y + 1, 1, 1)?
+    } else {
+        local_day_bounds(y, m + 1, 1)?
+    };
+    Some((first.0, next.0))
+}
+
+fn local_year_bounds(y: i32) -> Option<(i64, i64)> {
+    Some((local_day_bounds(y, 1, 1)?.0, local_day_bounds(y + 1, 1, 1)?.0))
+}
+
+fn parse_date(s: &str) -> Option<(i64, i64)> {
+    let s = s.trim().to_ascii_lowercase();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
+    let offset = local_offset_secs();
+    let local_now = time::OffsetDateTime::from_unix_timestamp(now + offset).ok()?;
+    let today = local_day_bounds(local_now.year(), u8::from(local_now.month()) as u32, local_now.day() as u32)?;
+    let rel = |days: i64| -> Option<(i64, i64)> {
+        let day = 86_400i64;
+        Some((today.0 + days * day, today.0 + (days + 1) * day))
+    };
+    match s.as_str() {
+        "today" | "今天" => return Some(today),
+        "yesterday" | "昨天" => return rel(-1),
+        "thisweek" | "本周" | "本週" => {
+            let weekday = local_now.weekday().number_days_from_monday() as i64;
+            return rel(-weekday);
+        }
+        "thismonth" | "本月" => {
+            return local_month_bounds(local_now.year(), u8::from(local_now.month()) as u32);
+        }
+        "thisyear" | "今年" => return local_year_bounds(local_now.year()),
+        _ => {}
+    }
+    // 最近 N 小时/天/周
+    if let Some(n) = s.strip_suffix('h').and_then(|v| v.parse::<i64>().ok()) {
+        return Some((now - n * 3600, i64::MAX));
+    }
+    if let Some(n) = s.strip_suffix('d').and_then(|v| v.parse::<i64>().ok()) {
+        return Some((today.0 - (n - 1) * 86_400, i64::MAX));
+    }
+    if let Some(n) = s.strip_suffix('w').and_then(|v| v.parse::<i64>().ok()) {
+        return Some((today.0 - (n * 7 - 1) * 86_400, i64::MAX));
+    }
+    let parse_bound = |v: &str| -> Option<(i64, i64)> {
+        let parts: Vec<&str> = v.split('-').collect();
+        match parts.as_slice() {
+            [y] => local_year_bounds(y.parse().ok()?),
+            [y, m] => local_month_bounds(y.parse().ok()?, m.parse().ok()?),
+            [y, m, d] => local_day_bounds(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?),
+            _ => None,
+        }
+    };
+    if let Some((a, b)) = s.split_once("..") {
+        let lo = parse_bound(a)?;
+        let hi = parse_bound(b)?;
+        return Some((lo.0, hi.1));
+    }
+    if let Some(v) = s.strip_prefix(">=") {
+        return Some((parse_bound(v)?.0, i64::MAX));
+    }
+    if let Some(v) = s.strip_prefix('>') {
+        return Some((parse_bound(v)?.1, i64::MAX));
+    }
+    if let Some(v) = s.strip_prefix("<=") {
+        return Some((0, parse_bound(v)?.1));
+    }
+    if let Some(v) = s.strip_prefix('<') {
+        return Some((0, parse_bound(v)?.0));
+    }
+    parse_bound(&s)
+}
+
+fn type_accepts(type_name: &str, ext: &str, is_dir: bool) -> bool {
+    let t = type_name.to_ascii_lowercase();
+    if t == "folder" || t == "folders" || t == "dir" {
+        return is_dir;
+    }
+    if is_dir {
+        return false;
+    }
+    match t.as_str() {
+        "document" | "documents" | "doc" | "docs" => matches!(
+            ext,
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "rtf" | "csv" | "log"
+        ),
+        "image" | "images" | "picture" | "pictures" | "pic" | "photo" => {
+            crate::views::is_image_ext(ext)
+        }
+        "audio" | "music" | "sound" => matches!(ext, "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "wma" | "opus"),
+        "video" | "videos" | "movie" => crate::views::is_video_ext(ext),
+        "archive" | "archives" | "zip" | "compressed" => matches!(
+            ext,
+            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "zst" | "bz2" | "tgz" | "iso"
+        ),
+        "code" | "source" => matches!(
+            ext,
+            "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "cs" | "java" | "go" | "rb" | "php" | "html" | "css" | "json" | "xml" | "yaml" | "yml" | "toml" | "sh" | "bat" | "cmd" | "ps1"
+        ),
+        "app" | "apps" | "exe" | "program" | "executable" => {
+            matches!(ext, "exe" | "msi" | "bat" | "cmd" | "com")
+        }
+        _ => false,
+    }
+}
+
+pub fn parse_query(input: &str) -> ParsedQuery {
+    let mut q = ParsedQuery::default();
+    let mut text_parts: Vec<String> = Vec::new();
+    for token in tokenize(input) {
+        let lower = token.to_ascii_lowercase();
+        if token.starts_with('\'') && text_parts.is_empty() && !q.exact {
+            q.exact = true;
+            let rest = &token[1..];
+            if !rest.is_empty() {
+                text_parts.push(rest.to_string());
+            }
+            continue;
+        }
+        if let Some((key, value)) = lower.split_once(':') {
+            let matched = match key {
+                "ext" => {
+                    for e in value.split(';').filter(|s| !s.is_empty()) {
+                        q.ext.push(e.trim_start_matches('.').to_string());
+                    }
+                    q.has_filters = true;
+                    true
+                }
+                "type" => {
+                    for t in value.split(';').filter(|s| !s.is_empty()) {
+                        q.types.push(t.to_string());
+                    }
+                    q.has_filters = true;
+                    true
+                }
+                "size" => {
+                    if let Some(range) = parse_size(value) {
+                        q.size = Some(range);
+                        q.kind_file = true;
+                        q.has_filters = true;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                "dm" => {
+                    if let Some(range) = parse_date(value) {
+                        q.modified = Some(range);
+                        q.has_filters = true;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                "file" => {
+                    q.kind_file = true;
+                    q.has_filters = true;
+                    !value.is_empty()
+                }
+                "folder" => {
+                    // `folder: photos` 限定所在文件夹；单独 `folder:` 表示只找文件夹
+                    if value.is_empty() {
+                        q.kind_folder = true;
+                        q.has_filters = true;
+                        true
+                    } else {
+                        q.folder_words.push(value.to_string());
+                        true
+                    }
+                }
+                "content" => {
+                    q.content = Some(value.trim().trim_matches('"').to_string());
+                    true
+                }
+                _ => false,
+            };
+            if matched {
+                continue;
+            }
+        }
+        if token.contains('*') || token.contains('?') {
+            if let Some(ext) = token.strip_prefix("*.") {
+                if !ext.contains('*') && !ext.contains('?') && !ext.is_empty() {
+                    q.ext.push(ext.to_ascii_lowercase());
+                    q.has_filters = true;
+                    continue;
+                }
+            }
+            q.globs.push(token.to_ascii_lowercase());
+            q.has_filters = true;
+            continue;
+        }
+        text_parts.push(token);
+    }
+    q.text = text_parts.join(" ");
+    if let Some((folder_part, name_part)) = q.text.rsplit_once('\\') {
+        if !name_part.trim().is_empty() {
+            for seg in folder_part.split('\\') {
+                let seg = seg.trim();
+                if !seg.is_empty() {
+                    q.folder_words.push(seg.to_ascii_lowercase());
+                }
+            }
+            q.text = name_part.trim().to_string();
+        }
+    }
+    q.words = q
+        .text
+        .split_whitespace()
+        .map(|w| w.to_ascii_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect();
+    q
+}
+
+fn fuzzy_subsequence(needle: &str, haystack: &str) -> bool {
+    let mut chars = haystack.chars();
+    for n in needle.chars() {
+        if !chars.any(|h| h == n) {
+            return false;
+        }
+    }
+    true
+}
+
+fn exact_words_match(name_lower: &str, words: &[String]) -> bool {
+    words.iter().all(|w| name_lower.contains(w))
+}
+
+pub fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+fn file_contains(path: &Path, ext: &str, needle: &str) -> bool {
+    let needle_l = needle.to_lowercase();
+    let extracted = match ext {
+        "docx" | "xlsx" | "pptx" => office_text(path),
+        "pdf" => None,
+        _ => None,
+    };
+    if let Some(text) = extracted {
+        return text.to_lowercase().contains(&needle_l);
+    }
+    let meta = match fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    if meta.len() > MAX_CONTENT_BYTES {
+        return false;
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    // 二进制文件跳过
+    if bytes.iter().take(1024).any(|b| *b == 0) {
+        return false;
+    }
+    crate::encoding::decode_text(&bytes)
+        .to_lowercase()
+        .contains(&needle_l)
+}
+
+fn office_text(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut zip = zip::ZipArchive::new(file).ok()?;
+    let mut parts: Vec<String> = Vec::new();
+    for i in 0..zip.len() {
+        let Ok(mut f) = zip.by_index(i) else {
+            continue;
+        };
+        let name = match f.name() {
+            Ok(n) => n.to_string().to_ascii_lowercase(),
+            Err(_) => continue,
+        };
+        let wanted = name == "word/document.xml"
+            || name == "xl/sharedstrings.xml"
+            || (name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml"))
+            || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"));
+        if !wanted || f.size() > MAX_CONTENT_BYTES {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        if f.read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let xml = crate::encoding::decode_text(&bytes);
+        let mut out = String::with_capacity(xml.len() / 2);
+        let mut in_tag = false;
+        for ch in xml.chars() {
+            match ch {
+                '<' => in_tag = true,
+                '>' => {
+                    in_tag = false;
+                    out.push(' ');
+                }
+                c if !in_tag => out.push(c),
+                _ => {}
+            }
+        }
+        parts.push(out);
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
+}
+
+fn entry_filters_pass(
+    parsed: &ParsedQuery,
+    name_lower: &str,
+    ext: &str,
+    is_dir: bool,
+    size: u64,
+    modified_secs: Option<i64>,
+    full_path: &Path,
+) -> bool {
+    if parsed.kind_folder && !is_dir {
+        return false;
+    }
+    if parsed.kind_file && is_dir {
+        return false;
+    }
+    if !parsed.ext.is_empty() {
+        if is_dir || !parsed.ext.iter().any(|e| e == ext) {
+            return false;
+        }
+    }
+    if let Some((lo, hi)) = parsed.size {
+        if is_dir || size < lo || size > hi {
+            return false;
+        }
+    }
+    if let Some((lo, hi)) = parsed.modified {
+        let Some(m) = modified_secs else {
+            return false;
+        };
+        if m < lo || m >= hi {
+            return false;
+        }
+    }
+    if !parsed.types.is_empty()
+        && !parsed
+            .types
+            .iter()
+            .any(|t| type_accepts(t, ext, is_dir))
+    {
+        return false;
+    }
+    for g in &parsed.globs {
+        if !wildcard_match(g, name_lower) {
+            return false;
+        }
+    }
+    if let Some(needle) = parsed.content_needle() {
+        if is_dir {
+            return false;
+        }
+        if !file_contains(full_path, ext, needle) {
+            return false;
+        }
+    }
+    true
+}
+
+fn name_match(parsed: &ParsedQuery, name_lower: &str, path_lower: &str, scope: SearchScope) -> Option<bool> {
+    for fw in &parsed.folder_words {
+        if !path_lower.contains(fw.as_str()) {
+            return None;
+        }
+    }
+    if parsed.words.is_empty() {
+        return Some(false);
+    }
+    if parsed.exact {
+        if exact_words_match(name_lower, &parsed.words) {
+            Some(false)
+        } else {
+            None
+        }
+    } else if scope == SearchScope::Current {
+        if parsed
+            .words
+            .iter()
+            .all(|w| fuzzy_subsequence(w, name_lower))
+        {
+            Some(false)
+        } else {
+            None
+        }
+    } else if exact_words_match(name_lower, &parsed.words) {
+        Some(false)
+    } else if parsed
+        .words
+        .iter()
+        .all(|w| fuzzy_subsequence(w, name_lower))
+    {
+        Some(true) // 相似结果
+    } else {
+        None
+    }
+}
+
+fn hidden_attrs(meta: &fs::Metadata, name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        name.starts_with('.') || (meta.file_attributes() & 0x2) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        name.starts_with('.')
+    }
+}
+
+fn drive_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    #[cfg(windows)]
+    {
+        unsafe {
+            use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+            let mask = GetLogicalDrives();
+            for i in 0..26u32 {
+                if mask & (1 << i) == 0 {
+                    continue;
+                }
+                let root = format!("{}:\\", (b'A' + i as u8) as char);
+                let wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+                let t = GetDriveTypeW(wide.as_ptr());
+                // 3=固定盘 2=可移动盘
+                if t == 3 || t == 2 {
+                    roots.push(PathBuf::from(root));
+                }
+            }
+        }
+    }
+    roots
+}
+
+pub fn search(
+    scope: SearchScope,
+    dir: Option<&Path>,
+    input: &str,
+    show_hidden: bool,
+    cancel: &AtomicBool,
+) -> Vec<SearchHit> {
+    let parsed = parse_query(input);
+    if parsed.is_empty() && parsed.text.trim().is_empty() {
+        return Vec::new();
+    }
+    let roots: Vec<PathBuf> = match scope {
+        SearchScope::Current | SearchScope::Subfolders => match dir {
+            Some(d) if d.is_dir() => vec![d.to_path_buf()],
+            _ => return Vec::new(),
+        },
+        SearchScope::Computer => drive_roots(),
+    };
+    let mut primary: Vec<SearchHit> = Vec::new();
+    let mut similar: Vec<SearchHit> = Vec::new();
+    let recursive = scope != SearchScope::Current;
+    let mut stack: Vec<(PathBuf, usize)> = roots.into_iter().map(|r| (r, 0)).collect();
+
+    while let Some((dir_path, depth)) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(rd) = fs::read_dir(&dir_path) else {
+            continue;
+        };
+        let mut entries: Vec<fs::DirEntry> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for ent in entries {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let path = ent.path();
+            let name = ent.file_name().to_string_lossy().to_string();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let is_link = meta.file_type().is_symlink();
+            #[cfg(windows)]
+            let is_reparse = {
+                use std::os::windows::fs::MetadataExt;
+                meta.file_attributes() & 0x400 != 0
+            };
+            #[cfg(not(windows))]
+            let is_reparse = false;
+            if is_link || is_reparse {
+                continue;
+            }
+            if !show_hidden && hidden_attrs(&meta, &name) {
+                continue;
+            }
+            let is_dir = meta.is_dir();
+            if is_dir {
+                // 跳过回收站/系统卷信息与隐藏重建目录
+                let lower = name.to_ascii_lowercase();
+                if lower == "$recycle.bin" || lower == "system volume information" {
+                    continue;
+                }
+            }
+            let name_lower = name.to_lowercase();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            let modified_secs = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64);
+            let path_lower = path.to_string_lossy().to_lowercase();
+            let size = if is_dir { 0 } else { meta.len() };
+            if entry_filters_pass(
+                &parsed,
+                &name_lower,
+                &ext,
+                is_dir,
+                size,
+                modified_secs,
+                &path,
+            ) && let Some(sim) = name_match(&parsed, &name_lower, &path_lower, scope)
+            {
+                let hit = SearchHit {
+                    path: path.clone(),
+                    name: name.clone(),
+                    parent: dir_path.clone(),
+                    is_dir,
+                    size,
+                    modified: meta.modified().ok(),
+                    similar: sim,
+                };
+                if sim {
+                    similar.push(hit);
+                } else {
+                    primary.push(hit);
+                }
+                if primary.len() + similar.len() >= MAX_RESULTS {
+                    // 截断后停止
+                    stack.clear();
+                    break;
+                }
+            }
+            if recursive && is_dir && depth < 32 {
+                stack.push((path, depth + 1));
+            }
+        }
+        if !recursive {
+            break;
+        }
+    }
+
+    // 子文件夹/整机：只有原文没有命中时才展示相似结果（Arke: Similar results 仅在没有原文匹配时直接出现）
+    if scope != SearchScope::Current && !primary.is_empty() {
+        similar.clear();
+    }
+    let newest_first = parsed.words.is_empty() && parsed.has_filters;
+    if newest_first {
+        primary.sort_by(|a, b| b.modified.cmp(&a.modified));
+        similar.sort_by(|a, b| b.modified.cmp(&a.modified));
+    } else if scope != SearchScope::Current {
+        primary.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
+    primary.extend(similar);
+    primary
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_filters_and_path_qualifier() {
+        let q = parse_query("'rprt type:image;video ext:png;jpg size:>1kb dm:today folder: content:\"due date\"");
+        assert!(q.exact);
+        assert_eq!(q.words, vec!["rprt"]);
+        assert_eq!(q.types, vec!["image", "video"]);
+        assert_eq!(q.ext, vec!["png", "jpg"]);
+        assert_eq!(q.size, Some((1025, u64::MAX)));
+        assert!(q.modified.is_some());
+        assert!(q.kind_folder);
+        assert_eq!(q.content.as_deref(), Some("due date"));
+        let q = parse_query("docs\\report");
+        assert_eq!(q.text, "report");
+        assert_eq!(q.folder_words, vec!["docs"]);
+        assert_eq!(parse_size("1mb..10mb"), Some((1024 * 1024, 10 * 1024 * 1024)));
+        assert_eq!(parse_size("large"), Some((1024 * 1024 + 1, 16 * 1024 * 1024)));
+        assert!(parse_date("2026-11").is_some());
+        assert!(parse_date("7d").is_some());
+    }
+
+    #[test]
+    fn fuzzy_and_wildcard_matching() {
+        assert!(fuzzy_subsequence("rprt", "report.txt"));
+        assert!(!fuzzy_subsequence("tpr", "report"));
+        assert!(wildcard_match("a*b", "a.txtb"));
+        assert!(wildcard_match("??.txt", "ab.txt"));
+        assert!(!wildcard_match("*.png", "a.jpg"));
+    }
+}

@@ -261,6 +261,7 @@ pub struct Omall {
     pub history: History,
     pub history_hovered: bool,
     pub image_focus: FocusHandle,
+    fullscreen_focus: FocusHandle,
     pub menu_open: bool,
     password_prompt: Option<PasswordPrompt>,
     password_prompt_scheduled: bool,
@@ -353,6 +354,7 @@ impl Omall {
         crate::startup::mark("omall.manifests_loaded");
         let image = ImageView::new();
         let image_focus = cx.focus_handle();
+        let fullscreen_focus = cx.focus_handle();
         let text = TextState::new(window, cx);
         let md = MarkdownState::new(window, cx);
         let office = OfficeState::new();
@@ -424,10 +426,20 @@ impl Omall {
         subs.push(cx.subscribe_in(
             &files_query,
             window,
-            |this: &mut Omall, input, event: &InputEvent, _window, cx| {
+            |this: &mut Omall, input, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     let q = input.read(cx).value().to_string();
                     this.files.set_query(q);
+                    cx.notify();
+                } else if matches!(event, InputEvent::PressEnter { .. })
+                    && this.files.search_active()
+                    && let Some(hit) = this
+                        .files
+                        .search_results
+                        .get(this.files.search_selected)
+                        .cloned()
+                {
+                    this.open_search_hit(&hit, window, cx);
                     cx.notify();
                 }
             },
@@ -601,6 +613,7 @@ impl Omall {
             history: History::load(),
             history_hovered: false,
             image_focus,
+            fullscreen_focus,
             menu_open: false,
             password_prompt: None,
             password_prompt_scheduled: false,
@@ -2784,8 +2797,12 @@ impl Render for Omall {
             self.render_disabled_feature(cx)
         };
         if crate::fullscreen::is_fullscreen(window) {
+            if !self.fullscreen_focus.is_focused(window) {
+                self.fullscreen_focus.focus(window, cx);
+            }
             let base = div()
                 .id("omall-root-fullscreen")
+                .track_focus(&self.fullscreen_focus)
                 .size_full()
                 .flex()
                 .flex_col()

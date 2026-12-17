@@ -17,7 +17,15 @@ impl Omall {
         let loc = self.files.active_pane().location.clone();
         let active_pane_idx = self.files.active_pane_index();
         let is_home = matches!(loc, Location::Home);
-        let panes_area: AnyElement = if is_home {
+        let search_active = self.files.search_active();
+        let search_panel = if search_active {
+            Some(self.render_files_search_panel(cx))
+        } else {
+            None
+        };
+        let panes_area: AnyElement = if search_active {
+            self.render_files_search_results(active_pane_idx, cx)
+        } else if is_home {
             self.render_files_home(window, cx)
         } else {
             let pane_count = self.files.active_tab().panes.len();
@@ -172,6 +180,7 @@ impl Omall {
                     .relative()
                     .bg(card)
                     .child(topbar)
+                    .when_some(search_panel, |d, panel| d.child(panel))
                     .when_some(inline_bar, |d, bar| d.child(bar))
                     .child(content_row)
                     .child(status_bar)

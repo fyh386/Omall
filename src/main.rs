@@ -19,6 +19,7 @@ mod media;
 mod office;
 mod prefs;
 mod samples;
+mod search;
 mod settings;
 mod startup;
 mod taskbar_monitor;

@@ -185,6 +185,40 @@ impl Omall {
         let ctrl = ev.keystroke.modifiers.control;
         let shift = ev.keystroke.modifiers.shift;
         let alt = ev.keystroke.modifiers.alt;
+        if self.files.search_active() && !ctrl && !alt {
+            let len = self.files.search_results.len();
+            let handled = match key {
+                "up" => {
+                    self.files.search_selected = self.files.search_selected.saturating_sub(1);
+                    true
+                }
+                "down" => {
+                    if len > 0 {
+                        self.files.search_selected = (self.files.search_selected + 1).min(len - 1);
+                    }
+                    true
+                }
+                "home" => {
+                    self.files.search_selected = 0;
+                    true
+                }
+                "end" => {
+                    self.files.search_selected = len.saturating_sub(1);
+                    true
+                }
+                "enter" => {
+                    if let Some(hit) = self.files.search_results.get(self.files.search_selected).cloned() {
+                        self.open_search_hit(&hit, window, cx);
+                    }
+                    true
+                }
+                _ => false,
+            };
+            if handled {
+                cx.notify();
+                return true;
+            }
+        }
         if ctrl && key == "f" {
             self.files.query_input.update(cx, |st, cx| st.focus(window, cx));
             return true;

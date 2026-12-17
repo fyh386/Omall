@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -22,6 +23,7 @@ mod context_menu;
 mod dnd;
 pub(crate) mod preview;
 mod render;
+mod search_view;
 mod sidebar;
 mod status;
 mod thumbs;
@@ -354,6 +356,12 @@ pub struct FilesState {
     drag_keys: (bool, bool, bool),
     drop_ask: Option<DropAskState>,
     external_drop_paths: Option<Vec<PathBuf>>,
+    search_scope: crate::search::SearchScope,
+    pub(crate) search_results: Vec<crate::search::SearchHit>,
+    search_pending: Option<Receiver<Vec<crate::search::SearchHit>>>,
+    search_cancel: Arc<AtomicBool>,
+    search_running: bool,
+    pub(crate) search_selected: usize,
     op_pending_move: Option<Vec<PathBuf>>,
     op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
@@ -564,6 +572,12 @@ impl FilesState {
             drag_keys: (false, false, false),
             drop_ask: None,
             external_drop_paths: None,
+            search_scope: crate::search::SearchScope::Current,
+            search_results: Vec::new(),
+            search_pending: None,
+            search_cancel: Arc::new(AtomicBool::new(false)),
+            search_running: false,
+            search_selected: 0,
             op_pending_move: None,
             op_remove_shelf: None,
             generation: 0,
@@ -915,6 +929,25 @@ impl FilesState {
             if has != self.clipboard_has_files {
                 self.clipboard_has_files = has;
                 changed = true;
+            }
+        }
+        if let Some(rx) = &self.search_pending {
+            match rx.try_recv() {
+                Ok(hits) => {
+                    self.search_pending = None;
+                    self.search_running = false;
+                    self.search_results = hits;
+                    self.search_selected = self
+                        .search_selected
+                        .min(self.search_results.len().saturating_sub(1));
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.search_pending = None;
+                    self.search_running = false;
+                    changed = true;
+                }
             }
         }
         let msg = self.pending.as_ref().map(|rx| rx.try_recv());
@@ -1298,6 +1331,7 @@ impl FilesState {
             pane.location = location;
             pane.query.clear();
         }
+        self.cancel_search();
         self.view_mode = if matches!(self.active_pane().location, Location::RecycleBin) {
             ViewMode::Details
         } else {
@@ -1558,8 +1592,65 @@ impl FilesState {
         }
         self.active_pane_mut().query = q;
         self.active_pane_mut().top_row = 0;
-        self.apply_filter();
+        if self.search_active() {
+            self.restart_search();
+        } else {
+            self.cancel_search();
+            self.apply_filter();
+        }
     }
+
+    pub(crate) fn search_active(&self) -> bool {
+        !self.active_pane().query.trim().is_empty()
+            && matches!(self.active_pane().location, Location::Dir(_))
+    }
+
+    pub fn set_search_scope(&mut self, scope: crate::search::SearchScope) {
+        if self.search_scope == scope {
+            return;
+        }
+        self.search_scope = scope;
+        if self.search_active() {
+            self.restart_search();
+        }
+    }
+
+    fn cancel_search(&mut self) {
+        self.search_cancel.store(true, Ordering::Relaxed);
+        self.search_pending = None;
+        self.search_running = false;
+        self.search_results.clear();
+        self.search_selected = 0;
+    }
+
+    fn restart_search(&mut self) {
+        self.search_cancel.store(true, Ordering::Relaxed);
+        let q = self.active_pane().query.trim().to_string();
+        let Some(dir) = self.active_pane().location.dir().cloned() else {
+            self.cancel_search();
+            return;
+        };
+        if q.is_empty() {
+            self.cancel_search();
+            return;
+        }
+        let scope = self.search_scope;
+        let show_hidden = self.active_pane().show_hidden;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.search_cancel = cancel.clone();
+        let (tx, rx) = mpsc::channel();
+        self.search_pending = Some(rx);
+        self.search_running = true;
+        self.search_results.clear();
+        self.search_selected = 0;
+        let _ = std::thread::Builder::new()
+            .name("omall-files-search".into())
+            .spawn(move || {
+                let hits = crate::search::search(scope, Some(&dir), &q, show_hidden, &cancel);
+                let _ = tx.send(hits);
+            });
+    }
+
 
     fn set_view_mode(&mut self, mode: ViewMode, cx: &mut App) {
         if self.view_mode == mode {
