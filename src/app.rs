@@ -1620,7 +1620,6 @@ impl Omall {
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let items = [
             (SettingsTab::Layout, "设置", Icon::Settings, "menu-settings"),
-            (SettingsTab::Market, "功能插件市场", Icon::Store, "menu-market"),
             (SettingsTab::About, "关于", Icon::Info, "menu-about"),
         ];
         let mut rows: Vec<AnyElement> = Vec::new();
