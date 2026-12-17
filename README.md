@@ -1,3 +1,7 @@
+> [!WARNING]
+> **macOS 移植分支（mac）：开发阶段，请勿使用。**
+> 当前仅完成平台层初步适配与类型检查，尚未在 macOS 实机验证，不保证可编译、可运行或功能可用。正式使用请切换到 `main` 分支的 Windows 版本。
+
 <div align="center">
   <img src="assets/omall-icon-256.png" width="92" alt="omall" />
   <h1>omall</h1>
