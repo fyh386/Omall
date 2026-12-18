@@ -1165,6 +1165,12 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("切换解码", "Switch decoding"),
     ("播放/暂停", "Play / pause"),
     ("打开文本", "Open text"),
+    ("打印", "Print"),
+    ("打印预览", "Print preview"),
+    ("当前内容不可打印", "Current content cannot be printed"),
+    ("大文件只读模式：打印将调用系统默认打印程序", "Large-file read-only mode: printing uses the system default print handler"),
+    ("已发送到系统打印", "Sent to the system printer"),
+    ("打印失败", "Print failed"),
     // 新版设置中心
     ("常规", "General"),
     ("启动与关闭、开机自启、数据与缓存入口、配置备份与恢复。", "Startup and close behavior, auto-start, data and cache access, backup and restore."),

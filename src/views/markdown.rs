@@ -1976,6 +1976,11 @@ impl Omall {
                     .child(main_col),
             )
             .child(status_bar)
+            .capture_any_mouse_down(cx.listener(
+                |this, ev: &MouseDownEvent, _window, cx| {
+                    this.begin_view_context_menu(ev, cx);
+                },
+            ))
             .into_any_element()
     }
 }

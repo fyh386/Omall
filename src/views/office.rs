@@ -420,7 +420,14 @@ impl Omall {
                 d.child(div().text_size(px(11.5)).text_color(accent).child(n))
             });
 
-        card.child(body).child(status).into_any_element()
+        card.child(body)
+            .child(status)
+            .capture_any_mouse_down(cx.listener(
+                |this, ev: &MouseDownEvent, _window, cx| {
+                    this.begin_view_context_menu(ev, cx);
+                },
+            ))
+            .into_any_element()
     }
 }
 

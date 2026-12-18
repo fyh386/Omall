@@ -577,6 +577,11 @@ impl Omall {
             .overflow_hidden()
             .child(editor)
             .child(status_bar)
+            .capture_any_mouse_down(cx.listener(
+                |this, ev: &MouseDownEvent, _window, cx| {
+                    this.begin_view_context_menu(ev, cx);
+                },
+            ))
             .into_any_element();
         if !FIRST_TEXT_RENDER_DONE.swap(true, std::sync::atomic::Ordering::Relaxed)
             && crate::startup::enabled()
@@ -965,6 +970,11 @@ impl Omall {
             .child(jump_bar)
             .child(viewport)
             .child(status_bar)
+            .capture_any_mouse_down(cx.listener(
+                |this, ev: &MouseDownEvent, _window, cx| {
+                    this.begin_view_context_menu(ev, cx);
+                },
+            ))
             .into_any_element()
     }
 }

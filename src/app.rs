@@ -268,6 +268,8 @@ pub struct Omall {
     pub clean: CleanState,
     pub notes: NotesState,
     pub more_menu_open: bool,
+    pub view_context_menu: Option<(f32, f32)>,
+    pub print_preview: Option<crate::views::print::PrintPreview>,
     pub taskbar_monitor: TaskbarMonitor,
     tray: Tray,
     close_prompt: bool,
@@ -674,6 +676,8 @@ impl Omall {
             clean,
             notes,
             more_menu_open: false,
+            view_context_menu: None,
+            print_preview: None,
             taskbar_monitor,
             tray: Tray::new(),
             close_prompt: false,
@@ -1016,6 +1020,8 @@ impl Omall {
             self.notes.save_now();
         }
         self.more_menu_open = false;
+        self.view_context_menu = None;
+        self.print_preview = None;
         self.record_tab_step(previous_tab_id, id);
         self.stash_active_tab_state(cx);
         self.archive.context_menu = None;
@@ -3367,10 +3373,11 @@ impl Render for Omall {
             if !self.fullscreen_focus.is_focused(window) {
                 self.fullscreen_focus.focus(window, cx);
             }
-            let base = div()
+            let mut base = div()
                 .id("omall-root-fullscreen")
                 .track_focus(&self.fullscreen_focus)
                 .size_full()
+                .relative()
                 .flex()
                 .flex_col()
                 .bg(theme::window_bg())
@@ -3410,8 +3417,14 @@ impl Render for Omall {
                         cx.notify();
                     }
                 }))
-                .child(div().size_full().min_h_0().min_w_0().child(center))
-                .into_any_element();
+                .child(div().size_full().min_h_0().min_w_0().child(center));
+            if let Some(menu) = self.render_view_context_menu(window, cx) {
+                base = base.child(menu);
+            }
+            if let Some(preview) = self.render_print_preview(cx) {
+                base = base.child(preview);
+            }
+            let base = base.into_any_element();
             return self.wrap_password_modal(base, cx);
         }
         let title = self.render_title_bar(window, cx);
@@ -3599,6 +3612,12 @@ impl Render for Omall {
         if self.active == Tab::Archive && self.archive.context_menu.is_some() {
             let menu = self.render_archive_context_menu(window, cx);
             root = root.child(menu);
+        }
+        if let Some(menu) = self.render_view_context_menu(window, cx) {
+            root = root.child(menu);
+        }
+        if let Some(preview) = self.render_print_preview(cx) {
+            root = root.child(preview);
         }
         let base = root
             .when(self.menu_open, |d| d.child(self.render_menu(cx)))

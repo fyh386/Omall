@@ -1478,6 +1478,22 @@ impl Omall {
                         }),
                     ),
                 )
+                .child(div().h(px(1.)).bg(line).my(px(2.)))
+                .child(
+                    menu_row("image-menu-print-preview", "打印预览".into(), false, ink)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.image.context_menu = None;
+                            this.open_print_preview(cx);
+                        })),
+                )
+                .child(
+                    menu_row("image-menu-print", "打印".into(), false, ink).on_click(
+                        cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.image.context_menu = None;
+                            this.print_current(cx);
+                        }),
+                    ),
+                )
                 .into_any_element()
         });
 
