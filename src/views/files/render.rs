@@ -11,7 +11,8 @@ impl Omall {
         let bg_image = files_prefs
             .files_background_image
             .clone()
-            .filter(|path| std::path::Path::new(path).is_file());
+            .filter(|path| std::path::Path::new(path).is_file())
+            .and_then(|path| self.files.background_image(&path));
         let bg_opacity = files_prefs.files_background_opacity();
         let ink = theme::ink();
         let line = theme::stroke();
@@ -185,7 +186,7 @@ impl Omall {
                     .flex_col()
                     .relative()
                     .bg(card)
-                    .when_some(bg_image, |d, path| {
+                    .when_some(bg_image, |d, handle| {
                         d.child(
                             div()
                                 .absolute()
@@ -194,7 +195,7 @@ impl Omall {
                                 .size_full()
                                 .overflow_hidden()
                                 .child(
-                                    img(ImageSource::from(std::path::PathBuf::from(path)))
+                                    img(handle)
                                         .size_full()
                                         .object_fit(ObjectFit::Cover)
                                         .opacity(bg_opacity),

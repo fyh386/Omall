@@ -519,6 +519,11 @@ impl Omall {
     ) -> AnyElement {
         let card = theme::card();
         let paper = theme::panel_bg();
+        let has_bg_image = cx
+            .global::<Prefs>()
+            .files_background_image
+            .as_deref()
+            .is_some_and(|path| std::path::Path::new(path).is_file());
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let accent = theme::accent();
@@ -949,7 +954,7 @@ impl Omall {
             .flex_1()
             .min_h_0()
             .w_full()
-            .bg(paper)
+            .when(!has_bg_image, |d| d.bg(paper))
             .overflow_hidden()
             .track_focus(&focus)
             .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _window, cx| {

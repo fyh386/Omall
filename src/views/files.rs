@@ -394,6 +394,7 @@ pub struct FilesState {
     image_thumbs: thumbs::ThumbCache,
     video_thumbs: thumbs::ThumbCache,
     file_icons: thumbs::ThumbCache,
+    bg_image_cache: Option<(String, Arc<Image>)>,
     drives: Vec<DriveInfo>,
     pub(super) network_places: Vec<NetworkPlace>,
     drives_pending: Option<Receiver<(Vec<DriveInfo>, Vec<NetworkPlace>)>>,
@@ -616,6 +617,7 @@ impl FilesState {
             image_thumbs: thumbs::ThumbCache::new(thumbs::CacheKind::ImageThumb),
             video_thumbs: thumbs::ThumbCache::new(thumbs::CacheKind::VideoThumb),
             file_icons: thumbs::ThumbCache::new(thumbs::CacheKind::ShellIcon),
+            bg_image_cache: None,
             drives: Vec::new(),
             network_places: Vec::new(),
             drives_pending: None,
@@ -2034,6 +2036,28 @@ impl FilesState {
                 }
             }
         }
+    }
+
+    pub(super) fn background_image(&mut self, path: &str) -> Option<Arc<Image>> {
+        let meta = std::fs::metadata(path).ok()?;
+        let stamp = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let key = format!("{path}:{}:{stamp}", meta.len());
+        if let Some((cached_key, image)) = &self.bg_image_cache
+            && cached_key == &key
+        {
+            return Some(image.clone());
+        }
+        let bytes = std::fs::read(path).ok()?;
+        let (png, _, _) =
+            crate::views::decode_image_png(&bytes, crate::views::IMAGE_ASSET_MAX_SIDE)?;
+        let image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
+        self.bg_image_cache = Some((key, image.clone()));
+        Some(image)
     }
 
     pub(super) fn row_height_for(&self, mode: ViewMode) -> f32 {

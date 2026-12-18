@@ -1170,6 +1170,7 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("当前内容不可打印", "Current content cannot be printed"),
     ("大文件只读模式：打印将调用系统默认打印程序", "Large-file read-only mode: printing uses the system default print handler"),
     ("已发送到系统打印", "Sent to the system printer"),
+    ("已调用系统打印", "System print dialog opened"),
     ("打印失败", "Print failed"),
     // 新版设置中心
     ("常规", "General"),

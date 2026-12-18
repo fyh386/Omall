@@ -269,7 +269,6 @@ pub struct Omall {
     pub notes: NotesState,
     pub more_menu_open: bool,
     pub view_context_menu: Option<(f32, f32)>,
-    pub print_preview: Option<crate::views::print::PrintPreview>,
     pub taskbar_monitor: TaskbarMonitor,
     tray: Tray,
     close_prompt: bool,
@@ -677,7 +676,6 @@ impl Omall {
             notes,
             more_menu_open: false,
             view_context_menu: None,
-            print_preview: None,
             taskbar_monitor,
             tray: Tray::new(),
             close_prompt: false,
@@ -1021,7 +1019,6 @@ impl Omall {
         }
         self.more_menu_open = false;
         self.view_context_menu = None;
-        self.print_preview = None;
         self.record_tab_step(previous_tab_id, id);
         self.stash_active_tab_state(cx);
         self.archive.context_menu = None;
@@ -3421,9 +3418,6 @@ impl Render for Omall {
             if let Some(menu) = self.render_view_context_menu(window, cx) {
                 base = base.child(menu);
             }
-            if let Some(preview) = self.render_print_preview(cx) {
-                base = base.child(preview);
-            }
             let base = base.into_any_element();
             return self.wrap_password_modal(base, cx);
         }
@@ -3615,9 +3609,6 @@ impl Render for Omall {
         }
         if let Some(menu) = self.render_view_context_menu(window, cx) {
             root = root.child(menu);
-        }
-        if let Some(preview) = self.render_print_preview(cx) {
-            root = root.child(preview);
         }
         let base = root
             .when(self.menu_open, |d| d.child(self.render_menu(cx)))
