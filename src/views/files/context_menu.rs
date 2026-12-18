@@ -430,4 +430,95 @@ impl Omall {
             )
             .into_any_element()
     }
+
+    pub(super) fn render_files_tab_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((tab_idx, mx, my)) = self.files.tab_menu else {
+            return div().into_any_element();
+        };
+        let card = theme::panel_bg();
+        let ink = theme::ink();
+        let line = theme::stroke();
+        let soft = theme::hover_strong();
+        let count = self.files.tabs.len();
+        let item = |id: &'static str, label: &'static str, enabled: bool| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(!enabled, |d| d.opacity(0.4))
+                .text_size(px(12.))
+                .text_color(ink)
+                .when(enabled, |d| d.hover(move |s| s.bg(soft)))
+                .child(crate::i18n::t(label))
+        };
+        let rows = vec![
+            item("files-tab-ctx-other", "关闭除此之外全部", count > 1)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.files.close_other_tabs(tab_idx, window, cx);
+                    this.files.tab_menu = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            item("files-tab-ctx-left", "关闭左侧", tab_idx > 0)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.files.close_tabs_left(tab_idx, window, cx);
+                    this.files.tab_menu = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            item("files-tab-ctx-right", "关闭右侧", tab_idx + 1 < count)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.files.close_tabs_right(tab_idx, window, cx);
+                    this.files.tab_menu = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            div().h(px(1.)).bg(line).my(px(3.)).into_any_element(),
+            item("files-tab-ctx-all", "关闭所有标签页", count > 1)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.files.close_all_tabs(window, cx);
+                    this.files.tab_menu = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        ];
+        div()
+            .id("files-tab-ctx-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    this.files.tab_menu = None;
+                    this.files.path_menu_open = false;
+                    this.files.context_menu = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("files-tab-ctx-menu")
+                    .absolute()
+                    .left(px(mx))
+                    .top(px(my))
+                    .w(px(180.))
+                    .p(px(5.))
+                    .rounded(px(9.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(rows),
+            )
+            .into_any_element()
+    }
 }

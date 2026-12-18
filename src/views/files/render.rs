@@ -90,6 +90,11 @@ impl Omall {
         } else {
             None
         };
+        let tab_menu = if self.files.tab_menu.is_some() {
+            Some(self.render_files_tab_menu(cx))
+        } else {
+            None
+        };
         let conflict_dialog = self.render_conflict_dialog(cx);
         let drop_ask = self.render_drop_ask(cx);
         let external_hint = self.files.external_drop_paths.is_some().then(|| {
@@ -210,6 +215,7 @@ impl Omall {
                     .when_some(path_menu, |d, menu| d.child(menu)),
             )
             .when_some(context_menu, |d, menu| d.child(menu))
+            .when_some(tab_menu, |d, menu| d.child(menu))
             .when_some(conflict_dialog, |d, dialog| d.child(dialog))
             .when_some(drop_ask, |d, menu| d.child(menu))
             .when_some(external_hint, |d, hint| d.child(hint))

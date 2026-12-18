@@ -735,6 +735,23 @@ impl Omall {
                                 cx.notify();
                             })),
                     )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            let pos = match this.files.root_bounds.get() {
+                                Some((ox, oy, w, h)) => (
+                                    (ev.position.x.as_f32() - ox).clamp(4.0, (w - 188.0).max(4.0)),
+                                    (ev.position.y.as_f32() - oy).clamp(4.0, (h - 150.0).max(4.0)),
+                                ),
+                                None => (16.0, 16.0),
+                            };
+                            this.files.tab_menu = Some((ti, pos.0, pos.1));
+                            this.files.context_menu = None;
+                            this.files.path_menu_open = false;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.files.switch_tab(ti, window, cx);
                         cx.notify();
