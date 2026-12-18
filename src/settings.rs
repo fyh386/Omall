@@ -555,7 +555,6 @@ Referer: https://example.com"))
                     SettingsTab::Layout,
                     SettingsTab::Associations,
                     SettingsTab::Ai,
-                    SettingsTab::Market,
                 ],
             ),
             ("其他", &[SettingsTab::About]),
