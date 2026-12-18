@@ -26,6 +26,7 @@ use crate::views::files::{FilesState, Location};
 use crate::views::image::ImageView;
 use crate::views::markdown::{MarkdownState, MdMode};
 use crate::views::media::MediaState;
+use crate::views::notes::NotesState;
 use crate::views::office::OfficeState;
 use crate::views::text::TextState;
 
@@ -49,6 +50,7 @@ pub enum Tab {
     Files,
     Ai,
     Clean,
+    Notes,
 }
 
 impl Tab {
@@ -63,7 +65,7 @@ impl Tab {
         Tab::Download,
     ];
     /// 插件市场的展示顺序。
-    pub const ALL: [Tab; 10] = [
+    pub const ALL: [Tab; 11] = [
         Tab::Image,
         Tab::Text,
         Tab::Markdown,
@@ -74,6 +76,7 @@ impl Tab {
         Tab::Ai,
         Tab::Clean,
         Tab::Files,
+        Tab::Notes,
     ];
 
     pub fn key(self) -> &'static str {
@@ -88,6 +91,7 @@ impl Tab {
             Tab::Files => "files",
             Tab::Ai => "ai",
             Tab::Clean => "clean",
+            Tab::Notes => "notes",
         }
     }
 
@@ -103,6 +107,7 @@ impl Tab {
             "files" => Some(Tab::Files),
             "ai" => Some(Tab::Ai),
             "clean" => Some(Tab::Clean),
+            "notes" => Some(Tab::Notes),
             _ => None,
         }
     }
@@ -123,6 +128,7 @@ impl Tab {
             Tab::Files => Icon::Files,
             Tab::Ai => Icon::Ai,
             Tab::Clean => Icon::Clean,
+            Tab::Notes => Icon::Markdown,
         }
     }
 
@@ -138,6 +144,7 @@ impl Tab {
             Tab::Files => PanelId::Files,
             Tab::Ai => PanelId::Ai,
             Tab::Clean => PanelId::Clean,
+            Tab::Notes => PanelId::Notes,
         }
     }
 
@@ -157,6 +164,7 @@ impl Tab {
             Tab::Files => &manifests.files,
             Tab::Ai => &manifests.ai,
             Tab::Clean => &manifests.clean,
+            Tab::Notes => &manifests.notes,
         }
     }
 }
@@ -258,6 +266,8 @@ pub struct Omall {
     pub files: FilesState,
     pub ai: AiState,
     pub clean: CleanState,
+    pub notes: NotesState,
+    pub more_menu_open: bool,
     pub taskbar_monitor: TaskbarMonitor,
     tray: Tray,
     close_prompt: bool,
@@ -280,7 +290,7 @@ pub struct Omall {
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
-    feature_enabled: [bool; 10],
+    feature_enabled: [bool; 11],
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -304,7 +314,7 @@ pub fn apply_component_theme(window: &mut Window, cx: &mut App) {
     theme.colors.secondary_foreground = p.secondary_foreground;
     theme.colors.accent = p.accent;
     theme.colors.accent_foreground = p.accent_foreground;
-    theme.font_family = theme::FONT_UI.to_string().into();
+    theme.font_family = theme::ui_font_family().into();
     theme.mono_font_family = theme::FONT_MONO.to_string().into();
 }
 
@@ -369,6 +379,7 @@ impl Omall {
         crate::startup::mark("omall.download_done");
         let ai = AiState::new(window, cx);
         let clean = CleanState::new();
+        let notes = NotesState::new(window, cx);
         let taskbar_monitor = TaskbarMonitor::new();
         crate::startup::mark("omall.views_rest");
         let arg_path = cli.path.clone();
@@ -457,6 +468,8 @@ impl Omall {
                     let v = input.read(cx).value().to_string();
                     this.files.navigate_from_input(&v, window, cx);
                     cx.notify();
+                } else if matches!(event, InputEvent::Blur) && this.files.cancel_path_edit() {
+                    cx.notify();
                 }
             },
         ));
@@ -467,6 +480,28 @@ impl Omall {
             |this: &mut Omall, _input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.files.confirm_rename(cx);
+                    cx.notify();
+                }
+            },
+        ));
+        let notes_editor = notes.editor.clone();
+        subs.push(cx.subscribe_in(
+            &notes_editor,
+            window,
+            |this: &mut Omall, input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.notes.on_editor_change(input.read(cx).value().to_string());
+                    cx.notify();
+                }
+            },
+        ));
+        let notes_rename = notes.rename_input.clone();
+        subs.push(cx.subscribe_in(
+            &notes_rename,
+            window,
+            |this: &mut Omall, _input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.notes.confirm_rename(cx);
                     cx.notify();
                 }
             },
@@ -504,6 +539,10 @@ impl Omall {
                             changed = true;
                         }
                         this.feature_enabled[i] = enabled;
+                    }
+                    if crate::history::take_clear_request() {
+                        this.history.clear();
+                        changed = true;
                     }
                     if this.files.sync_show_hidden(prefs_now.files_show_hidden) {
                         changed = true;
@@ -554,6 +593,9 @@ impl Omall {
                         changed = true;
                     }
                     if layout.clean.enabled && this.clean.poll() {
+                        changed = true;
+                    }
+                    if layout.notes.enabled && this.notes.poll() {
                         changed = true;
                     }
                     for ev in this.tray.poll() {
@@ -630,6 +672,8 @@ impl Omall {
             files,
             ai,
             clean,
+            notes,
+            more_menu_open: false,
             taskbar_monitor,
             tray: Tray::new(),
             close_prompt: false,
@@ -703,7 +747,7 @@ impl Omall {
         if this.active == Tab::Image {
             this.image_focus.focus(window, cx);
         }
-        this.native_title = format!("omall | {}", this.current_file_name());
+        this.native_title = format!("omall | {}", crate::i18n::s(&this.current_file_name()));
         window.set_window_title(&this.native_title);
         crate::startup::mark("omall.new_complete");
         this
@@ -803,7 +847,7 @@ impl Omall {
                 Tab::Archive => self.archive.open(path.clone()),
                 Tab::Media => self.media.open(path.clone(), window),
                 Tab::Download => self.download.open_torrent(&path),
-                Tab::Files | Tab::Ai | Tab::Clean => {}
+                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes => {}
             }
         }
         crate::startup::mark_detail("route.opened", kind);
@@ -826,7 +870,10 @@ impl Omall {
     fn ensure_app_tab(&mut self, kind: Tab, path: Option<std::path::PathBuf>, label: String) -> u64 {
         if let Some(tab) = self.tabs.iter().find(|t| {
             t.kind == kind
-                && (matches!(kind, Tab::Files | Tab::Download | Tab::Ai | Tab::Clean) || t.path == path)
+                && (matches!(
+                    kind,
+                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes
+                ) || t.path == path)
         }) {
             return tab.id;
         }
@@ -900,7 +947,7 @@ impl Omall {
                     self.media.open(path.to_path_buf(), window);
                 }
             }
-            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean => {}
+            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes => {}
         }
     }
 
@@ -965,6 +1012,10 @@ impl Omall {
             cx.notify();
             return;
         }
+        if self.active == Tab::Notes && tab.kind != Tab::Notes {
+            self.notes.save_now();
+        }
+        self.more_menu_open = false;
         self.record_tab_step(previous_tab_id, id);
         self.stash_active_tab_state(cx);
         self.archive.context_menu = None;
@@ -990,6 +1041,10 @@ impl Omall {
             Tab::Clean => {
                 self.clean.ensure_started();
                 self.active = Tab::Clean;
+            }
+            Tab::Notes => {
+                self.notes.ensure_started(window, cx);
+                self.active = Tab::Notes;
             }
             _ => {
                 let Some(path) = tab.path.clone() else {
@@ -1035,6 +1090,7 @@ impl Omall {
             Tab::Files => self.files.release_background(),
             Tab::Ai => self.ai.cancel_stream(),
             Tab::Clean => self.clean.cancel(),
+            Tab::Notes => self.notes.shutdown(),
         }
     }
 
@@ -1064,6 +1120,16 @@ impl Omall {
         if kind != Tab::Download && !self.tabs.iter().any(|t| t.kind == kind) {
             self.cleanup_feature(kind);
         }
+        // 所有标签关闭后默认回到文件管理，避免文件管理失去入口只能重启。
+        if self.tabs.is_empty() {
+            let id = self.ensure_app_tab(Tab::Files, None, "文件管理".into());
+            self.active_tab_id = u64::MAX;
+            self.nav_suppress = true;
+            self.activate_app_tab(id, window, cx);
+            self.nav_suppress = false;
+            cx.notify();
+            return;
+        }
         if was_active {
             self.active_tab_id = u64::MAX;
             if let Some(next) = self
@@ -1085,7 +1151,7 @@ impl Omall {
     }
 
     pub(crate) fn show_download_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.ensure_app_tab(Tab::Download, None, "文件下载".into());
+        let id = self.ensure_app_tab(Tab::Download, None, "下载".into());
         self.activate_app_tab(id, window, cx);
     }
 
@@ -1096,6 +1162,11 @@ impl Omall {
 
     pub(crate) fn show_clean_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.ensure_app_tab(Tab::Clean, None, "系统清理".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
+    pub(crate) fn show_notes_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Notes, None, "记事本".into());
         self.activate_app_tab(id, window, cx);
     }
 
@@ -1224,6 +1295,7 @@ impl Omall {
             Tab::Files => self.files.file_name.clone(),
             Tab::Ai => self.ai.file_name.clone(),
             Tab::Clean => self.clean.file_name.clone(),
+            Tab::Notes => self.notes.file_name.clone(),
         }
     }
 
@@ -1240,6 +1312,7 @@ impl Omall {
             || self.download.is_active()
             || self.media.is_active()
             || self.clean.is_active()
+            || self.notes.dirty
         {
             100
         } else {
@@ -1255,6 +1328,7 @@ impl Omall {
         cx: &mut Context<Self>,
     ) {
         let history_cfg = cx.global::<Prefs>().layout.history;
+        let history_applies = cx.global::<Prefs>().history_applies_to(self.active.key());
         let history_pinned = cx.global::<Prefs>().history_pinned;
         let gallery_pinned = cx.global::<Prefs>().image_gallery_pinned;
         let content_top = 32.0
@@ -1264,6 +1338,7 @@ impl Omall {
         let mut changed = false;
 
         if self.active != Tab::Files
+            && history_applies
             && history_cfg.enabled
             && history_cfg.mode == PanelMode::Docked
             && !matches!(history_cfg.side, DockSide::Top | DockSide::Bottom)
@@ -1328,7 +1403,7 @@ impl Omall {
         cx: &mut Context<Self>,
     ) {
         let Some(dest) = rfd::FileDialog::new()
-            .set_title("选择解压目标文件夹")
+            .set_title(crate::i18n::t("选择解压目标文件夹"))
             .pick_folder()
         else {
             let msg = Some("已取消解压".into());
@@ -1428,13 +1503,13 @@ impl Omall {
             match failure {
                 crate::views::archive::PasswordFailure::Open { path, error } => {
                     let err = if error == crate::archive::PW_WRONG {
-                        Some("密码错误，请重试".into())
+                        Some(crate::i18n::t("密码错误，请重试").into())
                     } else {
                         None
                     };
                     self.open_password_prompt(
-                        "输入压缩包密码",
-                        "该压缩包已加密，请输入密码：",
+                        crate::i18n::t("输入压缩包密码"),
+                        crate::i18n::t("该压缩包已加密，请输入密码："),
                         "确定",
                         PasswordAction::OpenArchive { path },
                         false,
@@ -1450,13 +1525,13 @@ impl Omall {
                     ..
                 } => {
                     let err = if error == crate::archive::PW_WRONG {
-                        Some("密码错误，请重试".into())
+                        Some(crate::i18n::t("密码错误，请重试").into())
                     } else {
                         None
                     };
                     self.open_password_prompt(
-                        "输入压缩包密码",
-                        "该条目已加密，请输入密码后预览：",
+                        crate::i18n::t("输入压缩包密码"),
+                        crate::i18n::t("该条目已加密，请输入密码后预览："),
                         "确定",
                         PasswordAction::PreviewArchive { entry, kind },
                         false,
@@ -1476,13 +1551,13 @@ impl Omall {
             && let Some(req) = self.pending_extract.clone()
         {
             let err = if error == crate::archive::PW_WRONG {
-                Some("密码错误，请重试".into())
+                Some(crate::i18n::t("密码错误，请重试").into())
             } else {
                 None
             };
             self.open_password_prompt(
-                "输入解压密码",
-                "该压缩包已加密，请输入解压密码：",
+                crate::i18n::t("输入解压密码"),
+                crate::i18n::t("该压缩包已加密，请输入解压密码："),
                 "确定",
                 PasswordAction::ExtractArchive(req),
                 false,
@@ -1505,7 +1580,7 @@ impl Omall {
         cx: &mut Context<Self>,
     ) {
         let input = cx.new(|cx| {
-            let mut st = InputState::new(window, cx).placeholder("密码");
+            let mut st = InputState::new(window, cx).placeholder(crate::i18n::t("密码"));
             st.set_masked(true, window, cx);
             st
         });
@@ -1708,7 +1783,7 @@ impl Omall {
                 div()
                     .text_size(px(12.))
                     .text_color(theme::ink2())
-                    .child("下次不再提醒"),
+                    .child(crate::i18n::t("下次不再提醒")),
             );
 
         let min_btn = div()
@@ -1729,14 +1804,14 @@ impl Omall {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::accent())
-                    .child("最小化到任务栏"),
+                    .child(crate::i18n::t("最小化到任务栏")),
             )
             .child(
                 div()
                     .text_size(px(11.5))
                     .line_height(relative(1.5))
                     .text_color(theme::ink2())
-                    .child("隐藏到任务栏通知区域，点击托盘图标可恢复"),
+                    .child(crate::i18n::t("隐藏到任务栏通知区域，点击托盘图标可恢复")),
             )
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.close_prompt_choose(CloseAction::MinimizeToTray, window, cx);
@@ -1759,14 +1834,14 @@ impl Omall {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink())
-                    .child("直接退出"),
+                    .child(crate::i18n::t("直接退出")),
             )
             .child(
                 div()
                     .text_size(px(11.5))
                     .line_height(relative(1.5))
                     .text_color(theme::ink2())
-                    .child("关闭窗口并结束 omall 进程"),
+                    .child(crate::i18n::t("关闭窗口并结束 omall 进程")),
             )
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.close_prompt_choose(CloseAction::Exit, window, cx);
@@ -1783,7 +1858,7 @@ impl Omall {
             .text_color(theme::ink2())
             .bg(theme::hover_strong())
             .hover(|s| s.bg(theme::stroke()))
-            .child("取消")
+            .child(crate::i18n::t("取消"))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.cancel_close_prompt(cx);
             }));
@@ -1805,14 +1880,14 @@ impl Omall {
                     .text_size(px(14.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme::ink())
-                    .child("关闭 omall"),
+                    .child(crate::i18n::t("关闭 omall")),
             )
             .child(
                 div()
                     .text_size(px(12.))
                     .line_height(relative(1.5))
                     .text_color(theme::ink2())
-                    .child("点击关闭按钮时希望如何处理？可在 设置 → 功能开关 → 窗口行为 中修改。"),
+                    .child(crate::i18n::t("点击关闭按钮时希望如何处理？可在 设置 → 功能开关 → 窗口行为 中修改。")),
             )
             .child(div().flex().gap(px(10.)).child(min_btn).child(exit_btn))
             .child(
@@ -1867,14 +1942,14 @@ impl Omall {
                     .text_size(px(14.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme::ink())
-                    .child(prompt.title.clone()),
+                    .child(crate::i18n::s(&prompt.title)),
             )
             .child(
                 div()
                     .text_size(px(12.))
                     .line_height(relative(1.5))
                     .text_color(theme::ink2())
-                    .child(prompt.hint.clone()),
+                    .child(crate::i18n::s(&prompt.hint)),
             )
             .child(input_el);
         if let Some(err) = &prompt.error {
@@ -1904,7 +1979,7 @@ impl Omall {
                         .text_color(theme::ink2())
                         .bg(theme::hover_strong())
                         .hover(|s| s.bg(theme::stroke()))
-                        .child("取消")
+                        .child(crate::i18n::t("取消"))
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                             this.cancel_password_prompt(cx);
                         })),
@@ -1923,7 +1998,7 @@ impl Omall {
                         .text_color(theme::accent())
                         .bg(theme::accent().opacity(0.14))
                         .hover(|s| s.bg(theme::accent().opacity(0.22)))
-                        .child(prompt.confirm_label)
+                        .child(crate::i18n::t(prompt.confirm_label))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.confirm_password_prompt(window, cx);
                         })),
@@ -1944,6 +2019,160 @@ impl Omall {
             .into_any_element()
     }
 
+    fn render_more_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tile = |id: &'static str,
+                    icon: Icon,
+                    color: Hsla,
+                    label: &'static str,
+                    target: &'static str,
+                    cx: &mut Context<Self>| {
+            let target = target.to_string();
+            div()
+                .id(id)
+                .w_full()
+                .h(px(124.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .rounded(px(16.))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(
+                    div()
+                        .w(px(68.))
+                        .h(px(68.))
+                        .rounded(px(18.))
+                        .bg(color.opacity(0.13))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(assets::icon(icon, 34., color)),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink())
+                        .child(crate::i18n::t(label)),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.more_menu_open = false;
+                    match target.as_str() {
+                        "notes" => this.show_notes_tab(window, cx),
+                        "ai" => this.show_ai_tab(window, cx),
+                        "clean" => this.show_clean_tab(window, cx),
+                        "download" => this.show_download_tab(window, cx),
+                        _ => {}
+                    }
+                    cx.notify();
+                }))
+        };
+
+        let card = div()
+            .id("more-functions-popup")
+            .w(px(840.))
+            .h(px(540.))
+            .p(px(28.))
+            .rounded(px(22.))
+            .bg(theme::panel_bg())
+            .border_1()
+            .border_color(theme::stroke_strong())
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div().flex().items_center().justify_end().child(
+                    div()
+                        .id("more-functions-close")
+                        .w(px(26.))
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .text_size(px(17.))
+                        .text_color(theme::ink2())
+                        .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                        .child("×")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.more_menu_open = false;
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(
+                div().flex_1().min_h_0().flex().items_center().child(
+                    div()
+                        .w_full()
+                        .grid()
+                        .grid_cols(4)
+                        .gap(px(18.))
+                        .child(tile(
+                            "more-download",
+                            Icon::Download,
+                            theme::hex(0x0ea5e9),
+                            "下载",
+                            "download",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-notes",
+                            Icon::Markdown,
+                            theme::accent(),
+                            "记事本",
+                            "notes",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-ai",
+                            Icon::Ai,
+                            theme::hex(0x8b5cf6),
+                            "AI 对话",
+                            "ai",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-clean",
+                            Icon::Clean,
+                            theme::hex(0x10b981),
+                            "系统清理",
+                            "clean",
+                            cx,
+                        )),
+                ),
+            )
+            .child(
+                div()
+                    .text_center()
+                    .text_size(px(11.))
+                    .text_color(theme::ink2().opacity(0.8))
+                    .child(crate::i18n::t("后续更多功能将陆续加入")),
+            );
+
+        div()
+            .id("more-functions-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::hex(0x000000).opacity(0.28))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    this.more_menu_open = false;
+                    cx.notify();
+                }),
+            )
+            .child(card)
+            .into_any_element()
+    }
+
     fn wrap_password_modal(&self, mut base: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         if self.password_prompt.is_some() {
             base = div()
@@ -1959,6 +2188,14 @@ impl Omall {
                 .relative()
                 .child(base)
                 .child(self.render_close_modal(cx))
+                .into_any_element();
+        }
+        if self.more_menu_open {
+            base = div()
+                .size_full()
+                .relative()
+                .child(base)
+                .child(self.render_more_menu(cx))
                 .into_any_element();
         }
         base
@@ -2073,7 +2310,7 @@ impl Omall {
             }
             "image.open" => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("图片", crate::views::IMAGE_EXTS)
+                    .add_filter(crate::i18n::t("图片"), crate::views::IMAGE_EXTS)
                     .pick_file()
                 {
                     self.route_path(path, window, cx);
@@ -2094,7 +2331,7 @@ impl Omall {
             "text.open" => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
-                        "文本",
+                        crate::i18n::t("文本"),
                         &[
                             "txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv", "md",
                         ],
@@ -2124,7 +2361,7 @@ impl Omall {
             "office.open" => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
-                        "Office 文档",
+                        crate::i18n::t("Office 文档"),
                         &["doc", "docx", "xls", "xlsx", "ppt", "pptx"],
                     )
                     .pick_file()
@@ -2149,7 +2386,7 @@ impl Omall {
             "archive.open" => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
-                        "压缩包",
+                        crate::i18n::t("压缩包"),
                         &[
                             "zip", "7z", "rar", "tar", "tgz", "gz", "txz", "xz", "tzst",
                             "zst", "tbz2", "bz2",
@@ -2169,12 +2406,12 @@ impl Omall {
             }
             "archive.create" => {
                 if let Some(files) = rfd::FileDialog::new()
-                    .set_title("选择要压缩的文件")
+                    .set_title(crate::i18n::t("选择要压缩的文件"))
                     .pick_files()
                     && !files.is_empty()
                     && let Some(mut out) = rfd::FileDialog::new()
-                        .add_filter("ZIP 压缩包", &["zip"])
-                        .add_filter("RAR 压缩包", &["rar"])
+                        .add_filter(crate::i18n::t("ZIP 压缩包"), &["zip"])
+                        .add_filter(crate::i18n::t("RAR 压缩包"), &["rar"])
                         .set_file_name("archive.zip")
                         .save_file()
                 {
@@ -2188,8 +2425,8 @@ impl Omall {
                         .unwrap_or_default();
                     if ext == "zip" || ext == "rar" {
                         self.open_password_prompt(
-                            "创建压缩包",
-                            "设置压缩密码（留空则不加密）：ZIP 使用 AES-256，RAR 使用 RAR5 AES-256",
+                            crate::i18n::t("创建压缩包"),
+                            crate::i18n::t("设置压缩密码（留空则不加密）：ZIP 使用 AES-256，RAR 使用 RAR5 AES-256"),
                             "创建",
                             PasswordAction::CreateArchive { out, files },
                             true,
@@ -2214,7 +2451,7 @@ impl Omall {
                     .collect();
                 let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("音视频", &refs)
+                    .add_filter(crate::i18n::t("音视频"), &refs)
                     .pick_file()
                 {
                     self.route_path(path, window, cx);
@@ -2229,7 +2466,7 @@ impl Omall {
             }
             "media.open_subtitle" => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("字幕文件", &["srt", "ass", "ssa", "vtt", "sub"])
+                    .add_filter(crate::i18n::t("字幕文件"), &["srt", "ass", "ssa", "vtt", "sub"])
                     .pick_file()
                 {
                     self.media.open_subtitle(&path);
@@ -2240,7 +2477,7 @@ impl Omall {
             "media.speed" => self.media.cycle_speed(),
             "download.open_torrent" => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("BitTorrent 种子", &["torrent"])
+                    .add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"])
                     .pick_file()
                 {
                     self.download.add_torrent_file(&path);
@@ -2310,7 +2547,7 @@ impl Omall {
         for tab in &self.tabs {
             let id = tab.id;
             let active = id == self.active_tab_id;
-            let label = self.tab_label(tab);
+            let label = crate::i18n::s(&self.tab_label(tab));
             let icon = tab.kind.icon();
             let closable = true;
             let mut row = div()
@@ -2453,7 +2690,7 @@ impl Omall {
                 div()
                     .text_size(px(12.5))
                     .text_color(theme::ink2())
-                    .child(file_name),
+                    .child(crate::i18n::s(&file_name)),
             )
             .child(
                 div()
@@ -2482,7 +2719,7 @@ impl Omall {
         let manifest = self.active.manifest(&self.manifests);
         let tab_icon = self.active.icon();
         let commands = manifest.toolbar_commands("viewer.toolbar");
-        let title = manifest.name.clone();
+        let title = crate::i18n::s(&manifest.name);
         let version = manifest.version.clone();
 
         let mut els: Vec<AnyElement> = Vec::new();
@@ -2491,7 +2728,7 @@ impl Omall {
                 continue;
             }
             let icon = command_icon(&cmd.id);
-            let label = cmd.title.clone();
+            let label = crate::i18n::s(&cmd.title);
             let is_open = cmd.id.ends_with(".open");
             let fg = if is_open { theme::accent() } else { theme::ink() };
             let hover_bg = if is_open {
@@ -2562,13 +2799,13 @@ impl Omall {
         tab: SettingsTab,
     ) {
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(900.), px(640.)), cx)),
+            window_bounds: Some(WindowBounds::centered(None, size(px(1120.), px(760.)), cx)),
             titlebar: Some(TitlebarOptions {
-                title: Some("omall 设置".into()),
+                title: Some(format!("omall · {}", crate::i18n::t("设置")).into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
-            window_min_size: Some(size(px(760.), px(520.))),
+            window_min_size: Some(size(px(920.), px(640.))),
             window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
@@ -2579,94 +2816,10 @@ impl Omall {
 
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let items = [
-            (SettingsTab::Layout, "设置", Icon::Settings, "menu-settings"),
+            (SettingsTab::General, "设置", Icon::Settings, "menu-settings"),
             (SettingsTab::About, "关于", Icon::Info, "menu-about"),
         ];
         let mut rows: Vec<AnyElement> = Vec::new();
-        rows.push(
-            div()
-                .id("menu-files")
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(34.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .text_color(theme::ink())
-                .hover(|s| s.bg(theme::hover_strong()))
-                .child(assets::icon(Icon::Files, 15., theme::ink2()))
-                .child("文件管理")
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.menu_open = false;
-                    this.show_files_tab(window, cx);
-                }))
-                .into_any_element(),
-        );
-        rows.push(
-            div()
-                .id("menu-ai")
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(34.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .text_color(theme::ink())
-                .hover(|s| s.bg(theme::hover_strong()))
-                .child(assets::icon(Icon::Ai, 15., theme::ink2()))
-                .child("AI 对话")
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.menu_open = false;
-                    this.show_ai_tab(window, cx);
-                }))
-                .into_any_element(),
-        );
-        rows.push(
-            div()
-                .id("menu-clean")
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(34.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .text_color(theme::ink())
-                .hover(|s| s.bg(theme::hover_strong()))
-                .child(assets::icon(Icon::Clean, 15., theme::ink2()))
-                .child("系统清理")
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.menu_open = false;
-                    this.show_clean_tab(window, cx);
-                }))
-                .into_any_element(),
-        );
-        rows.push(
-            div()
-                .id("menu-download")
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(34.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .text_color(theme::ink())
-                .hover(|s| s.bg(theme::hover_strong()))
-                .child(assets::icon(Icon::Download, 15., theme::ink2()))
-                .child("文件下载")
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.menu_open = false;
-                    this.show_download_tab(window, cx);
-                }))
-                .into_any_element(),
-        );
         for (tab, label, icon, id) in items {
             rows.push(
                 div()
@@ -2682,7 +2835,7 @@ impl Omall {
                     .text_color(theme::ink())
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(assets::icon(icon, 15., theme::ink2()))
-                    .child(label)
+                    .child(crate::i18n::t(label))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.menu_open = false;
                         this.open_settings(window, cx, tab);
@@ -2746,13 +2899,13 @@ impl Omall {
                     div()
                         .text_size(px(12.5))
                         .text_color(theme::ink())
-                        .child("还没有打开记录"),
+                        .child(crate::i18n::t("还没有打开记录")),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
                         .text_color(theme::ink2())
-                        .child("打开文件后会出现在这里"),
+                        .child(crate::i18n::t("打开文件后会出现在这里")),
                 )
                 .into_any_element();
         }
@@ -2860,6 +3013,7 @@ impl Omall {
             PanelId::Files => (self.manifests.files.name.clone(), Icon::Files),
             PanelId::Ai => (self.manifests.ai.name.clone(), Icon::Ai),
             PanelId::Clean => (self.manifests.clean.name.clone(), Icon::Clean),
+            PanelId::Notes => (self.manifests.notes.name.clone(), Icon::Markdown),
             PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
@@ -2882,7 +3036,7 @@ impl Omall {
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink2())
-                    .child(title),
+                    .child(crate::i18n::s(&title)),
             )
             .child(div().flex_1());
         if id == PanelId::History {
@@ -2930,7 +3084,7 @@ impl Omall {
                     .text_size(px(11.))
                     .text_color(theme::ink2())
                     .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
-                    .child("清空")
+                    .child(crate::i18n::t("清空"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.history.clear();
                         cx.notify();
@@ -2949,6 +3103,7 @@ impl Omall {
             PanelId::Files => self.render_files(window, cx),
             PanelId::Ai => self.render_ai(window, cx),
             PanelId::Clean => self.render_clean(window, cx),
+            PanelId::Notes => self.render_notes(window, cx),
             PanelId::Taskbar => div().into_any_element(),
         };
         div()
@@ -2975,7 +3130,7 @@ impl Omall {
 
     fn render_disabled_feature(&self, cx: &mut Context<Self>) -> AnyElement {
         let icon = self.active.icon();
-        let name = self.active.manifest(&self.manifests).name.clone();
+        let name = crate::i18n::s(&self.active.manifest(&self.manifests).name);
         div()
             .size_full()
             .flex()
@@ -3003,13 +3158,13 @@ impl Omall {
                     .text_size(px(16.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme::ink())
-                    .child(format!("「{name}」功能已关闭")),
+                    .child(crate::i18n::feature_disabled(&name)),
             )
             .child(
                 div()
                     .text_size(px(12.))
                     .text_color(theme::ink2())
-                    .child("可在 设置 → 功能开关 中重新开启该功能"),
+                    .child(crate::i18n::t("可在 设置 → 功能开关 中重新开启该功能")),
             )
             .child(
                 div()
@@ -3026,7 +3181,7 @@ impl Omall {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::accent())
                     .hover(|s| s.bg(theme::accent().opacity(0.22)))
-                    .child("打开功能开关设置")
+                    .child(crate::i18n::t("打开功能开关设置"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.open_settings(window, cx, SettingsTab::Layout);
                     })),
@@ -3045,7 +3200,7 @@ impl Render for Omall {
             crate::startup::mark("render.first");
             window.on_next_frame(|_, _| crate::startup::mark("render.first_frame_painted"));
         }
-        let native_title = format!("omall | {}", self.current_file_name());
+        let native_title = format!("omall | {}", crate::i18n::s(&self.current_file_name()));
         if self.native_title != native_title {
             self.native_title = native_title;
             window.set_window_title(&self.native_title);
@@ -3074,6 +3229,7 @@ impl Render for Omall {
                 Tab::Files => self.render_files(window, cx),
                 Tab::Ai => self.render_ai(window, cx),
                 Tab::Clean => self.render_clean(window, cx),
+                Tab::Notes => self.render_notes(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)
@@ -3089,8 +3245,8 @@ impl Render for Omall {
                 .flex()
                 .flex_col()
                 .bg(theme::window_bg())
-                .font_family(theme::FONT_UI)
-                .text_size(px(13.))
+                .font_family(theme::ui_font_family())
+                .text_size(px(theme::ui_font_size()))
                 .text_color(theme::ink())
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
@@ -3133,6 +3289,7 @@ impl Render for Omall {
         let app_tabs = self.render_app_tabs(cx);
         let layout = cx.global::<Prefs>().layout;
         let history_cfg = layout.history;
+        let history_applies = cx.global::<Prefs>().history_applies_to(self.active.key());
         let is_files = matches!(self.active, Tab::Files);
 
         // 文件管理采用 Arke 风格整屏布局：标题栏下直接铺满文件管理器（含自有顶栏/侧栏/预览/状态栏），
@@ -3145,8 +3302,8 @@ impl Render for Omall {
                 .flex()
                 .flex_col()
                 .bg(theme::window_bg())
-                .font_family(theme::FONT_UI)
-                .text_size(px(13.))
+                .font_family(theme::ui_font_family())
+                .text_size(px(theme::ui_font_size()))
                 .text_color(theme::ink())
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
@@ -3168,12 +3325,33 @@ impl Render for Omall {
                 .into_any_element();
             return self.wrap_password_modal(base, cx);
         }
+        if matches!(self.active, Tab::Notes) {
+            let root = div()
+                .id("omall-root-notes")
+                .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .bg(theme::window_bg())
+                .font_family(theme::ui_font_family())
+                .text_size(px(theme::ui_font_size()))
+                .text_color(theme::ink())
+                .child(title)
+                .when_some(app_tabs, |d, t| d.child(t))
+                .child(div().flex_1().min_h_0().min_w_0().child(center));
+            let base = root
+                .when(self.menu_open, |d| d.child(self.render_menu(cx)))
+                .into_any_element();
+            return self.wrap_password_modal(base, cx);
+        }
 
         let toolbar = self.render_toolbar(cx);
 
         // 文件历史栏：可停靠在 上 / 下 / 左 / 右，或悬浮在对应方位。
-        let history_docked = history_cfg.enabled && history_cfg.mode == PanelMode::Docked;
-        let history_floating = history_cfg.enabled && history_cfg.mode == PanelMode::Floating;
+        let history_docked =
+            history_applies && history_cfg.enabled && history_cfg.mode == PanelMode::Docked;
+        let history_floating =
+            history_applies && history_cfg.enabled && history_cfg.mode == PanelMode::Floating;
 
         let horizontal_history = matches!(history_cfg.side, DockSide::Top | DockSide::Bottom);
         let history_pinned = cx.global::<Prefs>().history_pinned;
@@ -3235,8 +3413,8 @@ impl Render for Omall {
             .flex()
             .flex_col()
             .bg(theme::window_bg())
-            .font_family(theme::FONT_UI)
-            .text_size(px(13.))
+            .font_family(theme::ui_font_family())
+            .text_size(px(theme::ui_font_size()))
             .text_color(theme::ink())
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
                 let width = window.bounds().size.width.as_f32();

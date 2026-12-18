@@ -1,6 +1,7 @@
 //! 全局主题：内置主流主题预设（白天暖纸 / 暗黑 Argus / One Dark / Dracula / Nord /
 //! Tokyo Night / Monokai / GitHub Light / Solarized Light）及全局样式 token 注入。
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock, RwLockReadGuard};
 
 use gpui_kit::{Hsla, Pixels, Rgba, px};
@@ -277,8 +278,10 @@ struct ThemeState {
 
 impl ThemeState {
     fn for_pref(pref: ThemePref, custom: &ThemeOverride) -> Self {
+        let pref = pref.resolved();
         let parsed = custom.parsed();
         let (dark, shell, content) = match pref {
+            ThemePref::System => unreachable!(),
             ThemePref::Light => (
                 false,
                 ShellPalette {
@@ -583,6 +586,85 @@ impl ThemeState {
 }
 
 static STATE: OnceLock<RwLock<ThemeState>> = OnceLock::new();
+
+pub const DEFAULT_UI_FONT_SIZE: f32 = 13.5;
+
+#[derive(Clone)]
+struct UiStyleState {
+    font_size: f32,
+    font_family: String,
+    scale: f32,
+}
+
+static UI_STYLE: OnceLock<RwLock<UiStyleState>> = OnceLock::new();
+
+fn ui_style() -> RwLockReadGuard<'static, UiStyleState> {
+    UI_STYLE
+        .get_or_init(|| {
+            RwLock::new(UiStyleState {
+                font_size: DEFAULT_UI_FONT_SIZE,
+                font_family: FONT_UI.to_string(),
+                scale: 1.0,
+            })
+        })
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// 应用全局样式：默认字体大小、默认字体（空字符串回退内置 UI 字体）与界面缩放。
+pub fn configure_style(font_size: f32, font_family: &str, ui_scale: f32) {
+    let size = if font_size.is_finite() {
+        font_size.clamp(10.0, 28.0)
+    } else {
+        DEFAULT_UI_FONT_SIZE
+    };
+    let family = font_family.trim();
+    let family = if family.is_empty() { FONT_UI } else { family };
+    let scale = if ui_scale.is_finite() {
+        ui_scale.clamp(0.8, 1.25)
+    } else {
+        1.0
+    };
+    let next = UiStyleState {
+        font_size: size,
+        font_family: family.to_string(),
+        scale,
+    };
+    let lock = UI_STYLE.get_or_init(|| RwLock::new(next.clone()));
+    if let Ok(mut guard) = lock.write() {
+        *guard = next;
+    }
+}
+
+pub fn ui_font_size() -> f32 {
+    let state = ui_style();
+    state.font_size * state.scale
+}
+
+pub fn ui_font_family() -> String {
+    ui_style().font_family.clone()
+}
+
+/// 全局图标与控件缩放比例：字体基准与界面缩放共同作用。
+pub fn ui_scale() -> f32 {
+    let state = ui_style();
+    ((state.font_size / DEFAULT_UI_FONT_SIZE) * state.scale).clamp(0.5, 3.0)
+}
+
+static DENSITY_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+pub fn configure_density(scale: f32) {
+    let scale = if scale.is_finite() {
+        scale.clamp(0.8, 1.3)
+    } else {
+        1.0
+    };
+    DENSITY_SCALE.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+pub fn density_scale() -> f32 {
+    f32::from_bits(DENSITY_SCALE.load(Ordering::Relaxed)).clamp(0.8, 1.3)
+}
 
 fn state() -> RwLockReadGuard<'static, ThemeState> {
     STATE
@@ -944,7 +1026,7 @@ mod tests {
         assert_eq!(
             ThemePref::ALL
                 .iter()
-                .filter(|p| !p.is_dark())
+                .filter(|p| !matches!(p, ThemePref::System) && !p.is_dark())
                 .count(),
             3
         );

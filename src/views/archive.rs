@@ -601,7 +601,7 @@ impl Omall {
                         .text_size(px(14.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("无法打开压缩包"),
+                        .child(crate::i18n::t("无法打开压缩包")),
                 )
                 .child(
                     div()
@@ -632,7 +632,7 @@ impl Omall {
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(ink)
-                            .child("正在读取压缩包…"),
+                            .child(crate::i18n::t("正在读取压缩包…")),
                     );
                 let status = fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
                 return card.child(loading).child(status).into_any_element();
@@ -652,13 +652,13 @@ impl Omall {
                         .text_size(px(15.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("打开或新建压缩包"),
+                        .child(crate::i18n::t("打开或新建压缩包")),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("支持 zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2"),
+                        .child(crate::i18n::t("支持 zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2")),
                 )
                 .child(
                     div()
@@ -675,7 +675,7 @@ impl Omall {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(accent)
                         .hover(|s| s.bg(accent.opacity(0.22)))
-                        .child("打开压缩包")
+                        .child(crate::i18n::t("打开压缩包"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.handle_command("archive.open", window, cx);
                         })),
@@ -859,7 +859,7 @@ impl Omall {
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(if at_root { muted } else { ink })
-                                    .child("上一级"),
+                                    .child(crate::i18n::t("上一级")),
                             )
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.archive.go_up();
@@ -882,7 +882,7 @@ impl Omall {
                             .flex_shrink_0()
                             .text_size(px(11.))
                             .text_color(muted)
-                            .child(format!("{} 项", items.len())),
+                            .child(crate::i18n::archive_items(items.len())),
                     )
             })
             .child(
@@ -900,7 +900,7 @@ impl Omall {
                                 .justify_center()
                                 .text_size(px(12.))
                                 .text_color(muted)
-                                .child("当前文件夹为空"),
+                                .child(crate::i18n::t("当前文件夹为空")),
                         )
                     })
                     .children(rows),
@@ -915,7 +915,7 @@ impl Omall {
                 .justify_center()
                 .text_size(px(12.))
                 .text_color(muted)
-                .child("选择左侧条目预览")
+                .child(crate::i18n::t("选择左侧条目预览"))
                 .into_any_element(),
             Preview::Loading { name } => div()
                 .size_full()
@@ -952,7 +952,7 @@ impl Omall {
                         .justify_center()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("正在生成预览…"),
+                        .child(crate::i18n::t("正在生成预览…")),
                 )
                 .into_any_element(),
             Preview::Text {
@@ -991,7 +991,7 @@ impl Omall {
                                 div()
                                     .text_size(px(10.5))
                                     .text_color(muted)
-                                    .child("已截断预览"),
+                                    .child(crate::i18n::t("已截断预览")),
                             )
                         }),
                 )
@@ -1154,7 +1154,7 @@ fn fields_status(
     for field in fields {
         let text = match field.as_str() {
             "format" => doc.map(|d| d.format.label().to_string()),
-            "entries" => doc.map(|d| format!("{} 个条目", d.entries.len())),
+            "entries" => doc.map(|d| crate::i18n::archive_items(d.entries.len())),
             "size" => doc.map(|d| {
                 if d.total_size > 0 {
                     views::format_size(d.total_size.min(usize::MAX as u64) as usize)
@@ -1224,11 +1224,11 @@ impl Omall {
         });
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(entry) = selected {
-            let label = if is_dir {
+            let label = crate::i18n::t(if is_dir {
                 "解压此文件夹…"
             } else {
                 "解压此文件…"
-            };
+            });
             rows.push(
                 div()
                     .id("arc-ctx-extract")

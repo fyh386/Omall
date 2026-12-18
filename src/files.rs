@@ -12,14 +12,21 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use windows_sys::Win32::Foundation::SIZE;
+use windows_sys::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, GetDIBits, GetObjectW, HBITMAP,
+};
 use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, GetDiskFreeSpaceExW, GetDriveTypeW,
     GetLogicalDrives, GetVolumeInformationW,
 };
 use windows_sys::Win32::UI::Shell::{
-    SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+    SHCreateItemFromParsingName, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_TYPENAME,
+    SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, SIIGBF_THUMBNAILONLY,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 
 const MAX_UNIQUE_ATTEMPTS: u32 = 10_000;
 const MAX_NAME_LEN: usize = 200;
@@ -335,6 +342,209 @@ fn fallback_kind(ext: &str) -> String {
     }
 }
 
+/// 文件自身带图标（快捷方式、可执行文件、安装包等）的扩展名：优先通过 Shell 读取真实图标。
+pub fn has_embedded_icon(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "exe"
+            | "msi"
+            | "msp"
+            | "lnk"
+            | "url"
+            | "ico"
+            | "cur"
+            | "scr"
+            | "cpl"
+            | "dll"
+            | "ocx"
+            | "com"
+            | "pif"
+            | "appref-ms"
+    )
+}
+
+/// 提取文件在资源管理器中显示的真实图标，转为 PNG 字节（失败返回 None，由调用方回退内置图标）。
+pub fn shell_icon_png(path: &Path) -> Option<Vec<u8>> {
+    let wide = wide_os_null(path.as_os_str());
+    let mut info: SHFILEINFOW = unsafe { std::mem::zeroed() };
+    let res = unsafe {
+        SHGetFileInfoW(
+            wide.as_ptr(),
+            0,
+            &mut info,
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        )
+    };
+    if res == 0 || info.hIcon.is_null() {
+        return None;
+    }
+    let png = icon_to_png(info.hIcon);
+    unsafe {
+        DestroyIcon(info.hIcon);
+    }
+    png
+}
+
+fn icon_to_png(hicon: HICON) -> Option<Vec<u8>> {
+    unsafe {
+        let mut ii: ICONINFO = std::mem::zeroed();
+        if GetIconInfo(hicon, &mut ii) == 0 {
+            return None;
+        }
+        let result = bitmap_to_png(ii.hbmColor, ii.hbmMask);
+        if !ii.hbmColor.is_null() {
+            DeleteObject(ii.hbmColor);
+        }
+        if !ii.hbmMask.is_null() {
+            DeleteObject(ii.hbmMask);
+        }
+        result
+    }
+}
+
+unsafe fn bitmap_to_png(color: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
+    unsafe {
+        if color.is_null() {
+            return None;
+        }
+        let mut bmp: BITMAP = std::mem::zeroed();
+        if GetObjectW(
+            color,
+            std::mem::size_of::<BITMAP>() as i32,
+            &mut bmp as *mut BITMAP as *mut std::ffi::c_void,
+        ) == 0
+        {
+            return None;
+        }
+        let width = bmp.bmWidth.max(1);
+        let height = bmp.bmHeight.max(1);
+        let mut bmi: BITMAPINFO = std::mem::zeroed();
+        bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bmi.bmiHeader.biWidth = width;
+        bmi.bmiHeader.biHeight = -height;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        let dc = CreateCompatibleDC(ptr::null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        let pixel_len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        let mut pixels = vec![0u8; pixel_len];
+        let lines = GetDIBits(
+            dc,
+            color,
+            0,
+            height as u32,
+            pixels.as_mut_ptr() as *mut std::ffi::c_void,
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
+        if lines == 0 {
+            DeleteDC(dc);
+            return None;
+        }
+        let has_alpha = pixels.chunks_exact(4).any(|p| p[3] != 0);
+        if !has_alpha {
+            let mut masked = false;
+            if !mask.is_null() {
+                let mut mbmi: BITMAPINFO = std::mem::zeroed();
+                mbmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                mbmi.bmiHeader.biWidth = width;
+                mbmi.bmiHeader.biHeight = -height;
+                mbmi.bmiHeader.biPlanes = 1;
+                mbmi.bmiHeader.biBitCount = 1;
+                mbmi.bmiHeader.biCompression = BI_RGB;
+                let stride = (((width + 31) / 32) * 4) as usize;
+                let mut mask_bits = vec![0u8; stride * height as usize];
+                let mlines = GetDIBits(
+                    dc,
+                    mask,
+                    0,
+                    height as u32,
+                    mask_bits.as_mut_ptr() as *mut std::ffi::c_void,
+                    &mut mbmi,
+                    DIB_RGB_COLORS,
+                );
+                if mlines != 0 {
+                    for y in 0..height as usize {
+                        for x in 0..width as usize {
+                            let bit = (mask_bits[y * stride + x / 8] >> (7 - (x % 8))) & 1;
+                            let idx = (y * width as usize + x) * 4;
+                            pixels[idx + 3] = if bit == 1 { 0 } else { 255 };
+                        }
+                    }
+                    masked = true;
+                }
+            }
+            if !masked {
+                for p in pixels.chunks_exact_mut(4) {
+                    p[3] = 255;
+                }
+            }
+        }
+        DeleteDC(dc);
+        let mut rgba = vec![0u8; pixels.len()];
+        for (src, dst) in pixels.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+        let img = image::RgbaImage::from_raw(width as u32, height as u32, rgba)?;
+        Some(crate::samples::encode_png(&image::DynamicImage::ImageRgba8(img)))
+    }
+}
+
+#[repr(C)]
+struct IShellItemImageFactoryVtbl {
+    query_interface:
+        unsafe extern "system" fn(*mut std::ffi::c_void, *const windows_sys::core::GUID, *mut *mut std::ffi::c_void) -> windows_sys::core::HRESULT,
+    add_ref: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32,
+    release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32,
+    get_image:
+        unsafe extern "system" fn(*mut std::ffi::c_void, SIZE, i32, *mut HBITMAP) -> windows_sys::core::HRESULT,
+}
+
+const IID_ISHELL_ITEM_IMAGE_FACTORY: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0xBCC18B79_BA16_442F_80C4_8A59C30C463B);
+
+/// 通过 Windows Shell（与资源管理器一致的缩略图提供器）提取视频等文件的缩略图，转为 PNG 字节。
+pub fn shell_thumbnail_png(path: &Path) -> Option<Vec<u8>> {
+    let wide = wide_os_null(path.as_os_str());
+    unsafe {
+        let mut factory: *mut std::ffi::c_void = ptr::null_mut();
+        let hr = SHCreateItemFromParsingName(
+            wide.as_ptr(),
+            ptr::null_mut(),
+            &IID_ISHELL_ITEM_IMAGE_FACTORY,
+            &mut factory,
+        );
+        if hr < 0 || factory.is_null() {
+            return None;
+        }
+        let vtbl_ptr = *(factory as *const *const IShellItemImageFactoryVtbl);
+        if vtbl_ptr.is_null() {
+            return None;
+        }
+        let vtbl = &*vtbl_ptr;
+        let mut hbm: HBITMAP = ptr::null_mut();
+        let hr = (vtbl.get_image)(
+            factory,
+            SIZE { cx: 320, cy: 240 },
+            SIIGBF_THUMBNAILONLY,
+            &mut hbm,
+        );
+        (vtbl.release)(factory);
+        if hr < 0 || hbm.is_null() {
+            return None;
+        }
+        let png = bitmap_to_png(hbm, ptr::null_mut());
+        DeleteObject(hbm);
+        png
+    }
+}
 fn make_entry(
     name: String,
     path: PathBuf,

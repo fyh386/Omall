@@ -2,7 +2,18 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool as CacheClearFlag, Ordering as CacheOrdering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+
+static CLEAR_REQUEST: CacheClearFlag = CacheClearFlag::new(false);
+
+pub fn request_clear_all() {
+    CLEAR_REQUEST.store(true, CacheOrdering::Relaxed);
+}
+
+pub(super) fn take_clear_request() -> bool {
+    CLEAR_REQUEST.swap(false, CacheOrdering::Relaxed)
+}
 
 use super::*;
 
@@ -17,15 +28,24 @@ enum ThumbState {
     Failed,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum CacheKind {
+    ImageThumb,
+    VideoThumb,
+    ShellIcon,
+}
+
 pub(super) struct ThumbCache {
+    kind: CacheKind,
     states: HashMap<PathBuf, ThumbState>,
     tx: Option<Sender<PathBuf>>,
     rx: Option<Receiver<ThumbMsg>>,
 }
 
 impl ThumbCache {
-    pub fn new() -> Self {
+    pub fn new(kind: CacheKind) -> Self {
         Self {
+            kind,
             states: HashMap::new(),
             tx: None,
             rx: None,
@@ -67,18 +87,45 @@ impl ThumbCache {
     }
 
     fn ensure_worker(&mut self) -> Option<()> {
+        let kind = self.kind;
         let (path_tx, path_rx) = mpsc::channel::<PathBuf>();
         let (msg_tx, msg_rx) = mpsc::channel::<ThumbMsg>();
+        let worker_name = match kind {
+            CacheKind::ImageThumb => "omall-files-thumbs",
+            CacheKind::VideoThumb => "omall-files-video-thumbs",
+            CacheKind::ShellIcon => "omall-files-shell-icons",
+        };
         std::thread::Builder::new()
-            .name("omall-files-thumbs".into())
+            .name(worker_name.into())
             .spawn(move || {
+                let needs_com = matches!(kind, CacheKind::ShellIcon | CacheKind::VideoThumb);
+                if needs_com {
+                    let _ = unsafe {
+                        windows_sys::Win32::System::Com::CoInitializeEx(
+                            std::ptr::null(),
+                            (windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED
+                                | windows_sys::Win32::System::Com::COINIT_DISABLE_OLE1DDE)
+                                as u32,
+                        )
+                    };
+                }
+                let load: fn(&Path) -> Option<Vec<u8>> = match kind {
+                    CacheKind::ImageThumb => crate::views::image::make_thumbnail,
+                    CacheKind::VideoThumb => crate::files::shell_thumbnail_png,
+                    CacheKind::ShellIcon => crate::files::shell_icon_png,
+                };
                 while let Ok(path) = path_rx.recv() {
-                    let msg = match crate::views::image::make_thumbnail(&path) {
+                    let msg = match load(&path) {
                         Some(png) => ThumbMsg::Ready(path, png),
                         None => ThumbMsg::Failed(path),
                     };
                     if msg_tx.send(msg).is_err() {
                         break;
+                    }
+                }
+                if needs_com {
+                    unsafe {
+                        windows_sys::Win32::System::Com::CoUninitialize();
                     }
                 }
             })
@@ -140,9 +187,19 @@ impl FilesState {
         self.image_thumbs.get_or_request(path)
     }
 
-    /// 释放缩略图缓存并停止后台线程（文件管理功能关闭或关闭最后一个文件管理标签时调用）。
+    pub(super) fn shell_icon(&mut self, path: &Path) -> Option<Arc<Image>> {
+        self.file_icons.get_or_request(path)
+    }
+
+    pub(super) fn video_thumb(&mut self, path: &Path) -> Option<Arc<Image>> {
+        self.video_thumbs.get_or_request(path)
+    }
+
+    /// 释放缩略图与 Shell 图标缓存并停止后台线程（文件管理功能关闭或关闭最后一个文件管理标签时调用）。
     pub fn release_background(&mut self) {
         self.image_thumbs.shutdown();
+        self.video_thumbs.shutdown();
+        self.file_icons.shutdown();
         self.auto_pending = None;
         self.op_password_error = None;
     }

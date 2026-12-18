@@ -96,12 +96,6 @@ impl Omall {
                     this.files.refresh();
                     cx.notify();
                 },
-            )))
-            .child(nav_btn("files-edit-path", Icon::Edit, true).on_click(cx.listener(
-                |this, _: &ClickEvent, window, cx| {
-                    this.files.begin_path_edit(window, cx);
-                    cx.notify();
-                },
             )));
 
         // ---- 侧栏内容 ----
@@ -127,7 +121,7 @@ impl Omall {
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
-                        .child("主页"),
+                        .child(crate::i18n::t("主页")),
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.files.open_home(window, cx);
@@ -144,7 +138,7 @@ impl Omall {
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ink)
-                .child("收藏夹")
+                .child(crate::i18n::t("收藏夹"))
                 .into_any_element(),
         ];
         rows.push(
@@ -197,7 +191,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(fav.label.clone()),
+                                .child(crate::i18n::s(&fav.label)),
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             if let Some(p) = &loc {
@@ -234,7 +228,7 @@ impl Omall {
                     div()
                         .text_size(px(13.))
                         .text_color(ink)
-                        .child("回收站"),
+                        .child(crate::i18n::t("回收站")),
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.files.open_recycle_bin(window, cx);
@@ -267,7 +261,7 @@ impl Omall {
                     div()
                         .text_size(px(12.5))
                         .text_color(ink)
-                        .child(format!("暂存架{}", if shelf.is_empty() { String::new() } else { format!(" ({})", shelf.len()) })),
+                        .child(format!("{}{}", crate::i18n::t("暂存架"), if shelf.is_empty() { String::new() } else { format!(" ({})", shelf.len()) })),
                 )
                 .child(assets::icon(
                     if shelf_expanded { Icon::ChevronDown } else { Icon::ChevronRight },
@@ -304,7 +298,7 @@ impl Omall {
                         .py(px(3.))
                         .text_size(px(11.))
                         .text_color(ink2)
-                        .child("选中文件后按 Ctrl+Shift+A 加入暂存架")
+                        .child(crate::i18n::t("选中文件后按 Ctrl+Shift+A 加入暂存架"))
                         .into_any_element(),
                 );
             } else {
@@ -380,7 +374,7 @@ impl Omall {
                                 .text_size(px(11.))
                                 .text_color(ink)
                                 .hover(move |s| s.bg(soft))
-                                .child("复制到此处")
+                                .child(crate::i18n::t("复制到此处"))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                     this.files.shelf_apply(false);
                                     cx.notify();
@@ -399,7 +393,7 @@ impl Omall {
                                 .text_size(px(11.))
                                 .text_color(ink)
                                 .hover(move |s| s.bg(soft))
-                                .child("移动到此处")
+                                .child(crate::i18n::t("移动到此处"))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                     this.files.shelf_apply(true);
                                     cx.notify();
@@ -426,7 +420,7 @@ impl Omall {
                         .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
-                        .child("此电脑"),
+                        .child(crate::i18n::t("此电脑")),
                 )
                 .into_any_element(),
         );
@@ -538,7 +532,7 @@ impl Omall {
                             .items_center()
                             .text_size(px(11.))
                             .text_color(ink2)
-                            .child("正在加载…")
+                            .child(crate::i18n::t("正在加载…"))
                             .into_any_element(),
                     );
                 }
@@ -660,7 +654,7 @@ impl Omall {
                                     .items_center()
                                     .text_size(px(11.))
                                     .text_color(ink2)
-                                    .child("正在加载…")
+                                    .child(crate::i18n::t("正在加载…"))
                                     .into_any_element(),
                             );
                         }
@@ -725,7 +719,7 @@ impl Omall {
                         .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
-                        .child("网络"),
+                        .child(crate::i18n::t("网络")),
                 )
                 .child(div().flex_1())
                 .child(
@@ -778,11 +772,11 @@ impl Omall {
                     .pb(px(4.))
                     .text_size(px(11.))
                     .text_color(ink2)
-                    .child("未发现网络位置")
+                    .child(crate::i18n::t("未发现网络位置"))
                     .child(
                         div()
                             .text_size(px(10.5))
-                            .child("映射驱动器或 Windows 网络位置会显示在这里"),
+                            .child(crate::i18n::t("映射驱动器或 Windows 网络位置会显示在这里")),
                     )
                     .into_any_element(),
             );
@@ -796,7 +790,7 @@ impl Omall {
                         .pb(px(1.))
                         .text_size(px(10.5))
                         .text_color(ink2)
-                        .child("网络位置")
+                        .child(crate::i18n::t("网络位置"))
                         .into_any_element(),
                 );
                 for (i, place) in network_places.into_iter().enumerate() {
@@ -828,7 +822,7 @@ impl Omall {
                                             .overflow_hidden()
                                             .text_ellipsis()
                                             .whitespace_nowrap()
-                                            .child(place.label),
+                                            .child(crate::i18n::s(&place.label)),
                                     )
                                     .child(
                                         div()
@@ -866,7 +860,7 @@ impl Omall {
                         .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
-                        .child("标签页"),
+                        .child(crate::i18n::t("标签页")),
                 )
                 .child(div().flex_1())
                 .child(
@@ -1001,7 +995,7 @@ impl Omall {
             )
             .child(
                 div()
-                    .id("files-side-ai")
+                    .id("files-side-more")
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1009,38 +1003,16 @@ impl Omall {
                     .px(px(14.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(soft))
-                    .child(assets::icon(Icon::Ai, 15., ink2))
+                    .child(assets::icon(Icon::Plus, 15., ink2))
                     .child(
                         div()
                             .text_size(px(12.5))
                             .text_color(ink)
-                            .child("AI 对话"),
+                            .child(crate::i18n::t("更多功能")),
                     )
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.menu_open = false;
-                        this.show_ai_tab(window, cx);
-                    })),
-            )
-            .child(
-                div()
-                    .id("files-side-download")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .h(px(36.))
-                    .px(px(14.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(soft))
-                    .child(assets::icon(Icon::Download, 15., ink2))
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(ink)
-                            .child("文件下载"),
-                    )
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.menu_open = false;
-                        this.show_download_tab(window, cx);
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.more_menu_open = !this.more_menu_open;
+                        cx.notify();
                     })),
             )
             .child(
@@ -1058,7 +1030,7 @@ impl Omall {
                         div()
                             .text_size(px(12.5))
                             .text_color(ink)
-                            .child("设置"),
+                            .child(crate::i18n::t("设置")),
                     )
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.open_settings(window, cx, crate::settings::SettingsTab::Layout);

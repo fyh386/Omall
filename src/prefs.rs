@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::LanguagePref;
 use crate::manifest::{StyleOverride, ViewStyle};
 use crate::theme::ThemeOverride;
 
@@ -20,8 +21,8 @@ pub enum ImageWheelMode {
 impl ImageWheelMode {
     pub fn label(self) -> &'static str {
         match self {
-            ImageWheelMode::Zoom => "滚轮：缩放图片",
-            ImageWheelMode::PrevNext => "滚轮：上一张 / 下一张",
+            ImageWheelMode::Zoom => crate::i18n::t("滚轮：缩放图片"),
+            ImageWheelMode::PrevNext => crate::i18n::t("滚轮：上一张 / 下一张"),
         }
     }
 }
@@ -40,6 +41,7 @@ pub enum CloseAction {
 pub enum ThemePref {
     Light,
     Dark,
+    System,
     OneDark,
     Dracula,
     Nord,
@@ -51,7 +53,8 @@ pub enum ThemePref {
 }
 
 impl ThemePref {
-    pub const ALL: [ThemePref; 9] = [
+    pub const ALL: [ThemePref; 10] = [
+        ThemePref::System,
         ThemePref::Light,
         ThemePref::Dark,
         ThemePref::OneDark,
@@ -63,15 +66,24 @@ impl ThemePref {
         ThemePref::SolarizedLight,
     ];
 
+    pub fn resolved(self) -> ThemePref {
+        if matches!(self, ThemePref::System) {
+            system_theme_pref()
+        } else {
+            self
+        }
+    }
+
     pub fn is_dark(self) -> bool {
         !matches!(
-            self,
+            self.resolved(),
             ThemePref::Light | ThemePref::GitHubLight | ThemePref::SolarizedLight
         )
     }
 
     pub fn key(self) -> &'static str {
         match self {
+            ThemePref::System => "system",
             ThemePref::Light => "light",
             ThemePref::Dark => "dark",
             ThemePref::OneDark => "one-dark",
@@ -86,8 +98,9 @@ impl ThemePref {
 
     pub fn label(self) -> &'static str {
         match self {
-            ThemePref::Light => "白天 · 暖纸",
-            ThemePref::Dark => "暗黑 · Argus",
+            ThemePref::System => crate::i18n::t("跟随系统"),
+            ThemePref::Light => crate::i18n::t("白天 · 暖纸"),
+            ThemePref::Dark => crate::i18n::t("暗黑 · Argus"),
             ThemePref::OneDark => "One Dark",
             ThemePref::Dracula => "Dracula",
             ThemePref::Nord => "Nord",
@@ -100,15 +113,72 @@ impl ThemePref {
 
     pub fn description(self) -> &'static str {
         match self {
-            ThemePref::Light => "暖纸面浅色样式，文本与 Markdown 保持纸面色彩。",
-            ThemePref::Dark => "Argus 风格深色样式，整体低对比护眼。",
-            ThemePref::OneDark => "Atom One Dark 经典配色，蓝色强调。",
-            ThemePref::Dracula => "高对比深色搭配紫色强调。",
-            ThemePref::Nord => "北欧冷色调，柔和蓝灰配色。",
-            ThemePref::TokyoNight => "东京夜，深蓝底色与亮蓝强调。",
-            ThemePref::Monokai => "经典 Monokai 深色，绿色强调。",
-            ThemePref::GitHubLight => "GitHub 浅色界面，清爽白底蓝强调。",
-            ThemePref::SolarizedLight => "Solarized 浅色，柔和米黄底色。",
+            ThemePref::System => crate::i18n::t("根据系统应用深浅模式自动选择浅色或暗色主题。"),
+            ThemePref::Light => crate::i18n::t("暖纸面浅色样式，文本与 Markdown 保持纸面色彩。"),
+            ThemePref::Dark => crate::i18n::t("Argus 风格深色样式，整体低对比护眼。"),
+            ThemePref::OneDark => crate::i18n::t("Atom One Dark 经典配色，蓝色强调。"),
+            ThemePref::Dracula => crate::i18n::t("高对比深色搭配紫色强调。"),
+            ThemePref::Nord => crate::i18n::t("北欧冷色调，柔和蓝灰配色。"),
+            ThemePref::TokyoNight => crate::i18n::t("东京夜，深蓝底色与亮蓝强调。"),
+            ThemePref::Monokai => crate::i18n::t("经典 Monokai 深色，绿色强调。"),
+            ThemePref::GitHubLight => crate::i18n::t("GitHub 浅色界面，清爽白底蓝强调。"),
+            ThemePref::SolarizedLight => crate::i18n::t("Solarized 浅色，柔和米黄底色。"),
+        }
+    }
+}
+
+fn system_theme_pref() -> ThemePref {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+    let light = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
+        .map(|value| value != 0)
+        .unwrap_or(true);
+    if light {
+        ThemePref::GitHubLight
+    } else {
+        ThemePref::Dark
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiDensity {
+    Compact,
+    #[default]
+    Standard,
+    Comfortable,
+}
+
+impl UiDensity {
+    pub const ALL: [UiDensity; 3] = [
+        UiDensity::Compact,
+        UiDensity::Standard,
+        UiDensity::Comfortable,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            UiDensity::Compact => "compact",
+            UiDensity::Standard => "standard",
+            UiDensity::Comfortable => "comfortable",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UiDensity::Compact => crate::i18n::t("紧凑"),
+            UiDensity::Standard => crate::i18n::t("标准"),
+            UiDensity::Comfortable => crate::i18n::t("宽松"),
+        }
+    }
+
+    pub fn scale(self) -> f32 {
+        match self {
+            UiDensity::Compact => 0.88,
+            UiDensity::Standard => 1.0,
+            UiDensity::Comfortable => 1.16,
         }
     }
 }
@@ -125,7 +195,7 @@ pub enum AiFormat {
 impl AiFormat {
     pub fn label(self) -> &'static str {
         match self {
-            AiFormat::OpenAi => "OpenAI 兼容",
+            AiFormat::OpenAi => crate::i18n::t("OpenAI 兼容"),
             AiFormat::Anthropic => "Anthropic",
             AiFormat::Gemini => "Gemini",
         }
@@ -149,11 +219,15 @@ impl AiFormat {
 
     pub fn hint(self) -> &'static str {
         match self {
-            AiFormat::OpenAi => {
-                "兼容 OpenAI / DeepSeek / Qwen / Moonshot / OpenRouter / Ollama：地址以 /v1 结尾"
+            AiFormat::OpenAi => crate::i18n::t(
+                "兼容 OpenAI / DeepSeek / Qwen / Moonshot / OpenRouter / Ollama：地址以 /v1 结尾",
+            ),
+            AiFormat::Anthropic => {
+                crate::i18n::t("Claude 原生 Messages API：地址填 https://api.anthropic.com")
             }
-            AiFormat::Anthropic => "Claude 原生 Messages API：地址填 https://api.anthropic.com",
-            AiFormat::Gemini => "Google Gemini 原生 API：地址填 .../v1beta",
+            AiFormat::Gemini => {
+                crate::i18n::t("Google Gemini 原生 API：地址填 .../v1beta")
+            }
         }
     }
 }
@@ -217,6 +291,7 @@ pub enum PanelId {
     Files,
     Ai,
     Clean,
+    Notes,
     Taskbar,
 }
 
@@ -234,6 +309,7 @@ impl PanelId {
             PanelId::Files => "files",
             PanelId::Ai => "ai",
             PanelId::Clean => "clean",
+            PanelId::Notes => "notes",
             PanelId::Taskbar => "taskbar",
         }
     }
@@ -273,6 +349,8 @@ pub struct LayoutPrefs {
     pub ai: PanelLayout,
     #[serde(default = "default_clean")]
     pub clean: PanelLayout,
+    #[serde(default = "default_notes")]
+    pub notes: PanelLayout,
     #[serde(default = "default_taskbar")]
     pub taskbar: PanelLayout,
 }
@@ -291,6 +369,7 @@ impl Default for LayoutPrefs {
             files: default_files(),
             ai: default_ai(),
             clean: default_clean(),
+            notes: default_notes(),
             taskbar: default_taskbar(),
         }
     }
@@ -373,6 +452,14 @@ fn default_clean() -> PanelLayout {
         mode: PanelMode::Docked,
     }
 }
+fn default_notes() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Left,
+        mode: PanelMode::Docked,
+    }
+}
+
 fn default_taskbar() -> PanelLayout {
     PanelLayout {
         enabled: true,
@@ -395,6 +482,7 @@ impl LayoutPrefs {
             PanelId::Files => self.files,
             PanelId::Ai => self.ai,
             PanelId::Clean => self.clean,
+            PanelId::Notes => self.notes,
             PanelId::Taskbar => self.taskbar,
         }
     }
@@ -412,6 +500,7 @@ impl LayoutPrefs {
             PanelId::Files => &mut self.files,
             PanelId::Ai => &mut self.ai,
             PanelId::Clean => &mut self.clean,
+            PanelId::Notes => &mut self.notes,
             PanelId::Taskbar => &mut self.taskbar,
         }
     }
@@ -483,6 +572,58 @@ impl Default for TaskbarPrefs {
     }
 }
 
+pub const STYLE_FONT_SIZE_MIN: f32 = 10.0;
+pub const STYLE_FONT_SIZE_MAX: f32 = 28.0;
+
+fn default_style_font_size() -> f32 {
+    crate::theme::DEFAULT_UI_FONT_SIZE
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct StylePrefs {
+    #[serde(default = "default_style_font_size")]
+    pub font_size: f32,
+    #[serde(default)]
+    pub font_family: String,
+    #[serde(default)]
+    pub font_file: Option<String>,
+    #[serde(default)]
+    pub text: TextEditStylePrefs,
+}
+
+impl Default for StylePrefs {
+    fn default() -> Self {
+        Self {
+            font_size: default_style_font_size(),
+            font_family: String::new(),
+            font_file: None,
+            text: TextEditStylePrefs::default(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Default)]
+pub struct TextEditStylePrefs {
+    #[serde(default)]
+    pub font_size: Option<f32>,
+    #[serde(default)]
+    pub font_family: Option<String>,
+    #[serde(default)]
+    pub font_file: Option<String>,
+    #[serde(default)]
+    pub line_height: Option<f32>,
+    #[serde(default)]
+    pub letter_spacing: Option<f32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EffectiveTextStyle {
+    pub font_family: String,
+    pub font_size: f32,
+    pub line_height: f32,
+    pub letter_spacing: f32,
+}
+
 const PREFS_SCHEMA: u32 = 5;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -492,7 +633,15 @@ pub struct Prefs {
     #[serde(default)]
     pub theme: ThemePref,
     #[serde(default)]
+    pub language: LanguagePref,
+    #[serde(default)]
     pub theme_override: ThemeOverride,
+    #[serde(default = "default_ui_scale_percent")]
+    pub ui_scale_percent: u16,
+    #[serde(default)]
+    pub density: UiDensity,
+    #[serde(default)]
+    pub style: StylePrefs,
     #[serde(default)]
     pub close_action: CloseAction,
     #[serde(default = "default_assoc_rules")]
@@ -516,6 +665,8 @@ pub struct Prefs {
     #[serde(default = "default_true")]
     pub markdown_default_split: bool,
     #[serde(default = "default_true")]
+    pub notes_show_outline: bool,
+    #[serde(default = "default_true")]
     pub archive_preview_enabled: bool,
     #[serde(default)]
     pub media_software_decode: bool,
@@ -525,6 +676,8 @@ pub struct Prefs {
     pub office_font_scale_percent: u16,
     #[serde(default)]
     pub history_pinned: bool,
+    #[serde(default = "default_history_scope")]
+    pub history_scope: Vec<String>,
     #[serde(default)]
     pub image_gallery_pinned: bool,
     #[serde(default)]
@@ -549,10 +702,45 @@ pub struct Prefs {
     pub feature_styles: HashMap<String, StyleOverride>,
     #[serde(default)]
     pub taskbar_monitor: TaskbarPrefs,
+    #[serde(default)]
+    pub files_background_image: Option<String>,
+    #[serde(default = "default_files_bg_opacity")]
+    pub files_background_opacity: f32,
+    #[serde(default = "default_true")]
+    pub auto_check_update: bool,
+    #[serde(default = "default_update_interval_hours")]
+    pub update_interval_hours: u32,
+    #[serde(default)]
+    pub ignored_update_version: Option<String>,
+    #[serde(default)]
+    pub last_update_check_unix: i64,
+    #[serde(default)]
+    pub context_menu_hidden: Vec<String>,
 }
 
 fn default_history_width() -> f32 {
     260.0
+}
+
+fn default_ui_scale_percent() -> u16 {
+    100
+}
+
+fn default_files_bg_opacity() -> f32 {
+    0.25
+}
+
+fn default_update_interval_hours() -> u32 {
+    24
+}
+
+/// 文件历史栏可挂载的查看器功能；工具页（记事本 / AI 对话 / 系统清理）不参与。
+pub const HISTORY_SCOPE_KEYS: [&str; 7] = [
+    "image", "text", "markdown", "office", "archive", "media", "download",
+];
+
+fn default_history_scope() -> Vec<String> {
+    HISTORY_SCOPE_KEYS.iter().map(|key| (*key).to_string()).collect()
 }
 
 fn default_files_preview_width() -> f32 {
@@ -657,6 +845,95 @@ impl Prefs {
         self.theme.is_dark()
     }
 
+    pub fn ui_scale_percent(&self) -> u16 {
+        self.ui_scale_percent.clamp(80, 125)
+    }
+
+    pub fn ui_scale_factor(&self) -> f32 {
+        self.ui_scale_percent() as f32 / 100.0
+    }
+
+    pub fn files_background_opacity(&self) -> f32 {
+        self.files_background_opacity.clamp(0.05, 0.9)
+    }
+
+    pub fn context_menu_enabled(&self, id: &str) -> bool {
+        !self.context_menu_hidden.iter().any(|item| item == id)
+    }
+
+    pub fn toggle_context_menu_item(&mut self, id: &str) {
+        if let Some(pos) = self.context_menu_hidden.iter().position(|item| item == id) {
+            self.context_menu_hidden.remove(pos);
+        } else {
+            self.context_menu_hidden.push(id.to_string());
+        }
+    }
+
+    pub fn style_font_size(&self) -> f32 {
+        if self.style.font_size.is_finite() {
+            self.style
+                .font_size
+                .clamp(STYLE_FONT_SIZE_MIN, STYLE_FONT_SIZE_MAX)
+        } else {
+            crate::theme::DEFAULT_UI_FONT_SIZE
+        }
+    }
+
+    /// 全局默认字体：留空回退内置 UI 字体。
+    pub fn ui_font_family(&self) -> String {
+        let f = self.style.font_family.trim();
+        if f.is_empty() {
+            crate::theme::FONT_UI.to_string()
+        } else {
+            f.to_string()
+        }
+    }
+
+    /// 文本编辑器独立样式：空项回落全局默认 / 内置值。
+    pub fn effective_text_style(&self, manifest_font: Option<&str>) -> EffectiveTextStyle {
+        let global_size = self.style_font_size();
+        let global_family = self.style.font_family.trim();
+        let override_family = self
+            .style
+            .text
+            .font_family
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let family = override_family
+            .map(str::to_string)
+            .or_else(|| (!global_family.is_empty()).then(|| global_family.to_string()))
+            .or_else(|| manifest_font.map(str::to_string))
+            .unwrap_or_else(|| crate::theme::FONT_MONO.to_string());
+        let font_size = self
+            .style
+            .text
+            .font_size
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v.clamp(8.0, 40.0))
+            .unwrap_or(global_size);
+        let line_height = self
+            .style
+            .text
+            .line_height
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v.clamp(1.0, 3.0))
+            .unwrap_or(1.65);
+        let letter_spacing = self
+            .style
+            .text
+            .letter_spacing
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(-2.0, 10.0))
+            .unwrap_or(0.0);
+        EffectiveTextStyle {
+            font_family: family,
+            font_size,
+            line_height,
+            letter_spacing,
+        }
+    }
+
     /// 合并某功能的用户样式覆盖（设置 → 功能开关 → 样式注入）。
     pub fn style_for(&self, feature_key: &str, base: &ViewStyle) -> ViewStyle {
         let mut style = base.clone();
@@ -668,6 +945,18 @@ impl Prefs {
 
     pub fn history_width(&self) -> f32 {
         self.history_panel_width.clamp(180.0, 480.0)
+    }
+
+    pub fn history_applies_to(&self, feature: &str) -> bool {
+        self.history_scope.iter().any(|key| key == feature)
+    }
+
+    pub fn toggle_history_scope(&mut self, feature: &str) {
+        if let Some(pos) = self.history_scope.iter().position(|key| key == feature) {
+            self.history_scope.remove(pos);
+        } else {
+            self.history_scope.push(feature.to_string());
+        }
     }
 
     pub fn files_preview_width(&self) -> f32 {
@@ -714,7 +1003,11 @@ impl Default for Prefs {
         Self {
             schema_version: PREFS_SCHEMA,
             theme: ThemePref::default(),
+            language: LanguagePref::default(),
             theme_override: ThemeOverride::default(),
+            ui_scale_percent: default_ui_scale_percent(),
+            density: UiDensity::default(),
+            style: StylePrefs::default(),
             close_action: CloseAction::default(),
             assoc_rules: default_assoc_rules(),
             previous_defaults: HashMap::new(),
@@ -726,11 +1019,13 @@ impl Default for Prefs {
             text_large_threshold_kb: default_text_threshold_kb(),
             markdown_default_edit: false,
             markdown_default_split: true,
+            notes_show_outline: true,
             archive_preview_enabled: default_true(),
             media_software_decode: false,
             files_show_hidden: false,
             office_font_scale_percent: default_office_scale(),
             history_pinned: false,
+            history_scope: default_history_scope(),
             image_gallery_pinned: false,
             ai: AiPrefs::default(),
             media_volume: default_media_volume(),
@@ -743,13 +1038,22 @@ impl Default for Prefs {
             files_preview_width: default_files_preview_width(),
             feature_styles: HashMap::new(),
             taskbar_monitor: TaskbarPrefs::default(),
+            files_background_image: None,
+            files_background_opacity: default_files_bg_opacity(),
+            auto_check_update: true,
+            update_interval_hours: default_update_interval_hours(),
+            ignored_update_version: None,
+            last_update_check_unix: 0,
+            context_menu_hidden: Vec::new(),
         }
     }
 }
 
 pub fn init(cx: &mut App) {
     let prefs = Prefs::load();
+    crate::i18n::set_language(prefs.language);
     crate::theme::configure(prefs.theme, &prefs.theme_override);
+    crate::style_fonts::apply(cx, &prefs);
     cx.set_global(prefs);
 }
 
@@ -762,6 +1066,10 @@ mod tests {
         let prefs: Prefs =
             serde_json::from_str(r#"{"theme":"light","associated":{},"previous_defaults":{}}"#)
                 .unwrap();
+        assert_eq!(prefs.language, LanguagePref::ZhCn);
+        assert_eq!(prefs.ui_scale_percent(), 100);
+        assert_eq!(prefs.density, UiDensity::Standard);
+        assert!(prefs.context_menu_enabled("files-ctx-copy-path"));
         assert!(prefs.layout.history.enabled);
         assert_eq!(prefs.layout.history.side, DockSide::Left);
         assert_eq!(prefs.layout.history.mode, PanelMode::Docked);
@@ -778,6 +1086,8 @@ mod tests {
         assert!(prefs.files_last_dir.is_none());
         assert!(!prefs.assoc_rules.is_empty());
         assert!(!prefs.history_pinned);
+        assert!(prefs.history_applies_to("image"));
+        assert!(!prefs.history_applies_to("ai"));
         assert!(!prefs.image_gallery_pinned);
     }
 
@@ -805,6 +1115,30 @@ mod tests {
         assert_eq!(back.history.mode, PanelMode::Floating);
         assert!(!back.image.enabled);
         assert!(back.text.enabled);
+    }
+
+    #[test]
+    fn language_pref_round_trips() {
+        assert_eq!(serde_json::to_string(&LanguagePref::ZhCn).unwrap(), "\"zh-cn\"");
+        assert_eq!(serde_json::to_string(&LanguagePref::ZhTw).unwrap(), "\"zh-tw\"");
+        assert_eq!(serde_json::to_string(&LanguagePref::En).unwrap(), "\"en\"");
+        assert_eq!(serde_json::to_string(&LanguagePref::System).unwrap(), "\"system\"");
+        let back: LanguagePref = serde_json::from_str("\"en\"").unwrap();
+        assert_eq!(back, LanguagePref::En);
+    }
+
+    #[test]
+    fn history_scope_toggles_and_round_trips() {
+        let mut prefs = Prefs::default();
+        assert!(prefs.history_applies_to("markdown"));
+        prefs.toggle_history_scope("markdown");
+        prefs.toggle_history_scope("media");
+        assert!(!prefs.history_applies_to("markdown"));
+        assert!(!prefs.history_applies_to("media"));
+        let json = serde_json::to_string(&prefs).unwrap();
+        let back: Prefs = serde_json::from_str(&json).unwrap();
+        assert!(!back.history_applies_to("markdown"));
+        assert!(!back.history_applies_to("media"));
     }
 
     #[test]

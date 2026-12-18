@@ -1,6 +1,6 @@
 //! 设置窗口：文件关联 / 主题 / 功能插件市场 / 关于。
 
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -13,19 +13,40 @@ use crate::theme;
 
 mod about;
 mod ai;
+mod appearance_page;
 mod associations;
+mod general_page;
 mod layout;
+mod language_page;
 mod market;
+mod style_page;
 mod theme_page;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
+    General,
+    Appearance,
     Layout,
     Associations,
     Ai,
-    Theme,
+    Language,
     Market,
     About,
+}
+
+#[derive(Clone)]
+pub(super) enum UpdateUiState {
+    Idle,
+    Checking,
+    Latest(crate::update::UpdateInfo),
+    Available(crate::update::UpdateInfo),
+    Error(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StyleFontTarget {
+    Global,
+    Text,
 }
 
 pub struct AiInputs {
@@ -49,6 +70,23 @@ pub struct SettingsView {
     taskbar_cpu_color: Entity<InputState>,
     taskbar_memory_color: Entity<InputState>,
     taskbar_network_color: Entity<InputState>,
+    pub(super) style_font_size: Entity<InputState>,
+    pub(super) style_font_family: Entity<InputState>,
+    pub(super) style_text_font_size: Entity<InputState>,
+    pub(super) style_text_font_family: Entity<InputState>,
+    pub(super) style_text_line_height: Entity<InputState>,
+    pub(super) style_text_letter_spacing: Entity<InputState>,
+    pub(super) style_font_picker: Option<(StyleFontTarget, Vec<String>)>,
+    pub(super) search_input: Entity<InputState>,
+    pub(super) search_text: String,
+    _search_sub: Subscription,
+    pub(super) font_search: Entity<InputState>,
+    pub(super) font_search_text: String,
+    _font_search_sub: Subscription,
+    pub(super) accent_input: Entity<InputState>,
+    pub(super) update_state: UpdateUiState,
+    pub(super) ai_testing: bool,
+    pub(super) ai_test_result: Option<Result<String, String>>,
 }
 
 impl SettingsView {
@@ -57,7 +95,7 @@ impl SettingsView {
         let assoc_inputs = assoc::FEATURES
             .iter()
             .map(|f| {
-                let state = cx.new(|cx| InputState::new(window, cx).placeholder("输入扩展名，如 rar"));
+                let state = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("输入扩展名，如 rar")));
                 (f.key, state)
             })
             .collect();
@@ -75,14 +113,14 @@ impl SettingsView {
         let ai_key = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("sk-...（留空表示不需要 Key）")
+                .placeholder(crate::i18n::t("sk-...（留空表示不需要 Key）"))
         });
         let key = crate::ai::load_api_key();
         ai_key.update(cx, |state, cx| {
             state.set_value(&key, window, cx);
         });
         let dl_proxy = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("http://127.0.0.1:7890（留空使用系统代理）")
+            InputState::new(window, cx).placeholder(crate::i18n::t("http://127.0.0.1:7890（留空使用系统代理）"))
         });
         let proxy_text = prefs
             .download_proxy
@@ -94,8 +132,8 @@ impl SettingsView {
         let dl_headers = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 6)
-                .placeholder("每行一个，如 Cookie: a=b
-Referer: https://example.com")
+                .placeholder(crate::i18n::t("每行一个，如 Cookie: a=b
+Referer: https://example.com"))
         });
         let headers_text = prefs.download_headers.join("
 ");
@@ -139,6 +177,100 @@ Referer: https://example.com")
         taskbar_network_color.update(cx, |state, cx| {
             state.set_value(&tb_prefs.network_color, window, cx);
         });
+        let style_font_size = cx.new(|cx| InputState::new(window, cx).placeholder("13.5"));
+        style_font_size.update(cx, |state, cx| {
+            state.set_value(format!("{}", prefs.style_font_size()), window, cx);
+        });
+        let style_font_family = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("留空使用默认字体（Segoe UI Variable Text）"))
+        });
+        style_font_family.update(cx, |state, cx| {
+            state.set_value(&prefs.style.font_family, window, cx);
+        });
+        let style_text_font_size = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("跟随全局默认"))
+        });
+        style_text_font_size.update(cx, |state, cx| {
+            let text = prefs
+                .style
+                .text
+                .font_size
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            state.set_value(&text, window, cx);
+        });
+        let style_text_font_family = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("跟随全局默认字体"))
+        });
+        style_text_font_family.update(cx, |state, cx| {
+            let text = prefs
+                .style
+                .text
+                .font_family
+                .clone()
+                .unwrap_or_default();
+            state.set_value(&text, window, cx);
+        });
+        let style_text_line_height = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("1.65（跟随默认）"))
+        });
+        style_text_line_height.update(cx, |state, cx| {
+            let text = prefs
+                .style
+                .text
+                .line_height
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            state.set_value(&text, window, cx);
+        });
+        let style_text_letter_spacing = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("0（跟随默认，单位 px）"))
+        });
+        style_text_letter_spacing.update(cx, |state, cx| {
+            let text = prefs
+                .style
+                .text
+                .letter_spacing
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            state.set_value(&text, window, cx);
+        });
+        let accent_initial = prefs
+            .theme_override
+            .accent
+            .clone()
+            .or_else(|| prefs.theme_override.content_accent.clone())
+            .unwrap_or_default();
+        let accent_input = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
+        accent_input.update(cx, |state, cx| {
+            state.set_value(&accent_initial, window, cx);
+        });
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("搜索设置…"))
+        });
+        let search_sub = cx.subscribe_in(
+            &search_input,
+            window,
+            |this: &mut SettingsView, input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.search_text = input.read(cx).value().to_string();
+                    cx.notify();
+                }
+            },
+        );
+        let font_search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("搜索系统字体"))
+        });
+        let font_search_sub = cx.subscribe_in(
+            &font_search,
+            window,
+            |this: &mut SettingsView, input, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.font_search_text = input.read(cx).value().to_string();
+                    cx.notify();
+                }
+            },
+        );
         Self {
             tab,
             prefs,
@@ -158,6 +290,23 @@ Referer: https://example.com")
             taskbar_cpu_color,
             taskbar_memory_color,
             taskbar_network_color,
+            style_font_size,
+            style_font_family,
+            style_text_font_size,
+            style_text_font_family,
+            style_text_line_height,
+            style_text_letter_spacing,
+            style_font_picker: None,
+            search_input,
+            search_text: String::new(),
+            _search_sub: search_sub,
+            font_search,
+            font_search_text: String::new(),
+            _font_search_sub: font_search_sub,
+            accent_input,
+            update_state: UpdateUiState::Idle,
+            ai_testing: false,
+            ai_test_result: None,
         }
     }
 
@@ -226,7 +375,7 @@ Referer: https://example.com")
                 div()
                     .text_size(px(12.5))
                     .text_color(theme::ink2())
-                    .child("设置"),
+                    .child(crate::i18n::t("设置")),
             )
             .child(
                 div()
@@ -265,92 +414,231 @@ Referer: https://example.com")
             ))
     }
 
+    fn tab_meta(tab: SettingsTab) -> (&'static str, &'static str, Icon, &'static str) {
+        match tab {
+            SettingsTab::General => (
+                "常规",
+                "启动与关闭、开机自启、数据与缓存入口、配置备份与恢复。",
+                Icon::Settings,
+                "startup close auto start data cache backup restore 启动 关闭 开机 自启 备份 恢复 缓存 历史",
+            ),
+            SettingsTab::Appearance => (
+                "外观",
+                "主题与强调色、界面字体与字号、界面缩放、列表密度、文件管理背景与编辑器样式。",
+                Icon::Sun,
+                "appearance theme accent font size scale density background 主题 强调色 字体 字号 缩放 密度 背景 样式",
+            ),
+            SettingsTab::Language => (
+                "语言",
+                "选择界面语言，或跟随系统显示语言自动切换。",
+                Icon::Info,
+                "language locale english chinese traditional system 语言 简体 繁体 英文 跟随系统",
+            ),
+            SettingsTab::Layout => (
+                "功能开关",
+                "每个功能均可独立开启或关闭；进入功能设置可调整布局、右键菜单与样式。",
+                Icon::Layout,
+                "features switch layout panel 功能 开关 布局 面板",
+            ),
+            SettingsTab::Associations => (
+                "文件关联",
+                "为每个功能自定义关联的扩展名；同一扩展名只能属于一个功能，冲突会被拒绝。",
+                Icon::Link,
+                "association extension file type default 关联 扩展名 默认 文件类型",
+            ),
+            SettingsTab::Ai => (
+                "AI 对话",
+                "配置服务地址、模型与 API Key，并测试连接是否可用。",
+                Icon::Ai,
+                "ai chat model api key endpoint test 对话 模型 接口 测试 连接",
+            ),
+            SettingsTab::Market => (
+                "功能插件市场",
+                "所有工具以声明式插件接入：功能注册、文件类型与界面风格均由 manifest 声明。",
+                Icon::Store,
+                "plugins market 插件 市场",
+            ),
+            SettingsTab::About => (
+                "关于与更新",
+                "版本信息、检查更新、自动更新设置、更新日志与开源许可。",
+                Icon::Info,
+                "about update version release changelog license 关于 更新 版本 日志 许可",
+            ),
+        }
+    }
+
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> Div {
-        let items = [
-            (SettingsTab::Layout, "功能开关", Icon::Layout),
-            (SettingsTab::Associations, "文件关联", Icon::Link),
-            (SettingsTab::Ai, "AI 对话", Icon::Ai),
-            (SettingsTab::Theme, "主题", Icon::Sun),
-            (SettingsTab::Market, "功能插件市场", Icon::Store),
-            (SettingsTab::About, "关于", Icon::Info),
+        let query = self.search_text.trim().to_lowercase();
+        let matches = |tab: SettingsTab| -> bool {
+            if query.is_empty() {
+                return true;
+            }
+            let (title, desc, _, keywords) = Self::tab_meta(tab);
+            let hay = format!(
+                "{} {} {} {}",
+                crate::i18n::t(title),
+                crate::i18n::t(desc),
+                keywords,
+                title
+            )
+            .to_lowercase();
+            hay.contains(&query)
+        };
+        let ui = theme::ui_scale();
+        let item_height = (34.0 * theme::density_scale() * ui).round();
+        let nav_item = |tab: SettingsTab, cx: &mut Context<Self>| -> AnyElement {
+            let (title, _, icon, _) = Self::tab_meta(tab);
+            let display = tab;
+            let active = self.tab == display;
+            div()
+                .id(SharedString::from(format!(
+                    "settings-nav-{}",
+                    tab_label_id(tab)
+                )))
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px((9.0 * ui).round()))
+                .h(px(item_height))
+                .px(px((11.0 * ui).round()))
+                .rounded(px(9.))
+                .cursor_pointer()
+                .text_size(px(12.5 * ui))
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if active { theme::ink() } else { theme::ink2() })
+                .when(active, |d| d.bg(theme::accent().opacity(0.13)))
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(
+                    icon,
+                    15.,
+                    if active { theme::accent() } else { theme::ink2() },
+                ))
+                .child(crate::i18n::t(title))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    this.tab = display;
+                    this.feature_detail = None;
+                    this.message = None;
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
+
+        let groups: [(&'static str, &[SettingsTab]); 3] = [
+            (
+                "设置",
+                &[
+                    SettingsTab::General,
+                    SettingsTab::Appearance,
+                    SettingsTab::Language,
+                ],
+            ),
+            (
+                "功能",
+                &[
+                    SettingsTab::Layout,
+                    SettingsTab::Associations,
+                    SettingsTab::Ai,
+                    SettingsTab::Market,
+                ],
+            ),
+            ("其他", &[SettingsTab::About]),
         ];
         let mut nav: Vec<AnyElement> = Vec::new();
-        for (tab, label, icon) in items {
-            let active = self.tab == tab;
+        let mut any_match = false;
+        for (group, tabs) in groups {
+            let visible: Vec<SettingsTab> =
+                tabs.iter().copied().filter(|tab| matches(*tab)).collect();
+            if visible.is_empty() {
+                continue;
+            }
+            any_match = true;
             nav.push(
                 div()
-                    .id(SharedString::from(format!("settings-nav-{label}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .h(px(34.))
+                    .pt(px(10.))
+                    .pb(px(3.))
                     .px(px(10.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(if active { theme::ink() } else { theme::ink2() })
-                    .when(active, |d| {
-                        d.bg(theme::accent().opacity(0.14))
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .hover(|s| s.bg(theme::hover_strong()))
-                    .child(assets::icon(
-                        icon,
-                        15.,
-                        if active { theme::accent() } else { theme::ink2() },
-                    ))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.tab = tab;
-                        this.feature_detail = None;
-                        this.message = None;
-                        cx.notify();
-                    }))
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink2().opacity(0.75))
+                    .child(crate::i18n::t(group))
+                    .into_any_element(),
+            );
+            for tab in visible {
+                nav.push(nav_item(tab, cx));
+            }
+        }
+        if !any_match {
+            nav.push(
+                div()
+                    .px(px(10.))
+                    .py(px(14.))
+                    .text_size(px(12.))
+                    .text_color(theme::ink2())
+                    .child(crate::i18n::t("没有匹配的设置"))
                     .into_any_element(),
             );
         }
 
         div()
-            .w(px(196.))
+            .w(px((236.0 * ui).round()))
             .h_full()
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .gap(px(3.))
             .px(px(12.))
             .py(px(12.))
-            .bg(theme::window_bg())
+            .bg(theme::panel_bg())
             .border_r_1()
             .border_color(theme::stroke())
-            .children(nav)
-            .child(div().flex_1())
+            .child(
+                div()
+                    .h(px((34.0 * ui).round()))
+                    .px(px((10.0 * ui).round()))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .rounded(px(9.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(assets::icon(Icon::Search, 14., theme::ink2()))
+                    .child(
+                        Input::new(&self.search_input)
+                            .appearance(false)
+                            .bordered(false)
+                            .w_full()
+                            .h(px(28.))
+                            .text_size(px(12.)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-sidebar-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .pt(px(4.))
+                    .children(nav),
+            )
             .child(
                 div()
                     .px(px(8.))
+                    .pt(px(8.))
                     .text_size(px(11.))
                     .text_color(theme::ink2())
-                    .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                    .child(concat!("omall v", env!("CARGO_PKG_VERSION"))),
             )
     }
 
-    fn page_header(title: &'static str, desc: &'static str) -> Div {
+    fn page_header(_title: &'static str, _desc: &'static str) -> Div {
         div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(
-                div()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme::ink())
-                    .child(title),
-            )
-            .child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(theme::ink2())
-                    .child(desc),
-            )
     }
 
 
@@ -358,6 +646,7 @@ Referer: https://example.com")
         let mut prefs = cx.global::<Prefs>().clone();
         change(&mut prefs);
         prefs.save();
+        crate::i18n::set_language(prefs.language);
         cx.set_global(prefs.clone());
         self.prefs = prefs;
         cx.refresh_windows();
@@ -365,10 +654,11 @@ Referer: https://example.com")
     }
 
     fn seg_btn(id: String, label: &str, active: bool) -> Stateful<Div> {
+        let density = theme::density_scale();
         div()
             .id(SharedString::from(id))
-            .h(px(26.))
-            .px(px(10.))
+            .h(px((26.0 * density).round()))
+            .px(px((10.0 * density).round()))
             .flex()
             .items_center()
             .rounded(px(6.))
@@ -384,7 +674,7 @@ Referer: https://example.com")
                     .font_weight(FontWeight::MEDIUM)
             })
             .hover(|s| s.bg(theme::hover_strong()))
-            .child(label.to_string())
+            .child(crate::i18n::s(label))
     }
 
     fn setting_row(label: &'static str, controls: Vec<AnyElement>) -> AnyElement {
@@ -392,12 +682,13 @@ Referer: https://example.com")
             .flex()
             .items_center()
             .gap(px(8.))
+            .min_h(px((30.0 * theme::density_scale()).round()))
             .flex_wrap()
             .child(
                 div()
                     .text_size(px(11.5))
                     .text_color(theme::ink2())
-                    .child(label),
+                    .child(crate::i18n::t(label)),
             )
             .children(controls)
             .into_any_element()
@@ -436,7 +727,7 @@ Referer: https://example.com")
                             .text_size(px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
-                            .child(name),
+                            .child(crate::i18n::t(name)),
                     )
                     .child(
                         div()
@@ -454,7 +745,7 @@ Referer: https://example.com")
                             } else {
                                 theme::ink2()
                             })
-                            .child(if enabled { "已开启" } else { "已关闭" }),
+                            .child(crate::i18n::t(if enabled { "已开启" } else { "已关闭" })),
                     )
                     .child(div().flex_1())
                     .child(
@@ -473,7 +764,7 @@ Referer: https://example.com")
                             .text_color(theme::ink2())
                             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                             .child(assets::icon(Icon::Settings, 13., theme::ink2()))
-                            .child("设置")
+                            .child(crate::i18n::t("设置"))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.open_feature_detail(pid, window, cx);
                             })),
@@ -508,32 +799,223 @@ Referer: https://example.com")
                     .text_size(px(12.))
                     .line_height(relative(1.5))
                     .text_color(theme::ink2())
-                    .child(desc),
+                    .child(crate::i18n::s(desc)),
             )
             .into_any_element()
     }
 
 
+    fn apply_full_prefs(
+        &mut self,
+        prefs: Prefs,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        message: &str,
+    ) {
+        prefs.save();
+        crate::i18n::set_language(prefs.language);
+        crate::theme::configure(prefs.theme, &prefs.theme_override);
+        crate::style_fonts::apply(cx, &prefs);
+        self.sync_style_inputs(window, cx, &prefs);
+        let accent = prefs
+            .theme_override
+            .accent
+            .clone()
+            .or_else(|| prefs.theme_override.content_accent.clone())
+            .unwrap_or_default();
+        self.accent_input
+            .update(cx, |st, cx| st.set_value(&accent, window, cx));
+        let theme_text = if prefs.theme_override.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string_pretty(&prefs.theme_override).unwrap_or_default()
+        };
+        self.theme_editor
+            .update(cx, |st, cx| st.set_value(&theme_text, window, cx));
+        cx.set_global(prefs.clone());
+        self.prefs = prefs;
+        self.message = Some(message.to_string());
+        app::apply_component_theme(window, cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn reset_current_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut prefs = cx.global::<Prefs>().clone();
+        let mut message = "已重置本页设置";
+        match self.tab {
+            SettingsTab::General => {
+                prefs.close_action = CloseAction::default();
+                prefs.auto_check_update = true;
+                prefs.update_interval_hours = 24;
+                prefs.ignored_update_version = None;
+                prefs.last_update_check_unix = 0;
+                prefs.context_menu_hidden.clear();
+                let _ = crate::autostart::set_enabled(false);
+                self.update_state = UpdateUiState::Idle;
+            }
+            SettingsTab::Appearance => {
+                prefs.style = crate::prefs::StylePrefs::default();
+                prefs.ui_scale_percent = 100;
+                prefs.density = crate::prefs::UiDensity::Standard;
+                prefs.files_background_image = None;
+                prefs.files_background_opacity = 0.25;
+                prefs.theme = ThemePref::default();
+                prefs.theme_override = crate::theme::ThemeOverride::default();
+                self.style_font_picker = None;
+                self.font_search_text.clear();
+                self.style_font_size.update(cx, |st, cx| {
+                    st.set_value(format!("{}", prefs.style_font_size()), window, cx)
+                });
+                self.style_font_family
+                    .update(cx, |st, cx| st.set_value(&prefs.style.font_family, window, cx));
+                self.style_text_font_size
+                    .update(cx, |st, cx| st.set_value("", window, cx));
+                self.style_text_font_family
+                    .update(cx, |st, cx| st.set_value("", window, cx));
+                self.style_text_line_height
+                    .update(cx, |st, cx| st.set_value("", window, cx));
+                self.style_text_letter_spacing
+                    .update(cx, |st, cx| st.set_value("", window, cx));
+                self.accent_input
+                    .update(cx, |st, cx| st.set_value("", window, cx));
+            }
+            SettingsTab::Language => {
+                prefs.language = crate::i18n::LanguagePref::default();
+                message = "已恢复默认语言";
+            }
+            SettingsTab::Layout => {
+                prefs.layout = crate::prefs::LayoutPrefs::default();
+                prefs.history_pinned = false;
+                prefs.history_scope = crate::prefs::HISTORY_SCOPE_KEYS
+                    .iter()
+                    .map(|key| (*key).to_string())
+                    .collect();
+                prefs.history_panel_width = 260.0;
+                prefs.files_preview_width = 420.0;
+                prefs.feature_styles.clear();
+                self.feature_detail = None;
+            }
+            SettingsTab::Associations => {
+                prefs.assoc_rules = crate::assoc::default_rules();
+            }
+            SettingsTab::Ai => {
+                prefs.ai = crate::prefs::AiPrefs::default();
+                let _ = crate::ai::save_api_key("");
+                self.ai_test_result = None;
+                self.ai_testing = false;
+            }
+            SettingsTab::Market => {}
+            SettingsTab::About => {
+                prefs.auto_check_update = true;
+                prefs.update_interval_hours = 24;
+                prefs.ignored_update_version = None;
+                prefs.last_update_check_unix = 0;
+                self.update_state = UpdateUiState::Idle;
+            }
+        }
+        self.apply_full_prefs(prefs, window, cx, message);
+    }
 }
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.maybe_auto_update(cx);
+        let ui = theme::ui_scale();
+        let display_tab = self.tab;
+        let (title, desc, icon, _) = Self::tab_meta(display_tab);
         let content = match self.tab {
+            SettingsTab::General => self.render_general(cx),
+            SettingsTab::Appearance => {
+                self.render_appearance(cx)
+            }
             SettingsTab::Layout => self.render_layout(cx),
             SettingsTab::Associations => self.render_associations(cx),
             SettingsTab::Ai => self.render_ai(cx),
-            SettingsTab::Theme => self.render_theme(cx),
+            SettingsTab::Language => self.render_language(cx),
             SettingsTab::Market => self.render_market(cx),
             SettingsTab::About => self.render_about(cx),
         };
         let title_bar = Self::render_title_bar(window);
+        let show_header = self.feature_detail.is_none();
+        let reset = (show_header && self.tab != SettingsTab::Market).then(|| {
+            div()
+                .id("settings-reset-page")
+                .h(px(30.))
+                .px(px(11.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme::stroke())
+                .bg(theme::card())
+                .cursor_pointer()
+                .text_size(px(11.5))
+                .text_color(theme::ink2())
+                .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                .child(assets::icon(Icon::Refresh, 12., theme::ink2()))
+                .child(crate::i18n::t("重置本页"))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.reset_current_page(window, cx);
+                }))
+        });
+        let header = show_header.then(|| {
+            div()
+                .w_full()
+                .flex()
+                .items_start()
+                .gap(px(14.))
+                .pb(px(6.))
+                .child(
+                    div()
+                        .w(px((38.0 * ui).round()))
+                        .h(px((38.0 * ui).round()))
+                        .flex_shrink_0()
+                        .rounded(px((11.0 * ui).round()))
+                        .bg(theme::accent().opacity(0.12))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(assets::icon(icon, 19., theme::accent())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_size(px(23.0 * ui))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::ink())
+                                .child(crate::i18n::t(title)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.5 * ui))
+                                .line_height(relative(1.6))
+                                .text_color(theme::ink2())
+                                .child(crate::i18n::t(desc)),
+                        ),
+                )
+                .when_some(reset, |d, button| d.child(button))
+        });
+        let message = self.message.clone().map(|msg| {
+            div()
+                .text_size(px(11.5))
+                .text_color(theme::accent())
+                .child(crate::i18n::s(&msg))
+        });
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(theme::window_bg())
-            .font_family(theme::FONT_UI)
-            .text_size(px(13.))
+            .font_family(theme::ui_font_family())
+            .text_size(px(theme::ui_font_size()))
             .text_color(theme::ink())
             .child(title_bar)
             .child(
@@ -549,9 +1031,34 @@ impl Render for SettingsView {
                             .min_w_0()
                             .h_full()
                             .overflow_y_scroll()
-                            .p(px(24.))
-                            .child(content),
+                            .px(px((30.0 * ui).round()))
+                            .py(px((24.0 * ui).round()))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(px(940.))
+                                    .mx_auto()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(16.))
+                                    .when_some(header, |d, header| d.child(header))
+                                    .when_some(message, |d, msg| d.child(msg))
+                                    .child(content),
+                            ),
                     ),
             )
+    }
+}
+
+fn tab_label_id(tab: SettingsTab) -> &'static str {
+    match tab {
+        SettingsTab::General => "general",
+        SettingsTab::Appearance => "appearance",
+        SettingsTab::Layout => "layout",
+        SettingsTab::Associations => "associations",
+        SettingsTab::Ai => "ai",
+        SettingsTab::Language => "language",
+        SettingsTab::Market => "market",
+        SettingsTab::About => "about",
     }
 }

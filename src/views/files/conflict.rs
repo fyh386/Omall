@@ -2,7 +2,7 @@ use super::*;
 
 fn side_details(side: &files::ConflictSide, time: &dyn Fn(Option<SystemTime>) -> String) -> String {
     let what = if side.is_dir {
-        "文件夹".to_string()
+        crate::i18n::t("文件夹").to_string()
     } else {
         large_text::format_size(side.size)
     };
@@ -14,9 +14,9 @@ fn side_details(side: &files::ConflictSide, time: &dyn Fn(Option<SystemTime>) ->
 
 fn choice_label(choice: files::ConflictChoice) -> &'static str {
     match choice {
-        files::ConflictChoice::KeepBoth => "两者都保留",
-        files::ConflictChoice::Replace => "替换",
-        files::ConflictChoice::Skip => "跳过",
+        files::ConflictChoice::KeepBoth => crate::i18n::t("两者都保留"),
+        files::ConflictChoice::Replace => crate::i18n::t("替换"),
+        files::ConflictChoice::Skip => crate::i18n::t("跳过"),
     }
 }
 
@@ -80,7 +80,7 @@ impl Omall {
                                 .flex_shrink_0()
                                 .text_color(accent)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child("较新"),
+                                .child(crate::i18n::t("较新")),
                         )
                     })
             };
@@ -190,7 +190,7 @@ impl Omall {
                 .text_color(ink)
                 .bg(soft)
                 .hover(move |s| s.bg(accent.opacity(0.16)))
-                .child(label)
+                .child(crate::i18n::t(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                     this.files.conflict_choose_all(choice);
                     cx.notify();
@@ -201,7 +201,7 @@ impl Omall {
             .items_center()
             .flex_wrap()
             .gap(px(8.))
-            .child(div().text_size(px(12.)).text_color(muted).child("全部："))
+            .child(div().text_size(px(12.)).text_color(muted).child(crate::i18n::t("全部：")))
             .child(all_btn(
                 "conflict-all-keep",
                 "全部保留两者",
@@ -236,7 +236,7 @@ impl Omall {
                     .text_size(px(12.))
                     .text_color(ink)
                     .hover(|s| s.bg(line))
-                    .child("取消")
+                    .child(crate::i18n::t("取消"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.files.conflict_dialog = None;
                         this.files.notice = Some("已取消".into());
@@ -257,7 +257,7 @@ impl Omall {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(accent)
                     .hover(|s| s.bg(accent.opacity(0.24)))
-                    .child("继续")
+                    .child(crate::i18n::t("继续"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.files.conflict_go();
                         cx.notify();
@@ -303,7 +303,7 @@ impl Omall {
                             div()
                                 .text_size(px(15.))
                                 .font_weight(FontWeight::BOLD)
-                                .child("有些名称已被占用"),
+                                .child(crate::i18n::t("有些名称已被占用")),
                         )
                         .child(div().text_size(px(12.)).text_color(muted).child(body))
                         .child(all_row)

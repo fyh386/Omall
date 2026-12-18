@@ -371,7 +371,7 @@ mod imp {
         }
         if cfg.show_memory {
             line2.push(Segment {
-                text: format!("内存 {:.0}%", reading.mem),
+                text: crate::i18n::memory_percent(reading.mem),
                 color: cfg.memory_color,
             });
         }

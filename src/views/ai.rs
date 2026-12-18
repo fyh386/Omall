@@ -31,7 +31,7 @@ impl AiState {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
-                .placeholder("输入消息，Enter 发送，Shift+Enter 换行")
+                .placeholder(crate::i18n::t("输入消息，Enter 发送，Shift+Enter 换行"))
         });
         Self {
             input,
@@ -61,7 +61,7 @@ impl AiState {
         let prefs = cx.global::<Prefs>();
         let config = AiConfig::from_prefs(&prefs.ai);
         if !config.is_configured() {
-            self.error = Some("请先在 设置 → AI 对话 中配置服务地址与模型".into());
+            self.error = Some(crate::i18n::t("请先在 设置 → AI 对话 中配置服务地址与模型").to_string());
             return;
         }
         let mut history: Vec<ChatMessage> = self
@@ -99,7 +99,7 @@ impl AiState {
             return;
         }
         self.cancel_stream();
-        self.notice = Some("已停止生成".into());
+        self.notice = Some(crate::i18n::t("已停止生成").to_string());
     }
 
     /// 静默取消进行中的流式请求（功能关闭或关闭 AI 标签时清理，不写提示）。
@@ -153,7 +153,7 @@ impl AiState {
                     .is_some_and(|m| m.role == Role::Assistant && m.content.trim().is_empty())
                 {
                     self.messages.pop();
-                    self.error = Some("模型没有返回内容".into());
+                    self.error = Some(crate::i18n::t("模型没有返回内容").to_string());
                 }
                 self.scroll_to_bottom();
                 true
@@ -181,7 +181,7 @@ impl AiState {
                 }) {
                     self.messages.pop();
                 }
-                self.error = Some("AI 请求线程意外退出".into());
+                self.error = Some(crate::i18n::t("AI 请求线程意外退出").to_string());
                 true
             }
         }
@@ -237,7 +237,7 @@ impl Omall {
                     div()
                         .text_size(px(ui_small))
                         .text_color(muted)
-                        .child(label.to_string()),
+                        .child(crate::i18n::s(label)),
                 )
                 .into_any_element()
         };
@@ -363,7 +363,7 @@ impl Omall {
                                 .text_size(px(ui * 1.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(ink)
-                                .child("有什么可以帮你？"),
+                                .child(crate::i18n::t("有什么可以帮你？")),
                         )
                         .child(
                             div()
@@ -373,9 +373,9 @@ impl Omall {
                                 .line_height(relative(1.7))
                                 .text_color(muted)
                                 .child(if configured {
-                                    "支持 OpenAI 兼容 / Anthropic / Gemini，回复实时流式呈现"
+                                    crate::i18n::t("支持 OpenAI 兼容 / Anthropic / Gemini，回复实时流式呈现")
                                 } else {
-                                    "还没有配置服务。设置地址、模型与 API Key 后即可开始。"
+                                    crate::i18n::t("还没有配置服务。设置地址、模型与 API Key 后即可开始。")
                                 }),
                         )
                         .when(!configured, |d| {
@@ -397,7 +397,7 @@ impl Omall {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(accent)
                                     .hover(|s| s.bg(accent.opacity(0.16)))
-                                    .child("配置 AI 服务")
+                                    .child(crate::i18n::t("配置 AI 服务"))
                                     .child(assets::icon(Icon::ArrowRight, 12., accent))
                                     .on_click(cx.listener(
                                         |this, _: &ClickEvent, window, cx| {
@@ -513,14 +513,14 @@ impl Omall {
                             .flex_1()
                             .text_size(px(ui_small * 0.95))
                             .text_color(muted.opacity(0.75))
-                            .child("Enter 发送 · Shift+Enter 换行"),
+                            .child(crate::i18n::t("Enter 发送 · Shift+Enter 换行")),
                     )
                     .when(streaming, |d| {
                         d.child(
                             div()
                                 .text_size(px(ui_small * 0.95))
                                 .text_color(accent)
-                                .child("正在生成…"),
+                                .child(crate::i18n::t("正在生成…")),
                         )
                     }),
             );
@@ -529,16 +529,16 @@ impl Omall {
             match field {
                 "format" => Some(prefs.ai.format.label().to_string()),
                 "model" => Some(if prefs.ai.model.trim().is_empty() {
-                    "未配置模型".to_string()
+                    crate::i18n::t("未配置模型").to_string()
                 } else {
                     prefs.ai.model.clone()
                 }),
                 "status" => Some(if streaming {
-                    "生成中".to_string()
+                    crate::i18n::t("生成中").to_string()
                 } else if configured {
-                    "就绪".to_string()
+                    crate::i18n::t("就绪").to_string()
                 } else {
-                    "未配置".to_string()
+                    crate::i18n::t("未配置").to_string()
                 }),
                 _ => None,
             }

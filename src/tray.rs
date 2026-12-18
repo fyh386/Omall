@@ -200,8 +200,8 @@ fn show_menu(owner: HWND) {
         if menu.is_null() {
             return;
         }
-        let show = wide("显示主窗口");
-        let exit = wide("退出 omall");
+        let show = wide(crate::i18n::t("显示主窗口"));
+        let exit = wide(crate::i18n::t("退出 omall"));
         AppendMenuW(menu, MF_STRING, ID_SHOW as usize, show.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         AppendMenuW(menu, MF_STRING, ID_EXIT as usize, exit.as_ptr());

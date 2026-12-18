@@ -1,6 +1,46 @@
 use super::*;
 use crate::manifest::StyleOverride;
 
+const HISTORY_SCOPE_OPTIONS: [(&str, &str); 7] = [
+    ("image", "图像"),
+    ("text", "文本"),
+    ("markdown", "Markdown"),
+    ("office", "Office"),
+    ("archive", "压缩包"),
+    ("media", "媒体"),
+    ("download", "下载"),
+];
+
+const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
+    ("files-ctx-open-dir", "打开文件夹"),
+    ("files-ctx-omall-extract", "使用 omall 解压…"),
+    ("files-ctx-system-open", "用系统默认程序打开"),
+    ("files-ctx-open-with", "打开方式…"),
+    ("files-ctx-copy", "复制"),
+    ("files-ctx-cut", "剪切"),
+    ("files-ctx-rename", "重命名"),
+    ("files-ctx-delete", "删除到回收站"),
+    ("files-ctx-delete-permanent", "永久删除"),
+    ("files-ctx-move-new-folder", "移到新文件夹"),
+    ("files-ctx-copy-other-pane", "复制到另一窗格"),
+    ("files-ctx-move-other-pane", "移到另一窗格"),
+    ("files-ctx-compress-zip", "压缩为 ZIP"),
+    ("files-ctx-reveal", "在资源管理器中显示"),
+    ("files-ctx-copy-path", "复制路径"),
+    ("files-ctx-copy-rel-path", "复制相对路径"),
+    ("files-ctx-shelf", "加入暂存架"),
+    ("files-ctx-properties", "属性"),
+    ("files-ctx-new-folder", "新建文件夹"),
+    ("files-ctx-new-text", "新建文本文档"),
+    ("files-ctx-blank-paste", "粘贴"),
+    ("files-ctx-blank-refresh", "刷新"),
+    ("files-ctx-blank-terminal", "在终端中打开"),
+    ("files-ctx-recycle-restore", "还原"),
+    ("files-ctx-recycle-restore-all", "还原全部"),
+    ("files-ctx-recycle-delete", "永久删除"),
+    ("files-ctx-recycle-empty", "清空回收站"),
+];
+
 fn normalize_hex_color(raw: &str) -> Result<String, String> {
     let v = raw.trim();
     let hex = v.strip_prefix('#').ok_or_else(|| format!("需要 #RRGGBB 颜色值：{v}"))?;
@@ -24,7 +64,7 @@ fn labeled_input(label: &'static str, state: &Entity<InputState>) -> AnyElement 
             div()
                 .text_size(px(11.5))
                 .text_color(theme::ink2())
-                .child(label),
+                .child(crate::i18n::t(label)),
         )
         .child(
             div()
@@ -59,7 +99,7 @@ fn action_btn(id: String, label: &'static str) -> Stateful<Div> {
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::accent())
         .hover(|s| s.bg(theme::accent().opacity(0.22)))
-        .child(label)
+        .child(crate::i18n::t(label))
 }
 
 impl SettingsView {
@@ -72,10 +112,11 @@ impl SettingsView {
             PanelId::Office => "Office 查看",
             PanelId::Archive => "压缩包",
             PanelId::Media => "媒体播放",
-            PanelId::Download => "文件下载",
+            PanelId::Download => "下载",
             PanelId::Files => "文件管理",
             PanelId::Ai => "AI 对话",
             PanelId::Clean => "系统清理",
+            PanelId::Notes => "记事本",
             PanelId::Taskbar => "任务栏监控",
         }
     }
@@ -93,6 +134,7 @@ impl SettingsView {
             PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 暂存架 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
             PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
             PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
+            PanelId::Notes => "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存",
             PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
         }
     }
@@ -137,7 +179,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn choice_row<T: Copy + PartialEq + Send + 'static>(
+    pub(super) fn choice_row<T: Copy + PartialEq + Send + 'static>(
         cx: &mut Context<Self>,
         label: &'static str,
         id_prefix: &'static str,
@@ -175,7 +217,7 @@ impl SettingsView {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink())
-                    .child(title),
+                    .child(crate::i18n::t(title)),
             )
             .children(children)
             .into_any_element()
@@ -199,6 +241,7 @@ impl SettingsView {
             PanelId::Files,
             PanelId::Ai,
             PanelId::Clean,
+            PanelId::Notes,
             PanelId::Taskbar,
         ] {
             cards.push(self.feature_card(
@@ -236,7 +279,7 @@ impl SettingsView {
                         .text_size(px(11.5))
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
-                        .child("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。")
+                        .child(crate::i18n::t("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。"))
                         .into_any_element(),
                 ],
             ))
@@ -245,7 +288,7 @@ impl SettingsView {
                     .text_size(px(11.5))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。"),
+                    .child(crate::i18n::t("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。")),
             )
             .into_any_element()
     }
@@ -273,7 +316,7 @@ impl SettingsView {
             .text_color(theme::ink2())
             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
             .child(assets::icon(Icon::Prev, 12., theme::ink2()))
-            .child("返回功能开关")
+            .child(crate::i18n::t("返回功能开关"))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.close_feature_detail(cx);
             }));
@@ -344,13 +387,13 @@ impl SettingsView {
                             .text_size(px(20.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme::ink())
-                            .child(name),
+                            .child(crate::i18n::t(name)),
                     )
                     .child(
                         div()
                             .text_size(px(12.5))
                             .text_color(theme::ink2())
-                            .child(desc),
+                            .child(crate::i18n::s(desc)),
                     ),
             )
             .children(sections)
@@ -364,37 +407,70 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match pid {
-            PanelId::History => vec![
-                Self::choice_row(
-                    cx,
-                    "方位",
-                    "layout-hist-side",
-                    prefs.layout.history.side,
-                    &[
-                        (DockSide::Top, "上"),
-                        (DockSide::Bottom, "下"),
-                        (DockSide::Left, "左"),
-                        (DockSide::Right, "右"),
-                    ],
-                    |p, v| p.layout.history.side = v,
-                ),
-                Self::choice_row(
-                    cx,
-                    "模式",
-                    "layout-hist-mode",
-                    prefs.layout.history.mode,
-                    &[(PanelMode::Docked, "停靠"), (PanelMode::Floating, "悬浮")],
-                    |p, v| p.layout.history.mode = v,
-                ),
-                Self::choice_row(
-                    cx,
-                    "默认固定展开",
-                    "layout-hist-pinned",
-                    prefs.history_pinned,
-                    &[(true, "开启"), (false, "关闭")],
-                    |p, v| p.history_pinned = v,
-                ),
-            ],
+            PanelId::History => {
+                let mut rows = vec![
+                    Self::choice_row(
+                        cx,
+                        "方位",
+                        "layout-hist-side",
+                        prefs.layout.history.side,
+                        &[
+                            (DockSide::Top, "上"),
+                            (DockSide::Bottom, "下"),
+                            (DockSide::Left, "左"),
+                            (DockSide::Right, "右"),
+                        ],
+                        |p, v| p.layout.history.side = v,
+                    ),
+                    Self::choice_row(
+                        cx,
+                        "模式",
+                        "layout-hist-mode",
+                        prefs.layout.history.mode,
+                        &[(PanelMode::Docked, "停靠"), (PanelMode::Floating, "悬浮")],
+                        |p, v| p.layout.history.mode = v,
+                    ),
+                    Self::choice_row(
+                        cx,
+                        "默认固定展开",
+                        "layout-hist-pinned",
+                        prefs.history_pinned,
+                        &[(true, "开启"), (false, "关闭")],
+                        |p, v| p.history_pinned = v,
+                    ),
+                ];
+                let mut scope: Vec<AnyElement> = Vec::new();
+                for (key, label) in HISTORY_SCOPE_OPTIONS {
+                    let active = prefs.history_applies_to(key);
+                    let label = crate::i18n::t(label);
+                    let text = if active {
+                        format!("✓ {label}")
+                    } else {
+                        label.to_string()
+                    };
+                    scope.push(
+                        Self::seg_btn(format!("layout-hist-scope-{key}"), &text, active)
+                            .on_click(cx.listener(
+                                move |this, _: &ClickEvent, _window, cx| {
+                                    this.apply_prefs_change(cx, move |p| {
+                                        p.toggle_history_scope(key);
+                                    });
+                                },
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                rows.push(Self::setting_row("应用到", scope));
+                rows.push(
+                    div()
+                        .text_size(px(11.5))
+                        .line_height(relative(1.65))
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::t("点击切换；未勾选的功能不显示文件历史栏。文件管理、记事本、AI 对话与系统清理等工具页不参与。"))
+                        .into_any_element(),
+                );
+                rows
+            }
             PanelId::Image => vec![
                 Self::choice_row(
                     cx,
@@ -489,16 +565,55 @@ impl SettingsView {
                 ),
             ],
             PanelId::Download => self.download_settings(cx),
-            PanelId::Files => vec![
-                Self::choice_row(
+            PanelId::Files => {
+                let mut rows = vec![Self::choice_row(
                     cx,
                     "默认显示隐藏文件",
                     "layout-files-hidden",
                     prefs.files_show_hidden,
                     &[(true, "显示"), (false, "隐藏")],
                     |p, v| p.files_show_hidden = v,
-                ),
-            ],
+                )];
+                let mut menu_controls: Vec<AnyElement> = Vec::new();
+                for (id, label) in CONTEXT_MENU_OPTIONS {
+                    let enabled = prefs.context_menu_enabled(id);
+                    let label = crate::i18n::t(label);
+                    let text = if enabled {
+                        format!("✓ {label}")
+                    } else {
+                        label.to_string()
+                    };
+                    menu_controls.push(
+                        Self::seg_btn(format!("layout-ctx-{id}"), &text, enabled)
+                            .on_click(cx.listener(
+                                move |this, _: &ClickEvent, _window, cx| {
+                                    this.apply_prefs_change(cx, move |p| {
+                                        p.toggle_context_menu_item(id);
+                                    });
+                                },
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                rows.push(Self::setting_row("右键菜单", menu_controls));
+                rows.push(
+                    div()
+                        .text_size(px(11.5))
+                        .line_height(relative(1.65))
+                        .text_color(theme::ink2())
+                        .child("点击切换；未勾选的项目不会出现在文件管理右键菜单中。")
+                        .into_any_element(),
+                );
+                rows
+            }
+            PanelId::Notes => vec![Self::choice_row(
+                cx,
+                "Markdown 目录导航",
+                "layout-notes-outline",
+                prefs.notes_show_outline,
+                &[(true, "显示"), (false, "隐藏")],
+                |p, v| p.notes_show_outline = v,
+            )],
             PanelId::Clean => Vec::new(),
             PanelId::Taskbar => {
                 let mut rows = vec![
@@ -639,6 +754,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match pid {
+            PanelId::Notes => Vec::new(),
             PanelId::History => vec![Self::choice_row(
                 cx,
                 "侧栏宽度",
@@ -679,7 +795,7 @@ impl SettingsView {
                     .clone()
                     .filter(|s| !s.trim().is_empty())
                     .map(std::path::PathBuf::from);
-                let mut dialog = rfd::FileDialog::new().set_title("选择默认下载保存目录");
+                let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::t("选择默认下载保存目录"));
                 if let Some(dir) = start {
                     dialog = dialog.set_directory(dir);
                 }
@@ -702,7 +818,7 @@ impl SettingsView {
                         .text_size(px(11.5))
                         .text_color(theme::ink2())
                         .flex_shrink_0()
-                        .child("默认保存目录"),
+                        .child(crate::i18n::t("默认保存目录")),
                 )
                 .child(
                     div()
@@ -729,7 +845,7 @@ impl SettingsView {
                     div()
                         .text_size(px(11.5))
                         .text_color(theme::ink2())
-                        .child("下载代理（HTTP / HLS；留空使用系统代理）"),
+                        .child(crate::i18n::t("下载代理（HTTP / HLS；留空使用系统代理）")),
                 )
                 .child(
                     div()
@@ -757,7 +873,7 @@ impl SettingsView {
                     div()
                         .text_size(px(11.5))
                         .text_color(theme::ink2())
-                        .child("附加请求头 / Cookie（每行一个 Key: Value）"),
+                        .child(crate::i18n::t("附加请求头 / Cookie（每行一个 Key: Value）")),
                 )
                 .child(
                     Textarea::new(&headers_state)

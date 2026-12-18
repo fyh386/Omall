@@ -82,7 +82,6 @@ impl Omall {
             let n = segments.len();
             for (si, (label, seg_loc)) in segments.into_iter().enumerate() {
                 let is_last = si + 1 == n;
-                let loc_click = seg_loc.clone();
                 let drop_dir = seg_loc.dir().cloned();
                 let drop_hi = drop_dir
                     .as_deref()
@@ -94,16 +93,10 @@ impl Omall {
                         .flex()
                         .items_center()
                         .rounded(px(5.))
-                        .cursor_pointer()
                         .text_size(px(12.5))
                         .when(is_last, |d| d.font_weight(FontWeight::SEMIBOLD))
                         .text_color(if is_last { ink } else { ink2 })
-                        .hover(move |s| s.bg(soft))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.files.navigate_location(loc_click.clone(), true, window, cx);
-                            cx.notify();
-                        }));
+                        .child(label);
                 crumbs.push(match drop_dir {
                     Some(dir) => super::dnd::with_folder_target(crumb_el, cx, dir, drop_hi)
                         .into_any_element(),
@@ -123,6 +116,7 @@ impl Omall {
                 .bg(layer)
                 .px(px(4.))
                 .overflow_hidden()
+                .cursor(CursorStyle::IBeam)
                 .children(crumbs)
                 .child(div().flex_1())
                 .child(
@@ -138,10 +132,17 @@ impl Omall {
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(Icon::ChevronDown, 12., ink2))
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            cx.stop_propagation();
                             this.files.path_menu_open = !this.files.path_menu_open;
                             cx.notify();
                         })),
                 )
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    if this.files.active_pane().location.dir().is_some() {
+                        this.files.begin_path_edit(window, cx);
+                        cx.notify();
+                    }
+                }))
                 .into_any_element()
         };
 
@@ -415,7 +416,7 @@ impl Omall {
                     .bg(card)
                     .border_b_1()
                     .border_color(line)
-                    .child(div().text_size(px(12.)).text_color(ink2).child("重命名为"))
+                    .child(div().text_size(px(12.)).text_color(ink2).child(crate::i18n::t("重命名为")))
                     .child(
                         div().w(px(260.)).child(
                             Input::new(&self.files.rename_input)
@@ -440,7 +441,7 @@ impl Omall {
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(accent)
-                            .child("确定")
+                            .child(crate::i18n::t("确定"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.confirm_rename(cx);
                                 cx.notify();
@@ -458,7 +459,7 @@ impl Omall {
                             .bg(soft)
                             .text_size(px(12.))
                             .text_color(ink2)
-                            .child("取消")
+                            .child(crate::i18n::t("取消"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.cancel_rename();
                                 cx.notify();
@@ -472,15 +473,9 @@ impl Omall {
             let is_recycle = matches!(self.files.active_pane().location, Location::RecycleBin);
             let permanent = is_recycle || self.files.delete_permanent;
             let msg = if targets.len() == 1 {
-                if permanent {
-                    format!("确定永久删除「{}」？此操作不可恢复", targets[0].name)
-                } else {
-                    format!("确定将「{}」移入回收站？", targets[0].name)
-                }
-            } else if permanent {
-                format!("确定永久删除所选的 {} 项？此操作不可恢复", targets.len())
+                crate::i18n::confirm_delete(&targets[0].name, permanent)
             } else {
-                format!("确定将所选的 {} 项移入回收站？", targets.len())
+                crate::i18n::confirm_delete_many(targets.len(), permanent)
             };
             return Some(
                 div()
@@ -517,7 +512,7 @@ impl Omall {
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(danger)
-                            .child(if permanent { "永久删除" } else { "移入回收站" })
+                            .child(crate::i18n::t(if permanent { "永久删除" } else { "移入回收站" }))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.confirm_delete();
                                 cx.notify();
@@ -535,7 +530,7 @@ impl Omall {
                             .bg(soft)
                             .text_size(px(12.))
                             .text_color(ink2)
-                            .child("取消")
+                            .child(crate::i18n::t("取消"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.cancel_delete();
                                 cx.notify();
@@ -615,7 +610,7 @@ impl Omall {
                     .pt(px(4.))
                     .text_size(px(10.5))
                     .text_color(ink2)
-                    .child("收藏夹 · 此电脑 · 最近浏览"),
+                    .child(crate::i18n::t("收藏夹 · 此电脑 · 最近浏览")),
             )
             .into_any_element()
     }

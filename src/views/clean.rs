@@ -265,9 +265,9 @@ impl CleanState {
 
 fn risk_label(risk: u8) -> &'static str {
     match risk {
-        0 | 1 => "安全",
-        2 => "需谨慎",
-        _ => "较高风险",
+        0 | 1 => crate::i18n::t("安全"),
+        2 => crate::i18n::t("需谨慎"),
+        _ => crate::i18n::t("较高风险"),
     }
 }
 
@@ -319,13 +319,13 @@ impl Omall {
             .text_color(accent)
             .hover(move |s| s.bg(accent.opacity(0.22)))
             .child(assets::icon(Icon::Refresh, 14., accent))
-            .child(if scanning {
+            .child(crate::i18n::t(if scanning {
                 "正在扫描…"
             } else if results.is_empty() {
                 "开始扫描"
             } else {
                 "重新扫描"
-            })
+            }))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.clean.start_scan();
                 cx.notify();
@@ -353,15 +353,14 @@ impl Omall {
             })
             .child(assets::icon(Icon::Trash, 14., if has_selected { accent } else { muted }))
             .child(if cleaning {
-                "正在清理…".to_string()
+                crate::i18n::cleaning().to_string()
             } else if selected_cats > 0 {
-                format!(
-                    "清理所选（{} 类 / {}）",
+                crate::i18n::clean_selected(
                     selected_cats,
-                    large_text::format_size(selected_size)
+                    &large_text::format_size(selected_size),
                 )
             } else {
-                "清理所选".to_string()
+                crate::i18n::t("清理所选").to_string()
             })
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.clean.request_clean();
@@ -369,15 +368,14 @@ impl Omall {
             }));
 
         let summary = if scanning {
-            "正在扫描当前用户可写的缓存与临时目录…".to_string()
+            crate::i18n::t("正在扫描当前用户可写的缓存与临时目录…").to_string()
         } else if results.is_empty() {
-            "尚未扫描".to_string()
+            crate::i18n::t("尚未扫描").to_string()
         } else {
-            format!(
-                "发现 {} 类可清理项，共 {} 个文件，{}",
+            crate::i18n::scan_summary(
                 results.len(),
-                total_files,
-                large_text::format_size(total_size)
+                total_files as usize,
+                &large_text::format_size(total_size),
             )
         };
 
@@ -407,13 +405,13 @@ impl Omall {
                                 .text_size(px(15.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(ink)
-                                .child("系统清理"),
+                                .child(crate::i18n::t("系统清理")),
                         )
                         .child(
                             div()
                                 .text_size(px(11.5))
                                 .text_color(muted)
-                                .child("仅扫描当前用户可写目录（无需管理员权限），清理前会二次确认"),
+                                .child(crate::i18n::t("仅扫描当前用户可写目录（无需管理员权限），清理前会二次确认")),
                         ),
                 )
                 .child(div().flex_1())
@@ -445,7 +443,7 @@ impl Omall {
                             .text_size(px(14.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(ink)
-                            .child("点击「开始扫描」检查可清理缓存"),
+                            .child(crate::i18n::t("点击「开始扫描」检查可清理缓存")),
                     )
                     .child(
                         div()
@@ -453,7 +451,7 @@ impl Omall {
                             .text_size(px(11.5))
                             .line_height(relative(1.6))
                             .text_color(muted)
-                            .child("覆盖用户临时文件、浏览器缓存、AI 工具缓存、社交软件缓存、GPU 着色器缓存与崩溃转储；不会触碰聊天记录、登录状态与个人文件。"),
+                            .child(crate::i18n::t("覆盖用户临时文件、浏览器缓存、AI 工具缓存、社交软件缓存、GPU 着色器缓存与崩溃转储；不会触碰聊天记录、登录状态与个人文件。")),
                     )
                     .into_any_element(),
             );
@@ -535,7 +533,7 @@ impl Omall {
                                         .text_size(px(13.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(ink)
-                                        .child(result.name.clone()),
+                                        .child(crate::i18n::s(&result.name)),
                                 )
                                 .child(
                                     div()
@@ -553,7 +551,7 @@ impl Omall {
                                 .text_size(px(11.))
                                 .line_height(relative(1.5))
                                 .text_color(muted)
-                                .child(result.description.clone()),
+                                .child(crate::i18n::s(&result.description)),
                         ),
                 )
                 .child(
@@ -574,10 +572,9 @@ impl Omall {
                             div()
                                 .text_size(px(10.5))
                                 .text_color(muted)
-                                .child(format!(
-                                    "{} 个文件 · {} 项",
-                                    result.file_count,
-                                    result.targets.len()
+                                .child(crate::i18n::category_counts(
+                                    result.file_count as usize,
+                                    result.targets.len(),
                                 )),
                         ),
                 )
@@ -629,7 +626,7 @@ impl Omall {
                         div()
                             .text_size(px(11.))
                             .text_color(muted)
-                            .child("未在当前用户目录找到该分类的缓存")
+                            .child(crate::i18n::t("未在当前用户目录找到该分类的缓存"))
                             .into_any_element(),
                     );
                 } else if result.targets.len() > shown {
@@ -637,10 +634,7 @@ impl Omall {
                         div()
                             .text_size(px(10.5))
                             .text_color(muted)
-                            .child(format!(
-                                "仅显示前 {shown} 项，共 {} 项目标；清理时会处理全部",
-                                result.targets.len()
-                            ))
+                            .child(crate::i18n::more_targets(shown, result.targets.len()))
                             .into_any_element(),
                     );
                 }
@@ -690,10 +684,9 @@ impl Omall {
                             .flex_1()
                             .text_size(px(11.5))
                             .text_color(ink)
-                            .child(format!(
-                                "将永久删除所选 {} 类目标（约 {}），删除后无法恢复，确认继续？",
+                            .child(crate::i18n::confirm_clean(
                                 selected_cats,
-                                large_text::format_size(selected_size)
+                                &large_text::format_size(selected_size),
                             )),
                     )
                     .child(
@@ -710,7 +703,7 @@ impl Omall {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::hex(0xffffff))
                             .hover(|s| s.opacity(0.86))
-                            .child("确认清理")
+                            .child(crate::i18n::t("确认清理"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.clean.start_clean();
                                 cx.notify();
@@ -729,7 +722,7 @@ impl Omall {
                             .text_size(px(11.5))
                             .text_color(ink)
                             .hover(|s| s.bg(line))
-                            .child("取消")
+                            .child(crate::i18n::t("取消"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.clean.cancel_clean();
                                 cx.notify();

@@ -432,10 +432,10 @@ impl ImageView {
                                 for page in 0..total {
                                     let (handle, data) = dummy_image();
                                     pages.push(ImageItem {
-                                        name: format!("{file_name} · 第 {}/{} 页", page + 1, total),
+                                        name: format!("{file_name} · {}", crate::i18n::page_label(page + 1, total)),
                                         width: 0,
                                         height: 0,
-                                        size_label: format!("第 {}/{} 页", page + 1, total),
+                                        size_label: crate::i18n::page_label(page + 1, total),
                                         handle,
                                         data,
                                         pdf: Some(PdfRef {
@@ -714,7 +714,7 @@ impl ImageView {
                 name: file_name,
                 width: 0,
                 height: 0,
-                size_label: "正在读取 PDF…".into(),
+                size_label: crate::i18n::t("正在读取 PDF…").into(),
                 handle,
                 data,
                 pdf: None,
@@ -1170,7 +1170,7 @@ impl Omall {
                         .justify_center()
                         .text_size(px(12.5))
                         .text_color(muted)
-                        .child("正在加载图片…"),
+                        .child(crate::i18n::t("正在加载图片…")),
                 )
             });
 
@@ -1179,7 +1179,7 @@ impl Omall {
             match field {
                 "dimensions" => Some(format!("{img_w:.0} × {img_h:.0}")),
                 "size" => Some(size_label.clone()),
-                "zoom" => Some(format!("缩放 {}%", (zoom * 100.).round() as i32)),
+                "zoom" => Some(crate::i18n::zoom_percent((zoom * 100.).round() as i32)),
                 "index" => Some(index_label.clone()),
                 _ => None,
             }
@@ -1322,7 +1322,7 @@ impl Omall {
                                     .text_size(px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(muted)
-                                    .child(format!("同级图片目录（{gallery_len}）")),
+                                    .child(crate::i18n::sibling_gallery(gallery_len)),
                             )
                             .child(
                                 div()
@@ -1420,7 +1420,7 @@ impl Omall {
                         .text_color(accent)
                         .child(if checked { "✓" } else { "" }),
                 )
-                .child(label);
+                .child(crate::i18n::s(&label));
             row
         };
         let menu = context_menu.map(|(mx, my)| {
@@ -1444,7 +1444,7 @@ impl Omall {
                         .py(px(4.))
                         .text_size(px(10.5))
                         .text_color(muted)
-                        .child("滚轮操作"),
+                        .child(crate::i18n::t("滚轮操作")),
                 )
                 .child(
                     menu_row(
@@ -1510,13 +1510,13 @@ impl Omall {
                                     .text_size(px(14.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(ink)
-                                    .child("松开鼠标打开图片"),
+                                    .child(crate::i18n::t("松开鼠标打开图片")),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(muted)
-                                    .child("支持 png / jpg / jpeg / gif / webp / bmp / pdf"),
+                                    .child(crate::i18n::t("支持 png / jpg / jpeg / gif / webp / bmp / pdf")),
                             ),
                     )
                     .into_any_element(),

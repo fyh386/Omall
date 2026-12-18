@@ -65,11 +65,11 @@ impl Omall {
             parts.join(" · ")
         };
         let count_text = if running {
-            "正在搜索…".to_string()
+            crate::i18n::searching().to_string()
         } else if count == 0 {
-            "没有找到匹配项".to_string()
+            crate::i18n::no_results().to_string()
         } else {
-            format!("找到 {count} 项")
+            crate::i18n::found_results(count)
         };
         let mut info_children: Vec<AnyElement> = vec![
             div().text_size(px(11.5)).text_color(ink).child(count_text).into_any_element(),
@@ -77,7 +77,7 @@ impl Omall {
             div()
                 .text_size(px(10.5))
                 .text_color(muted)
-                .child("支持 type: ext: size: dm: file: folder: content:  * ?  folder\\name")
+                .child(crate::i18n::t("支持 type: ext: size: dm: file: folder: content:  * ?  folder\\name"))
                 .into_any_element(),
         ];
         if !filters_summary.is_empty() {
@@ -111,7 +111,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(div().text_size(px(11.5)).text_color(muted).child("范围"))
+                    .child(div().text_size(px(11.5)).text_color(muted).child(crate::i18n::t("范围")))
                     .child(scope_btn(crate::search::SearchScope::Current))
                     .child(scope_btn(crate::search::SearchScope::Subfolders))
                     .child(scope_btn(crate::search::SearchScope::Computer)),
@@ -147,9 +147,9 @@ impl Omall {
         let mut showed_similar_header = false;
         if hits.is_empty() {
             let msg = if running {
-                "正在搜索…"
+                crate::i18n::searching().to_string()
             } else {
-                "没有找到匹配项，试试调整关键词或筛选项"
+                crate::i18n::t("没有找到匹配项，试试调整关键词或筛选项").to_string()
             };
             rows.push(
                 div()
@@ -175,7 +175,7 @@ impl Omall {
                         .text_size(px(11.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink2)
-                        .child("相似结果")
+                        .child(crate::i18n::t("相似结果"))
                         .into_any_element(),
                 );
             }
@@ -296,10 +296,10 @@ impl Omall {
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(line)
-            .child(div().flex_1().pl(px(23.)).text_size(px(11.5)).text_color(ink2).child("名称 / 位置"))
-            .child(div().w(px(96.)).text_size(px(11.5)).text_color(ink2).child("类型"))
-            .child(div().w(px(110.)).text_size(px(11.5)).text_color(ink2).child("修改时间"))
-            .child(div().w(px(80.)).pr(px(0.)).text_size(px(11.5)).text_color(ink2).text_right().child("大小"));
+            .child(div().flex_1().pl(px(23.)).text_size(px(11.5)).text_color(ink2).child(crate::i18n::t("名称 / 位置")))
+            .child(div().w(px(96.)).text_size(px(11.5)).text_color(ink2).child(crate::i18n::t("类型")))
+            .child(div().w(px(110.)).text_size(px(11.5)).text_color(ink2).child(crate::i18n::t("修改时间")))
+            .child(div().w(px(80.)).pr(px(0.)).text_size(px(11.5)).text_color(ink2).text_right().child(crate::i18n::t("大小")));
         let _ = (&soft, &query);
         div()
             .id(format!("files-search-results-{}", self.files.active_pane_index()))

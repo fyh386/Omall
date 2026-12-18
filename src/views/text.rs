@@ -66,13 +66,14 @@ impl Drop for LargeView {
     }
 }
 
-fn rows_from_viewport(cell: Option<(f32, f32, f32, f32)>) -> usize {
+fn rows_from_viewport(cell: Option<(f32, f32, f32, f32)>, row_height: f32) -> usize {
+    let row_height = row_height.max(8.0);
     let height = cell.map(|b| b.3).unwrap_or(0.0);
-    if height <= ROW_HEIGHT {
+    if height <= row_height {
         return DEFAULT_VISIBLE_ROWS;
     }
-    let usable = (height - VIEW_PAD_Y * 2.0).max(ROW_HEIGHT);
-    ((usable / ROW_HEIGHT).floor() as usize).clamp(1, MAX_VISIBLE_ROWS)
+    let usable = (height - VIEW_PAD_Y * 2.0).max(row_height);
+    ((usable / row_height).floor() as usize).clamp(1, MAX_VISIBLE_ROWS)
 }
 
 fn digits(mut n: u64) -> usize {
@@ -86,6 +87,7 @@ fn digits(mut n: u64) -> usize {
 
 pub struct TextState {
     pub editor: Entity<TextareaState>,
+    pub row_height: f32,
     cached_value: SharedString,
     cached_meta: views::TextMeta,
     pub goto_input: Entity<InputState>,
@@ -105,6 +107,7 @@ impl TextState {
         let large_focus = cx.focus_handle();
         Self {
             editor,
+            row_height: ROW_HEIGHT,
             cached_value: SharedString::default(),
             cached_meta: views::TextMeta::default(),
             goto_input,
@@ -205,7 +208,7 @@ impl TextState {
     }
 
     fn large_rows(&self) -> usize {
-        rows_from_viewport(self.viewport.get())
+        rows_from_viewport(self.viewport.get(), self.row_height)
     }
 
     pub fn is_indexing(&self) -> bool {
@@ -217,6 +220,7 @@ impl TextState {
     /// 轮询后台索引进度、视口尺寸变化以及待精确化的跳转；有变化返回 true。
     pub fn poll_large(&mut self) -> bool {
         let viewport = self.viewport.get();
+        let row_height = self.row_height;
         let Some(lv) = self.large.as_mut() else {
             return false;
         };
@@ -261,7 +265,7 @@ impl TextState {
                         .map(|total| total.saturating_sub(1).saturating_sub(back)),
                 };
                 if let Some(target) = resolved {
-                    let rows = rows_from_viewport(viewport);
+                    let rows = rows_from_viewport(viewport, row_height);
                     let desired_top = match p.target {
                         JumpTarget::FromEnd(back) if back == 0 => {
                             target.saturating_sub(rows.saturating_sub(1) as u64)
@@ -473,8 +477,12 @@ impl Omall {
         }
         self.text.ensure_sample(window, cx);
         let manifest = &self.manifests.text;
-        let style = cx.global::<Prefs>().style_for("text", manifest.style());
+        let prefs = cx.global::<Prefs>().clone();
+        let style = prefs.style_for("text", manifest.style());
         let fields = manifest.status_fields();
+        let text_style = prefs.effective_text_style(style.editor_font.as_deref());
+        let _letter_spacing = text_style.letter_spacing;
+        let editor_family = text_style.font_family.clone();
 
         let colors = theme::content_colors(&style);
         let paper = colors.paper;
@@ -483,10 +491,6 @@ impl Omall {
         let muted = colors.muted;
         let accent = colors.accent;
         let line = colors.line;
-        let editor_family: String = style
-            .editor_font
-            .clone()
-            .unwrap_or_else(|| theme::FONT_MONO.to_string());
 
         let notice = self.text.notice.clone();
         let value = self.text.editor.read(cx).value();
@@ -516,19 +520,19 @@ impl Omall {
                     .px(px(22.))
                     .py(px(18.))
                     .font_family(editor_family)
-                    .text_size(px(13.5))
-                    .line_height(relative(1.65))
+                    .text_size(px(text_style.font_size))
+                    .line_height(relative(text_style.line_height))
                     .text_color(ink),
             );
 
         let field_text = |field: &str| -> Option<String> {
             match field {
-                "cursor" => Some(format!("行 {}，列 {}", meta.line, meta.col)),
-                "lines" => Some(format!("共 {} 行", meta.lines)),
-                "chars" => Some(format!("{} 字符", meta.chars)),
-                "words" => Some(format!("{} 词", meta.words)),
+                "cursor" => Some(crate::i18n::cursor_label(meta.line, meta.col)),
+                "lines" => Some(crate::i18n::line_count(meta.lines)),
+                "chars" => Some(crate::i18n::char_count(meta.chars)),
+                "words" => Some(crate::i18n::word_count(meta.words)),
                 "encoding" => Some("UTF-8".into()),
-                "syntax" => Some("纯文本".into()),
+                "syntax" => Some(crate::i18n::t("纯文本").into()),
                 _ => None,
             }
         };
@@ -586,7 +590,8 @@ impl Omall {
 
     pub fn render_large_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.text;
-        let style = cx.global::<Prefs>().style_for("text", manifest.style());
+        let prefs = cx.global::<Prefs>().clone();
+        let style = prefs.style_for("text", manifest.style());
         let fields = manifest.status_fields();
         let colors = theme::content_colors(&style);
         let paper = colors.paper;
@@ -595,10 +600,11 @@ impl Omall {
         let muted = colors.muted;
         let accent = colors.accent;
         let line = colors.line;
-        let editor_family: String = style
-            .editor_font
-            .clone()
-            .unwrap_or_else(|| theme::FONT_MONO.to_string());
+        let text_style = prefs.effective_text_style(style.editor_font.as_deref());
+        let _letter_spacing = text_style.letter_spacing;
+        let editor_family = text_style.font_family.clone();
+        let row_height = (text_style.font_size * text_style.line_height).max(14.0);
+        self.text.row_height = row_height;
 
         let notice = self.text.notice.clone();
         let Some((doc, top_line, top_offset)) = self
@@ -612,19 +618,21 @@ impl Omall {
 
         let total_lines = doc.total_lines();
         let vp = self.text.viewport.get();
-        let rows = rows_from_viewport(vp);
+        let rows = rows_from_viewport(vp, row_height);
         let visible = doc.read_lines(top_line, top_offset, rows);
         let gutter_digits = match total_lines {
             Some(total) => digits(total.max(1)),
             None => digits(top_line.saturating_add(rows as u64).max(1000)),
         };
-        let gutter_w = (gutter_digits as f32 * 8.2 + 14.0).clamp(46.0, 120.0);
+        let gutter_font = (11.5 * text_style.font_size / 13.5).clamp(9.0, 16.0);
+        let gutter_w = (gutter_digits as f32 * gutter_font * 0.72 + 14.0)
+            .clamp(46.0, 160.0);
 
         let mut row_els: Vec<AnyElement> = Vec::with_capacity(visible.len());
         for row in &visible {
             row_els.push(
                 div()
-                    .h(px(ROW_HEIGHT))
+                    .h(px(row_height))
                     .w_full()
                     .flex()
                     .items_center()
@@ -636,7 +644,7 @@ impl Omall {
                             .flex()
                             .justify_end()
                             .pr(px(10.))
-                            .text_size(px(11.5))
+                            .text_size(px(gutter_font))
                             .text_color(muted.opacity(0.75))
                             .child(format!("{}", row.line_no + 1)),
                     )
@@ -646,8 +654,8 @@ impl Omall {
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_size(px(13.0))
-                            .line_height(px(ROW_HEIGHT))
+                            .text_size(px(text_style.font_size))
+                            .line_height(px(row_height))
                             .text_color(if row.truncated { muted } else { ink })
                             .child(row.text.clone()),
                     )
@@ -661,7 +669,7 @@ impl Omall {
                     .py(px(10.))
                     .text_size(px(12.))
                     .text_color(muted)
-                    .child("（空文件）")
+                    .child(crate::i18n::t("（空文件）"))
                     .into_any_element(),
             );
         }
@@ -681,7 +689,7 @@ impl Omall {
                 .text_color(accent)
                 .bg(accent.opacity(0.12))
                 .hover(move |s| s.bg(accent.opacity(0.20)))
-                .child(label)
+                .child(crate::i18n::t(label))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                     this.text.apply_expr(expr);
                     cx.notify();
@@ -701,7 +709,7 @@ impl Omall {
             .text_color(accent)
             .bg(accent.opacity(0.16))
             .hover(move |s| s.bg(accent.opacity(0.24)))
-            .child("跳转")
+            .child(crate::i18n::t("跳转"))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.text.apply_goto(cx);
                 cx.notify();
@@ -720,7 +728,7 @@ impl Omall {
                 div()
                     .text_size(px(12.))
                     .text_color(muted)
-                    .child("跳转到"),
+                    .child(crate::i18n::t("跳转到")),
             )
             .child(
                 div().w(px(190.)).child(
@@ -751,7 +759,7 @@ impl Omall {
                 div()
                     .text_size(px(11.))
                     .text_color(muted)
-                    .child("行号 / +100 / -100 / 50% / $"),
+                    .child(crate::i18n::t("行号 / +100 / -100 / 50% / $")),
             );
 
         // ---- 虚拟滚动视口 + 滚动条 ----
@@ -845,7 +853,7 @@ impl Omall {
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
                 let delta_lines_down = match ev.delta {
                     ScrollDelta::Lines(p) => -p.y,
-                    ScrollDelta::Pixels(p) => -p.y.as_f32() / ROW_HEIGHT,
+                    ScrollDelta::Pixels(p) => -p.y.as_f32() / this.text.row_height.max(8.0),
                 };
                 this.text.scroll_large_lines_f(delta_lines_down);
                 cx.notify();
@@ -905,14 +913,14 @@ impl Omall {
         let indexed_lines = doc.indexed_newlines() + 1;
         let field_text = |field: &str| -> Option<String> {
             match field {
-                "cursor" => Some(format!("第 {} 行", top_line + 1)),
+                "cursor" => Some(crate::i18n::top_line((top_line + 1) as usize)),
                 "lines" => Some(match total_lines {
-                    Some(total) => format!("共 {total} 行"),
-                    None => format!("索引中 {pct}% · 已索引 {indexed_lines} 行"),
+                    Some(total) => crate::i18n::line_count(total as usize),
+                    None => crate::i18n::index_progress(pct, indexed_lines as usize),
                 }),
-                "chars" => Some(format!("体积 {}", large_text::format_size(doc.len))),
+                "chars" => Some(crate::i18n::size_label(&large_text::format_size(doc.len))),
                 "encoding" => Some("UTF-8".into()),
-                "syntax" => Some("大文件只读".into()),
+                "syntax" => Some(crate::i18n::t("大文件只读").into()),
                 _ => None,
             }
         };

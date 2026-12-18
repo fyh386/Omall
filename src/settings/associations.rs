@@ -125,7 +125,7 @@ impl SettingsView {
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::accent())
                                 .hover(|s| s.bg(theme::accent().opacity(0.22)))
-                                .child("添加")
+                                .child(crate::i18n::t("添加"))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     let raw = state_for_add.read(cx).value().to_string();
                                     let mut prefs = cx.global::<Prefs>().clone();
@@ -199,7 +199,7 @@ impl SettingsView {
                 } else {
                     theme::ink2()
                 })
-                .child("全部设为默认")
+                .child(crate::i18n::t("全部设为默认"))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                     let Some(feat) = assoc::feature(fkey) else {
                         return;
@@ -259,7 +259,7 @@ impl SettingsView {
                                     .text_size(px(13.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::ink())
-                                    .child(f.title),
+                                    .child(crate::i18n::t(f.title)),
                             )
                             .child(
                                 div()
@@ -294,7 +294,7 @@ impl SettingsView {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(theme::ink2())
-                                    .child("输入扩展名（如 webp），添加后立即设为默认；点击 × 移除并恢复原关联"),
+                                    .child(crate::i18n::t("输入扩展名（如 webp），添加后立即设为默认；点击 × 移除并恢复原关联")),
                             ),
                     )
                     .into_any_element(),
@@ -329,7 +329,7 @@ impl SettingsView {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::accent())
                             .hover(|s| s.bg(theme::accent().opacity(0.22)))
-                            .child("打开系统「默认应用」设置")
+                            .child(crate::i18n::t("打开系统「默认应用」设置"))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                 let caps = assoc::refresh_capabilities(&this.prefs.assoc_rules);
                                 assoc::open_default_apps_settings();
@@ -345,7 +345,7 @@ impl SettingsView {
                         div()
                             .text_size(px(11.5))
                             .text_color(theme::ink2())
-                            .child("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换"),
+                            .child(crate::i18n::t("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换")),
                     ),
             );
         if let Some(msg) = &self.message {
@@ -377,7 +377,7 @@ impl SettingsView {
                     .text_size(px(11.5))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 omall 并勾选「始终使用此应用」。"),
+                    .child(crate::i18n::t("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 omall 并勾选「始终使用此应用」。")),
             );
         page.into_any_element()
     }

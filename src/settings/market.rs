@@ -87,13 +87,13 @@ impl SettingsView {
                             .text_size(px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
-                            .child(name.to_string()),
+                            .child(crate::i18n::s(name)),
                     )
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(theme::ink2())
-                            .child(desc.to_string()),
+                            .child(crate::i18n::s(desc)),
                     ),
             )
             .when(!version.is_empty(), |d| {
@@ -112,7 +112,7 @@ impl SettingsView {
                     .bg(tag_bg)
                     .text_size(px(11.))
                     .text_color(tag_fg)
-                    .child(tag.to_string()),
+                    .child(crate::i18n::s(tag)),
             )
             .into_any_element()
     }

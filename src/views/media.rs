@@ -255,10 +255,10 @@ impl MediaState {
                 Some((done, _)) if done > 0 => {
                     return format!("正在下载驱动 {:.1} MB", done as f64 / (1024.0 * 1024.0));
                 }
-                _ => return "正在下载驱动…".into(),
+                _ => return crate::i18n::t("正在下载驱动…").into(),
             }
         }
-        "下载驱动".into()
+        crate::i18n::t("下载驱动").into()
     }
 
     pub fn take_driver_retry(&mut self) -> bool {
@@ -448,7 +448,7 @@ fn codec_status(snap: &MediaSnapshot) -> String {
 fn decoder_status(snap: &MediaSnapshot) -> String {
     if snap.width <= 0 || snap.height <= 0 {
         if snap.loaded {
-            "音频解码".into()
+            crate::i18n::t("音频解码").into()
         } else {
             "—".into()
         }
@@ -456,12 +456,12 @@ fn decoder_status(snap: &MediaSnapshot) -> String {
         if snap.hw_mode == HwMode::Software {
             "软件解码".into()
         } else if snap.loaded {
-            "软件解码（回退）".into()
+            crate::i18n::t("软件解码（回退）").into()
         } else {
             "—".into()
         }
     } else {
-        format!("硬件解码 · {}", snap.hwdec_current)
+        format!("{} · {}", crate::i18n::t("硬件解码"), snap.hwdec_current)
     }
 }
 
@@ -524,7 +524,7 @@ impl Omall {
                 "resolution" => Some(if snap.width > 0 && snap.height > 0 {
                     format!("{} × {}", snap.width, snap.height)
                 } else if snap.loaded {
-                    "纯音频".into()
+                    crate::i18n::t("纯音频").into()
                 } else {
                     "—".into()
                 }),
@@ -612,7 +612,7 @@ impl Omall {
                         .text_size(px(15.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("无法播放媒体"),
+                        .child(crate::i18n::t("无法播放媒体")),
                 )
                 .child(
                     div()
@@ -642,13 +642,13 @@ impl Omall {
                         .text_size(px(15.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("打开音视频文件"),
+                        .child(crate::i18n::t("打开音视频文件")),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("支持 MP4 / MKV / MOV / AVI / WebM 与 MP3 / FLAC / WAV / AAC 等常见格式"),
+                        .child(crate::i18n::t("支持 MP4 / MKV / MOV / AVI / WebM 与 MP3 / FLAC / WAV / AAC 等常见格式")),
                 )
                 .child(
                     div()
@@ -665,7 +665,7 @@ impl Omall {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(accent)
                         .hover(move |s| s.bg(accent.opacity(0.22)))
-                        .child("打开媒体")
+                        .child(crate::i18n::t("打开媒体"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.handle_command("media.open", window, cx);
                         })),
@@ -718,10 +718,10 @@ impl Omall {
                 .into_any_element()
         } else {
             let (headline, detail) = if !snap.loaded {
-                ("正在加载媒体…".to_string(), String::new())
+                (crate::i18n::t("正在加载媒体…").to_string(), String::new())
             } else if snap.width <= 0 || snap.height <= 0 {
                 let codec = snap.audio_codec.trim();
-                let state = if snap.pause { "已暂停" } else { "播放中" };
+                let state = crate::i18n::t(if snap.pause { "已暂停" } else { "播放中" });
                 (
                     "音频播放".to_string(),
                     if codec.is_empty() {
@@ -731,7 +731,7 @@ impl Omall {
                     },
                 )
             } else {
-                ("正在准备画面…".to_string(), String::new())
+                (crate::i18n::t("正在准备画面…").to_string(), String::new())
             };
             div()
                 .size_full()
@@ -908,11 +908,11 @@ impl Omall {
             );
 
         let (hw_label, hw_active) = if snap.hw_mode == HwMode::Software {
-            ("软解".to_string(), false)
+            (crate::i18n::t("软解").to_string(), false)
         } else if !snap.hwdec_current.is_empty() && snap.hwdec_current != "no" {
             (format!("硬解 · {}", snap.hwdec_current), true)
         } else {
-            ("硬解优先".to_string(), false)
+            (crate::i18n::t("硬解优先").to_string(), false)
         };
         let speed_pill = div()
             .id("media-speed-toggle")

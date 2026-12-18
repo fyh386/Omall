@@ -55,7 +55,7 @@ impl SettingsView {
                     div()
                         .text_size(px(11.5))
                         .text_color(theme::ink2())
-                        .child(label),
+                        .child(crate::i18n::t(label)),
                 )
                 .child(
                     div()
@@ -76,9 +76,93 @@ impl SettingsView {
                     div()
                         .text_size(px(10.5))
                         .text_color(theme::ink2())
-                        .child(hint),
+                        .child(crate::i18n::t(hint)),
                 )
         };
+
+        let test_btn = div()
+            .id("ai-test")
+            .h(px(32.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .border_1()
+            .border_color(theme::stroke())
+            .bg(theme::card())
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme::ink())
+            .hover(|s| s.bg(theme::hover_strong()))
+            .when(self.ai_testing, |d| d.opacity(0.6))
+            .child(crate::i18n::t(if self.ai_testing {
+                "测试中…"
+            } else {
+                "测试连接"
+            }))
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                if this.ai_testing {
+                    return;
+                }
+                let base = this.ai_inputs.base.read(cx).value().trim().to_string();
+                let model = this.ai_inputs.model.read(cx).value().trim().to_string();
+                let key = this.ai_inputs.key.read(cx).value().trim().to_string();
+                let format = cx.global::<Prefs>().ai.format;
+                let config = crate::ai::AiConfig {
+                    format,
+                    base_url: base,
+                    model,
+                    api_key: key,
+                };
+                this.ai_testing = true;
+                this.ai_test_result = None;
+                this.message = None;
+                let (tx, rx) = std::sync::mpsc::channel();
+                let _ = std::thread::Builder::new()
+                    .name("omall-ai-test".into())
+                    .spawn(move || {
+                        let _ = tx.send(crate::ai::test_connection(config));
+                    });
+                let weak = cx.entity().downgrade();
+                cx.spawn(async move |_this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(150))
+                            .await;
+                        match rx.try_recv() {
+                            Ok(result) => {
+                                let _ = weak.update(cx, |view: &mut SettingsView, cx| {
+                                    view.ai_testing = false;
+                                    match result {
+                                        Ok(msg) => {
+                                            view.message = Some(format!("连接测试：{msg}"));
+                                            view.ai_test_result = Some(Ok(msg));
+                                        }
+                                        Err(err) => {
+                                            view.message = Some(format!("连接测试失败：{err}"));
+                                            view.ai_test_result = Some(Err(err));
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                                break;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => continue,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                let _ = weak.update(cx, |view: &mut SettingsView, cx| {
+                                    view.ai_testing = false;
+                                    view.message = Some("连接测试线程意外退出".into());
+                                    cx.notify();
+                                });
+                                break;
+                            }
+                        }
+                    }
+                })
+                .detach();
+                cx.notify();
+            }));
 
         let save = div()
             .id("ai-save")
@@ -93,7 +177,7 @@ impl SettingsView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::accent())
             .hover(|s| s.bg(theme::accent().opacity(0.24)))
-            .child("保存配置")
+            .child(crate::i18n::t("保存配置"))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 let base = this.ai_inputs.base.read(cx).value().trim().to_string();
                 let model = this.ai_inputs.model.read(cx).value().trim().to_string();
@@ -155,6 +239,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(10.))
+                    .child(test_btn)
                     .child(save),
             );
         if let Some(msg) = &self.message {
@@ -179,7 +264,7 @@ impl SettingsView {
                     .text_size(px(11.))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
-                    .child("对话入口：标题栏菜单 → AI 对话。API Key 不会写入 settings.json，单独加密保存在 %APPDATA%\\omall\\ai_key.dat。"),
+                    .child(crate::i18n::t("对话入口：标题栏菜单 → AI 对话。API Key 不会写入 settings.json，单独加密保存在 %APPDATA%\\omall\\ai_key.dat。")),
             )
             .into_any_element()
     }

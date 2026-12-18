@@ -1,11 +1,22 @@
 //! 文件历史记录：保存在程序同级目录的 history.json（不可写时回退到 %APPDATA%\omall）。
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::prefs::Prefs;
+
+static CLEAR_REQUEST: AtomicBool = AtomicBool::new(false);
+
+pub fn request_clear_all() {
+    CLEAR_REQUEST.store(true, Ordering::Relaxed);
+}
+
+pub fn take_clear_request() -> bool {
+    CLEAR_REQUEST.swap(false, Ordering::Relaxed)
+}
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct HistoryEntry {

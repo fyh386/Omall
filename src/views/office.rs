@@ -264,7 +264,7 @@ impl Omall {
                         .text_size(px(14.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("无法预览该 Office 文件"),
+                        .child(crate::i18n::t("无法预览该 Office 文件")),
                 )
                 .child(
                     div()
@@ -297,7 +297,7 @@ impl Omall {
                             .text_size(px(14.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(ink)
-                            .child("旧版 Office 格式"),
+                            .child(crate::i18n::t("旧版 Office 格式")),
                     )
                     .child(
                         div()
@@ -334,13 +334,13 @@ impl Omall {
                         .text_size(px(15.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("打开 Office 文件"),
+                        .child(crate::i18n::t("打开 Office 文件")),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("支持 DOCX / XLSX / PPTX 内嵌预览（含图片）；DOC / XLS / PPT 可点击工具栏「编辑」用系统 Office 打开"),
+                        .child(crate::i18n::t("支持 DOCX / XLSX / PPTX 内嵌预览（含图片）；DOC / XLS / PPT 可点击工具栏「编辑」用系统 Office 打开")),
                 )
                 .child(
                     div()
@@ -357,7 +357,7 @@ impl Omall {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(accent)
                         .hover(|s| s.bg(accent.opacity(0.22)))
-                        .child("打开 Office 文件")
+                        .child(crate::i18n::t("打开 Office 文件"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.handle_command("office.open", window, cx);
                         })),

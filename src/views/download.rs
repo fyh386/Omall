@@ -92,21 +92,20 @@ fn task_meta_text(info: &TaskInfo, speed: f64) -> String {
             pct
         ));
     } else if info.total_units > 0 {
-        parts.push(format!(
-            "分片 {}/{} · 已下载 {}",
+        parts.push(crate::i18n::chunk_progress(
             info.done_units.min(info.total_units),
             info.total_units,
-            large_text::format_size(info.done)
+            &large_text::format_size(info.done),
         ));
     } else {
-        parts.push(format!("已下载 {}", large_text::format_size(info.done)));
+        parts.push(crate::i18n::downloaded(&large_text::format_size(info.done)));
     }
     if info.status == TaskStatus::Downloading && speed > 1.0 {
         parts.push(format_speed(speed));
         if info.total > info.done {
             let eta = (info.total - info.done) as f64 / speed;
             if eta.is_finite() && eta < 86400.0 * 7.0 {
-                parts.push(format!("剩余 {}", format_eta(eta)));
+                parts.push(crate::i18n::remaining(&format_eta(eta)));
             }
         }
     }
@@ -116,9 +115,9 @@ fn task_meta_text(info: &TaskInfo, speed: f64) -> String {
 impl DownloadState {
     pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
         let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(
+            InputState::new(window, cx).placeholder(crate::i18n::t(
                 "粘贴 http(s) 链接 / m3u8 视频链接 / magnet 磁力链接，或选择 .torrent 种子",
-            )
+            ))
         });
         let prefs = cx.global::<Prefs>();
         let save_dir = prefs
@@ -253,7 +252,7 @@ impl DownloadState {
 
     pub fn choose_dir(&mut self, cx: &mut App) {
         let picked = rfd::FileDialog::new()
-            .set_title("选择下载保存目录")
+            .set_title(crate::i18n::t("选择下载保存目录"))
             .set_directory(&self.save_dir)
             .pick_folder();
         if let Some(dir) = picked {
@@ -357,7 +356,7 @@ fn action_button(
         .text_color(fg)
         .bg(bg)
         .hover(|s| s.opacity(0.8))
-        .child(label)
+        .child(crate::i18n::t(label))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
             match action {
@@ -437,7 +436,7 @@ impl Omall {
                 .text_color(fg)
                 .bg(bg)
                 .hover(move |s| s.bg(bg.opacity(0.75)))
-                .child(label)
+                .child(crate::i18n::t(label))
         };
 
         // ---- 新建下载栏 ----
@@ -459,7 +458,7 @@ impl Omall {
         let pick_torrent = make_btn("download-pick-torrent", "选择种子", ink, soft).on_click(
             cx.listener(|this, _: &ClickEvent, _window, cx| {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("BitTorrent 种子", &["torrent"])
+                    .add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"])
                     .pick_file()
                 {
                     this.download.add_torrent_file(&path);
@@ -501,7 +500,7 @@ impl Omall {
             .text_color(accent)
             .bg(accent.opacity(0.10))
             .hover(|s| s.bg(accent.opacity(0.18)))
-            .child(format!("限速：{limit_label}"))
+            .child(crate::i18n::speed_limit(&crate::i18n::s(&limit_label)))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.download.cycle_speed_limit();
                 cx.notify();
@@ -520,7 +519,7 @@ impl Omall {
                 div()
                     .text_size(px(11.5))
                     .text_color(muted)
-                    .child("保存到"),
+                    .child(crate::i18n::t("保存到")),
             )
             .child(
                 div()
@@ -636,12 +635,12 @@ impl Omall {
                 );
             }
             let mut path_text = if info.output_path.is_empty() {
-                format!("保存到 {}", info.save_dir)
+                crate::i18n::save_to(&info.save_dir)
             } else {
-                format!("保存到 {}", info.output_path)
+                crate::i18n::save_to(&info.output_path)
             };
             if status == TaskStatus::Completed {
-                path_text.push_str(" · 双击在文件管理中定位");
+                path_text.push_str(&format!(" · {}", crate::i18n::t("双击在文件管理中定位")));
             }
             let target_click = completed_target(info);
             let can_reveal = status == TaskStatus::Completed;
@@ -729,7 +728,7 @@ impl Omall {
                         .text_color(fg)
                         .bg(bg)
                         .hover(|s| s.opacity(0.8))
-                        .child(label)
+                        .child(crate::i18n::t(label))
                 };
                 Some(
                     div()
@@ -961,13 +960,13 @@ impl Omall {
                         .text_size(px(15.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink)
-                        .child("暂无下载任务"),
+                        .child(crate::i18n::t("暂无下载任务")),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child("支持 HTTP/HTTPS 链接、m3u8 视频链接、magnet 磁力链接与 .torrent 种子文件"),
+                        .child(crate::i18n::t("支持 HTTP/HTTPS 链接、m3u8 视频链接、magnet 磁力链接与 .torrent 种子文件")),
                 )
                 .into_any_element()
         } else {
@@ -992,14 +991,14 @@ impl Omall {
         let limit_text = SPEED_PRESETS
             .iter()
             .find(|(v, _)| *v == dt)
-            .map(|(_, l)| (*l).to_string())
+            .map(|(_, l)| crate::i18n::s(l))
             .unwrap_or_else(|| "不限速".into());
         let field_text = |field: &str| -> Option<String> {
             match field {
-                "tasks" => Some(format!("共 {} 个任务", tasks.len())),
-                "active" => Some(format!("进行中 {active_count}")),
-                "speed" => Some(format!("总速度 {}", format_speed(total_speed))),
-                "limit" => Some(format!("限速：{limit_text}")),
+                "tasks" => Some(crate::i18n::task_count(tasks.len())),
+                "active" => Some(crate::i18n::active_tasks(active_count)),
+                "speed" => Some(crate::i18n::total_speed(&format_speed(total_speed))),
+                "limit" => Some(crate::i18n::speed_limit(&limit_text)),
                 _ => None,
             }
         };

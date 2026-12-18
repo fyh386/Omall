@@ -16,12 +16,12 @@ pub(super) struct FilesDragGhost {
 impl FilesDragGhost {
     pub(super) fn new(drag: &FilesDrag) -> Self {
         let label = match drag.paths.as_slice() {
-            [] => "0 个项目".into(),
+            [] => crate::i18n::items(0),
             [one] => one
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "1 个项目".into()),
-            many => format!("{} 个项目", many.len()),
+                .unwrap_or_else(|| crate::i18n::items(1)),
+            many => crate::i18n::items(many.len()),
         };
         Self { label }
     }

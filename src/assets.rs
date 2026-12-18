@@ -123,12 +123,16 @@ impl AssetSource for Assets {
     }
 }
 
-pub fn icon(icon: Icon, size: f32, color: Hsla) -> Svg {
+pub fn icon_raw(icon: Icon, size: f32, color: Hsla) -> Svg {
     svg()
         .path(icon.path())
         .w(Pixels::from(size))
         .h(Pixels::from(size))
         .text_color(color)
+}
+
+pub fn icon(icon: Icon, size: f32, color: Hsla) -> Svg {
+    icon_raw(icon, size * crate::theme::ui_scale(), color)
 }
 
 pub fn _into(icon: Icon, size: f32, color: Hsla) -> impl IntoElement {

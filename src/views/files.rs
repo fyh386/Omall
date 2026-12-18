@@ -47,6 +47,9 @@ const DOUBLE_CLICK_MS: u128 = 450;
 const TREE_CHILD_LIMIT: usize = 120;
 const COLUMN_ITEM_LIMIT: usize = 400;
 const AUTO_REFRESH_INTERVAL: Duration = Duration::from_millis(2000);
+const UI_SCALE_MIN: f32 = 0.8;
+const UI_SCALE_MAX: f32 = 2.0;
+const UI_SCALE_STEP: f32 = 0.1;
 pub(super) const CONTEXT_MENU_W: f32 = 224.0;
 pub(super) const CONTEXT_MENU_MAX_H: f32 = 440.0;
 
@@ -83,11 +86,11 @@ impl ViewMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            ViewMode::Details => "详细信息",
-            ViewMode::List => "列表",
-            ViewMode::Icons => "图标",
-            ViewMode::Columns => "分栏",
-            ViewMode::Photos => "照片",
+            ViewMode::Details => crate::i18n::t("详细信息"),
+            ViewMode::List => crate::i18n::t("列表"),
+            ViewMode::Icons => crate::i18n::t("图标"),
+            ViewMode::Columns => crate::i18n::t("分栏"),
+            ViewMode::Photos => crate::i18n::t("照片"),
         }
     }
 }
@@ -336,6 +339,10 @@ struct ColumnMsg {
     entries: Vec<FileEntry>,
 }
 
+pub fn clear_thumbnail_caches() {
+    thumbs::request_clear_all();
+}
+
 pub struct FilesState {
     pub location: Option<PathBuf>,
     pub file_name: String,
@@ -385,6 +392,8 @@ pub struct FilesState {
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
     image_thumbs: thumbs::ThumbCache,
+    video_thumbs: thumbs::ThumbCache,
+    file_icons: thumbs::ThumbCache,
     drives: Vec<DriveInfo>,
     pub(super) network_places: Vec<NetworkPlace>,
     drives_pending: Option<Receiver<(Vec<DriveInfo>, Vec<NetworkPlace>)>>,
@@ -407,6 +416,8 @@ pub struct FilesState {
     pending_select: Option<PathBuf>,
     delete_targets: Vec<DeleteTarget>,
     delete_permanent: bool,
+    ui_scale: f32,
+    zoom_accum: f32,
     path_editing: bool,
     path_menu_open: bool,
     context_menu: Option<(f32, f32)>,
@@ -478,11 +489,11 @@ pub(super) fn format_relative_time(t: Option<SystemTime>) -> String {
     let local = odt.to_offset(now.offset());
     let diff = now.date().to_julian_day() - local.date().to_julian_day();
     if diff == 0 {
-        format!("今天 {}:{:02}", local.hour(), local.minute())
+        crate::i18n::today_time(local.hour(), local.minute())
     } else if diff == 1 {
-        format!("昨天 {}:{:02}", local.hour(), local.minute())
+        crate::i18n::yesterday_time(local.hour(), local.minute())
     } else if local.year() == now.year() {
-        format!("{}月{}日", u8::from(local.month()), local.day())
+        crate::i18n::month_day(u8::from(local.month()), local.day())
     } else {
         format!(
             "{}/{}/{}",
@@ -513,9 +524,9 @@ impl FilesState {
         cx: &mut Context<Omall>,
         initial_dir: Option<PathBuf>,
     ) -> Self {
-        let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("输入路径后回车"));
-        let query_input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索 (Ctrl+F)"));
-        let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("新名称"));
+        let path_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("输入路径后回车")));
+        let query_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("搜索 (Ctrl+F)")));
+        let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("新名称")));
         let prefs = cx.global::<Prefs>().clone();
         let location = initial_dir
             .clone()
@@ -602,7 +613,9 @@ impl FilesState {
             preview: preview::PreviewState::default(),
             preview_pending: None,
             preview_generation: 0,
-            image_thumbs: thumbs::ThumbCache::new(),
+            image_thumbs: thumbs::ThumbCache::new(thumbs::CacheKind::ImageThumb),
+            video_thumbs: thumbs::ThumbCache::new(thumbs::CacheKind::VideoThumb),
+            file_icons: thumbs::ThumbCache::new(thumbs::CacheKind::ShellIcon),
             drives: Vec::new(),
             network_places: Vec::new(),
             drives_pending: None,
@@ -625,6 +638,8 @@ impl FilesState {
             pending_select: None,
             delete_targets: Vec::new(),
             delete_permanent: false,
+            ui_scale: 1.0,
+            zoom_accum: 0.0,
             path_editing: false,
             path_menu_open: false,
             context_menu: None,
@@ -646,6 +661,8 @@ impl FilesState {
             || !self.tree_pending.is_empty()
             || !self.column_pending.is_empty()
             || self.image_thumbs.is_pending()
+            || self.video_thumbs.is_pending()
+            || self.file_icons.is_pending()
     }
 
     pub(super) fn refresh_network(&mut self) {
@@ -990,7 +1007,19 @@ impl FilesState {
 
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        if thumbs::take_clear_request() {
+            self.image_thumbs.clear();
+            self.video_thumbs.clear();
+            self.file_icons.clear();
+            changed = true;
+        }
         if self.image_thumbs.poll() {
+            changed = true;
+        }
+        if self.video_thumbs.poll() {
+            changed = true;
+        }
+        if self.file_icons.poll() {
             changed = true;
         }
         if self.last_clipboard_check.elapsed() >= Duration::from_millis(800) {
@@ -1362,15 +1391,39 @@ impl FilesState {
         changed
     }
 
+    pub(super) fn ui_scale(&self) -> f32 {
+        (self.ui_scale * crate::theme::ui_scale()).clamp(0.5, 3.5)
+    }
+
+    /// Ctrl+滚轮缩放列表项大小：按阈值累积滚轮增量，返回缩放比例是否变化。
+    pub fn adjust_ui_scale(&mut self, delta: f32) -> bool {
+        self.zoom_accum += delta;
+        if self.zoom_accum.abs() < 1.0 {
+            return false;
+        }
+        let steps = self.zoom_accum.trunc();
+        self.zoom_accum -= steps;
+        let next = (self.ui_scale + steps.signum() * UI_SCALE_STEP)
+            .clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        if (next - self.ui_scale).abs() < 0.001 {
+            return false;
+        }
+        self.ui_scale = next;
+        self.last_click = None;
+        self.clamp_visible_after_zoom();
+        true
+    }
+
+    fn clamp_visible_after_zoom(&mut self) {
+        let rows = self.rows_per_page().max(1);
+        let tab = self.active_tab;
+        let pane = self.active_tab().active_pane;
+        self.clamp_top_for(tab, pane, rows);
+    }
+
     fn rows_per_page(&self) -> usize {
         let (_, h) = self.viewport_size();
-        match self.view_mode {
-            ViewMode::Details => rows_from_height(h, ROW_HEIGHT),
-            ViewMode::Icons => rows_from_height(h, ICON_CELL_H),
-            ViewMode::Photos => rows_from_height(h, PHOTO_CELL_H),
-            ViewMode::List => rows_from_height(h, LIST_ROW_HEIGHT),
-            ViewMode::Columns => rows_from_height(h, ROW_HEIGHT),
-        }
+        rows_from_height(h, self.row_height_for(self.view_mode))
     }
 
     fn clamp_top_for(&mut self, tab: usize, pane: usize, rows: usize) {
@@ -1397,6 +1450,8 @@ impl FilesState {
         self.path_menu_open = false;
         self.context_menu = None;
         self.image_thumbs.clear();
+        self.video_thumbs.clear();
+        self.file_icons.clear();
         if matches!(location, Location::RecycleBin) {
             self.view_mode = ViewMode::Details;
         }
@@ -1951,7 +2006,11 @@ impl FilesState {
                 }
             }
             ViewMode::Icons | ViewMode::Photos => {
-                let cell_w = if mode == ViewMode::Icons { ICON_CELL_W } else { PHOTO_CELL_W };
+                let cell_w = if mode == ViewMode::Icons {
+                    ICON_CELL_W
+                } else {
+                    PHOTO_CELL_W
+                } * self.ui_scale();
                 let cols = ((vp_w - VP_PAD * 2.0) / cell_w).floor().max(1.0) as usize;
                 let rows = rows_page.max(1);
                 let row = idx / cols;
@@ -1965,7 +2024,8 @@ impl FilesState {
             ViewMode::List => {
                 let rows = rows_page.max(1);
                 let col = idx / rows;
-                let visible_cols = ((vp_w - VP_PAD * 2.0) / COLUMN_W).floor().max(1.0) as usize;
+                let visible_cols =
+                    ((vp_w - VP_PAD * 2.0) / (COLUMN_W * self.ui_scale())).floor().max(1.0) as usize;
                 let pane = self.active_pane_mut();
                 if col < pane.h_col {
                     pane.h_col = col;
@@ -1977,12 +2037,13 @@ impl FilesState {
     }
 
     pub(super) fn row_height_for(&self, mode: ViewMode) -> f32 {
-        match mode {
+        let base = match mode {
             ViewMode::Details | ViewMode::Columns => ROW_HEIGHT,
             ViewMode::List => LIST_ROW_HEIGHT,
             ViewMode::Icons => ICON_CELL_H,
             ViewMode::Photos => PHOTO_CELL_H,
-        }
+        };
+        (base * self.ui_scale() * crate::theme::density_scale()).round()
     }
 
     fn nav_key(&mut self, key: &str, shift: bool, ctrl: bool) -> bool {
@@ -1999,8 +2060,12 @@ impl FilesState {
         let mode = self.view_mode;
         let page = rows_from_height(vp_h, self.row_height_for(mode)).max(1);
         let grid_cols = match mode {
-            ViewMode::Icons => ((vp_w - VP_PAD * 2.0) / ICON_CELL_W).floor().max(1.0) as usize,
-            ViewMode::Photos => ((vp_w - VP_PAD * 2.0) / PHOTO_CELL_W).floor().max(1.0) as usize,
+            ViewMode::Icons => ((vp_w - VP_PAD * 2.0) / (ICON_CELL_W * self.ui_scale()))
+                .floor()
+                .max(1.0) as usize,
+            ViewMode::Photos => ((vp_w - VP_PAD * 2.0) / (PHOTO_CELL_W * self.ui_scale()))
+                .floor()
+                .max(1.0) as usize,
             _ => 1,
         };
         let next = match key {
@@ -3130,6 +3195,15 @@ impl FilesState {
                     })
                     .collect()
             }
+        }
+    }
+
+    pub fn cancel_path_edit(&mut self) -> bool {
+        if self.path_editing {
+            self.path_editing = false;
+            true
+        } else {
+            false
         }
     }
 

@@ -47,7 +47,7 @@ pub(super) fn file_icon(entry: &FileEntry, size: f32) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(assets::icon(icon, size, color))
+        .child(assets::icon_raw(icon, size, color))
         .into_any_element()
 }
 
@@ -61,12 +61,12 @@ pub(super) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
         .justify_center()
         .rounded(px((size + 14.) * 0.24))
         .bg(color.opacity(0.12))
-        .child(assets::icon(icon, size, color))
+        .child(assets::icon_raw(icon, size, color))
         .into_any_element()
 }
 
 impl Omall {
-    fn file_row_icon(&mut self, entry: &FileEntry, size: f32) -> AnyElement {
+    pub(super) fn file_row_icon(&mut self, entry: &FileEntry, size: f32) -> AnyElement {
         if crate::views::is_image_ext(&entry.ext) {
             if let Some(handle) = self.files.image_thumb(&entry.path) {
                 let box_size = size + 5.;
@@ -80,6 +80,39 @@ impl Omall {
                     .child(img(handle).size_full().object_fit(ObjectFit::Cover))
                     .into_any_element();
             }
+        }
+        if crate::views::is_video_ext(&entry.ext) {
+            if let Some(handle) = self.files.video_thumb(&entry.path) {
+                let box_size = size + 5.;
+                return div()
+                    .w(px(box_size))
+                    .h(px(box_size))
+                    .flex_shrink_0()
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .bg(theme::panel_bg())
+                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                    .into_any_element();
+            }
+        }
+        if !entry.is_dir
+            && crate::files::has_embedded_icon(&entry.ext)
+            && let Some(handle) = self.files.shell_icon(&entry.path)
+        {
+            return div()
+                .w(px(size + 5.))
+                .h(px(size + 5.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    img(handle)
+                        .w(px(size))
+                        .h(px(size))
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element();
         }
         file_icon(entry, size)
     }
@@ -97,6 +130,39 @@ impl Omall {
                     .child(img(handle).size_full().object_fit(ObjectFit::Cover))
                     .into_any_element();
             }
+        }
+        if crate::views::is_video_ext(&entry.ext) {
+            if let Some(handle) = self.files.video_thumb(&entry.path) {
+                let box_size = size + 14.;
+                return div()
+                    .w(px(box_size))
+                    .h(px(box_size))
+                    .rounded(px(box_size * 0.24))
+                    .overflow_hidden()
+                    .bg(theme::panel_bg())
+                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                    .into_any_element();
+            }
+        }
+        if !entry.is_dir
+            && crate::files::has_embedded_icon(&entry.ext)
+            && let Some(handle) = self.files.shell_icon(&entry.path)
+        {
+            let box_size = size + 14.;
+            return div()
+                .w(px(box_size))
+                .h(px(box_size))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(box_size * 0.24))
+                .child(
+                    img(handle)
+                        .w(px(size))
+                        .h(px(size))
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element();
         }
         large_file_icon(entry, size)
     }
@@ -459,6 +525,7 @@ impl Omall {
         let line = theme::stroke();
         let soft = theme::hover_strong();
         let view_mode = self.files.view_mode;
+        let ui_scale = self.files.ui_scale();
         let split = self.files.has_split();
 
         let tab_i = self.files.active_tab;
@@ -583,14 +650,14 @@ impl Omall {
         let show_mod = vp_w >= SHOW_MOD_MIN_WIDTH;
         let modified_label = if is_recycle { "删除时间" } else { "修改时间" };
         let header_row = if show_details {
-            let cols: Vec<(&str, Option<SortKey>, f32, bool)> = vec![
-                ("名称", Some(SortKey::Name), 0.0, false),
-                (modified_label, Some(SortKey::Modified), 112.0, true),
-                ("类型", Some(SortKey::Kind), 140.0, true),
-                ("大小", Some(SortKey::Size), 86.0, true),
+            let cols: Vec<(&str, Option<SortKey>, f32)> = vec![
+                ("名称", Some(SortKey::Name), 0.0),
+                (modified_label, Some(SortKey::Modified), 112.0 * ui_scale),
+                ("类型", Some(SortKey::Kind), 140.0 * ui_scale),
+                ("大小", Some(SortKey::Size), 86.0 * ui_scale),
             ];
             let mut cells: Vec<AnyElement> = Vec::new();
-            for (label, key_opt, width, is_num) in cols {
+            for (label, key_opt, width) in cols {
                 if width > 0.0 {
                     if label == "类型" && !show_type {
                         continue;
@@ -614,7 +681,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .text_size(px(11.5))
+                    .text_size(px(11.5 * ui_scale))
                     .font_weight(if is_active_sort {
                         FontWeight::MEDIUM
                     } else {
@@ -622,13 +689,12 @@ impl Omall {
                     })
                     .text_color(if is_active_sort { ink } else { ink2 })
                     .hover(move |s| s.bg(soft))
-                    .child(format!("{label}{arrow}"));
+                    .child(format!("{}{arrow}", crate::i18n::t(label)));
                 if width > 0.0 {
                     cell = cell
                         .w(px(width))
                         .flex_shrink_0()
-                        .when(is_num, |d| d.justify_end())
-                        .pr(px(10.));
+                        .pr(px(10. * ui_scale));
                 } else {
                     cell = cell.flex_1().min_w_0().pl(px(10.));
                 }
@@ -649,7 +715,7 @@ impl Omall {
             }
             Some(
                 div()
-                    .h(px(28.))
+                    .h(px((28. * ui_scale).max(24.)))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -688,7 +754,7 @@ impl Omall {
                             .bg(accent.opacity(0.14))
                             .text_size(px(12.))
                             .text_color(accent)
-                            .child("重试")
+                            .child(crate::i18n::t("重试"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.refresh();
                                 cx.notify();
@@ -703,13 +769,13 @@ impl Omall {
             empty_state(err, true, "files-retry")
         } else if entries_len == 0 {
             let msg = if loading {
-                "正在加载文件夹…".to_string()
+                crate::i18n::t("正在加载文件夹…").to_string()
             } else if is_recycle {
-                "回收站为空".to_string()
+                crate::i18n::t("回收站为空").to_string()
             } else if !self.files.tabs[tab_i].panes[pane_idx].query.trim().is_empty() {
-                "没有匹配搜索条件的项目".to_string()
+                crate::i18n::t("没有匹配搜索条件的项目").to_string()
             } else {
-                "此文件夹为空".to_string()
+                crate::i18n::t("此文件夹为空").to_string()
             };
             empty_state(msg, false, "files-empty")
         } else {
@@ -743,11 +809,15 @@ impl Omall {
         } else {
             match view_mode {
                 ViewMode::Icons => {
-                    let cols = ((vp_w - VP_PAD * 2.0) / ICON_CELL_W).floor().max(1.0) as usize;
+                    let cols = ((vp_w - VP_PAD * 2.0) / (ICON_CELL_W * ui_scale))
+                        .floor()
+                        .max(1.0) as usize;
                     entries_len.div_ceil(cols)
                 }
                 ViewMode::Photos => {
-                    let cols = ((vp_w - VP_PAD * 2.0) / PHOTO_CELL_W).floor().max(1.0) as usize;
+                    let cols = ((vp_w - VP_PAD * 2.0) / (PHOTO_CELL_W * ui_scale))
+                        .floor()
+                        .max(1.0) as usize;
                     let imgs = self.files.tabs[tab_i].panes[pane_idx]
                         .entries
                         .iter()
@@ -824,9 +894,11 @@ impl Omall {
                     .into_any_element(),
             )
         } else if matches!(view_mode, ViewMode::List) && !is_recycle {
-            let rows = super::rows_from_height(vp_h, LIST_ROW_HEIGHT).max(1);
+            let rows = super::rows_from_height(vp_h, self.files.row_height_for(ViewMode::List)).max(1);
             let cols_total = entries_len.div_ceil(rows);
-            let visible_cols = ((vp_w - VP_PAD * 2.0) / COLUMN_W).floor().max(1.0) as usize;
+            let visible_cols = ((vp_w - VP_PAD * 2.0) / (COLUMN_W * ui_scale))
+                .floor()
+                .max(1.0) as usize;
             if cols_total > visible_cols {
                 let frac = visible_cols as f32 / cols_total.max(1) as f32;
                 let thumb_w = (vp_w * frac).clamp(24.0, vp_w);
@@ -883,6 +955,20 @@ impl Omall {
             .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _window, cx| {
                 if this.files.active_pane_index() != pane_idx {
                     this.files.activate_pane(pane_idx, _window, cx);
+                }
+                if ev.modifiers.control {
+                    let delta = match ev.delta {
+                        ScrollDelta::Lines(p) => p.y,
+                        ScrollDelta::Pixels(p) => p.y.as_f32() / 48.0,
+                    };
+                    if this.files.adjust_ui_scale(delta) {
+                        this.files.notice = Some(format!(
+                            "项目大小：{}%",
+                            (this.files.ui_scale() * 100.0).round() as i32
+                        ));
+                        cx.notify();
+                    }
+                    return;
                 }
                 let lines = match ev.delta {
                     ScrollDelta::Lines(p) => -p.y,
@@ -970,11 +1056,13 @@ impl Omall {
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let accent = theme::accent();
+        let s = self.files.ui_scale();
+        let row_h = (ROW_HEIGHT * s * crate::theme::density_scale()).round();
         let (total, top_row) = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
             (pane.entries.len(), pane.top_row)
         };
-        let rows = super::rows_from_height(vp_h, ROW_HEIGHT);
+        let rows = super::rows_from_height(vp_h, row_h);
         let max_top = total.saturating_sub(rows);
         let top = top_row.min(max_top);
         let end = (top + rows).min(total);
@@ -990,7 +1078,7 @@ impl Omall {
         for (offset, i) in (top..end).enumerate() {
             let entry = entries[offset].clone();
             let is_sel = selected[offset];
-            let icon_el = self.file_row_icon(&entry, 15.);
+            let icon_el = self.file_row_icon(&entry, 15. * s);
             let modified = super::format_relative_time(entry.modified);
             let size_text = if entry.is_dir {
                 String::new()
@@ -1005,7 +1093,7 @@ impl Omall {
                         row_els.push(
                 super::dnd::with_item_drag(div()
                     .id(SharedString::from(format!("files-row-{pane_idx}-{i}")))
-                    .h(px(ROW_HEIGHT))
+                    .h(px(row_h))
                     .w_full()
                     .flex()
                     .items_center()
@@ -1038,7 +1126,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5))
+                            .text_size(px(12.5 * s))
                             .text_color(ink)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -1048,10 +1136,10 @@ impl Omall {
                     .when(show_mod, |d| {
                         d.child(
                             div()
-                                .w(px(112.))
+                                .w(px(112. * s))
                                 .flex_shrink_0()
-                                .pr(px(10.))
-                                .text_size(px(11.5))
+                                .pr(px(10. * s))
+                                .text_size(px(11.5 * s))
                                 .text_color(ink2)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1062,10 +1150,10 @@ impl Omall {
                     .when(show_type, |d| {
                         d.child(
                             div()
-                                .w(px(140.))
+                                .w(px(140. * s))
                                 .flex_shrink_0()
-                                .pr(px(10.))
-                                .text_size(px(11.5))
+                                .pr(px(10. * s))
+                                .text_size(px(11.5 * s))
                                 .text_color(ink2)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1075,12 +1163,11 @@ impl Omall {
                     })
                     .child(
                         div()
-                            .w(px(86.))
+                            .w(px(86. * s))
                             .flex_shrink_0()
-                            .pr(px(10.))
+                            .pr(px(10. * s))
                             .flex()
-                            .justify_end()
-                            .text_size(px(11.5))
+                            .text_size(px(11.5 * s))
                             .text_color(ink2)
                             .overflow_hidden()
                             .whitespace_nowrap()
@@ -1115,12 +1202,14 @@ impl Omall {
     ) -> AnyElement {
         let ink = theme::ink();
         let accent = theme::accent();
+        let s = self.files.ui_scale();
+        let list_row_h = (LIST_ROW_HEIGHT * s * crate::theme::density_scale()).round();
         let (total, h_col) = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
             (pane.entries.len(), pane.h_col)
         };
-        let rows = super::rows_from_height(vp_h, LIST_ROW_HEIGHT);
-        let col_w = COLUMN_W;
+        let rows = super::rows_from_height(vp_h, list_row_h);
+        let col_w = (COLUMN_W * s).round();
         let cols_total = total.div_ceil(rows).max(1);
         let start_col = h_col.min(cols_total - 1);
         let base = start_col * rows;
@@ -1143,7 +1232,7 @@ impl Omall {
             for i in start..end {
                 let entry = entries[i - base].clone();
                 let is_sel = selected[i - base];
-                let icon_el = self.file_row_icon(&entry, 13.);
+                let icon_el = self.file_row_icon(&entry, 13. * s);
                 let entry_click = entry.clone();
                 let drag_payload = self.files.drag_for_row(tab_i, pane_idx, i);
                 let drop_hi = entry.is_dir
@@ -1151,12 +1240,12 @@ impl Omall {
                                 items.push(
                     super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-list-{pane_idx}-{i}")))
-                        .h(px(LIST_ROW_HEIGHT))
+                        .h(px(list_row_h))
                         .w_full()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .px(px(6.))
+                        .gap(px(6. * s))
+                        .px(px(6. * s))
                         .rounded(px(4.))
                         .cursor_pointer()
                         .when(is_sel, |d| d.bg(accent.opacity(0.14)))
@@ -1166,7 +1255,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.))
+                                .text_size(px(12. * s))
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1225,12 +1314,15 @@ impl Omall {
     ) -> AnyElement {
         let ink = theme::ink();
         let accent = theme::accent();
+        let s = self.files.ui_scale();
+        let cell_w = (ICON_CELL_W * s).round();
+        let cell_h = (ICON_CELL_H * s).round();
         let (total, top_row) = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
             (pane.entries.len(), pane.top_row)
         };
-        let cols = ((vp_w - VP_PAD * 2.0) / ICON_CELL_W).floor().max(1.0) as usize;
-        let rows_page = super::rows_from_height(vp_h, ICON_CELL_H);
+        let cols = ((vp_w - VP_PAD * 2.0) / cell_w).floor().max(1.0) as usize;
+        let rows_page = super::rows_from_height(vp_h, cell_h);
         let total_rows = total.div_ceil(cols);
         let max_top = total_rows.saturating_sub(rows_page);
         let top = top_row.min(max_top);
@@ -1252,7 +1344,7 @@ impl Omall {
             for idx in i..row_end {
                 let entry = entries[idx - start].clone();
                 let is_sel = selected[idx - start];
-                let icon_el = self.file_large_icon(&entry, 36.);
+                let icon_el = self.file_large_icon(&entry, 36. * s);
                 let entry_click = entry.clone();
                 let drag_payload = self.files.drag_for_row(tab_i, pane_idx, idx);
                 let drop_hi = entry.is_dir
@@ -1260,13 +1352,13 @@ impl Omall {
                 cells.push(
                     super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-icon-{pane_idx}-{idx}")))
-                        .w(px(ICON_CELL_W))
-                        .h(px(ICON_CELL_H))
+                        .w(px(cell_w))
+                        .h(px(cell_h))
                         .flex()
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .gap(px(5.))
+                        .gap(px(5. * s))
                         .rounded(px(8.))
                         .cursor_pointer()
                         .when(is_sel, |d| d.bg(accent.opacity(0.14)))
@@ -1274,8 +1366,8 @@ impl Omall {
                         .child(icon_el)
                         .child(
                             div()
-                                .max_w(px(ICON_CELL_W - 12.))
-                                .text_size(px(11.5))
+                                .max_w(px(cell_w - 12. * s))
+                                .text_size(px(11.5 * s))
                                 .line_height(relative(1.25))
                                 .text_color(ink)
                                 .text_center()
@@ -1305,7 +1397,7 @@ impl Omall {
                     .into_any_element(),
                 );
             }
-            row_els.push(div().w_full().h(px(ICON_CELL_H)).flex().children(cells).into_any_element());
+            row_els.push(div().w_full().h(px(cell_h)).flex().children(cells).into_any_element());
             i = row_end;
         }
         div()
@@ -1332,6 +1424,9 @@ impl Omall {
         let accent = theme::accent();
         let line = theme::stroke();
         let card = theme::panel_bg();
+        let s = self.files.ui_scale();
+        let cell_w = (PHOTO_CELL_W * s).round();
+        let cell_h = (PHOTO_CELL_H * s).round();
         let (filtered, top_row) = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
             let filtered = pane
@@ -1353,11 +1448,11 @@ impl Omall {
                 .gap(px(8.))
                 .text_color(ink2)
                 .child(assets::icon(Icon::ViewPhotos, 32., ink2))
-                .child(div().text_size(px(13.)).child("此文件夹没有图片或视频"))
+                .child(div().text_size(px(13.)).child(crate::i18n::t("此文件夹没有图片或视频")))
                 .into_any_element();
         }
-        let cols = ((vp_w - VP_PAD * 2.0) / PHOTO_CELL_W).floor().max(1.0) as usize;
-        let rows_page = super::rows_from_height(vp_h, PHOTO_CELL_H);
+        let cols = ((vp_w - VP_PAD * 2.0) / cell_w).floor().max(1.0) as usize;
+        let rows_page = super::rows_from_height(vp_h, cell_h);
         let total_rows = filtered.len().div_ceil(cols);
         let max_top = total_rows.saturating_sub(rows_page);
         let top = top_row.min(max_top);
@@ -1384,6 +1479,8 @@ impl Omall {
                 };
                 let thumb = if crate::views::is_image_ext(&entry.ext) {
                     self.files.image_thumb(&entry.path)
+                } else if crate::views::is_video_ext(&entry.ext) {
+                    self.files.video_thumb(&entry.path)
                 } else {
                     None
                 };
@@ -1397,7 +1494,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(large_file_icon(&entry, 42.))
+                        .child(self.file_large_icon(&entry, 42. * s))
                         .into_any_element(),
                 };
                 let entry_click = entry.clone();
@@ -1407,13 +1504,13 @@ impl Omall {
                 cells.push(
                     super::dnd::with_item_drag(div()
                         .id(SharedString::from(format!("files-photo-{pane_idx}-{idx}")))
-                        .w(px(PHOTO_CELL_W))
-                        .h(px(PHOTO_CELL_H))
+                        .w(px(cell_w))
+                        .h(px(cell_h))
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(5.))
-                        .p(px(6.))
+                        .gap(px(5. * s))
+                        .p(px(6. * s))
                         .rounded(px(9.))
                         .cursor_pointer()
                         .when(is_sel, |d| d.bg(accent.opacity(0.14)))
@@ -1433,7 +1530,7 @@ impl Omall {
                         .child(
                             div()
                                 .w_full()
-                                .text_size(px(11.))
+                                .text_size(px(11. * s))
                                 .text_color(ink)
                                 .text_center()
                                 .overflow_hidden()
@@ -1462,7 +1559,7 @@ impl Omall {
                     .into_any_element(),
                 );
             }
-            row_els.push(div().w_full().h(px(PHOTO_CELL_H)).flex().children(cells).into_any_element());
+            row_els.push(div().w_full().h(px(cell_h)).flex().children(cells).into_any_element());
             p = row_end;
         }
         div()
@@ -1489,6 +1586,8 @@ impl Omall {
         let accent = theme::accent();
         let line = theme::stroke();
         let soft = theme::hover_strong();
+        let s = self.files.ui_scale();
+        let row_h = (ROW_HEIGHT * s * crate::theme::density_scale()).round();
         let current_dir = match self.files.tabs[tab_i].panes[pane_idx].location.clone() {
             Location::Dir(p) => p,
             _ => return div().into_any_element(),
@@ -1496,7 +1595,7 @@ impl Omall {
         let show_hidden = self.files.tabs[tab_i].panes[pane_idx].show_hidden;
         let mut chain: Vec<PathBuf> = current_dir.ancestors().map(|p| p.to_path_buf()).collect();
         chain.reverse();
-        let col_w = COLUMN_W;
+        let col_w = (COLUMN_W * s).round();
         let visible_cols = ((vp_w - VP_PAD * 2.0) / col_w).floor().max(1.0) as usize;
         let start_col = chain.len().saturating_sub(visible_cols);
         let mut cols_el: Vec<AnyElement> = Vec::new();
@@ -1518,14 +1617,14 @@ impl Omall {
                         .justify_center()
                         .border_r_1()
                         .border_color(line)
-                        .text_size(px(11.5))
+                        .text_size(px(11.5 * s))
                         .text_color(ink2)
-                        .child("正在加载…")
+                        .child(crate::i18n::t("正在加载…"))
                         .into_any_element(),
                 );
                 continue;
             };
-            let limit = ((vp_h - VP_PAD * 2.0) / ROW_HEIGHT).ceil().max(1.0) as usize + 4;
+            let limit = ((vp_h - VP_PAD * 2.0) / row_h).ceil().max(1.0) as usize + 4;
             let mut rows: Vec<AnyElement> = Vec::new();
             for (ri, entry) in entries.iter().take(limit).enumerate() {
                 let is_child_in_chain = chain
@@ -1533,7 +1632,7 @@ impl Omall {
                     .is_some_and(|next| next == &entry.path);
                 let is_sel = is_current
                     && self.files.tabs[tab_i].panes[pane_idx].selected.contains(&ri);
-                let icon_el = self.file_row_icon(entry, 13.);
+                let icon_el = self.file_row_icon(entry, 13. * s);
                 let entry_click = entry.clone();
                 let dir_for_click = entry.path.clone();
                 let is_dir = entry.is_dir;
@@ -1551,9 +1650,9 @@ impl Omall {
                         .id(SharedString::from(format!("files-col-{pane_idx}-{ci}-{ri}")))
                         .flex()
                         .items_center()
-                        .gap(px(5.))
-                        .h(px(ROW_HEIGHT))
-                        .px(px(6.))
+                        .gap(px(5. * s))
+                        .h(px(row_h))
+                        .px(px(6. * s))
                         .rounded(px(5.))
                         .cursor_pointer()
                         .when(is_sel || is_child_in_chain, |d| d.bg(accent.opacity(0.14)))
@@ -1563,7 +1662,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.))
+                                .text_size(px(12. * s))
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1571,7 +1670,7 @@ impl Omall {
                                 .child(entry_click.name.clone()),
                         )
                         .when(is_dir, |d| {
-                            d.child(assets::icon(Icon::ChevronRight, 10., ink2))
+                            d.child(assets::icon(Icon::ChevronRight, 10. * s, ink2))
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1747,7 +1846,7 @@ impl Omall {
                         div()
                             .text_size(px(11.))
                             .text_color(ink2)
-                            .child(format!("可用 {free} / 共 {total}")),
+                            .child(crate::i18n::disk_space(&free, &total)),
                     )
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.files.open_dir(root.clone(), window, cx);
@@ -1763,7 +1862,7 @@ impl Omall {
                 .text_size(px(20.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(ink)
-                .child("主页")
+                .child(crate::i18n::t("主页"))
                 .into_any_element(),
         );
         content.push(
@@ -1772,7 +1871,7 @@ impl Omall {
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
-                .child("收藏夹")
+                .child(crate::i18n::t("收藏夹"))
                 .into_any_element(),
         );
         content.push(div().flex().flex_wrap().gap(px(10.)).children(fav_cards).into_any_element());
@@ -1782,7 +1881,7 @@ impl Omall {
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
-                .child("此电脑")
+                .child(crate::i18n::t("此电脑"))
                 .into_any_element(),
         );
         content.push(div().flex().flex_wrap().gap(px(10.)).children(drive_cards).into_any_element());
@@ -1793,14 +1892,14 @@ impl Omall {
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink)
-                    .child(format!("暂存架（{} 项）", shelf.len()))
+                    .child(format!("{} ({})", crate::i18n::t("暂存架"), crate::i18n::items(shelf.len())))
                     .into_any_element(),
             );
             content.push(
                 div()
                     .text_size(px(12.))
                     .text_color(ink2)
-                    .child("在文件列表按 Ctrl+Shift+A 可继续收集文件；展开左侧暂存架可复制或移动到当前文件夹")
+                    .child(crate::i18n::t("在文件列表按 Ctrl+Shift+A 可继续收集文件；展开左侧暂存架可复制或移动到当前文件夹"))
                     .into_any_element(),
             );
         }

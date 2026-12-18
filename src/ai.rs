@@ -583,3 +583,96 @@ mod tests {
         assert_eq!(unprotect(&protected).unwrap(), secret);
     }
 }
+/// 设置页「测试连接」：发送极短的非流式请求验证地址、模型与 Key。
+pub fn test_connection(config: AiConfig) -> Result<String, String> {
+    if !config.is_configured() {
+        return Err("请先填写服务地址与模型".into());
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("创建测试运行时失败：{e}"))?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| format!("创建网络客户端失败：{e}"))?;
+        let base = config.base_url.trim().trim_end_matches('/');
+        let model = config.model.trim();
+        let url = match config.format {
+            AiFormat::OpenAi => endpoint(config.format, base, model),
+            AiFormat::Anthropic => endpoint(config.format, base, model),
+            AiFormat::Gemini => {
+                if base.contains(":generateContent") {
+                    base.to_string()
+                } else {
+                    format!("{base}/models/{model}:generateContent")
+                }
+            }
+        };
+        let body = match config.format {
+            AiFormat::OpenAi => json!({
+                "model": model,
+                "stream": false,
+                "max_tokens": 8,
+                "messages": [{"role": "user", "content": "ping"}],
+            }),
+            AiFormat::Anthropic => json!({
+                "model": model,
+                "stream": false,
+                "max_tokens": 8,
+                "messages": [{"role": "user", "content": "ping"}],
+            }),
+            AiFormat::Gemini => json!({
+                "contents": [{"role": "user", "parts": [{"text": "ping"}]}],
+                "generationConfig": {"maxOutputTokens": 8},
+            }),
+        };
+        let key = config.api_key.trim();
+        let mut req = client
+            .post(&url)
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json")
+            .body(body.to_string());
+        req = match config.format {
+            AiFormat::OpenAi => {
+                if key.is_empty() {
+                    req
+                } else {
+                    req.bearer_auth(key)
+                }
+            }
+            AiFormat::Anthropic => {
+                if key.is_empty() {
+                    req
+                } else {
+                    req.header("x-api-key", key)
+                }
+                .header("anthropic-version", ANTHROPIC_VERSION)
+            }
+            AiFormat::Gemini => {
+                if key.is_empty() {
+                    req
+                } else {
+                    req.header("x-goog-api-key", key)
+                }
+            }
+        };
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("连接 AI 服务失败：{e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            let detail: String = text.chars().take(MAX_ERROR_BODY).collect();
+            return Err(format!("服务返回 {status}：{detail}"));
+        }
+        if serde_json::from_str::<Value>(&text).is_err() {
+            let detail: String = text.chars().take(300).collect();
+            return Err(format!("响应不是有效 JSON：{detail}"));
+        }
+        Ok(format!("{model} · 连接成功"))
+    })
+}

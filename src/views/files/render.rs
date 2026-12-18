@@ -7,6 +7,12 @@ impl Omall {
         self.files.maybe_start_pending_rename(window, cx);
         let bg = theme::window_bg();
         let card = theme::card();
+        let files_prefs = cx.global::<Prefs>().clone();
+        let bg_image = files_prefs
+            .files_background_image
+            .clone()
+            .filter(|path| std::path::Path::new(path).is_file());
+        let bg_opacity = files_prefs.files_background_opacity();
         let ink = theme::ink();
         let line = theme::stroke();
 
@@ -106,7 +112,7 @@ impl Omall {
                         .border_color(theme::accent())
                         .text_size(px(13.))
                         .text_color(theme::ink())
-                        .child("松开鼠标，将文件复制到当前文件夹"),
+                        .child(crate::i18n::t("松开鼠标，将文件复制到当前文件夹")),
                 )
                 .into_any_element()
         });
@@ -167,7 +173,7 @@ impl Omall {
             .flex()
             .bg(bg)
             .text_color(ink)
-            .font_family(theme::FONT_UI)
+            .font_family(theme::ui_font_family())
             .child(root_probe)
             .child(sidebar)
             .child(
@@ -179,6 +185,22 @@ impl Omall {
                     .flex_col()
                     .relative()
                     .bg(card)
+                    .when_some(bg_image, |d, path| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .size_full()
+                                .overflow_hidden()
+                                .child(
+                                    img(ImageSource::from(std::path::PathBuf::from(path)))
+                                        .size_full()
+                                        .object_fit(ObjectFit::Cover)
+                                        .opacity(bg_opacity),
+                                ),
+                        )
+                    })
                     .child(topbar)
                     .when_some(search_panel, |d, panel| d.child(panel))
                     .when_some(inline_bar, |d, bar| d.child(bar))

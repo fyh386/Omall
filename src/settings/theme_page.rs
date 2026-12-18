@@ -96,7 +96,7 @@ impl SettingsView {
                                         .bg(theme::accent().opacity(0.14))
                                         .text_size(px(10.5))
                                         .text_color(theme::accent())
-                                        .child("当前"),
+                                        .child(crate::i18n::t("当前")),
                                 )
                             }),
                     )
@@ -138,7 +138,7 @@ impl SettingsView {
             })
             .cursor_pointer()
             .hover(|s| s.opacity(0.9))
-            .child("保存样式注入")
+            .child(crate::i18n::t("保存样式注入"))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 let raw = this.theme_editor.read(cx).value().trim().to_string();
                 let parsed = if raw.is_empty() {
@@ -182,7 +182,7 @@ impl SettingsView {
             .text_color(theme::ink())
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover_strong()))
-            .child("恢复默认")
+            .child(crate::i18n::t("恢复默认"))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.theme_editor
                     .update(cx, |state, cx| state.set_value("", window, cx));
@@ -213,7 +213,7 @@ impl SettingsView {
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink())
-                    .child("自定义样式注入"),
+                    .child(crate::i18n::t("自定义样式注入")),
             )
             .child(
                 div()

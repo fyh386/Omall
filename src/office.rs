@@ -90,10 +90,10 @@ fn image_markdown(id: &str, alt: &str, fallback: &str) -> String {
 
 pub fn format_label(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
-        "doc" | "docx" => "Word 文档",
-        "xls" | "xlsx" => "Excel 表格",
-        "ppt" | "pptx" => "PowerPoint 演示",
-        _ => "Office 文档",
+        "doc" | "docx" => crate::i18n::t("Word 文档"),
+        "xls" | "xlsx" => crate::i18n::t("Excel 表格"),
+        "ppt" | "pptx" => crate::i18n::t("PowerPoint 演示"),
+        _ => crate::i18n::t("Office 文档"),
     }
 }
 

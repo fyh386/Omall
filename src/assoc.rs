@@ -74,7 +74,7 @@ pub const FEATURES: &[FeatureAssoc] = &[
     },
     FeatureAssoc {
         key: "download",
-        title: "文件下载",
+        title: "下载",
         prog_id: "omall.Download",
         label: "omall 下载",
     },

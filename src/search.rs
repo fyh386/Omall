@@ -1,6 +1,7 @@
 //! 文件搜索（对照 Arke core index_query/filter 语法）：
 //! 范围：当前文件夹 / 子文件夹 / 整台电脑；过滤：类型、扩展名、大小、修改时间、文件/文件夹、
 //! 通配符、folder\name 路径限定、content: 文件内容；当前文件夹模糊匹配，子文件夹/整机按原文匹配并收集相似项。
+//! 本地存在 Everything SDK DLL 时优先使用 Everything 索引，查询不可用时回退下方文件系统遍历。
 
 use std::fs;
 use std::io::Read;
@@ -21,9 +22,9 @@ pub enum SearchScope {
 impl SearchScope {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Current => "当前文件夹",
-            Self::Subfolders => "子文件夹",
-            Self::Computer => "此电脑",
+            Self::Current => crate::i18n::t("当前文件夹"),
+            Self::Subfolders => crate::i18n::t("子文件夹"),
+            Self::Computer => crate::i18n::t("此电脑"),
         }
     }
 }
@@ -665,6 +666,9 @@ pub fn search(
     if parsed.is_empty() && parsed.text.trim().is_empty() {
         return Vec::new();
     }
+    if let Some(hits) = search_with_everything(&parsed, scope, dir, show_hidden, cancel) {
+        return hits;
+    }
     let roots: Vec<PathBuf> = match scope {
         SearchScope::Current | SearchScope::Subfolders => match dir {
             Some(d) if d.is_dir() => vec![d.to_path_buf()],
@@ -769,6 +773,15 @@ pub fn search(
         }
     }
 
+    finish_search(&parsed, scope, primary, similar)
+}
+
+fn finish_search(
+    parsed: &ParsedQuery,
+    scope: SearchScope,
+    mut primary: Vec<SearchHit>,
+    mut similar: Vec<SearchHit>,
+) -> Vec<SearchHit> {
     // 子文件夹/整机：只有原文没有命中时才展示相似结果（Arke: Similar results 仅在没有原文匹配时直接出现）
     if scope != SearchScope::Current && !primary.is_empty() {
         similar.clear();
@@ -782,6 +795,150 @@ pub fn search(
     }
     primary.extend(similar);
     primary
+}
+
+fn quote_everything(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', ""))
+}
+
+/// 将筛选语法拆成 Everything 能稳定执行的候选查询；复杂筛选仍由本地规则二次校验。
+fn everything_query(
+    parsed: &ParsedQuery,
+    scope: SearchScope,
+    dir: Option<&Path>,
+) -> Option<String> {
+    if parsed.words.is_empty() || parsed.content_needle().is_some() {
+        return None;
+    }
+    let mut parts: Vec<String> = parsed
+        .words
+        .iter()
+        .map(|word| quote_everything(word))
+        .collect();
+    for ext in &parsed.ext {
+        parts.push(format!("ext:{ext}"));
+    }
+    if parsed.kind_folder && !parsed.kind_file {
+        parts.push("folder:".to_string());
+    }
+    if parsed.kind_file && !parsed.kind_folder {
+        parts.push("file:".to_string());
+    }
+    for folder in &parsed.folder_words {
+        parts.push(format!("path:{}", quote_everything(folder)));
+    }
+    if scope != SearchScope::Computer {
+        let root = dir?;
+        let value = root.to_string_lossy();
+        if value.is_empty() {
+            return None;
+        }
+        parts.push(format!(
+            "path:{}",
+            quote_everything(value.trim_end_matches('\\'))
+        ));
+    }
+    Some(parts.join(" "))
+}
+
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .to_lowercase()
+        .trim_end_matches('\\')
+        .to_string()
+}
+
+fn search_with_everything(
+    parsed: &ParsedQuery,
+    scope: SearchScope,
+    dir: Option<&Path>,
+    show_hidden: bool,
+    cancel: &AtomicBool,
+) -> Option<Vec<SearchHit>> {
+    let query = everything_query(parsed, scope, dir)?;
+    let raw = crate::everything::search(&query, MAX_RESULTS, cancel)?;
+    let mut primary: Vec<SearchHit> = Vec::new();
+    let mut similar: Vec<SearchHit> = Vec::new();
+    for item in raw {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if !show_hidden && item.attributes & 0x2 != 0 {
+            continue;
+        }
+        if item.attributes & 0x400 != 0 {
+            continue;
+        }
+        let path = item.path;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.is_empty() || (!show_hidden && name.starts_with('.')) {
+            continue;
+        }
+        let parent = path.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
+        if scope != SearchScope::Computer {
+            let root = dir?;
+            let root_key = path_key(root);
+            let parent_key = path_key(&parent);
+            let within = parent_key == root_key || parent_key.starts_with(&format!("{root_key}\\"));
+            if !within || (scope == SearchScope::Current && parent_key != root_key) {
+                continue;
+            }
+        }
+        let is_dir = item.is_dir;
+        if is_dir {
+            let lower = name.to_ascii_lowercase();
+            if lower == "$recycle.bin" || lower == "system volume information" {
+                continue;
+            }
+        }
+        let name_lower = name.to_lowercase();
+        let ext = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| value.to_ascii_lowercase())
+            .unwrap_or_default();
+        let modified_secs = item
+            .modified
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs() as i64);
+        let path_lower = path.to_string_lossy().to_lowercase();
+        let size = if is_dir { 0 } else { item.size };
+        if !entry_filters_pass(
+            parsed,
+            &name_lower,
+            &ext,
+            is_dir,
+            size,
+            modified_secs,
+            &path,
+        ) {
+            continue;
+        }
+        let Some(sim) = name_match(parsed, &name_lower, &path_lower, scope) else {
+            continue;
+        };
+        let hit = SearchHit {
+            path,
+            name,
+            parent,
+            is_dir,
+            size,
+            modified: item.modified,
+            similar: sim,
+        };
+        if sim {
+            similar.push(hit);
+        } else {
+            primary.push(hit);
+        }
+        if primary.len() + similar.len() >= MAX_RESULTS {
+            break;
+        }
+    }
+    Some(finish_search(parsed, scope, primary, similar))
 }
 
 #[cfg(test)]

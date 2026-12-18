@@ -165,7 +165,18 @@ impl MarkdownState {
     }
 
     pub fn apply_format(&mut self, fmt: MdFormat, window: &mut Window, cx: &mut App) {
-        self.editor.update(cx, |state, cx| {
+        apply_format_to(&self.editor, fmt, window, cx);
+    }
+}
+
+/// 将 Markdown 格式插入到任意编辑器（Markdown 视图与记事本共用）。
+pub fn apply_format_to(
+    editor: &Entity<TextareaState>,
+    fmt: MdFormat,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    editor.update(cx, |state, cx| {
             let range = state.selected_range();
             let selected = state.selected_text().to_string();
             let has_sel = !selected.is_empty();
@@ -317,8 +328,7 @@ impl MarkdownState {
                 state.set_selected_range(start..end, cx);
             }
             state.focus(window, cx);
-        });
-    }
+    });
 }
 
 // ---------------- Markdown 解析 ----------------
@@ -1347,7 +1357,8 @@ impl Omall {
     pub fn render_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.md.ensure_sample(window, cx);
         let manifest = &self.manifests.markdown;
-        let style = cx.global::<Prefs>().style_for("markdown", manifest.style());
+        let prefs = cx.global::<Prefs>().clone();
+        let style = prefs.style_for("markdown", manifest.style());
         let fields = manifest.status_fields();
         let sidebar_width = manifest
             .layout_prop("split", "sidebar_width")
@@ -1376,11 +1387,9 @@ impl Omall {
             .clone()
             .unwrap_or_else(|| theme::FONT_SERIF.to_string())
             .into();
-        let mono: SharedString = style
-            .editor_font
-            .clone()
-            .unwrap_or_else(|| theme::FONT_MONO.to_string())
-            .into();
+        let text_style = prefs.effective_text_style(style.editor_font.as_deref());
+        let _letter_spacing = text_style.letter_spacing;
+        let mono: SharedString = text_style.font_family.clone().into();
         let code_bg = colors.code_bg;
         let soft_bg = colors.soft;
         let softer_bg = colors.softer;
@@ -1424,7 +1433,7 @@ impl Omall {
                     .py(px(8.))
                     .text_size(px(12.))
                     .text_color(muted)
-                    .child("暂无标题")
+                    .child(crate::i18n::t("暂无标题"))
                     .into_any_element(),
             );
         }
@@ -1482,7 +1491,7 @@ impl Omall {
                     .text_size(px(11.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
-                    .child("大纲"),
+                    .child(crate::i18n::t("大纲")),
             )
             .child(
                 div()
@@ -1522,7 +1531,7 @@ impl Omall {
                     .when(active, |d| d.bg(active_tab_bg).border_1().border_color(line))
                     .when(!active, |d| d.hover(move |s| s.text_color(hover_text)))
                     .child(assets::icon(icon, 13., if active { accent } else { muted }))
-                    .child(label.clone())
+                    .child(crate::i18n::s(label))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                         this.md.mode = target;
                         cx.notify();
@@ -1801,8 +1810,8 @@ impl Omall {
                         .px(px(26.))
                         .py(px(18.))
                         .font_family(mono.clone())
-                        .text_size(px(13.5))
-                        .line_height(relative(1.7))
+                        .text_size(px(text_style.font_size))
+                        .line_height(relative(text_style.line_height))
                         .text_color(ink),
                 )
                 .into_any_element()
@@ -1867,7 +1876,7 @@ impl Omall {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
                         .hover(move |s| s.bg(softer_bg))
-                        .child(label)
+                        .child(crate::i18n::s(label))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.md.apply_format(fmt, window, cx);
                             cx.notify();
@@ -1904,16 +1913,16 @@ impl Omall {
         // ---- status bar ----
         let field_text = |field: &str| -> Option<String> {
             match field {
-                "cursor" => Some(format!("行 {}，列 {}", meta.line, meta.col)),
-                "lines" => Some(format!("共 {} 行", meta.lines)),
-                "chars" => Some(format!("{} 字符", meta.chars)),
-                "words" => Some(format!("{} 词", meta.words)),
+                "cursor" => Some(crate::i18n::cursor_label(meta.line, meta.col)),
+                "lines" => Some(crate::i18n::line_count(meta.lines)),
+                "chars" => Some(crate::i18n::char_count(meta.chars)),
+                "words" => Some(crate::i18n::word_count(meta.words)),
                 "encoding" => Some("UTF-8".into()),
                 "mode" => Some(
                     match mode {
-                        MdMode::Read => "阅读模式",
-                        MdMode::Edit => "编辑模式",
-                        MdMode::Split => "分栏模式",
+                        MdMode::Read => crate::i18n::t("阅读模式"),
+                        MdMode::Edit => crate::i18n::t("编辑模式"),
+                        MdMode::Split => crate::i18n::t("分栏模式"),
                     }
                     .into(),
                 ),

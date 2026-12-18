@@ -305,7 +305,7 @@ pub(crate) fn render_docx(
     card: Hsla,
     font_scale: f32,
 ) -> AnyElement {
-    let family: SharedString = theme::FONT_UI.into();
+    let family: SharedString = theme::ui_font_family().into();
     let mut els: Vec<AnyElement> = Vec::new();
     for block in blocks {
         match block {
@@ -422,7 +422,7 @@ pub(crate) fn render_docx(
         return div()
             .text_size(px(12.))
             .text_color(ink2)
-            .child("空文档")
+            .child(crate::i18n::t("空文档"))
             .into_any_element();
     }
     div()
@@ -470,6 +470,7 @@ impl Omall {
         let soft = theme::hover_strong();
 
         let selected_count = self.files.selected_count();
+        let preview_icon_px = 17.0 * self.files.ui_scale();
         let selected_entry = if selected_count == 1 {
             self.files.selected_entry()
         } else {
@@ -489,7 +490,7 @@ impl Omall {
                 .text_color(ink2)
                 .text_size(px(12.))
                 .child(assets::icon(Icon::File, 28., ink2))
-                .child(format!("已选择 {selected_count} 项"))
+                .child(crate::i18n::selected_items(selected_count))
                 .into_any_element()
         } else {
             match data {
@@ -499,7 +500,7 @@ impl Omall {
                             .p(px(14.))
                             .text_size(px(12.))
                             .text_color(ink2)
-                            .child("该文件类型暂无内嵌预览，按 Enter 或双击打开")
+                            .child(crate::i18n::t("该文件类型暂无内嵌预览，按 Enter 或双击打开"))
                             .into_any_element()
                     } else {
                         div()
@@ -512,7 +513,7 @@ impl Omall {
                             .text_color(ink2)
                             .text_size(px(12.))
                             .child(assets::icon(Icon::File, 28., ink2))
-                            .child("选择一个文件以预览")
+                            .child(crate::i18n::t("选择一个文件以预览"))
                             .into_any_element()
                     }
                 }
@@ -520,7 +521,7 @@ impl Omall {
                     .p(px(16.))
                     .text_size(px(12.))
                     .text_color(ink2)
-                    .child("正在生成预览…")
+                    .child(crate::i18n::t("正在生成预览…"))
                     .into_any_element(),
                 PreviewData::Message(m) => div()
                     .p(px(16.))
@@ -540,7 +541,7 @@ impl Omall {
                         div()
                             .text_size(px(12.))
                             .text_color(ink2)
-                            .child("文件夹"),
+                            .child(crate::i18n::t("文件夹")),
                     )
                     .into_any_element(),
                 PreviewData::Docx(blocks) => {
@@ -555,7 +556,7 @@ impl Omall {
                     .text_size(px(12.))
                     .line_height(relative(1.55))
                     .text_color(ink)
-                    .font_family(if mono { theme::FONT_MONO } else { theme::FONT_UI })
+                    .font_family(if mono { theme::FONT_MONO.to_string() } else { theme::ui_font_family() })
                     .child(text)
                     .into_any_element(),
                 PreviewData::Image {
@@ -632,7 +633,7 @@ impl Omall {
                             .flex_shrink_0()
                             .text_size(px(11.5))
                             .text_color(ink2)
-                            .child(label),
+                            .child(crate::i18n::t(label)),
                     )
                     .child(
                         div()
@@ -706,7 +707,7 @@ impl Omall {
                                     .child(
                                         div()
                                             .pt(px(2.))
-                                            .child(views::file_icon(entry, 17.)),
+                                            .child(self.file_row_icon(entry, preview_icon_px)),
                                     )
                                     .child(
                                         div()
@@ -727,7 +728,7 @@ impl Omall {
                             .text_size(px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(ink2)
-                            .child("信息"),
+                            .child(crate::i18n::t("信息")),
                     )
                     .child(
                         div()

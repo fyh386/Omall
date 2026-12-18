@@ -20,7 +20,11 @@ impl Omall {
             .filter(|e| !e.is_dir)
             .and_then(|e| self.omall_feature_for(&e.path, cx));
 
+        let hidden_menu = cx.global::<Prefs>().context_menu_hidden.clone();
         let item = |id: &'static str, label: String, is_danger: bool| {
+            if hidden_menu.iter().any(|hidden| hidden == id) {
+                return div().id(id).w(px(0.)).h(px(0.)).overflow_hidden();
+            }
             div()
                 .id(id)
                 .flex()
@@ -33,7 +37,7 @@ impl Omall {
                 .text_size(px(12.))
                 .text_color(if is_danger { danger } else { ink })
                 .hover(move |s| s.bg(soft))
-                .child(label)
+                .child(crate::i18n::s(&label))
         };
         let separator = || div().h(px(1.)).bg(line).my(px(3.)).into_any_element();
 
@@ -133,7 +137,7 @@ impl Omall {
                 .files
                 .undo_entries
                 .last()
-                .map(|e| format!("撤销「{}」", e.verb()));
+                .map(|e| crate::i18n::undo_action(&crate::i18n::s(&e.verb())));
             if let Some(label) = undo_label {
                 rows.push(
                     item("files-ctx-undo", label, false)
@@ -149,7 +153,7 @@ impl Omall {
                 .files
                 .redo_entries
                 .last()
-                .map(|e| format!("重做「{}」", e.verb()));
+                .map(|e| crate::i18n::redo_action(&crate::i18n::s(&e.verb())));
             if let Some(label) = redo_label {
                 rows.push(
                     item("files-ctx-redo", label, false)
@@ -240,7 +244,7 @@ impl Omall {
             rows.push(
                 item(
                     "files-ctx-copy",
-                    if n > 1 { format!("复制所选 {n} 项") } else { "复制".into() },
+                    if n > 1 { crate::i18n::copy_selected(n) } else { crate::i18n::t("复制").into() },
                     false,
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -253,7 +257,7 @@ impl Omall {
             rows.push(
                 item(
                     "files-ctx-cut",
-                    if n > 1 { format!("剪切所选 {n} 项") } else { "剪切".into() },
+                    if n > 1 { crate::i18n::cut_selected(n) } else { crate::i18n::t("剪切").into() },
                     false,
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
