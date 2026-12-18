@@ -240,6 +240,24 @@ impl Omall {
                     rows.push(separator());
                 }
             }
+            let all_favorite = entries
+                .iter()
+                .filter(|e| !e.is_drive)
+                .all(|e| self.files.is_favorite(&e.path));
+            let favorite_label = if all_favorite {
+                "从收藏夹移除"
+            } else {
+                "加入收藏夹"
+            };
+            rows.push(
+                item("files-ctx-favorite", favorite_label.into(), false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.toggle_selected_favorites(cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
             let n = entries.len();
             rows.push(
                 item(

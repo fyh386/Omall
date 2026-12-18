@@ -1749,46 +1749,27 @@ impl Omall {
         let line = theme::stroke();
         let card = theme::card();
         let soft = theme::hover_strong();
-        let favorites = self.files.favorites.clone();
         let drives = self.files.drives.clone();
+        let network_drives: Vec<DriveInfo> = drives.iter().filter(|d| d.kind.is_network()).cloned().collect();
+        let network_places: Vec<NetworkPlace> = self
+            .files
+            .network_places
+            .iter()
+            .filter(|place| {
+                let path = place.path.to_string_lossy();
+                let path = path.trim_end_matches(['\\', '/']);
+                !network_drives.iter().any(|d| {
+                    d.unc
+                        .as_deref()
+                        .is_some_and(|u| u.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(path))
+                })
+            })
+            .cloned()
+            .collect();
+        let local_drives: Vec<DriveInfo> = drives.iter().filter(|d| !d.kind.is_network()).cloned().collect();
 
-        let mut fav_cards: Vec<AnyElement> = Vec::new();
-        for fav in favorites {
-            let Some(loc) = fav.location.clone() else {
-                continue;
-            };
-            fav_cards.push(
-                div()
-                    .id(SharedString::from(format!("files-home-fav-{}", fav.label)))
-                    .w(px(150.))
-                    .h(px(96.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.))
-                    .rounded(px(10.))
-                    .bg(card)
-                    .border_1()
-                    .border_color(line)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(soft))
-                    .child(assets::icon(fav.icon, 28., fav.color))
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(ink)
-                            .child(fav.label.clone()),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.files.open_dir(loc.clone(), window, cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
         let mut drive_cards: Vec<AnyElement> = Vec::new();
-        for d in drives {
+        for d in local_drives {
             let ratio = d.used_ratio();
             let name = d.display_name();
             let free = d.free_label();
@@ -1855,6 +1836,103 @@ impl Omall {
             );
         }
 
+        let mut net_cards: Vec<AnyElement> = Vec::new();
+        for d in network_drives {
+            let root = d.root.clone();
+            let name = d.display_name();
+            let free = d.free_label();
+            net_cards.push(
+                div()
+                    .id(SharedString::from(format!("files-home-netdrive-{}", d.letter)))
+                    .w(px(230.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(Icon::Drive, 18., ink2))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(name),
+                            )
+                            .child(div().text_size(px(11.)).text_color(ink2).child(free)),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(root.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let mut net_places: Vec<AnyElement> = Vec::new();
+        for (i, place) in network_places.into_iter().enumerate() {
+            let path = place.path.clone();
+            net_places.push(
+                div()
+                    .id(SharedString::from(format!("files-home-netplace-{i}")))
+                    .w(px(230.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(Icon::Network, 18., accent))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(crate::i18n::s(&place.label)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(ink2)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(place.path.to_string_lossy().to_string()),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(path.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
         let mut content: Vec<AnyElement> = Vec::new();
         content.push(
             div()
@@ -1870,22 +1948,180 @@ impl Omall {
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
-                .child(crate::i18n::t("收藏夹"))
-                .into_any_element(),
-        );
-        content.push(div().flex().flex_wrap().gap(px(10.)).children(fav_cards).into_any_element());
-        content.push(
-            div()
-                .pt(px(10.))
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ink)
                 .child(crate::i18n::t("此电脑"))
                 .into_any_element(),
         );
         content.push(div().flex().flex_wrap().gap(px(10.)).children(drive_cards).into_any_element());
+        content.push(
+            div()
+                .pt(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(assets::icon(Icon::Network, 14., ink2))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ink)
+                        .child(crate::i18n::t("网络")),
+                )
+                .child(
+                    div()
+                        .id("files-home-net-refresh")
+                        .w(px(22.))
+                        .h(px(22.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(soft))
+                        .child(assets::icon(Icon::Refresh, 12., ink2))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.notice = Some("正在发现网络位置…".into());
+                            this.files.refresh_network();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .id("files-home-net-add")
+                        .w(px(22.))
+                        .h(px(22.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(soft))
+                        .child(assets::icon(Icon::Plus, 12., ink2))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.files.notice = Some(
+                                "在地址栏输入网络共享路径（如 \\\\server\\share）并回车打开".into(),
+                            );
+                            this.files.begin_path_edit(window, cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        );
+        if net_cards.is_empty() && net_places.is_empty() {
+            content.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .text_size(px(11.5))
+                    .text_color(ink2)
+                    .child(crate::i18n::t("未发现网络位置"))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .child(crate::i18n::t("映射驱动器或 Windows 网络位置会显示在这里")),
+                    )
+                    .into_any_element(),
+            );
+        } else {
+            if !net_cards.is_empty() {
+                content.push(div().flex().flex_wrap().gap(px(10.)).children(net_cards).into_any_element());
+            }
+            if !net_places.is_empty() {
+                content.push(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(ink2)
+                        .child(crate::i18n::t("网络位置"))
+                        .into_any_element(),
+                );
+                content.push(div().flex().flex_wrap().gap(px(10.)).children(net_places).into_any_element());
+            }
+        }
         div()
             .id("files-home-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(26.))
+            .child(div().flex().flex_col().gap(px(12.)).children(content))
+            .into_any_element()
+    }
+
+    pub(super) fn render_files_direct(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let line = theme::stroke();
+        let card = theme::card();
+        let soft = theme::hover_strong();
+        let places = direct_places();
+        let mut cards: Vec<AnyElement> = Vec::new();
+        for (i, fav) in places.into_iter().enumerate() {
+            let Some(loc) = fav.location.clone() else {
+                continue;
+            };
+            cards.push(
+                div()
+                    .id(SharedString::from(format!("files-direct-{i}")))
+                    .w(px(150.))
+                    .h(px(96.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.))
+                    .rounded(px(10.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(fav.icon, 28., fav.color))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .child(crate::i18n::s(&fav.label)),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(loc.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let mut content: Vec<AnyElement> = Vec::new();
+        content.push(
+            div()
+                .text_size(px(20.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(ink)
+                .child(crate::i18n::t("直达"))
+                .into_any_element(),
+        );
+        content.push(
+            div()
+                .text_size(px(12.))
+                .text_color(ink2)
+                .child(crate::i18n::t("常用文件夹一键直达"))
+                .into_any_element(),
+        );
+        if cards.is_empty() {
+            content.push(
+                div()
+                    .text_size(px(12.))
+                    .text_color(ink2)
+                    .child(crate::i18n::t("未找到常用文件夹"))
+                    .into_any_element(),
+            );
+        } else {
+            content.push(div().flex().flex_wrap().gap(px(10.)).children(cards).into_any_element());
+        }
+        div()
+            .id("files-direct-scroll")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

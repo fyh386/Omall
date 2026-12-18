@@ -18,22 +18,6 @@ impl Omall {
         let favorites = self.files.favorites.clone();
         let favorites_collapsed = self.files.favorites_collapsed;
         let drives = self.files.drives.clone();
-        let network_drives: Vec<DriveInfo> = drives.iter().filter(|d| d.kind.is_network()).cloned().collect();
-        let network_places: Vec<crate::files::NetworkPlace> = self
-            .files
-            .network_places
-            .iter()
-            .filter(|place| {
-                let path = place.path.to_string_lossy();
-                let path = path.trim_end_matches(['\\', '/']);
-                !network_drives.iter().any(|d| {
-                    d.unc
-                        .as_deref()
-                        .is_some_and(|u| u.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(path))
-                })
-            })
-            .cloned()
-            .collect();
         let local_drives: Vec<DriveInfo> = drives.iter().filter(|d| !d.kind.is_network()).cloned().collect();
         let expanded = self.files.expanded.clone();
         let tree_children = self.files.tree_children.clone();
@@ -127,6 +111,33 @@ impl Omall {
                 }))
                 .into_any_element(),
         );
+        // 直达
+        let direct_active = matches!(current_loc, Location::Direct);
+        rows.push(
+            div()
+                .id("files-side-direct")
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .h(px(32.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .when(direct_active, |d| d.bg(soft))
+                .hover(move |s| s.bg(soft))
+                .child(assets::icon(Icon::Link, 16., if direct_active { accent } else { ink2 }))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(ink)
+                        .child(crate::i18n::t("直达")),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.files.open_direct(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
         rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
 
         // 收藏夹
@@ -158,16 +169,29 @@ impl Omall {
                 .into_any_element(),
         );
         if !favorites_collapsed {
+            if favorites.is_empty() {
+                rows.push(
+                    div()
+                        .px(px(12.))
+                        .py(px(3.))
+                        .text_size(px(11.))
+                        .text_color(ink2)
+                        .child(crate::i18n::t("右键文件或文件夹可加入收藏夹"))
+                        .into_any_element(),
+                );
+            }
             for (i, fav) in favorites.iter().enumerate() {
                 let is_sel = fav
                     .location
                     .as_ref()
                     .is_some_and(|p| current_loc.dir() == Some(p));
-                let loc = fav.location.clone();
-                let fav_hi = loc
+                let fav_path = fav.location.clone();
+                let fav_hi = fav_path
                     .as_deref()
+                    .filter(|p| p.is_dir())
                     .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
-                let loc_drop = loc.clone();
+                let drop_dir = fav_path.as_ref().filter(|p| p.is_dir()).cloned();
+                let path_rm = fav_path.clone();
                 let fav_el = div()
                         .id(SharedString::from(format!("files-fav-{i}")))
                         .flex()
@@ -189,15 +213,37 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(crate::i18n::s(&fav.label)),
+                                .child(fav.label.clone()),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("files-fav-rm-{i}")))
+                                .w(px(18.))
+                                .h(px(18.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(4.))
+                                .cursor_pointer()
+                                .text_size(px(12.))
+                                .text_color(ink2)
+                                .hover(move |s| s.bg(soft).text_color(ink))
+                                .child("×")
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                    if let Some(p) = &path_rm {
+                                        this.files.remove_favorite(p, cx);
+                                    }
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                })),
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            if let Some(p) = &loc {
-                                this.files.open_dir(p.clone(), window, cx);
+                            if let Some(p) = &fav_path {
+                                this.open_favorite_path(p.clone(), window, cx);
                             }
                             cx.notify();
                         }));
-                rows.push(match loc_drop {
+                rows.push(match drop_dir {
                     Some(dir) => super::dnd::with_folder_target(fav_el, cx, dir, fav_hi)
                         .into_any_element(),
                     None => fav_el.into_any_element(),
@@ -538,146 +584,6 @@ impl Omall {
                 .collect()
         };
         rows.extend(drive_rows(&local_drives, "local"));
-
-        rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
-        // 网络
-        rows.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(24.))
-                .px(px(6.))
-                .child(assets::icon(Icon::Network, 13., ink2))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(ink)
-                        .child(crate::i18n::t("网络")),
-                )
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .id("files-side-net-refresh")
-                        .w(px(20.))
-                        .h(px(20.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(soft))
-                        .child(assets::icon(Icon::Refresh, 12., ink2))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                            this.files.notice = Some("正在发现网络位置…".into());
-                            this.files.refresh_network();
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .id("files-side-net-add")
-                        .w(px(20.))
-                        .h(px(20.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(soft))
-                        .child(assets::icon(Icon::Plus, 12., ink2))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.files.notice = Some(
-                                "在地址栏输入网络共享路径（如 \\\\server\\share）并回车打开".into(),
-                            );
-                            this.files.begin_path_edit(window, cx);
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-        );
-        if network_drives.is_empty() && network_places.is_empty() {
-            rows.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .px(px(10.))
-                    .pb(px(4.))
-                    .text_size(px(11.))
-                    .text_color(ink2)
-                    .child(crate::i18n::t("未发现网络位置"))
-                    .child(
-                        div()
-                            .text_size(px(10.5))
-                            .child(crate::i18n::t("映射驱动器或 Windows 网络位置会显示在这里")),
-                    )
-                    .into_any_element(),
-            );
-        } else {
-            rows.extend(drive_rows(&network_drives, "net"));
-            if !network_places.is_empty() {
-                rows.push(
-                    div()
-                        .px(px(10.))
-                        .pt(px(3.))
-                        .pb(px(1.))
-                        .text_size(px(10.5))
-                        .text_color(ink2)
-                        .child(crate::i18n::t("网络位置"))
-                        .into_any_element(),
-                );
-                for (i, place) in network_places.into_iter().enumerate() {
-                    let path = place.path.clone();
-                    rows.push(
-                        div()
-                            .id(SharedString::from(format!("net-place-{i}")))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .min_h(px(36.))
-                            .px(px(10.))
-                            .py(px(4.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(soft))
-                            .child(assets::icon(Icon::Network, 13., accent))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(1.))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.5))
-                                            .text_color(ink)
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .whitespace_nowrap()
-                                            .child(crate::i18n::s(&place.label)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(10.))
-                                            .text_color(ink2)
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .whitespace_nowrap()
-                                            .child(place.path.to_string_lossy().to_string()),
-                                    ),
-                            )
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.files.open_dir(path.clone(), window, cx);
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                    );
-                }
-            }
-        }
 
         rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
 

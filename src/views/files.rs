@@ -98,6 +98,7 @@ impl ViewMode {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Location {
     Home,
+    Direct,
     RecycleBin,
     Dir(PathBuf),
 }
@@ -115,6 +116,7 @@ impl Location {
     pub fn title(&self) -> String {
         match self {
             Location::Home => "主页".into(),
+            Location::Direct => "直达".into(),
             Location::RecycleBin => "回收站".into(),
             Location::Dir(p) => p
                 .file_name()
@@ -135,6 +137,7 @@ impl Location {
 fn encode_tab_location(location: &Location) -> String {
     match location {
         Location::Home => "::home".into(),
+        Location::Direct => "::direct".into(),
         Location::RecycleBin => "::recycle".into(),
         Location::Dir(p) => p.to_string_lossy().into_owned(),
     }
@@ -143,6 +146,7 @@ fn encode_tab_location(location: &Location) -> String {
 fn decode_tab_location(text: &str) -> Option<Location> {
     match text {
         "::home" => Some(Location::Home),
+        "::direct" => Some(Location::Direct),
         "::recycle" => Some(Location::RecycleBin),
         _ if text.is_empty() => None,
         _ => {
@@ -448,7 +452,7 @@ fn default_location(prefs: &Prefs) -> Location {
         .unwrap_or(Location::Home)
 }
 
-pub fn favorites() -> Vec<PlaceItem> {
+pub fn direct_places() -> Vec<PlaceItem> {
     let Some(profile) = home_dir() else {
         return Vec::new();
     };
@@ -474,6 +478,21 @@ pub fn favorites() -> Vec<PlaceItem> {
         }
     }
     out
+}
+
+fn favorite_place(path: PathBuf) -> PlaceItem {
+    let label = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+    let is_dir = path.is_dir();
+    PlaceItem {
+        label,
+        location: Some(path),
+        icon: if is_dir { Icon::Files } else { Icon::File },
+        color: if is_dir { theme::accent() } else { theme::ink2() },
+    }
 }
 
 /// 相对时间：今天 / 昨天 HH:MM、当年 M月D日、跨年 YYYY/M/D。
@@ -531,7 +550,11 @@ impl FilesState {
             .filter(|p| p.is_dir())
             .map(Location::Dir)
             .unwrap_or_else(|| default_location(&prefs));
-        let favorites = favorites();
+        let favorites: Vec<PlaceItem> = prefs
+            .files_favorites
+            .iter()
+            .map(|p| favorite_place(PathBuf::from(p)))
+            .collect();
         let show_hidden = prefs.files_show_hidden;
         let restored: Vec<TabState> = if initial_dir.is_none() {
             prefs
@@ -902,7 +925,7 @@ impl FilesState {
             }
         }
         self.sync_mirror();
-        if matches!(loc, Location::Home) {
+        if matches!(loc, Location::Home | Location::Direct) {
             self.tabs[tab_i].panes[pane_i].loading = false;
             self.pending = None;
             self.refresh_preview();
@@ -934,7 +957,7 @@ impl FilesState {
                         pane: pane_i,
                         items: files::list_recycle_bin(),
                     },
-                    Location::Home => return,
+                    Location::Home | Location::Direct => return,
                 };
                 let _ = tx.send(msg);
             });
@@ -1489,6 +1512,10 @@ impl FilesState {
 
     pub fn open_home(&mut self, window: &mut Window, cx: &mut App) {
         self.navigate_location(Location::Home, true, window, cx);
+    }
+
+    pub fn open_direct(&mut self, window: &mut Window, cx: &mut App) {
+        self.navigate_location(Location::Direct, true, window, cx);
     }
 
     pub fn open_recycle_bin(&mut self, window: &mut Window, cx: &mut App) {
@@ -2921,6 +2948,63 @@ impl FilesState {
         });
     }
 
+    fn save_favorites(&mut self, cx: &mut App) {
+        let mut prefs = cx.global::<Prefs>().clone();
+        prefs.files_favorites = self
+            .favorites
+            .iter()
+            .filter_map(|f| f.location.as_ref())
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
+        prefs.save();
+        cx.set_global(prefs);
+    }
+
+    pub(super) fn is_favorite(&self, path: &Path) -> bool {
+        self.favorites
+            .iter()
+            .any(|f| f.location.as_deref() == Some(path))
+    }
+
+    pub(super) fn toggle_selected_favorites(&mut self, cx: &mut App) {
+        let entries = self.selected_entries();
+        let targets: Vec<PathBuf> = entries
+            .iter()
+            .filter(|e| !e.is_drive)
+            .map(|e| e.path.clone())
+            .collect();
+        if targets.is_empty() {
+            self.notice = Some("请先选择要收藏的项目".into());
+            return;
+        }
+        let all_fav = targets.iter().all(|p| self.is_favorite(p));
+        if all_fav {
+            self.favorites
+                .retain(|f| f.location.as_ref().is_some_and(|p| !targets.contains(p)));
+            self.notice = Some(format!("已从收藏夹移除 {} 项", targets.len()));
+        } else {
+            let mut added = 0;
+            for p in &targets {
+                if !self.is_favorite(p) {
+                    self.favorites.push(favorite_place(p.clone()));
+                    added += 1;
+                }
+            }
+            self.notice = Some(if added > 0 {
+                format!("已加入收藏夹 {added} 项")
+            } else {
+                "所选项目已在收藏夹中".into()
+            });
+        }
+        self.save_favorites(cx);
+    }
+
+    pub(super) fn remove_favorite(&mut self, path: &Path, cx: &mut App) {
+        self.favorites
+            .retain(|f| f.location.as_deref() != Some(path));
+        self.save_favorites(cx);
+    }
+
     fn restore_recycle_entry(&mut self, entry: &FileEntry) {
         let Some(item) = self.recycle_lookup.get(&entry.path).cloned() else {
             self.notice = Some("未找到回收站记录".into());
@@ -3120,6 +3204,7 @@ impl FilesState {
         let loc = self.active_pane().location.clone();
         match loc {
             Location::Home => vec![("主页".into(), Location::Home)],
+            Location::Direct => vec![("直达".into(), Location::Direct)],
             Location::RecycleBin => vec![("回收站".into(), Location::RecycleBin)],
             Location::Dir(path) => {
                 let mut chain: Vec<&Path> = path.ancestors().collect();
@@ -3190,6 +3275,38 @@ impl Omall {
     }
 
     /// 文件管理里双击/回车：回收站项目还原；文件夹进入；omall 管理格式在当前窗口新增标签页；其他交给系统默认程序。
+    pub(super) fn open_favorite_path(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if path.is_dir() {
+            self.files.open_dir(path, window, cx);
+            cx.notify();
+            return;
+        }
+        if path.is_file() {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if self.is_omall_managed(&path, cx) {
+                self.route_path(path, window, cx);
+                self.files.notice = Some(format!("已在标签页打开：{name}"));
+            } else {
+                match files::open_with_system(&path) {
+                    Ok(()) => self.files.notice = Some(format!("已用系统默认程序打开：{name}")),
+                    Err(e) => self.files.notice = Some(e),
+                }
+            }
+            cx.notify();
+        } else {
+            self.files.notice = Some("收藏的路径不存在".into());
+            cx.notify();
+        }
+    }
+
     pub fn open_files_entry(
         &mut self,
         entry: &FileEntry,

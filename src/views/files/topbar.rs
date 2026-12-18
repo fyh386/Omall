@@ -15,7 +15,7 @@ impl Omall {
         let layer = theme::layer();
 
         let loc = self.files.active_pane().location.clone();
-        let can_up = !matches!(loc, Location::Home);
+        let can_up = !matches!(loc, Location::Home | Location::Direct);
         let path_editing = self.files.path_editing;
         let segments = self.files.path_segments();
         let view_mode = self.files.view_mode;
@@ -552,19 +552,60 @@ impl Omall {
         let ink2 = theme::ink2();
         let line = theme::stroke();
         let soft = theme::hover_strong();
-        let mut items: Vec<(String, Location)> = Vec::new();
-        for fav in &self.files.favorites {
-            if let Some(p) = &fav.location {
-                items.push((fav.label.clone(), Location::Dir(p.clone())));
-            }
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if self.files.favorites.is_empty() {
+            rows.push(
+                div()
+                    .px(px(10.))
+                    .py(px(5.))
+                    .text_size(px(11.))
+                    .text_color(ink2)
+                    .child(crate::i18n::t("暂无收藏，右键文件或文件夹可加入"))
+                    .into_any_element(),
+            );
         }
+        for (fi, fav) in self.files.favorites.clone().into_iter().enumerate() {
+            let Some(path) = fav.location.clone() else {
+                continue;
+            };
+            rows.push(
+                div()
+                    .id(SharedString::from(format!("files-path-menu-fav-{fi}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(28.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(ink)
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(fav.icon, 13., fav.color))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(fav.label.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.path_menu_open = false;
+                        this.open_favorite_path(path.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let mut items: Vec<(String, Location)> = Vec::new();
         for d in &self.files.drives {
             items.push((d.display_name(), Location::Dir(d.root.clone())));
         }
         for loc in self.files.active_pane().back.iter().rev().take(8) {
             items.push((loc.title(), loc.clone()));
         }
-        let mut rows: Vec<AnyElement> = Vec::new();
         for (i, (label, loc)) in items.into_iter().enumerate() {
             rows.push(
                 div()

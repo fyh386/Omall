@@ -24,6 +24,7 @@ impl Omall {
         let loc = self.files.active_pane().location.clone();
         let active_pane_idx = self.files.active_pane_index();
         let is_home = matches!(loc, Location::Home);
+        let is_direct = matches!(loc, Location::Direct);
         let search_active = self.files.search_active();
         let search_panel = if search_active {
             Some(self.render_files_search_panel(cx))
@@ -34,6 +35,8 @@ impl Omall {
             self.render_files_search_results(active_pane_idx, cx)
         } else if is_home {
             self.render_files_home(window, cx)
+        } else if is_direct {
+            self.render_files_direct(window, cx)
         } else {
             let pane_count = self.files.active_tab().panes.len();
             if pane_count > 1 {

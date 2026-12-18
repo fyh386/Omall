@@ -11,7 +11,7 @@ const HISTORY_SCOPE_OPTIONS: [(&str, &str); 7] = [
     ("download", "下载"),
 ];
 
-const CONTEXT_MENU_OPTIONS: [(&str, &str); 26] = [
+const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
     ("files-ctx-open-dir", "打开文件夹"),
     ("files-ctx-omall-extract", "使用 omall 解压…"),
     ("files-ctx-system-open", "用系统默认程序打开"),
@@ -25,6 +25,7 @@ const CONTEXT_MENU_OPTIONS: [(&str, &str); 26] = [
     ("files-ctx-copy-other-pane", "复制到另一窗格"),
     ("files-ctx-move-other-pane", "移到另一窗格"),
     ("files-ctx-compress-zip", "压缩为 ZIP"),
+    ("files-ctx-favorite", "加入收藏夹"),
     ("files-ctx-reveal", "在资源管理器中显示"),
     ("files-ctx-copy-path", "复制路径"),
     ("files-ctx-copy-rel-path", "复制相对路径"),
@@ -130,7 +131,7 @@ impl SettingsView {
             PanelId::Archive => "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）",
             PanelId::Media => "基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式",
             PanelId::Download => "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头",
-            PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
+            PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 直达 / 回收站 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
             PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
             PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
             PanelId::Notes => "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存",
