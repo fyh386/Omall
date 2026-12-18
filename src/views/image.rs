@@ -262,15 +262,74 @@ impl ImageView {
             });
     }
 
-    fn gallery_nav_active(&self) -> bool {
-        self.gallery.len() > 1
-            && self.gallery_active.is_some()
-            && self.items.get(self.active).is_some_and(|i| i.pdf.is_none())
+    /// 当前 PDF 的页面区间（同路径的连续页面条目）。
+    fn pdf_page_range(&self, index: usize) -> Option<(usize, usize)> {
+        let path = self.items.get(index)?.pdf.as_ref()?.path.clone();
+        let mut start = index;
+        while start > 0
+            && self.items[start - 1]
+                .pdf
+                .as_ref()
+                .is_some_and(|p| p.path == path)
+        {
+            start -= 1;
+        }
+        let mut end = index + 1;
+        while end < self.items.len()
+            && self.items[end]
+                .pdf
+                .as_ref()
+                .is_some_and(|p| p.path == path)
+        {
+            end += 1;
+        }
+        Some((start, end))
+    }
+
+    fn current_gallery_index(&self) -> Option<usize> {
+        let current = self.items.get(self.active)?;
+        if current.pdf.is_some() {
+            return None;
+        }
+        let cur_path = current.source_path.as_deref()?;
+        self.gallery
+            .iter()
+            .position(|g| g.path == cur_path)
+            .or_else(|| {
+                self.gallery.iter().position(|g| {
+                    g.path
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&cur_path.to_string_lossy())
+                })
+            })
+    }
+
+    fn ensure_current_gallery(&mut self) {
+        if self.items.get(self.active).is_some_and(|i| i.pdf.is_some()) {
+            return;
+        }
+        if self.current_gallery_index().is_some() {
+            return;
+        }
+        if let Some(path) = self.items.get(self.active).and_then(|i| i.source_path.clone()) {
+            self.load_gallery_for(&path);
+        }
     }
 
     pub fn prev(&mut self) {
-        if self.gallery_nav_active()
-            && let Some(idx) = self.gallery_active
+        if self.items.get(self.active).is_some_and(|i| i.pdf.is_some()) {
+            if let Some((start, end)) = self.pdf_page_range(self.active)
+                && end - start > 1
+            {
+                let target = if self.active > start { self.active - 1 } else { end - 1 };
+                self.active = target;
+                self.reset_view();
+            }
+            return;
+        }
+        self.ensure_current_gallery();
+        if self.gallery.len() > 1
+            && let Some(idx) = self.current_gallery_index()
         {
             let n = self.gallery.len();
             let target = (idx + n - 1) % n;
@@ -278,13 +337,27 @@ impl ImageView {
             return;
         }
         let n = self.items.len();
+        if n <= 1 {
+            return;
+        }
         self.active = (self.active + n - 1) % n;
         self.reset_view();
     }
 
     pub fn next(&mut self) {
-        if self.gallery_nav_active()
-            && let Some(idx) = self.gallery_active
+        if self.items.get(self.active).is_some_and(|i| i.pdf.is_some()) {
+            if let Some((start, end)) = self.pdf_page_range(self.active)
+                && end - start > 1
+            {
+                let target = if self.active + 1 < end { self.active + 1 } else { start };
+                self.active = target;
+                self.reset_view();
+            }
+            return;
+        }
+        self.ensure_current_gallery();
+        if self.gallery.len() > 1
+            && let Some(idx) = self.current_gallery_index()
         {
             let n = self.gallery.len();
             let target = (idx + 1) % n;
@@ -292,6 +365,9 @@ impl ImageView {
             return;
         }
         let n = self.items.len();
+        if n <= 1 {
+            return;
+        }
         self.active = (self.active + 1) % n;
         self.reset_view();
     }
@@ -684,7 +760,17 @@ impl ImageView {
             .position(|it| it.source_path.as_deref() == Some(path.as_path()))
         {
             self.active = index;
-            self.path = Some(path);
+            self.path = Some(path.clone());
+            if self.items[index].pdf.is_none() {
+                match self.gallery.iter().position(|g| {
+                    g.path
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&path.to_string_lossy())
+                }) {
+                    Some(gi) => self.gallery_active = Some(gi),
+                    None => self.load_gallery_for(&path),
+                }
+            }
             self.reset_view();
             self.notice = None;
             return;
@@ -1718,6 +1804,12 @@ mod tests {
         assert_eq!(view.items.iter().filter(|i| i.pdf.is_some()).count(), 1);
         assert_eq!((view.current().width, view.current().height), (500, 250));
         assert!(view.current().name.contains("第 1/1 页"));
+        // 单页 PDF 滚轮/上一张下一张不应跳到其它已打开文件
+        let pdf_active = view.active;
+        view.next();
+        assert_eq!(view.active, pdf_active);
+        view.prev();
+        assert_eq!(view.active, pdf_active);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1746,6 +1838,12 @@ mod tests {
         assert_eq!(view.current().source_path.as_deref(), Some(b.as_path()));
         view.prev();
         assert_eq!(view.gallery_active, Some(0));
+        assert_eq!(view.path.as_deref(), Some(a.as_path()));
+        // 图库激活索引缺失时仍按当前图片的同级图片切换
+        view.gallery_active = None;
+        view.next();
+        assert_eq!(view.path.as_deref(), Some(b.as_path()));
+        view.prev();
         assert_eq!(view.path.as_deref(), Some(a.as_path()));
 
         // 通过缩略图切换

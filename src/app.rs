@@ -2981,6 +2981,29 @@ impl Omall {
             (SettingsTab::About, "关于", Icon::Info, "menu-about"),
         ];
         let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .id("menu-files")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Files, 15., theme::ink2()))
+                .child(crate::i18n::t("文件管理"))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.menu_open = false;
+                    this.show_files_tab(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        rows.push(div().h(px(1.)).bg(theme::stroke_strong()).my(px(2.)).into_any_element());
         for (tab, label, icon, id) in items {
             rows.push(
                 div()
