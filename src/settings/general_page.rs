@@ -122,10 +122,20 @@ impl SettingsView {
         );
 
         let config_dir = Prefs::dir();
-        let data = Self::general_card(
-            "数据与缓存",
-            "打开配置目录，清空文件历史或预览/缩略图缓存；不会删除个人文件。",
-            vec![Self::setting_row(
+        let log_file = crate::logging::file();
+        let log_len = std::fs::metadata(&log_file).map(|m| m.len()).unwrap_or(0);
+        let log_status = if log_len > 0 {
+            format!(
+                "{} · {}",
+                log_file.display(),
+                crate::large_text::format_size(log_len)
+            )
+        } else {
+            crate::i18n::t("暂无日志").to_string()
+        };
+        let log_open = self.log_view_open;
+        let mut data_children = vec![
+            Self::setting_row(
                 "操作",
                 vec![
                     Self::general_action("general-open-data-dir", "打开配置目录", false)
@@ -153,7 +163,82 @@ impl SettingsView {
                         }))
                         .into_any_element(),
                 ],
-            )]);
+            ),
+            Self::setting_row(
+                "日志",
+                vec![
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .text_color(theme::ink2())
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(log_status)
+                        .into_any_element(),
+                    Self::general_action(
+                        "general-view-log",
+                        if log_open { "收起日志" } else { "查看日志" },
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.log_view_open = !this.log_view_open;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                    Self::general_action("general-delete-log", "删除日志", false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            match crate::logging::clear() {
+                                Ok(true) => {
+                                    this.log_view_open = false;
+                                    this.message =
+                                        Some(crate::i18n::t("已删除日志").to_string());
+                                }
+                                Ok(false) => {
+                                    this.log_view_open = false;
+                                    this.message =
+                                        Some(crate::i18n::t("暂无日志可删除").to_string());
+                                }
+                                Err(err) => this.message = Some(err),
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ],
+            ),
+        ];
+        if log_open {
+            let text = crate::logging::tail();
+            let shown = if text.is_empty() {
+                crate::i18n::t("暂无日志").to_string()
+            } else {
+                text
+            };
+            data_children.push(
+                div()
+                    .id("general-log-view")
+                    .w_full()
+                    .max_h(px(280.))
+                    .overflow_y_scroll()
+                    .p(px(10.))
+                    .rounded(px(8.))
+                    .bg(theme::layer())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .font_family(theme::FONT_MONO)
+                    .text_size(px(11.))
+                    .line_height(relative(1.55))
+                    .text_color(theme::ink())
+                    .child(shown)
+                    .into_any_element(),
+            );
+        }
+        let data = Self::general_card(
+            "数据与缓存",
+            "打开配置目录，清空文件历史或预览/缩略图缓存，查看或删除运行日志；不会删除个人文件。",
+            data_children,
+        );
 
         let backup = Self::general_card(
             "配置备份与恢复",

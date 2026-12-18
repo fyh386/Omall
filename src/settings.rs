@@ -59,6 +59,7 @@ pub struct SettingsView {
     pub tab: SettingsTab,
     pub prefs: Prefs,
     pub message: Option<String>,
+    pub(super) log_view_open: bool,
     assoc_inputs: Vec<(&'static str, Entity<InputState>)>,
     ai_inputs: AiInputs,
     download_proxy: Entity<InputState>,
@@ -285,6 +286,7 @@ Referer: https://example.com"))
             tab,
             prefs,
             message: None,
+            log_view_open: false,
             assoc_inputs,
             ai_inputs: AiInputs {
                 base: ai_base,
@@ -429,9 +431,9 @@ Referer: https://example.com"))
         match tab {
             SettingsTab::General => (
                 "常规",
-                "启动与关闭、开机自启、数据与缓存入口、配置备份与恢复。",
+                "启动与关闭、开机自启、数据与缓存、运行日志查看与删除、配置备份与恢复。",
                 Icon::Settings,
-                "startup close auto start data cache backup restore 启动 关闭 开机 自启 备份 恢复 缓存 历史",
+                "startup close auto start data cache backup restore log 启动 关闭 开机 自启 备份 恢复 缓存 历史 日志",
             ),
             SettingsTab::Appearance => (
                 "外观",

@@ -804,6 +804,7 @@ impl Omall {
                 self.cli_extract_delay = CLI_EXTRACT_READY_TICKS;
             }
         } else if path.is_dir() {
+            crate::logging::info(format!("打开目录 {}", path.display()));
             self.show_files_tab(window, cx);
             if Tab::Files.enabled_in(cx.global::<Prefs>()) {
                 self.files.open_dir(path, window, cx);
@@ -856,6 +857,7 @@ impl Omall {
         }
         let tab = self.resolve_file_feature(&path, cx).unwrap_or(Tab::Text);
         let kind = tab.key();
+        crate::logging::info(format!("打开文件 [{}] {}", kind, path.display()));
         crate::startup::mark_detail("route.begin", kind);
         if let Some(existing) = self
             .tabs

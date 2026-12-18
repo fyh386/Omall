@@ -18,6 +18,7 @@ mod history;
 mod i18n;
 mod instance;
 mod large_text;
+mod logging;
 mod manifest;
 mod media;
 mod office;
@@ -43,6 +44,7 @@ fn main() {
     let cli = instance::CliRequest::from_env();
     let ipc_rx = match instance::startup(&cli) {
         instance::Startup::Forwarded => {
+            crate::logging::info("单实例转发到已有窗口");
             startup::mark("process.forwarded_exit");
             return;
         }
@@ -56,6 +58,11 @@ fn main() {
             gpui_kit::init(cx);
             startup::mark("ui.gpui_init");
             prefs::init(cx);
+            crate::logging::info(format!(
+                "启动 omall v{}（pid={}）",
+                env!("CARGO_PKG_VERSION"),
+                std::process::id()
+            ));
             startup::mark("ui.prefs_init");
             assoc::refresh_capabilities_async(cx.global::<prefs::Prefs>().assoc_rules.clone());
             startup::mark("ui.assoc_spawned");
