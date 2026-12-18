@@ -419,7 +419,6 @@ pub struct FilesState {
     path_editing: bool,
     path_menu_open: bool,
     context_menu: Option<(f32, f32)>,
-    tab_menu: Option<(usize, f32, f32)>,
     root_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     viewport: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     last_viewport: Option<(f32, f32, f32, f32)>,
@@ -659,7 +658,6 @@ impl FilesState {
             path_editing: false,
             path_menu_open: false,
             context_menu: None,
-            tab_menu: None,
             root_bounds: Rc::new(Cell::new(None)),
             viewport: Rc::new(Cell::new(None)),
             last_viewport: None,
@@ -1451,7 +1449,6 @@ impl FilesState {
         self.path_editing = false;
         self.path_menu_open = false;
         self.context_menu = None;
-        self.tab_menu = None;
         self.image_thumbs.clear();
         self.video_thumbs.clear();
         self.file_icons.clear();
@@ -3130,64 +3127,6 @@ impl FilesState {
         self.load_active_pane(false);
         self.refresh_preview();
         self.persist_dir(cx);
-    }
-
-    fn after_tabs_changed(&mut self, window: &mut Window, cx: &mut App) {
-        self.rename_target = None;
-        self.delete_targets.clear();
-        self.path_editing = false;
-        self.path_menu_open = false;
-        self.context_menu = None;
-        self.tab_menu = None;
-        self.sync_inputs(window, cx);
-        self.load_active_pane(false);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn close_other_tabs(&mut self, keep: usize, window: &mut Window, cx: &mut App) {
-        if keep >= self.tabs.len() || self.tabs.len() <= 1 {
-            self.tab_menu = None;
-            return;
-        }
-        let kept = self.tabs.remove(keep);
-        self.tabs = vec![kept];
-        self.active_tab = 0;
-        self.after_tabs_changed(window, cx);
-    }
-
-    fn close_tabs_left(&mut self, idx: usize, window: &mut Window, cx: &mut App) {
-        if idx >= self.tabs.len() || idx == 0 {
-            self.tab_menu = None;
-            return;
-        }
-        let old_active = self.active_tab;
-        self.tabs.drain(0..idx);
-        self.active_tab = if old_active >= idx { old_active - idx } else { 0 };
-        self.after_tabs_changed(window, cx);
-    }
-
-    fn close_tabs_right(&mut self, idx: usize, window: &mut Window, cx: &mut App) {
-        if idx >= self.tabs.len() || idx + 1 >= self.tabs.len() {
-            self.tab_menu = None;
-            return;
-        }
-        let old_active = self.active_tab;
-        self.tabs.truncate(idx + 1);
-        self.active_tab = old_active.min(idx);
-        self.after_tabs_changed(window, cx);
-    }
-
-    fn close_all_tabs(&mut self, window: &mut Window, cx: &mut App) {
-        if self.tabs.len() <= 1 {
-            self.tab_menu = None;
-            self.notice = Some("至少保留一个标签页".into());
-            return;
-        }
-        let show_hidden = cx.global::<Prefs>().files_show_hidden;
-        self.tabs = vec![TabState::new(Location::Home, show_hidden)];
-        self.active_tab = 0;
-        self.after_tabs_changed(window, cx);
     }
 
     fn switch_tab(&mut self, idx: usize, window: &mut Window, cx: &mut App) {

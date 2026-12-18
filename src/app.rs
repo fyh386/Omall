@@ -269,6 +269,7 @@ pub struct Omall {
     pub notes: NotesState,
     pub more_menu_open: bool,
     pub find_input: Entity<InputState>,
+    app_tab_menu: Option<(u64, f32, f32)>,
     pub view_context_menu: Option<(f32, f32)>,
     pub taskbar_monitor: TaskbarMonitor,
     tray: Tray,
@@ -738,6 +739,7 @@ impl Omall {
             notes,
             more_menu_open: false,
             find_input,
+            app_tab_menu: None,
             view_context_menu: None,
             taskbar_monitor,
             tray: Tray::new(),
@@ -1085,6 +1087,7 @@ impl Omall {
         }
         self.more_menu_open = false;
         self.view_context_menu = None;
+        self.app_tab_menu = None;
         self.record_tab_step(previous_tab_id, id);
         self.stash_active_tab_state(cx);
         self.archive.context_menu = None;
@@ -1208,6 +1211,57 @@ impl Omall {
             {
                 self.nav_suppress = true;
                 self.activate_app_tab(next, window, cx);
+                self.nav_suppress = false;
+            }
+        }
+        cx.notify();
+    }
+
+    fn close_app_tabs_batch(
+        &mut self,
+        close_ids: &[u64],
+        keep_active: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.app_tab_menu = None;
+        if close_ids.is_empty() {
+            cx.notify();
+            return;
+        }
+        let mut remaining = self.tabs.clone();
+        remaining.retain(|t| !close_ids.contains(&t.id));
+        let mut cleaned: Vec<Tab> = Vec::new();
+        for tab in &self.tabs {
+            if close_ids.contains(&tab.id)
+                && !remaining.iter().any(|r| r.kind == tab.kind)
+                && !cleaned.contains(&tab.kind)
+                && tab.kind != Tab::Download
+            {
+                cleaned.push(tab.kind);
+            }
+        }
+        for kind in cleaned {
+            self.cleanup_feature(kind);
+        }
+        self.tabs = remaining;
+        if self.tabs.is_empty() {
+            let id = self.ensure_app_tab(Tab::Files, None, "文件管理".into());
+            self.active_tab_id = u64::MAX;
+            self.nav_suppress = true;
+            self.activate_app_tab(id, window, cx);
+            self.nav_suppress = false;
+            cx.notify();
+            return;
+        }
+        if !self.tabs.iter().any(|t| t.id == self.active_tab_id) {
+            let target = keep_active
+                .filter(|id| self.tabs.iter().any(|t| t.id == *id))
+                .or_else(|| self.tabs.first().map(|t| t.id));
+            if let Some(id) = target {
+                self.active_tab_id = u64::MAX;
+                self.nav_suppress = true;
+                self.activate_app_tab(id, window, cx);
                 self.nav_suppress = false;
             }
         }
@@ -2775,6 +2829,20 @@ impl Omall {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.activate_app_tab(id, window, cx);
                 }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                        this.app_tab_menu = Some((
+                            id,
+                            ev.position.x.as_f32(),
+                            ev.position.y.as_f32(),
+                        ));
+                        this.menu_open = false;
+                        this.view_context_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
                 .on_drag(
                     AppTabDrag {
                         id,
@@ -2838,6 +2906,101 @@ impl Omall {
                 .children(tabs)
                 .into_any_element(),
         )
+    }
+
+    fn render_app_tab_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((tab_id, mx, my)) = self.app_tab_menu else {
+            return div().into_any_element();
+        };
+        let Some(index) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return div().into_any_element();
+        };
+        let count = self.tabs.len();
+        let card = theme::panel_bg();
+        let ink = theme::ink();
+        let line = theme::stroke();
+        let soft = theme::hover_strong();
+        let item = |id: &'static str, label: &'static str, enabled: bool| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(!enabled, |d| d.opacity(0.4))
+                .text_size(px(12.))
+                .text_color(ink)
+                .when(enabled, |d| d.hover(move |s| s.bg(soft)))
+                .child(crate::i18n::t(label))
+        };
+        let other_ids: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|t| t.id != tab_id)
+            .map(|t| t.id)
+            .collect();
+        let left_ids: Vec<u64> = self.tabs[..index].iter().map(|t| t.id).collect();
+        let right_ids: Vec<u64> = self.tabs[index + 1..].iter().map(|t| t.id).collect();
+        let all_ids: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
+        let rows = vec![
+            item("app-tab-ctx-other", "关闭除此之外全部", !other_ids.is_empty())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.close_app_tabs_batch(&other_ids, Some(tab_id), window, cx);
+                }))
+                .into_any_element(),
+            item("app-tab-ctx-left", "关闭左侧", !left_ids.is_empty())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.close_app_tabs_batch(&left_ids, Some(tab_id), window, cx);
+                }))
+                .into_any_element(),
+            item("app-tab-ctx-right", "关闭右侧", !right_ids.is_empty())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.close_app_tabs_batch(&right_ids, Some(tab_id), window, cx);
+                }))
+                .into_any_element(),
+            div().h(px(1.)).bg(line).my(px(3.)).into_any_element(),
+            item("app-tab-ctx-all", "关闭所有标签页", count > 0)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.close_app_tabs_batch(&all_ids, None, window, cx);
+                }))
+                .into_any_element(),
+        ];
+        div()
+            .id("app-tab-ctx-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    this.app_tab_menu = None;
+                    this.menu_open = false;
+                    this.view_context_menu = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("app-tab-ctx-menu")
+                    .absolute()
+                    .left(px(mx))
+                    .top(px(my))
+                    .w(px(180.))
+                    .p(px(5.))
+                    .rounded(px(9.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(rows),
+            )
+            .into_any_element()
     }
 
     fn render_title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -3704,6 +3867,9 @@ impl Render for Omall {
         }
         if let Some(menu) = self.render_view_context_menu(window, cx) {
             root = root.child(menu);
+        }
+        if self.app_tab_menu.is_some() {
+            root = root.child(self.render_app_tab_menu(cx));
         }
         let base = root
             .when(self.menu_open, |d| d.child(self.render_menu(cx)))
