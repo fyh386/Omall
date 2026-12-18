@@ -315,6 +315,19 @@ omall 建立在许多优秀开源项目之上：
 - [`_docs/20261216_omall-设计思路.md`](_docs/20261216_omall-设计思路.md)
 - [`_docs/20261216_omall-rust实现说明.md`](_docs/20261216_omall-rust实现说明.md)
 
+## 打赏支持
+
+omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡——打赏纯属自愿，不影响任何功能的使用。
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/sponsor-wechat.jpg" alt="微信赞赏码" width="240" /><br /><sub>微信赞赏</sub></td>
+    <td align="center" width="50%"><img src="assets/sponsor-alipay.jpg" alt="支付宝收款码" width="240" /><br /><sub>支付宝</sub></td>
+  </tr>
+</table>
+
+感谢每一位使用、反馈、提 Issue、点 Star 与打赏的朋友。
+
 ## 开源协议与免责声明
 
 - omall 代码采用 **AGPL-3.0** 开源，详见 [`LICENSE`](LICENSE)。
@@ -647,6 +660,19 @@ Design details:
 
 - [`_docs/20261216_omall-设计思路.md`](_docs/20261216_omall-设计思路.md)
 - [`_docs/20261216_omall-rust实现说明.md`](_docs/20261216_omall-rust实现说明.md)
+
+## Support
+
+omall is free and open source. If it helps you, you're welcome to buy the author a coffee — donations are entirely optional and unlock nothing.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/sponsor-wechat.jpg" alt="WeChat tip code" width="240" /><br /><sub>WeChat</sub></td>
+    <td align="center" width="50%"><img src="assets/sponsor-alipay.jpg" alt="Alipay QR code" width="240" /><br /><sub>Alipay</sub></td>
+  </tr>
+</table>
+
+Thanks to everyone who uses omall, reports issues, stars the repo, or supports the project.
 
 ## License and disclaimer
 
