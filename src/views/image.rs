@@ -1511,6 +1511,20 @@ impl Omall {
         };
         let menu = context_menu.map(|(mx, my)| {
             div()
+                .id("image-context-backdrop")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                        this.image.context_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+            div()
                 .id("image-context-menu")
                 .absolute()
                 .left(px(mx))
@@ -1524,6 +1538,7 @@ impl Omall {
                 .bg(panel_bg)
                 .border_1()
                 .border_color(line)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     div()
                         .px(px(8.))
@@ -1579,6 +1594,7 @@ impl Omall {
                             this.print_current(cx);
                         }),
                     ),
+                ),
                 )
                 .into_any_element()
         });
