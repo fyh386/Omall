@@ -84,6 +84,7 @@ pub struct SettingsView {
     pub(super) font_search_text: String,
     _font_search_sub: Subscription,
     pub(super) accent_input: Entity<InputState>,
+    pub(super) media_mpv_path: Entity<InputState>,
     pub(super) update_state: UpdateUiState,
     pub(super) ai_testing: bool,
     pub(super) ai_test_result: Option<Result<String, String>>,
@@ -245,6 +246,15 @@ Referer: https://example.com"))
         accent_input.update(cx, |state, cx| {
             state.set_value(&accent_initial, window, cx);
         });
+        let media_mpv_path = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t(
+                "留空自动查找（同目录 / OMALL_MPV_DLL）",
+            ))
+        });
+        let media_path_initial = prefs.media_libmpv_path.clone().unwrap_or_default();
+        media_mpv_path.update(cx, |state, cx| {
+            state.set_value(&media_path_initial, window, cx);
+        });
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("搜索设置…"))
         });
@@ -304,6 +314,7 @@ Referer: https://example.com"))
             font_search_text: String::new(),
             _font_search_sub: font_search_sub,
             accent_input,
+            media_mpv_path,
             update_state: UpdateUiState::Idle,
             ai_testing: false,
             ai_test_result: None,
@@ -647,6 +658,7 @@ Referer: https://example.com"))
         change(&mut prefs);
         prefs.save();
         crate::i18n::set_language(prefs.language);
+        crate::media::set_configured_path(prefs.media_mpv_path());
         cx.set_global(prefs.clone());
         self.prefs = prefs;
         cx.refresh_windows();
@@ -814,6 +826,7 @@ Referer: https://example.com"))
     ) {
         prefs.save();
         crate::i18n::set_language(prefs.language);
+        crate::media::set_configured_path(prefs.media_mpv_path());
         crate::theme::configure(prefs.theme, &prefs.theme_override);
         crate::style_fonts::apply(cx, &prefs);
         self.sync_style_inputs(window, cx, &prefs);

@@ -357,6 +357,34 @@ fn command_icon(id: &str) -> Icon {
     }
 }
 
+fn restore_window_foreground(window: &Window) {
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IsIconic, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+        };
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(win) = handle.as_raw()
+        {
+            let hwnd = win.hwnd.get() as HWND;
+            unsafe {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(hwnd, SW_SHOW);
+                }
+                SetForegroundWindow(hwnd);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
 impl Omall {
     pub fn new(
         window: &mut Window,
@@ -732,6 +760,7 @@ impl Omall {
                         let mut any = false;
                         while let Ok(req) = rx.try_recv() {
                             any = true;
+                            restore_window_foreground(window);
                             window.activate_window();
                             this.handle_cli_request(req, window, cx);
                         }

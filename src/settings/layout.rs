@@ -541,29 +541,124 @@ impl SettingsView {
                 &[(true, "开启"), (false, "关闭")],
                 |p, v| p.archive_preview_enabled = v,
             )],
-            PanelId::Media => vec![
-                Self::choice_row(
-                    cx,
-                    "默认解码方式",
-                    "layout-media-decode",
-                    prefs.media_software_decode,
-                    &[(false, "硬件解码优先"), (true, "软件解码")],
-                    |p, v| p.media_software_decode = v,
-                ),
-                Self::choice_row(
-                    cx,
-                    "默认音量",
-                    "layout-media-volume",
-                    prefs.media_volume,
-                    &[
-                        (30.0f64, "30%"),
-                        (50.0, "50%"),
-                        (75.0, "75%"),
-                        (100.0, "100%"),
+            PanelId::Media => {
+                let mut rows = vec![
+                    Self::choice_row(
+                        cx,
+                        "默认解码方式",
+                        "layout-media-decode",
+                        prefs.media_software_decode,
+                        &[(false, "硬件解码优先"), (true, "软件解码")],
+                        |p, v| p.media_software_decode = v,
+                    ),
+                    Self::choice_row(
+                        cx,
+                        "默认音量",
+                        "layout-media-volume",
+                        prefs.media_volume,
+                        &[
+                            (30.0f64, "30%"),
+                            (50.0, "50%"),
+                            (75.0, "75%"),
+                            (100.0, "100%"),
+                        ],
+                        |p, v| p.media_volume = v,
+                    ),
+                ];
+                let path_state = self.media_mpv_path.clone();
+                let path_input = div()
+                    .w(px(360.))
+                    .h(px(32.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .bg(theme::window_bg())
+                    .child(
+                        Input::new(&path_state)
+                            .appearance(false)
+                            .bordered(false)
+                            .w_full()
+                            .text_size(px(11.5)),
+                    );
+                let pick_btn = action_btn("layout-media-mpv-pick".into(), "选择 DLL").on_click(
+                    cx.listener(|_this, _: &ClickEvent, window, cx| {
+                        crate::dialog::pick_file(
+                            window,
+                            cx,
+                            |dialog| dialog.add_filter("libmpv", &["dll"]),
+                            |picked, this, window, cx| {
+                                let Some(path) = picked else {
+                                    return;
+                                };
+                                let raw = path.to_string_lossy().to_string();
+                                this.media_mpv_path.update(cx, |state, cx| {
+                                    state.set_value(&raw, window, cx);
+                                });
+                                let stored = raw.clone();
+                                this.apply_prefs_change(cx, move |p| {
+                                    p.media_libmpv_path = Some(stored);
+                                });
+                                this.message =
+                                    Some(format!("libmpv 路径已保存：{}", path.display()));
+                                cx.notify();
+                            },
+                        );
+                    }),
+                );
+                let save_btn = action_btn("layout-media-mpv-save".into(), "保存路径").on_click(
+                    cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        let raw = this
+                            .media_mpv_path
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .to_string();
+                        let stored = if raw.is_empty() {
+                            None
+                        } else {
+                            Some(raw)
+                        };
+                        this.apply_prefs_change(cx, move |p| {
+                            p.media_libmpv_path = stored;
+                        });
+                        this.message = Some("libmpv 路径已保存".into());
+                        cx.notify();
+                    }),
+                );
+                let clear_btn = action_btn("layout-media-mpv-clear".into(), "清除").on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.media_mpv_path.update(cx, |state, cx| {
+                            state.set_value("", window, cx);
+                        });
+                        this.apply_prefs_change(cx, |p| {
+                            p.media_libmpv_path = None;
+                        });
+                        this.message = Some("已清除 libmpv 路径，将使用自动查找".into());
+                        cx.notify();
+                    }),
+                );
+                rows.push(Self::setting_row(
+                    "libmpv 路径",
+                    vec![
+                        path_input.into_any_element(),
+                        pick_btn.into_any_element(),
+                        save_btn.into_any_element(),
+                        clear_btn.into_any_element(),
                     ],
-                    |p, v| p.media_volume = v,
-                ),
-            ],
+                ));
+                rows.push(
+                    div()
+                        .text_size(px(11.5))
+                        .line_height(relative(1.65))
+                        .text_color(theme::ink2())
+                        .child("可指定 libmpv-2.dll 文件或其所在目录；留空时依次查找 OMALL_MPV_DLL、程序同目录与 mpv 子目录。修改后对后续加载生效。")
+                        .into_any_element(),
+                );
+                rows
+            }
             PanelId::Download => self.download_settings(cx),
             PanelId::Files => {
                 let mut rows = vec![Self::choice_row(

@@ -685,6 +685,8 @@ pub struct Prefs {
     #[serde(default = "default_media_volume")]
     pub media_volume: f64,
     #[serde(default)]
+    pub media_libmpv_path: Option<String>,
+    #[serde(default)]
     pub download_proxy: Option<String>,
     #[serde(default)]
     pub download_headers: Vec<String>,
@@ -843,6 +845,14 @@ impl Prefs {
 
     pub fn is_dark(&self) -> bool {
         self.theme.is_dark()
+    }
+
+    pub fn media_mpv_path(&self) -> Option<PathBuf> {
+        self.media_libmpv_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
     }
 
     pub fn ui_scale_percent(&self) -> u16 {
@@ -1029,6 +1039,7 @@ impl Default for Prefs {
             image_gallery_pinned: false,
             ai: AiPrefs::default(),
             media_volume: default_media_volume(),
+            media_libmpv_path: None,
             download_proxy: None,
             download_headers: Vec::new(),
             files_tabs: Vec::new(),
@@ -1051,6 +1062,7 @@ impl Default for Prefs {
 
 pub fn init(cx: &mut App) {
     let prefs = Prefs::load();
+    crate::media::set_configured_path(prefs.media_mpv_path());
     crate::i18n::set_language(prefs.language);
     crate::theme::configure(prefs.theme, &prefs.theme_override);
     crate::style_fonts::apply(cx, &prefs);

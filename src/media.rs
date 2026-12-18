@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -164,10 +164,35 @@ unsafe fn load_symbol<T: Copy>(lib: &libloading::Library, name: &str) -> Result<
     Ok(*sym)
 }
 
+static CONFIGURED_PATH: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+
+/// 设置页指定的 libmpv-2.dll / mpv 目录；空值回退环境变量与默认查找。
+pub fn set_configured_path(path: Option<PathBuf>) {
+    let lock = CONFIGURED_PATH.get_or_init(|| RwLock::new(None));
+    if let Ok(mut guard) = lock.write() {
+        *guard = path;
+    }
+}
+
+fn configured_path() -> Option<PathBuf> {
+    CONFIGURED_PATH
+        .get_or_init(|| RwLock::new(None))
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+}
+
 impl MpvLib {
     fn load() -> Result<Self, String> {
         let mut tried: Vec<String> = Vec::new();
         let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(p) = configured_path() {
+            if p.is_dir() {
+                candidates.push(p.join("libmpv-2.dll"));
+            } else {
+                candidates.push(p);
+            }
+        }
         if let Some(p) = std::env::var_os("OMALL_MPV_DLL") {
             candidates.push(PathBuf::from(p));
         }
@@ -198,7 +223,7 @@ impl MpvLib {
             tried.join("；")
         };
         Err(format!(
-            "未找到 libmpv-2.dll（请将其放在 omall.exe 同目录，或设置环境变量 OMALL_MPV_DLL）。{detail}"
+            "未找到 libmpv-2.dll（请在 设置 → 功能开关 → 媒体播放 → 设置 中指定路径，或放在 omall.exe 同目录 / 设置环境变量 OMALL_MPV_DLL）。{detail}"
         ))
     }
 
