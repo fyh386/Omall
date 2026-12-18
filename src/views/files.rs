@@ -2147,6 +2147,7 @@ impl FilesState {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
+        self.pending_after_op = Some(PendingAfterOp::SelectAndRename(path.clone()));
         self.run_actions(
             "新建文件夹",
             format!("已新建文件夹：{name}"),
