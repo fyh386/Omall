@@ -10,6 +10,11 @@ use crate::theme;
 #[derive(Clone)]
 pub enum PrintPreviewBody {
     Text(String),
+    Markdown {
+        source: String,
+        base_dir: Option<PathBuf>,
+        images: Vec<(String, Vec<u8>)>,
+    },
     Image {
         png: Vec<u8>,
         width: u32,
@@ -49,10 +54,101 @@ fn unique_temp(ext: &str) -> PathBuf {
     ))
 }
 
+fn resolve_print_image_url(
+    src: &str,
+    base_dir: Option<&std::path::Path>,
+    office_images: &[(String, String)],
+) -> String {
+    if let Some((_, url)) = office_images.iter().find(|(key, _)| key == src) {
+        return url.clone();
+    }
+    let lower = src.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("//")
+    {
+        return src.to_string();
+    }
+    let decoded = percent_encoding::percent_decode_str(src)
+        .decode_utf8_lossy()
+        .to_string();
+    let path = PathBuf::from(decoded);
+    let resolved = if path.is_absolute() {
+        path
+    } else if let Some(base) = base_dir {
+        base.join(path)
+    } else {
+        path
+    };
+    if resolved.is_file() {
+        url::Url::from_file_path(&resolved)
+            .map(|u| u.to_string())
+            .unwrap_or_else(|_| src.to_string())
+    } else {
+        src.to_string()
+    }
+}
+
+fn markdown_to_html(
+    source: &str,
+    base_dir: Option<&std::path::Path>,
+    images: &[(String, Vec<u8>)],
+) -> Result<String, String> {
+    use pulldown_cmark::{Event, Options, Parser, Tag, html};
+    let mut office_images: Vec<(String, String)> = Vec::new();
+    for (key, png) in images {
+        let image_path = unique_temp("png");
+        std::fs::write(&image_path, png)
+            .map_err(|e| format!("写入打印图片失败：{e}"))?;
+        let url = url::Url::from_file_path(&image_path)
+            .map_err(|_| "无法生成图片路径 URL".to_string())?
+            .to_string();
+        office_images.push((key.clone(), url));
+    }
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES;
+    let mut events: Vec<Event> = Vec::new();
+    for event in Parser::new_ext(source, options) {
+        match event {
+            Event::Start(Tag::Image {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                let resolved =
+                    resolve_print_image_url(&dest_url, base_dir, &office_images);
+                events.push(Event::Start(Tag::Image {
+                    link_type,
+                    dest_url: resolved.into(),
+                    title,
+                    id,
+                }));
+            }
+            other => events.push(other),
+        }
+    }
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    Ok(out)
+}
+
 fn build_html(preview: &PrintPreview, auto_print: bool) -> Result<String, String> {
     let title = escape_html(&preview.title);
     let content = match &preview.body {
         PrintPreviewBody::Text(text) => format!("<pre class=\"text\">{}</pre>", escape_html(text)),
+        PrintPreviewBody::Markdown {
+            source,
+            base_dir,
+            images,
+        } => format!(
+            "<article class=\"markdown-body\">{}</article>",
+            markdown_to_html(source, base_dir.as_deref(), images)?
+        ),
         PrintPreviewBody::Image { png, width, height } => {
             let image_path = unique_temp("png");
             std::fs::write(&image_path, png)
@@ -81,6 +177,23 @@ fn build_html(preview: &PrintPreview, auto_print: bool) -> Result<String, String
          body{{margin:0;padding:28px;background:#fff;color:#111;font-family:\"Microsoft YaHei UI\",\"Segoe UI\",sans-serif;}}\
          h1{{font-size:18px;margin:0 0 16px;font-weight:600;color:#111;}}\
          .text{{margin:0;white-space:pre-wrap;word-break:break-word;font-family:\"Cascadia Code\",Consolas,monospace;font-size:12px;line-height:1.65;}}\
+         .markdown-body{{font-size:13px;line-height:1.7;color:#1f2328;}}\
+         .markdown-body h1{{font-size:22px;margin:0 0 14px;}}\
+         .markdown-body h2{{font-size:18px;margin:20px 0 10px;}}\
+         .markdown-body h3{{font-size:15px;margin:16px 0 8px;}}\
+         .markdown-body h4,.markdown-body h5,.markdown-body h6{{font-size:13px;margin:14px 0 6px;}}\
+         .markdown-body p{{margin:0 0 10px;}}\
+         .markdown-body ul,.markdown-body ol{{margin:0 0 10px;padding-left:22px;}}\
+         .markdown-body li{{margin:3px 0;}}\
+         .markdown-body blockquote{{margin:10px 0;padding:6px 12px;border-left:3px solid #d0d7de;color:#57606a;}}\
+         .markdown-body pre{{padding:10px 12px;background:#f6f8fa;border-radius:6px;white-space:pre-wrap;word-break:break-word;font-family:\"Cascadia Code\",Consolas,monospace;font-size:12px;line-height:1.55;}}\
+         .markdown-body code{{font-family:\"Cascadia Code\",Consolas,monospace;font-size:12px;background:#f6f8fa;padding:1px 4px;border-radius:4px;}}\
+         .markdown-body pre code{{padding:0;background:transparent;}}\
+         .markdown-body table{{border-collapse:collapse;width:100%;margin:10px 0;font-size:12px;}}\
+         .markdown-body th,.markdown-body td{{border:1px solid #d0d7de;padding:5px 8px;text-align:left;vertical-align:top;}}\
+         .markdown-body th{{background:#f6f8fa;font-weight:600;}}\
+         .markdown-body img{{display:block;max-width:100%;height:auto;margin:10px auto;}}\
+         .markdown-body hr{{border:0;border-top:1px solid #d0d7de;margin:16px 0;}}\
          .image{{display:block;max-width:100%;height:auto;margin:0 auto;}}\
          @media print{{body{{padding:0}}h1{{margin-bottom:12px}}}}\
          </style></head><body><h1>{title}</h1>{content}{script}</body></html>"
@@ -111,19 +224,42 @@ impl Omall {
             }
             Tab::Markdown => PrintPreview {
                 title: self.md.file_name.clone(),
-                body: PrintPreviewBody::Text(self.md.editor.read(cx).value().to_string()),
+                body: PrintPreviewBody::Markdown {
+                    source: self.md.editor.read(cx).value().to_string(),
+                    base_dir: self
+                        .md
+                        .path
+                        .as_ref()
+                        .and_then(|p| p.parent())
+                        .map(PathBuf::from),
+                    images: Vec::new(),
+                },
             },
             Tab::Office => {
                 let title = self.office.file_name.clone();
-                let text = match &self.office.doc {
-                    Some(crate::office::OfficeDoc::Converted(doc)) => doc.markdown.clone(),
-                    Some(crate::office::OfficeDoc::Legacy(msg)) => msg.clone(),
-                    None => crate::i18n::t("尚未打开 Office 文件").to_string(),
+                let body = match &self.office.doc {
+                    Some(crate::office::OfficeDoc::Converted(doc)) => {
+                        let images = doc
+                            .images
+                            .iter()
+                            .map(|(id, image)| {
+                                (format!("omall-office://{id}"), image.png.clone())
+                            })
+                            .collect();
+                        PrintPreviewBody::Markdown {
+                            source: doc.markdown.clone(),
+                            base_dir: None,
+                            images,
+                        }
+                    }
+                    Some(crate::office::OfficeDoc::Legacy(msg)) => {
+                        PrintPreviewBody::Text(msg.clone())
+                    }
+                    None => PrintPreviewBody::Text(
+                        crate::i18n::t("尚未打开 Office 文件").to_string(),
+                    ),
                 };
-                PrintPreview {
-                    title,
-                    body: PrintPreviewBody::Text(text),
-                }
+                PrintPreview { title, body }
             }
             Tab::Image => {
                 let current = self.image.current();
