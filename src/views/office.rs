@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -14,13 +13,20 @@ use crate::office::{self, OfficeDoc};
 use crate::prefs::Prefs;
 use crate::theme;
 
+#[derive(Clone)]
+pub struct OfficeImageHandle {
+    pub image: Arc<Image>,
+    pub width: f32,
+    pub height: f32,
+}
+
 pub struct OfficeState {
     pub path: Option<PathBuf>,
     pub file_name: String,
     pub format_label: String,
     pub size_label: String,
     pub doc: Option<OfficeDoc>,
-    pub image_handles: Arc<HashMap<String, Arc<Image>>>,
+    pub image_handles: Arc<HashMap<String, OfficeImageHandle>>,
     pub error: Option<String>,
     pub notice: Option<String>,
 }
@@ -77,7 +83,14 @@ impl OfficeState {
                     for (id, image) in &converted.images {
                         handles.insert(
                             id.clone(),
-                            Arc::new(Image::from_bytes(ImageFormat::Png, image.png.clone())),
+                            OfficeImageHandle {
+                                image: Arc::new(Image::from_bytes(
+                                    ImageFormat::Png,
+                                    image.png.clone(),
+                                )),
+                                width: image.width.max(1) as f32,
+                                height: image.height.max(1) as f32,
+                            },
                         );
                     }
                 }
@@ -129,7 +142,7 @@ fn office_markdown_view(
     md: String,
     scale: f32,
     colors: &theme::ContentColors,
-    images: Arc<HashMap<String, Arc<Image>>>,
+    images: Arc<HashMap<String, OfficeImageHandle>>,
 ) -> AnyElement {
     let mut text_style = TextViewStyle::default();
     text_style.heading_base_font_size = px(15. * scale);
@@ -151,17 +164,26 @@ fn office_markdown_view(
             }
             OfficeMdSegment::Image { alt, id } => {
                 let el = match images.get(&id) {
-                    Some(handle) => div()
-                        .w_full()
-                        .flex()
-                        .justify_center()
-                        .my(px(6.))
-                        .child(
-                            img(handle.clone())
-                                .max_w_full()
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .into_any_element(),
+                    Some(asset) => {
+                        let ratio = (asset.width / asset.height).max(0.01);
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .my(px(6.))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(px(asset.width))
+                                    .aspect_ratio(ratio)
+                                    .child(
+                                        img(asset.image.clone())
+                                            .size_full()
+                                            .object_fit(ObjectFit::Contain),
+                                    ),
+                            )
+                            .into_any_element()
+                    }
                     None => {
                         let label = if alt.trim().is_empty() {
                             format!("[图片无法加载：{id}]")
@@ -212,7 +234,6 @@ fn office_markdown_view(
                 .bg(colors.layer)
                 .border_1()
                 .border_color(colors.stroke)
-                .overflow_x_scrollbar()
                 .flex()
                 .flex_col()
                 .gap(px(8.))

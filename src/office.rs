@@ -22,6 +22,8 @@ const MAX_PPT_LINES: usize = 80;
 pub struct OfficeImage {
     pub png: Vec<u8>,
     pub alt: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -50,7 +52,7 @@ impl ImageCollector {
     }
 
     fn add_raw(&mut self, bytes: &[u8], alt: &str, _source: &str) -> Option<String> {
-        let (png, _, _) = decode_image_png(bytes, MAX_IMAGE_SIDE)?;
+        let (png, width, height) = decode_image_png(bytes, MAX_IMAGE_SIDE)?;
         self.next += 1;
         let id = format!("img{}", self.next);
         self.images.insert(
@@ -58,6 +60,8 @@ impl ImageCollector {
             OfficeImage {
                 png,
                 alt: alt.trim().to_string(),
+                width,
+                height,
             },
         );
         Some(id)
