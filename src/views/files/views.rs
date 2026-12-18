@@ -1768,6 +1768,42 @@ impl Omall {
             .collect();
         let local_drives: Vec<DriveInfo> = drives.iter().filter(|d| !d.kind.is_network()).cloned().collect();
 
+        let mut direct_cards: Vec<AnyElement> = Vec::new();
+        for (i, fav) in direct_places().into_iter().enumerate() {
+            let Some(loc) = fav.location.clone() else {
+                continue;
+            };
+            direct_cards.push(
+                div()
+                    .id(SharedString::from(format!("files-home-direct-{i}")))
+                    .w(px(150.))
+                    .h(px(96.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.))
+                    .rounded(px(10.))
+                    .bg(card)
+                    .border_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(fav.icon, 28., fav.color))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .child(crate::i18n::s(&fav.label)),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(loc.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
         let mut drive_cards: Vec<AnyElement> = Vec::new();
         for d in local_drives {
             let ratio = d.used_ratio();
@@ -1945,6 +1981,16 @@ impl Omall {
         content.push(
             div()
                 .pt(px(6.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child(crate::i18n::t("直达"))
+                .into_any_element(),
+        );
+        content.push(div().flex().flex_wrap().gap(px(10.)).children(direct_cards).into_any_element());
+        content.push(
+            div()
+                .pt(px(10.))
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
