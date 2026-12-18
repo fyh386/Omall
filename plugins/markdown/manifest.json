@@ -13,7 +13,9 @@
   "commands": [
     { "id": "md.open", "title": "打开 Markdown", "shortcut": "Ctrl+O" },
     { "id": "md.save", "title": "保存", "shortcut": "Ctrl+S" },
-    { "id": "md.toggle", "title": "切换阅读 / 编辑 / 分栏", "shortcut": "Ctrl+E" }
+    { "id": "md.toggle", "title": "切换阅读 / 编辑 / 分栏", "shortcut": "Ctrl+E" },
+    { "id": "md.find", "title": "查找", "shortcut": "Ctrl+F" },
+    { "id": "md.replace", "title": "替换", "shortcut": "Ctrl+H" }
   ],
   "menus": [
     { "slot": "viewer.toolbar", "items": ["md.open", "md.save", "md.toggle"] }

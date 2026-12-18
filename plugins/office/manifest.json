@@ -12,7 +12,8 @@
   ],
   "commands": [
     { "id": "office.open", "title": "打开 Office 文件", "shortcut": "Ctrl+O" },
-    { "id": "office.edit", "title": "编辑", "shortcut": "Ctrl+E" }
+    { "id": "office.edit", "title": "编辑", "shortcut": "Ctrl+E" },
+    { "id": "office.find", "title": "查找", "shortcut": "Ctrl+F" }
   ],
   "menus": [
     { "slot": "viewer.toolbar", "items": ["office.open", "office.edit"] }

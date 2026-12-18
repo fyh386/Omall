@@ -2,8 +2,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+
+use crate::assets::{self, Icon};
+use crate::theme;
 
 pub mod ai;
 pub mod archive;
@@ -239,5 +243,131 @@ pub fn animated_side_panel(
             let alpha = ((width.as_f32() - gap) / 80.0).clamp(0.0, 1.0);
             this.w(width).min_w(px(0.)).opacity(alpha)
         })
+        .into_any_element()
+}
+
+/// 大小写不敏感子串查找，返回原文中的字节区间。
+pub(crate) fn find_case_insensitive(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
+    let needle = needle.trim();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut lower = String::with_capacity(haystack.len());
+    let mut map: Vec<usize> = Vec::with_capacity(haystack.len() + 1);
+    for (i, ch) in haystack.char_indices() {
+        let before = lower.len();
+        for lc in ch.to_lowercase() {
+            lower.push(lc);
+        }
+        for _ in before..lower.len() {
+            map.push(i);
+        }
+    }
+    map.push(haystack.len());
+    let needle_lower = needle.to_lowercase();
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some(pos) = lower[from..].find(&needle_lower) {
+        let start = from + pos;
+        let end = start + needle_lower.len();
+        let orig_start = map.get(start).copied().unwrap_or(haystack.len());
+        let orig_end = map.get(end).copied().unwrap_or(haystack.len());
+        if orig_end > orig_start {
+            out.push((orig_start, orig_end));
+        }
+        from = end.max(start + 1);
+    }
+    out
+}
+
+pub(crate) fn find_status(current: usize, total: usize) -> String {
+    if total == 0 {
+        crate::i18n::t("无匹配").to_string()
+    } else {
+        format!("{} / {}", current.min(total.saturating_sub(1)) + 1, total)
+    }
+}
+
+/// Office / PDF 预览共用的查找条（文本与 Markdown 编辑区使用输入组件内置查找面板）。
+pub(crate) fn render_find_bar(
+    id_prefix: &'static str,
+    input: &Entity<InputState>,
+    status: String,
+    cx: &mut Context<crate::app::Omall>,
+    on_prev: fn(&mut crate::app::Omall, &mut Window, &mut Context<crate::app::Omall>),
+    on_next: fn(&mut crate::app::Omall, &mut Window, &mut Context<crate::app::Omall>),
+    on_close: fn(&mut crate::app::Omall, &mut Window, &mut Context<crate::app::Omall>),
+) -> AnyElement {
+    let btn = |id: String, label: &'static str| {
+        div()
+            .id(SharedString::from(id))
+            .w(px(26.))
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(theme::ink2())
+            .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+            .child(label)
+    };
+    div()
+        .h(px(38.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(12.))
+        .bg(theme::card())
+        .border_b_1()
+        .border_color(theme::stroke())
+        .child(
+            div()
+                .w(px(220.))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(8.))
+                .rounded(px(7.))
+                .bg(theme::layer())
+                .border_1()
+                .border_color(theme::stroke())
+                .child(assets::icon(Icon::Search, 13., theme::ink2()))
+                .child(
+                    Input::new(input)
+                        .appearance(false)
+                        .bordered(false)
+                        .w_full()
+                        .h(px(26.))
+                        .text_size(px(12.)),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(theme::ink2())
+                .child(status),
+        )
+        .child(
+            btn(format!("{id_prefix}-prev"), "‹")
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    on_prev(this, window, cx)
+                })),
+        )
+        .child(
+            btn(format!("{id_prefix}-next"), "›")
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    on_next(this, window, cx)
+                })),
+        )
+        .child(
+            btn(format!("{id_prefix}-close"), "×")
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    on_close(this, window, cx)
+                })),
+        )
         .into_any_element()
 }

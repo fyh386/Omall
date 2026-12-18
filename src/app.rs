@@ -268,6 +268,7 @@ pub struct Omall {
     pub clean: CleanState,
     pub notes: NotesState,
     pub more_menu_open: bool,
+    pub find_input: Entity<InputState>,
     pub view_context_menu: Option<(f32, f32)>,
     pub taskbar_monitor: TaskbarMonitor,
     tray: Tray,
@@ -423,7 +424,40 @@ impl Omall {
         let files = FilesState::new(window, cx, arg_dir);
         crate::startup::mark("omall.files_done");
 
+        let find_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("查找…")));
         let mut subs = Vec::new();
+        let find_sub = find_input.clone();
+        subs.push(cx.subscribe_in(
+            &find_sub,
+            window,
+            |this: &mut Omall, input, event: &InputEvent, _window, cx| {
+                match event {
+                    InputEvent::Change => {
+                        let q = input.read(cx).value().to_string();
+                        this.office.find_query = q.clone();
+                        this.image.pdf_find_query = q;
+                        if this.office.find_open {
+                            this.office_find_refresh(cx);
+                        }
+                        if this.image.pdf_find_open {
+                            this.pdf_find_refresh(cx);
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { shift, .. } => {
+                        let delta = if *shift { -1 } else { 1 };
+                        if this.office.find_open {
+                            this.office_find_step(delta, cx);
+                        }
+                        if this.image.pdf_find_open {
+                            this.pdf_find_step(delta, cx);
+                        }
+                        cx.notify();
+                    }
+                    _ => {}
+                }
+            },
+        ));
         let text_editor = text.editor.clone();
         subs.push(cx.subscribe_in(
             &text_editor,
@@ -703,6 +737,7 @@ impl Omall {
             clean,
             notes,
             more_menu_open: false,
+            find_input,
             view_context_menu: None,
             taskbar_monitor,
             tray: Tray::new(),
@@ -2367,6 +2402,7 @@ impl Omall {
             }
             "image.prev" => self.image.prev(),
             "image.next" => self.image.next(),
+            "image.find" => self.open_pdf_find(window, cx),
             "image.zoom_out" => self.image.zoom_out(),
             "image.zoom_in" => self.image.zoom_in(),
             "image.rotate" => self.image.rotate_right(),
@@ -2397,6 +2433,8 @@ impl Omall {
                     },
                 );
             }
+            "text.find" => self.open_text_find(false, window, cx),
+            "text.replace" => self.open_text_find(true, window, cx),
             "text.save" => {
                 if self.text.path.is_some() {
                     self.text.save(cx);
@@ -2433,6 +2471,8 @@ impl Omall {
                     },
                 );
             }
+            "md.find" => self.open_markdown_find(false, window, cx),
+            "md.replace" => self.open_markdown_find(true, window, cx),
             "md.save" => {
                 if self.md.path.is_some() {
                     self.md.save(cx);
@@ -2476,6 +2516,7 @@ impl Omall {
                     },
                 );
             }
+            "office.find" => self.open_office_find(window, cx),
             "office.edit" => {
                 if let Some(path) = self.office.path.clone() {
                     match crate::office::open_as_with_editor(&path) {

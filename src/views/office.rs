@@ -29,6 +29,10 @@ pub struct OfficeState {
     pub image_handles: Arc<HashMap<String, OfficeImageHandle>>,
     pub error: Option<String>,
     pub notice: Option<String>,
+    pub find_open: bool,
+    pub find_query: String,
+    pub find_current: usize,
+    pub find_scroll: ScrollHandle,
 }
 
 impl OfficeState {
@@ -42,6 +46,10 @@ impl OfficeState {
             image_handles: Arc::new(HashMap::new()),
             error: None,
             notice: None,
+            find_open: false,
+            find_query: String::new(),
+            find_current: 0,
+            find_scroll: ScrollHandle::new(),
         }
     }
 
@@ -55,6 +63,9 @@ impl OfficeState {
         self.image_handles = Arc::new(HashMap::new());
         self.error = None;
         self.notice = None;
+        self.find_open = false;
+        self.find_query.clear();
+        self.find_current = 0;
     }
 
     pub fn open(&mut self, path: PathBuf) {
@@ -76,6 +87,9 @@ impl OfficeState {
         self.image_handles = Arc::new(HashMap::new());
         self.error = None;
         self.notice = None;
+        self.find_open = false;
+        self.find_query.clear();
+        self.find_current = 0;
         match office::load(&path) {
             Ok(doc) => {
                 let mut handles = HashMap::new();
@@ -138,11 +152,58 @@ fn split_office_markdown(md: &str) -> Vec<OfficeMdSegment> {
     out
 }
 
+#[derive(Clone, Copy)]
+struct OfficeMatch {
+    segment: usize,
+    start: usize,
+    end: usize,
+}
+
+fn office_find_matches(md: &str, query: &str) -> Vec<OfficeMatch> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (segment, seg) in split_office_markdown(md).into_iter().enumerate() {
+        if let OfficeMdSegment::Text(text) = seg {
+            for (start, end) in crate::views::find_case_insensitive(&text, query) {
+                out.push(OfficeMatch { segment, start, end });
+            }
+        }
+    }
+    out
+}
+
+fn highlight_office_text(text: &str, ranges: &[(usize, usize, bool)]) -> String {
+    let mut out = String::with_capacity(text.len() + ranges.len() * 16);
+    let mut last = 0usize;
+    for &(start, end, is_current) in ranges {
+        if start < last || end > text.len() || start >= end {
+            continue;
+        }
+        out.push_str(&text[last..start]);
+        if is_current {
+            out.push_str("<mark color=\"#fb923c\">");
+        } else {
+            out.push_str("<mark>");
+        }
+        out.push_str(&text[start..end]);
+        out.push_str("</mark>");
+        last = end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 fn office_markdown_view(
     md: String,
     scale: f32,
     colors: &theme::ContentColors,
     images: Arc<HashMap<String, OfficeImageHandle>>,
+    matches: &[OfficeMatch],
+    current: usize,
+    scroll: ScrollHandle,
 ) -> AnyElement {
     let mut text_style = TextViewStyle::default();
     text_style.heading_base_font_size = px(15. * scale);
@@ -151,10 +212,21 @@ fn office_markdown_view(
     for (idx, seg) in split_office_markdown(&md).into_iter().enumerate() {
         match seg {
             OfficeMdSegment::Text(text) => {
+                let seg_ranges: Vec<(usize, usize, bool)> = matches
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.segment == idx)
+                    .map(|(i, m)| (m.start, m.end, i == current))
+                    .collect();
+                let rendered = if seg_ranges.is_empty() {
+                    text
+                } else {
+                    highlight_office_text(&text, &seg_ranges)
+                };
                 children.push(
                     TextView::markdown(
                         SharedString::from(format!("office-markdown-{idx}")),
-                        text,
+                        SharedString::from(rendered),
                     )
                     .selectable(true)
                     .style(text_style.clone())
@@ -222,27 +294,86 @@ fn office_markdown_view(
         );
     }
     div()
+        .id("office-scroll")
+        .flex_1()
+        .min_h_0()
         .w_full()
+        .max_w(px(1040.))
+        .h_full()
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
+        .p(px(26.))
+        .rounded(px(10.))
+        .bg(colors.layer)
+        .border_1()
+        .border_color(colors.stroke)
         .flex()
-        .justify_center()
-        .child(
-            div()
-                .w_full()
-                .max_w(px(1040.))
-                .p(px(26.))
-                .rounded(px(10.))
-                .bg(colors.layer)
-                .border_1()
-                .border_color(colors.stroke)
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .children(children),
-        )
+        .flex_col()
+        .gap(px(8.))
+        .children(children)
         .into_any_element()
 }
 
 impl Omall {
+    fn office_find_matches_now(&self) -> Vec<OfficeMatch> {
+        if !self.office.find_open {
+            return Vec::new();
+        }
+        match &self.office.doc {
+            Some(OfficeDoc::Converted(c)) => {
+                office_find_matches(&c.markdown, &self.office.find_query)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn open_office_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.image.pdf_find_open = false;
+        self.office.find_open = true;
+        let query = self.office.find_query.clone();
+        self.find_input.update(cx, |state, cx| {
+            state.set_value(query, window, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn close_office_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.office.find_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn office_find_prev(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.office_find_step(-1, cx);
+    }
+
+    pub(crate) fn office_find_next(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.office_find_step(1, cx);
+    }
+
+    pub(crate) fn office_find_step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let matches = self.office_find_matches_now();
+        if matches.is_empty() {
+            self.office.find_current = 0;
+            cx.notify();
+            return;
+        }
+        let len = matches.len() as isize;
+        let cur = (self.office.find_current as isize + delta).rem_euclid(len) as usize;
+        self.office.find_current = cur;
+        self.office.find_scroll.scroll_to_item(matches[cur].segment);
+        cx.notify();
+    }
+
+    pub(crate) fn office_find_refresh(&mut self, cx: &mut Context<Self>) {
+        self.office.find_current = 0;
+        let matches = self.office_find_matches_now();
+        if let Some(first) = matches.first() {
+            self.office.find_scroll.scroll_to_item(first.segment);
+        }
+        cx.notify();
+    }
+
     pub fn render_office(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest: &Manifest = &self.manifests.office;
         let style = cx.global::<Prefs>().style_for("office", manifest.style());
@@ -258,6 +389,28 @@ impl Omall {
         let scale = (cx.global::<Prefs>().office_font_scale_percent as f32 / 100.0).clamp(0.8, 1.3);
         let notice = self.office.notice.clone();
         let error = self.office.error.clone();
+        let office_find_total = if self.office.find_open {
+            match &self.office.doc {
+                Some(OfficeDoc::Converted(c)) => {
+                    office_find_matches(&c.markdown, &self.office.find_query).len()
+                }
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        let find_bar = self.office.find_open.then(|| {
+            let status = crate::views::find_status(self.office.find_current, office_find_total);
+            crate::views::render_find_bar(
+                "office-find",
+                &self.find_input,
+                status,
+                cx,
+                Omall::office_find_prev,
+                Omall::office_find_next,
+                Omall::close_office_find,
+            )
+        });
 
         let card = div()
             .size_full()
@@ -298,47 +451,73 @@ impl Omall {
                 .into_any_element()
         } else if let Some(doc) = &self.office.doc {
             let handles = self.office.image_handles.clone();
-            let content: AnyElement = match doc {
-                OfficeDoc::Converted(converted) => office_markdown_view(
-                    converted.markdown.clone(),
-                    scale,
-                    &colors,
-                    handles,
-                ),
-                OfficeDoc::Legacy(msg) => div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(10.))
-                    .child(assets::icon(Icon::Office, 34., muted))
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(ink)
-                            .child(crate::i18n::t("旧版 Office 格式")),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(520.))
-                            .text_size(px(12.))
-                            .line_height(relative(1.6))
-                            .text_color(muted)
-                            .child(msg.clone()),
-                    )
-                    .into_any_element(),
-            };
-            let pad = 24.0;
-            div()
-                .id("office-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .p(px(pad))
-                .child(content)
-                .into_any_element()
+            match doc {
+                OfficeDoc::Converted(converted) => {
+                    let matches = if self.office.find_open {
+                        office_find_matches(&converted.markdown, &self.office.find_query)
+                    } else {
+                        Vec::new()
+                    };
+                    let current = if matches.is_empty() {
+                        0
+                    } else {
+                        self.office.find_current.min(matches.len() - 1)
+                    };
+                    let scroll = self.office.find_scroll.clone();
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .p(px(24.))
+                        .child(office_markdown_view(
+                            converted.markdown.clone(),
+                            scale,
+                            &colors,
+                            handles,
+                            &matches,
+                            current,
+                            scroll,
+                        ))
+                        .into_any_element()
+                }
+                OfficeDoc::Legacy(msg) => {
+                    let content: AnyElement = div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(10.))
+                        .child(assets::icon(Icon::Office, 34., muted))
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(ink)
+                                .child(crate::i18n::t("旧版 Office 格式")),
+                        )
+                        .child(
+                            div()
+                                .max_w(px(520.))
+                                .text_size(px(12.))
+                                .line_height(relative(1.6))
+                                .text_color(muted)
+                                .child(msg.clone()),
+                        )
+                        .into_any_element();
+                    let pad = 24.0;
+                    div()
+                        .id("office-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .p(px(pad))
+                        .child(content)
+                        .into_any_element()
+                }
+            }
         } else {
             div()
                 .flex_1()
@@ -420,7 +599,8 @@ impl Omall {
                 d.child(div().text_size(px(11.5)).text_color(accent).child(n))
             });
 
-        card.child(body)
+        card.when_some(find_bar, |d, bar| d.child(bar))
+            .child(body)
             .child(status)
             .capture_any_mouse_down(cx.listener(
                 |this, ev: &MouseDownEvent, _window, cx| {

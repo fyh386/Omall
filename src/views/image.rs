@@ -138,6 +138,11 @@ pub struct ImageView {
     pub gallery: Vec<GalleryItem>,
     pub gallery_active: Option<usize>,
     pub gallery_hovered: bool,
+    pub pdf_find_open: bool,
+    pub pdf_find_query: String,
+    pub pdf_find_current: usize,
+    pub pdf_text: Option<(PathBuf, Vec<String>)>,
+    pub pdf_text_pending: Option<Receiver<(PathBuf, Result<Vec<String>, String>)>>,
     thumb_pending: Option<Receiver<ThumbMsg>>,
     thumb_generation: u64,
     samples_loaded: bool,
@@ -167,6 +172,11 @@ impl ImageView {
             gallery: Vec::new(),
             gallery_active: None,
             gallery_hovered: false,
+            pdf_find_open: false,
+            pdf_find_query: String::new(),
+            pdf_find_current: 0,
+            pdf_text: None,
+            pdf_text_pending: None,
             thumb_pending: None,
             thumb_generation: 0,
             samples_loaded: false,
@@ -202,6 +212,7 @@ impl ImageView {
             || self.image_pending.is_some()
             || self.pdf_probe_pending.is_some()
             || self.pdf_pending.is_some()
+            || self.pdf_text_pending.is_some()
             || self.thumb_pending.is_some()
     }
 
@@ -370,6 +381,79 @@ impl ImageView {
         }
         self.active = (self.active + 1) % n;
         self.reset_view();
+    }
+
+    fn current_pdf_path(&self) -> Option<PathBuf> {
+        self.items
+            .get(self.active)?
+            .pdf
+            .as_ref()
+            .map(|p| p.path.clone())
+    }
+
+    pub fn ensure_pdf_text(&mut self, path: &Path) {
+        if self.pdf_text.as_ref().is_some_and(|(p, _)| p == path)
+            || self.pdf_text_pending.is_some()
+        {
+            return;
+        }
+        let worker_path = path.to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        self.pdf_text_pending = Some(rx);
+        let _ = std::thread::Builder::new()
+            .name("omall-pdf-text".into())
+            .spawn(move || {
+                let result = extract_pdf_text_pages(&worker_path);
+                let _ = tx.send((worker_path, result));
+            });
+    }
+
+    pub fn pdf_find_matches(&self, query: &str) -> Vec<(usize, usize)> {
+        let Some(pdf_path) = self.current_pdf_path() else {
+            return Vec::new();
+        };
+        let Some((text_path, pages)) = &self.pdf_text else {
+            return Vec::new();
+        };
+        if text_path != &pdf_path {
+            return Vec::new();
+        }
+        let query = query.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (pi, text) in pages.iter().enumerate() {
+            for (start, _) in crate::views::find_case_insensitive(text, query) {
+                out.push((pi, start));
+            }
+        }
+        out
+    }
+
+    pub fn pdf_find_goto(&mut self, query: &str, index: usize) -> (usize, usize) {
+        let matches = self.pdf_find_matches(query);
+        if matches.is_empty() {
+            self.pdf_find_current = 0;
+            return (0, 0);
+        }
+        let cur = index % matches.len();
+        self.pdf_find_current = cur;
+        let (page_idx, _) = matches[cur];
+        if let Some(pdf_path) = self.current_pdf_path()
+            && let Some(target) = self.items.iter().position(|it| {
+                it.pdf
+                    .as_ref()
+                    .is_some_and(|p| p.path == pdf_path && p.page == page_idx)
+            })
+        {
+            if target != self.active {
+                self.active = target;
+                self.reset_view();
+            }
+            self.ensure_rendered(target);
+        }
+        (cur, matches.len())
     }
 
     /// 点击同级目录缩略图或上一张/下一张时切换到目录中的图片。
@@ -561,6 +645,39 @@ impl ImageView {
             None => {}
         }
 
+        let pdf_text_msg = self.pdf_text_pending.as_ref().map(|rx| rx.try_recv());
+        match pdf_text_msg {
+            Some(Ok((path, result))) => {
+                self.pdf_text_pending = None;
+                match result {
+                    Ok(pages) => {
+                        self.pdf_text = Some((path.clone(), pages));
+                        if self.pdf_find_open {
+                            if let Some(cur_path) = self.current_pdf_path() {
+                                if cur_path == path {
+                                    let q = self.pdf_find_query.clone();
+                                    self.pdf_find_goto(&q, 0);
+                                } else {
+                                    self.ensure_pdf_text(&cur_path);
+                                }
+                            }
+                        }
+                        changed = true;
+                    }
+                    Err(e) => {
+                        self.notice = Some(format!("PDF 文本提取失败：{e}"));
+                        changed = true;
+                    }
+                }
+            }
+            Some(Err(TryRecvError::Empty)) => {}
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.pdf_text_pending = None;
+                changed = true;
+            }
+            None => {}
+        }
+
         let pdf_msg = self.pdf_pending.as_ref().map(|rx| rx.try_recv());
         match pdf_msg {
             Some(Ok(PdfPageMsg {
@@ -635,6 +752,11 @@ impl ImageView {
         self.image_pending = None;
         self.pdf_probe_pending = None;
         self.pdf_pending = None;
+        self.pdf_text_pending = None;
+        self.pdf_text = None;
+        self.pdf_find_open = false;
+        self.pdf_find_query.clear();
+        self.pdf_find_current = 0;
         self.thumb_pending = None;
         self.thumb_generation += 1;
         self.pdf_generation += 1;
@@ -793,6 +915,9 @@ impl ImageView {
         if is_pdf {
             self.gallery.clear();
             self.gallery_active = None;
+            self.pdf_find_open = false;
+            self.pdf_find_query.clear();
+            self.pdf_find_current = 0;
             self.thumb_generation += 1;
             self.thumb_pending = None;
             let index = self.items.len();
@@ -969,6 +1094,83 @@ fn pdf_page_count(path: &std::path::Path) -> Result<usize, String> {
     Ok(pdf.pages().len())
 }
 
+struct PdfTextCollector {
+    runs: Vec<String>,
+}
+
+impl<'a> hayro::hayro_interpret::Device<'a> for PdfTextCollector {
+    fn draw_path(&mut self, _: &hayro::kurbo::BezPath, _: hayro::hayro_interpret::DrawProps<'a>, _: &hayro::hayro_interpret::DrawMode) {}
+    fn push_clip_path(&mut self, _: &hayro::hayro_interpret::ClipPath) {}
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<hayro::hayro_interpret::SoftMask<'a>>,
+        _: hayro::hayro_interpret::BlendMode,
+        _: bool,
+        _: bool,
+    ) {
+    }
+    fn draw_glyph_run(
+        &mut self,
+        glyph_run: &hayro::hayro_interpret::font::GlyphRun<'_, 'a>,
+        _: hayro::hayro_interpret::DrawProps<'a>,
+        _: &hayro::hayro_interpret::DrawMode,
+    ) {
+        use hayro::hayro_interpret::hayro_cmap::BfString;
+        let mut text = String::new();
+        for glyph in glyph_run.glyphs() {
+            if let Some(unicode) = glyph.as_unicode() {
+                match unicode {
+                    BfString::Char(c) => text.push(c),
+                    BfString::String(s) => text.push_str(&s),
+                }
+            }
+        }
+        if !text.is_empty() {
+            self.runs.push(text);
+        }
+    }
+    fn draw_image(&mut self, _: hayro::hayro_interpret::Image<'a, '_>, _: hayro::hayro_interpret::ImageDrawProps<'a>) {}
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
+fn extract_pdf_text_pages(path: &std::path::Path) -> Result<Vec<String>, String> {
+    use hayro::hayro_interpret::hayro_syntax::Pdf;
+    use hayro::hayro_interpret::{
+        Context, InterpreterCache, InterpreterSettings, TransformExt, interpret_page,
+    };
+    use hayro::kurbo::Rect;
+
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let pdf = Pdf::new(bytes).map_err(|e| format!("{e:?}"))?;
+    let cache = InterpreterCache::new();
+    let settings = InterpreterSettings::default();
+    let pages = pdf.pages();
+    let mut out = Vec::with_capacity(pages.len());
+    for i in 0..pages.len() {
+        let Some(page) = pages.get(i) else {
+            out.push(String::new());
+            continue;
+        };
+        let (pw, ph) = page.render_dimensions();
+        let transform = page.initial_transform(true).to_kurbo();
+        let bbox = Rect::new(0.0, 0.0, pw as f64, ph as f64);
+        let mut ctx = Context::new(transform, bbox, &cache, page.xref(), settings.clone());
+        let mut collector = PdfTextCollector { runs: Vec::new() };
+        interpret_page(&page, &mut ctx, &mut collector);
+        let mut page_text = String::new();
+        for run in collector.runs {
+            if !page_text.is_empty() {
+                page_text.push(' ');
+            }
+            page_text.push_str(&run);
+        }
+        out.push(page_text);
+    }
+    Ok(out)
+}
+
 fn render_pdf_page(path: &std::path::Path, page_index: usize) -> Result<DynamicImage, String> {
     use hayro::hayro_interpret::InterpreterSettings;
     use hayro::hayro_syntax::Pdf;
@@ -1028,6 +1230,62 @@ fn set_windows_wallpaper(path: &std::path::Path) -> Result<(), String> {
 }
 
 impl Omall {
+    pub(crate) fn open_pdf_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pdf_path) = self.image.current_pdf_path() else {
+            self.image.notice = Some(crate::i18n::t("仅 PDF 支持查找").into());
+            cx.notify();
+            return;
+        };
+        self.office.find_open = false;
+        self.image.pdf_find_open = true;
+        self.image.ensure_pdf_text(&pdf_path);
+        let query = self.image.pdf_find_query.clone();
+        self.find_input.update(cx, |state, cx| {
+            state.set_value(query, window, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn close_pdf_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.image.pdf_find_open = false;
+        cx.notify();
+    }
+
+    pub(crate) fn pdf_find_prev(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.pdf_find_step(-1, cx);
+    }
+
+    pub(crate) fn pdf_find_next(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.pdf_find_step(1, cx);
+    }
+
+    pub(crate) fn pdf_find_step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let query = self.image.pdf_find_query.clone();
+        let matches = self.image.pdf_find_matches(&query);
+        if matches.is_empty() {
+            self.image.pdf_find_current = 0;
+            cx.notify();
+            return;
+        }
+        let len = matches.len() as isize;
+        let cur = (self.image.pdf_find_current as isize + delta).rem_euclid(len) as usize;
+        let (cur, _) = self.image.pdf_find_goto(&query, cur);
+        self.image.pdf_find_current = cur;
+        cx.notify();
+    }
+
+    pub(crate) fn pdf_find_refresh(&mut self, cx: &mut Context<Self>) {
+        self.image.pdf_find_current = 0;
+        let query = self.image.pdf_find_query.clone();
+        let matches = self.image.pdf_find_matches(&query);
+        if !matches.is_empty() {
+            let (cur, _) = self.image.pdf_find_goto(&query, 0);
+            self.image.pdf_find_current = cur;
+        }
+        cx.notify();
+    }
+
     fn set_image_wheel_mode(&mut self, mode: ImageWheelMode, cx: &mut Context<Self>) {
         let mut prefs = cx.global::<Prefs>().clone();
         prefs.image_wheel_mode = mode;
@@ -1081,6 +1339,30 @@ impl Omall {
         let drag_hover = self.image.drag_hover;
         let context_menu = self.image.context_menu;
         let current_wheel = cx.global::<Prefs>().image_wheel_mode;
+        let is_pdf = current.pdf.is_some();
+        let pdf_find_bar = if self.image.pdf_find_open && is_pdf {
+            let matches = self.image.pdf_find_matches(&self.image.pdf_find_query);
+            let text_ready = self
+                .image
+                .current_pdf_path()
+                .is_some_and(|p| self.image.pdf_text.as_ref().is_some_and(|(tp, _)| tp == &p));
+            let status = if !text_ready && self.image.pdf_text_pending.is_some() {
+                crate::i18n::t("正在提取文本…").to_string()
+            } else {
+                crate::views::find_status(self.image.pdf_find_current, matches.len())
+            };
+            Some(crate::views::render_find_bar(
+                "pdf-find",
+                &self.find_input,
+                status,
+                cx,
+                Omall::pdf_find_prev,
+                Omall::pdf_find_next,
+                Omall::close_pdf_find,
+            ))
+        } else {
+            None
+        };
 
         let render_image = item_handle.clone().use_render_image(window, cx);
         let entity = cx.entity();
@@ -1594,7 +1876,17 @@ impl Omall {
                             this.print_current(cx);
                         }),
                     ),
-                ),
+                )
+                .when(is_pdf, |d| {
+                    d.child(div().h(px(1.)).bg(line).my(px(2.))).child(
+                        menu_row("image-menu-find", "查找".into(), false, ink).on_click(
+                            cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.image.context_menu = None;
+                                this.open_pdf_find(window, cx);
+                            }),
+                        ),
+                    )
+                }),
                 )
                 .into_any_element()
         });
@@ -1706,6 +1998,7 @@ impl Omall {
                     }
                 }),
             )
+            .when_some(pdf_find_bar, |d, bar| d.child(bar))
             .child(body)
             .child(status_bar)
             .when_some(drop_overlay, |d, o| d.child(o))
@@ -1786,6 +2079,19 @@ mod tests {
         assert!(!view.drag_hover);
         assert!(view.drop_paths.is_empty());
         assert!(view.notice.as_deref().unwrap_or("").contains("忽略 1 个"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pdf_text_extracts_simple_page() {
+        let dir = std::env::temp_dir().join(format!("omall_test_pdf_text_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("text.pdf");
+        std::fs::write(&path, minimal_pdf()).unwrap();
+        let pages = super::extract_pdf_text_pages(&path).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert!(pages[0].contains("Hello"), "extracted={pages:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

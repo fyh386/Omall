@@ -102,7 +102,7 @@ pub struct TextState {
 
 impl TextState {
     pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
-        let editor = cx.new(|cx| TextareaState::new(window, cx));
+        let editor = cx.new(|cx| TextareaState::new(window, cx).searchable(true));
         let goto_input = cx.new(|cx| InputState::new(window, cx));
         let large_focus = cx.focus_handle();
         Self {
@@ -460,6 +460,23 @@ impl TextState {
 }
 
 impl Omall {
+    pub(crate) fn open_text_find(
+        &mut self,
+        replace: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.text.large.is_some() {
+            self.text.notice = Some(crate::i18n::t("大文件只读模式暂不支持查找").into());
+            cx.notify();
+            return;
+        }
+        self.text
+            .editor
+            .update(cx, |state, cx| state.open_search(replace, cx));
+        cx.notify();
+    }
+
     pub fn render_text(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         static FIRST_TEXT_RENDER: std::sync::atomic::AtomicBool =
             std::sync::atomic::AtomicBool::new(false);

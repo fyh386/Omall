@@ -353,7 +353,7 @@ impl Omall {
                 .hover(move |s| s.bg(soft))
                 .child(crate::i18n::t(label))
         };
-        let menu = div()
+        let mut menu = div()
             .id("view-print-context-menu")
             .absolute()
             .left(px(left))
@@ -367,7 +367,53 @@ impl Omall {
             .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::stroke())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        match self.active {
+            Tab::Text => {
+                menu = menu
+                    .child(row("view-ctx-find", "查找").on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.view_context_menu = None;
+                            this.open_text_find(false, window, cx);
+                        },
+                    )))
+                    .child(row("view-ctx-replace", "替换").on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.view_context_menu = None;
+                            this.open_text_find(true, window, cx);
+                        },
+                    )))
+                    .child(div().h(px(1.)).bg(theme::stroke()).my(px(2.)));
+            }
+            Tab::Markdown => {
+                menu = menu
+                    .child(row("view-ctx-find", "查找").on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.view_context_menu = None;
+                            this.open_markdown_find(false, window, cx);
+                        },
+                    )))
+                    .child(row("view-ctx-replace", "替换").on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.view_context_menu = None;
+                            this.open_markdown_find(true, window, cx);
+                        },
+                    )))
+                    .child(div().h(px(1.)).bg(theme::stroke()).my(px(2.)));
+            }
+            Tab::Office => {
+                menu = menu
+                    .child(row("view-ctx-find", "查找").on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.view_context_menu = None;
+                            this.open_office_find(window, cx);
+                        },
+                    )))
+                    .child(div().h(px(1.)).bg(theme::stroke()).my(px(2.)));
+            }
+            _ => {}
+        }
+        menu = menu
             .child(
                 row("view-ctx-print-preview", "打印预览").on_click(cx.listener(
                     |this, _: &ClickEvent, _window, cx| {

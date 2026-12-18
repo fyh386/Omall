@@ -18,7 +18,8 @@
     { "id": "image.zoom_in", "title": "放大", "shortcut": "Ctrl+=" },
     { "id": "image.rotate", "title": "向右旋转", "shortcut": "R" },
     { "id": "image.fit", "title": "适应窗口", "shortcut": "0" },
-    { "id": "image.set_wallpaper", "title": "设为桌面壁纸", "shortcut": "Ctrl+Shift+B" }
+    { "id": "image.set_wallpaper", "title": "设为桌面壁纸", "shortcut": "Ctrl+Shift+B" },
+    { "id": "image.find", "title": "查找", "shortcut": "Ctrl+F" }
   ],
   "menus": [
     {

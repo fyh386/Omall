@@ -12,7 +12,9 @@
   ],
   "commands": [
     { "id": "text.open", "title": "打开文本", "shortcut": "Ctrl+O" },
-    { "id": "text.save", "title": "保存", "shortcut": "Ctrl+S" }
+    { "id": "text.save", "title": "保存", "shortcut": "Ctrl+S" },
+    { "id": "text.find", "title": "查找", "shortcut": "Ctrl+F" },
+    { "id": "text.replace", "title": "替换", "shortcut": "Ctrl+H" }
   ],
   "menus": [
     { "slot": "viewer.toolbar", "items": ["text.open", "text.save"] }

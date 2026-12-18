@@ -70,7 +70,7 @@ pub struct MarkdownState {
 
 impl MarkdownState {
     pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
-        let editor = cx.new(|cx| TextareaState::new(window, cx));
+        let editor = cx.new(|cx| TextareaState::new(window, cx).searchable(true));
         Self {
             editor,
             file_name: "omall-readme.md".into(),
@@ -1352,6 +1352,21 @@ mod tests {
 }
 
 impl Omall {
+    pub(crate) fn open_markdown_find(
+        &mut self,
+        replace: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.md.mode == MdMode::Read {
+            self.md.mode = MdMode::Split;
+        }
+        self.md
+            .editor
+            .update(cx, |state, cx| state.open_search(replace, cx));
+        cx.notify();
+    }
+
     pub fn render_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.md.ensure_sample(window, cx);
         let manifest = &self.manifests.markdown;
