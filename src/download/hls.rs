@@ -17,6 +17,41 @@ pub(super) struct HlsPlaylist {
     pub(super) init_url: Option<String>,
 }
 
+const FINGERPRINT_FILE: &str = "playlist.fingerprint";
+
+/// 播放列表指纹（FNV-1a）：覆盖初始化分片、分片地址/序号与密钥 URI/IV。
+pub(super) fn playlist_fingerprint(playlist: &HlsPlaylist) -> String {
+    fn feed(hash: &mut u64, bytes: &[u8]) {
+        for &b in bytes {
+            *hash ^= b as u64;
+            *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    if let Some(init) = &playlist.init_url {
+        feed(&mut hash, b"init:");
+        feed(&mut hash, init.as_bytes());
+        feed(&mut hash, b"\n");
+    }
+    for seg in &playlist.segments {
+        feed(&mut hash, &seg.seq.to_le_bytes());
+        feed(&mut hash, seg.url.as_bytes());
+        feed(&mut hash, b"\n");
+        match &seg.key {
+            Some(key) => {
+                feed(&mut hash, b"key:");
+                feed(&mut hash, key.uri.as_bytes());
+                if let Some(iv) = key.iv {
+                    feed(&mut hash, &iv);
+                }
+            }
+            None => feed(&mut hash, b"nokey"),
+        }
+        feed(&mut hash, b"\n");
+    }
+    format!("{hash:016x}")
+}
+
 pub(super) fn parse_attrs(s: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -457,6 +492,34 @@ pub(super) async fn run_hls_task(
         tokio::fs::create_dir_all(&temp_dir)
             .await
             .map_err(|e| format!("创建分片目录失败：{e}"))?;
+
+        // 播放列表指纹变化（分片/密钥/初始化分片任一不同）时清空旧分片，避免拼接错误内容。
+        let fingerprint = playlist_fingerprint(&playlist);
+        let fp_path = temp_dir.join(FINGERPRINT_FILE);
+        let same_playlist = tokio::fs::read_to_string(&fp_path)
+            .await
+            .map(|s| s.trim() == fingerprint)
+            .unwrap_or(false);
+        if !same_playlist {
+            let mut entries = tokio::fs::read_dir(&temp_dir)
+                .await
+                .map_err(|e| format!("读取分片目录失败：{e}"))?;
+            while let Some(entry) = entries
+                .next_entry()
+                .await
+                .map_err(|e| format!("读取分片目录失败：{e}"))?
+            {
+                let path = entry.path();
+                if entry.file_type().await.map(|t| t.is_dir()).unwrap_or(false) {
+                    let _ = tokio::fs::remove_dir_all(&path).await;
+                } else {
+                    let _ = tokio::fs::remove_file(&path).await;
+                }
+            }
+            tokio::fs::write(&fp_path, &fingerprint)
+                .await
+                .map_err(|e| format!("写入播放列表指纹失败：{e}"))?;
+        }
 
         if let Some(init_url) = &playlist.init_url {
             let init_path = temp_dir.join("init.bin");

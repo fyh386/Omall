@@ -134,8 +134,9 @@ impl SettingsView {
         let dl_headers = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 6)
-                .placeholder(crate::i18n::t("每行一个，如 Cookie: a=b
-Referer: https://example.com"))
+                .placeholder(crate::i18n::t(
+                    "每行一个，如 Cookie: a=b\nReferer: https://example.com",
+                ))
         });
         let headers_text = prefs.download_headers.join("
 ");
@@ -323,38 +324,6 @@ Referer: https://example.com"))
         }
     }
 
-    fn caption_button(
-        id: &'static str,
-        icon: Icon,
-        area: WindowControlArea,
-        close: bool,
-    ) -> Stateful<Div> {
-        let fg = if close { theme::ink() } else { theme::ink2() };
-        div()
-            .id(id)
-            .w(px(46.))
-            .h(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .window_control_area(area)
-            .hover(move |s| {
-                if close {
-                    s.bg(theme::danger()).text_color(theme::danger_ink())
-                } else {
-                    s.bg(theme::hover_strong())
-                }
-            })
-            .active(move |s| {
-                if close {
-                    s.bg(theme::danger_press())
-                } else {
-                    s.bg(theme::press())
-                }
-            })
-            .child(assets::icon(icon, 14., fg))
-    }
-
     fn render_title_bar(window: &Window) -> Div {
         div()
             .h(px(32.))
@@ -396,14 +365,14 @@ Referer: https://example.com"))
                     .h_full()
                     .window_control_area(WindowControlArea::Drag),
             )
-            .child(Self::caption_button(
+            .child(app::caption_button(
                 "settings-win-min",
                 Icon::WinMin,
                 WindowControlArea::Min,
                 false,
             ))
             .child(if window.is_maximized() {
-                Self::caption_button(
+                app::caption_button(
                     "settings-win-restore",
                     Icon::WinMax,
                     WindowControlArea::Max,
@@ -411,7 +380,7 @@ Referer: https://example.com"))
                 )
                 .into_any_element()
             } else {
-                Self::caption_button(
+                app::caption_button(
                     "settings-win-max",
                     Icon::WinMax,
                     WindowControlArea::Max,
@@ -419,7 +388,7 @@ Referer: https://example.com"))
                 )
                 .into_any_element()
             })
-            .child(Self::caption_button(
+            .child(app::caption_button(
                 "settings-win-close",
                 Icon::WinClose,
                 WindowControlArea::Close,
@@ -657,12 +626,8 @@ Referer: https://example.com"))
     fn apply_prefs_change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Prefs)) {
         let mut prefs = cx.global::<Prefs>().clone();
         change(&mut prefs);
-        prefs.save();
-        crate::i18n::set_language(prefs.language);
-        crate::media::set_configured_path(prefs.media_mpv_path());
-        cx.set_global(prefs.clone());
+        commit_prefs(cx, &prefs);
         self.prefs = prefs;
-        cx.refresh_windows();
         cx.notify();
     }
 
@@ -688,6 +653,45 @@ Referer: https://example.com"))
             })
             .hover(|s| s.bg(theme::hover_strong()))
             .child(crate::i18n::s(label))
+    }
+
+    pub(super) fn settings_card(
+        title: &'static str,
+        desc: &'static str,
+        children: Vec<AnyElement>,
+    ) -> AnyElement {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(16.))
+            .rounded(px(12.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::ink())
+                            .child(crate::i18n::t(title)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .line_height(relative(1.6))
+                            .text_color(theme::ink2())
+                            .child(crate::i18n::t(desc)),
+                    ),
+            )
+            .children(children)
+            .into_any_element()
     }
 
     fn setting_row(label: &'static str, controls: Vec<AnyElement>) -> AnyElement {
@@ -825,11 +829,7 @@ Referer: https://example.com"))
         cx: &mut Context<Self>,
         message: &str,
     ) {
-        prefs.save();
-        crate::i18n::set_language(prefs.language);
-        crate::media::set_configured_path(prefs.media_mpv_path());
-        crate::theme::configure(prefs.theme, &prefs.theme_override);
-        crate::style_fonts::apply(cx, &prefs);
+        commit_prefs(cx, &prefs);
         self.sync_style_inputs(window, cx, &prefs);
         let accent = prefs
             .theme_override
@@ -846,11 +846,9 @@ Referer: https://example.com"))
         };
         self.theme_editor
             .update(cx, |st, cx| st.set_value(&theme_text, window, cx));
-        cx.set_global(prefs.clone());
         self.prefs = prefs;
         self.message = Some(message.to_string());
         app::apply_component_theme(window, cx);
-        cx.refresh_windows();
         cx.notify();
     }
 
@@ -1062,6 +1060,17 @@ impl Render for SettingsView {
                     ),
             )
     }
+}
+
+/// 设置保存唯一出口：写盘并同步语言、媒体路径、主题、字体与全局 Prefs，最后刷新所有窗口。
+pub(crate) fn commit_prefs(cx: &mut gpui_kit::App, prefs: &Prefs) {
+    prefs.save();
+    crate::i18n::set_language(prefs.language);
+    crate::media::set_configured_path(prefs.media_mpv_path());
+    crate::theme::configure(prefs.theme, &prefs.theme_override);
+    crate::style_fonts::apply(cx, prefs);
+    cx.set_global(prefs.clone());
+    cx.refresh_windows();
 }
 
 fn tab_label_id(tab: SettingsTab) -> &'static str {

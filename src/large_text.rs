@@ -85,6 +85,7 @@ pub struct VisibleLine {
 
 pub struct LargeTextDoc {
     pub len: u64,
+    file: Option<File>,
     mmap: Option<memmap2::Mmap>,
     /// cp[k] = 前 k*64KB 字节中的换行数；随后台索引逐批增长。
     cp: RwLock<Vec<u64>>,
@@ -112,6 +113,7 @@ impl LargeTextDoc {
         };
         let doc = Arc::new(Self {
             len,
+            file: (len > 0).then_some(file),
             mmap,
             cp: RwLock::new(vec![0]),
             done: AtomicBool::new(len == 0),
@@ -131,16 +133,28 @@ impl LargeTextDoc {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    /// 当前文件有效长度：外部截断文件后不超过当前长度，避免访问映射越界页。
+    fn effective_len(&self) -> u64 {
+        if self.len == 0 {
+            return 0;
+        }
+        match self.file.as_ref().and_then(|f| f.metadata().ok()) {
+            Some(meta) => meta.len().min(self.len),
+            None => 0,
+        }
+    }
+
     fn index_loop(&self) {
         let Some(map) = self.mmap.as_ref() else {
             self.done.store(true, Ordering::Release);
             return;
         };
-        let n_blocks = self.len.div_ceil(INDEX_BLOCK as u64) as usize;
         loop {
             if self.cancel.load(Ordering::Relaxed) {
                 return;
             }
+            let map_len = self.effective_len().min(map.len() as u64) as usize;
+            let n_blocks = (map_len as u64).div_ceil(INDEX_BLOCK as u64) as usize;
             let cp = self.cp.read().unwrap_or_else(|e| e.into_inner());
             let next_block = cp.len() - 1;
             let last_count = *cp.last().unwrap_or(&0);
@@ -153,7 +167,10 @@ impl LargeTextDoc {
             let mut entries = Vec::with_capacity(end_block - next_block);
             for b in next_block..end_block {
                 let start = b * INDEX_BLOCK;
-                let end = ((b + 1) * INDEX_BLOCK).min(self.len as usize);
+                let end = ((b + 1) * INDEX_BLOCK).min(map_len);
+                if end <= start || end > map.len() {
+                    break;
+                }
                 cumulative += memchr::memchr_iter(b'\n', &map[start..end]).count() as u64;
                 entries.push(cumulative);
             }
@@ -171,8 +188,9 @@ impl LargeTextDoc {
         let Some(map) = self.mmap.as_ref() else {
             return &[];
         };
-        let s = start.min(self.len) as usize;
-        let e = end.min(self.len) as usize;
+        let len = self.effective_len().min(map.len() as u64);
+        let s = start.min(len) as usize;
+        let e = end.min(len) as usize;
         if e <= s {
             &[]
         } else {
@@ -332,7 +350,8 @@ impl LargeTextDoc {
         if max_rows == 0 {
             return rows;
         }
-        if self.len == 0 {
+        let len = self.effective_len();
+        if len == 0 {
             rows.push(VisibleLine {
                 line_no: 0,
                 text: String::new(),
@@ -341,9 +360,9 @@ impl LargeTextDoc {
             return rows;
         }
         let mut line_no = top_line;
-        let mut offset = top_offset.min(self.len);
+        let mut offset = top_offset.min(len);
         for i in 0..max_rows {
-            if offset >= self.len {
+            if offset >= len {
                 if i == 0 {
                     rows.push(VisibleLine {
                         line_no,
@@ -353,7 +372,7 @@ impl LargeTextDoc {
                 }
                 break;
             }
-            let probe_end = (offset + MAX_LINE_PROBE as u64).min(self.len);
+            let probe_end = (offset + MAX_LINE_PROBE as u64).min(len);
             let probe = self.bytes(offset, probe_end);
             if let Some(pos) = memchr::memchr(b'\n', probe) {
                 let content_end = offset + pos as u64;
@@ -373,8 +392,8 @@ impl LargeTextDoc {
                 });
                 line_no += 1;
                 offset = next_offset;
-            } else if probe_end >= self.len {
-                let content_end = self.len;
+            } else if probe_end >= len {
+                let content_end = len;
                 let display_end = content_end.min(offset + MAX_DISPLAY_BYTES as u64);
                 let raw = self.bytes(offset, display_end);
                 let mut truncated = content_end > display_end;
@@ -388,7 +407,7 @@ impl LargeTextDoc {
                 break;
             } else {
                 // 超长行：只显示有界前缀，下一行起点优先向稀疏索引查询（避免扫描整行）。
-                let display_end = (offset + MAX_DISPLAY_BYTES as u64).min(self.len);
+                let display_end = (offset + MAX_DISPLAY_BYTES as u64).min(len);
                 let raw = self.bytes(offset, display_end);
                 let text = crate::encoding::decode_text(raw);
                 let mut truncated = true;
@@ -537,6 +556,65 @@ mod tests {
         assert!(exact);
         assert!(start <= mid);
         assert_eq!(doc.read_lines(line, start, 1)[0].text, format!("row {line}"));
+        drop(doc);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn truncation_after_open_never_reads_past_end() {
+        let dir = std::env::temp_dir().join(format!("omall_large_text_trunc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("trunc.log");
+        let mut data = String::new();
+        for i in 0..20_000u64 {
+            data.push_str(&format!("line {i:06} payload\n"));
+        }
+        std::fs::write(&path, &data).unwrap();
+        let doc = LargeTextDoc::open(&path).unwrap();
+        assert!(wait_for(|| doc.is_done(), Duration::from_secs(5)));
+        let old_offset = data.len() as u64 - 10;
+        assert!(!doc.bytes(old_offset, old_offset + 10).is_empty());
+        // 外部把文件截断到前若干行，再读取原末尾与开头。
+        let keep = 100u64;
+        let mut truncated = String::new();
+        for i in 0..keep {
+            truncated.push_str(&format!("line {i:06} payload\n"));
+        }
+        let new_len = truncated.len() as u64;
+        // Windows 对仍存在映射的文件会拒绝截断（ERROR_USER_MAPPED_FILE），
+        // 此时用较短的映射与文件模拟“文件变短”后的读取状态。
+        let truncated_on_disk = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .and_then(|f| f.set_len(new_len))
+            .is_ok();
+        let doc = if truncated_on_disk {
+            doc
+        } else {
+            let short_path = dir.join("short.log");
+            std::fs::write(&short_path, &truncated).unwrap();
+            let file = File::open(&short_path).unwrap();
+            let mmap = unsafe { memmap2::MmapOptions::new().map(&file).unwrap() };
+            Arc::new(LargeTextDoc {
+                len: doc.len,
+                file: Some(file),
+                mmap: Some(mmap),
+                cp: RwLock::new(vec![0]),
+                done: AtomicBool::new(true),
+                cancel: AtomicBool::new(false),
+            })
+        };
+        assert!(doc.bytes(new_len - 5, new_len + 1).len() <= 5);
+        assert!(doc.bytes(old_offset, old_offset + 10).is_empty());
+        let rows = doc.read_lines(0, 0, 3);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].text, "line 000000 payload");
+        let tail = doc.read_lines(keep, new_len, 2);
+        assert_eq!(tail.len(), 1);
+        assert!(tail[0].text.is_empty());
+        let end_rows = doc.read_lines(keep - 1, new_len - 20, 2);
+        assert_eq!(end_rows[0].text, format!("line {:06} payload", keep - 1));
         drop(doc);
         let _ = std::fs::remove_dir_all(&dir);
     }

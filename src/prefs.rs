@@ -838,8 +838,13 @@ impl Prefs {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(file, text);
+        let Ok(text) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        // 先写同目录临时文件再替换，避免写入中途崩溃留下不完整的 settings.json。
+        let tmp = file.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &file).is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 

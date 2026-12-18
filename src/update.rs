@@ -6,6 +6,8 @@ use serde_json::Value;
 
 const DEFAULT_API: &str = "https://api.github.com/repos/fyh386/Omall/releases/latest";
 const DEFAULT_FEED: &str = "https://github.com/fyh386/Omall/releases.atom";
+const RELEASES_URL: &str = "https://github.com/fyh386/Omall/releases";
+const RELEASE_LINK_PREFIX: &str = "https://github.com/fyh386/Omall/";
 const API_ENV: &str = "OMALL_UPDATE_API_URL";
 const FEED_ENV: &str = "OMALL_UPDATE_FEED_URL";
 
@@ -84,6 +86,16 @@ fn env_or(key: &str, default: &str) -> String {
         .unwrap_or_else(|| default.to_string())
 }
 
+/// 更新链接只接受本项目 GitHub 仓库前缀，防止响应/覆盖源返回任意站点链接。
+fn safe_release_url(raw: &str) -> String {
+    let url = raw.trim();
+    if url.starts_with(RELEASE_LINK_PREFIX) {
+        url.to_string()
+    } else {
+        RELEASES_URL.to_string()
+    }
+}
+
 async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInfo, String> {
     let resp = client
         .get(url)
@@ -110,11 +122,12 @@ async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInf
     }
     Ok(UpdateInfo {
         version: normalize_version(&tag),
-        html_url: value
-            .get("html_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("https://github.com/fyh386/Omall/releases")
-            .to_string(),
+        html_url: safe_release_url(
+            value
+                .get("html_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or(RELEASES_URL),
+        ),
         body: value
             .get("body")
             .and_then(|v| v.as_str())
@@ -168,71 +181,12 @@ fn link_alternate(block: &str) -> String {
         };
         let rest = &part[href_pos + 6..];
         if let Some(end) = rest.find('"') {
-            return decode_entities(&rest[..end]);
+            return crate::docx::decode_entities(&rest[..end]);
         }
     }
     String::new()
 }
 
-fn decode_entities(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '&' {
-            out.push(c);
-            continue;
-        }
-        let mut ent = String::new();
-        let mut found = false;
-        while let Some(&next) = chars.peek() {
-            chars.next();
-            if next == ';' {
-                found = true;
-                break;
-            }
-            if ent.len() >= 12 || next.is_whitespace() {
-                out.push('&');
-                out.push_str(&ent);
-                if !next.is_whitespace() {
-                    out.push(next);
-                }
-                ent.clear();
-                found = false;
-                break;
-            }
-            ent.push(next);
-        }
-        if !found {
-            if !ent.is_empty() {
-                out.push('&');
-                out.push_str(&ent);
-            }
-            continue;
-        }
-        let decoded = match ent.as_str() {
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "amp" => Some('&'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some(' '),
-            _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
-            }
-            _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
-            _ => None,
-        };
-        match decoded {
-            Some(ch) => out.push(ch),
-            None => {
-                out.push('&');
-                out.push_str(&ent);
-                out.push(';');
-            }
-        }
-    }
-    out
-}
 
 fn html_to_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
@@ -271,7 +225,7 @@ fn html_to_text(html: &str) -> String {
         rest = &after[gt + 1..];
     }
     out.push_str(rest);
-    let text = decode_entities(&out);
+    let text = crate::docx::decode_entities(&out);
     let mut lines: Vec<String> = Vec::new();
     for line in text.lines() {
         let line = line.trim_end().to_string();
@@ -298,25 +252,21 @@ fn parse_feed_latest(xml: &str) -> Result<UpdateInfo, String> {
         .unwrap_or(entry_rest.len());
     let entry = &entry_rest[..entry_end];
     let title = tag_content(entry, "title")
-        .map(decode_entities)
+        .map(crate::docx::decode_entities)
         .unwrap_or_default();
     if title.trim().is_empty() {
         return Err("更新源缺少版本号".into());
     }
     let content = tag_content(entry, "content")
-        .map(decode_entities)
+        .map(crate::docx::decode_entities)
         .unwrap_or_default();
     let published_at = tag_content(entry, "updated")
-        .map(decode_entities)
+        .map(crate::docx::decode_entities)
         .unwrap_or_default();
     let href = link_alternate(entry);
     Ok(UpdateInfo {
         version: normalize_version(&title),
-        html_url: if href.is_empty() {
-            "https://github.com/fyh386/Omall/releases".to_string()
-        } else {
-            href
-        },
+        html_url: safe_release_url(&href),
         body: html_to_text(&content),
         published_at,
     })
@@ -362,5 +312,20 @@ mod tests {
         assert!(!is_newer("v0.22.0", "0.22.0"));
         assert!(!is_newer("v0.21.9", "0.22.0"));
         assert_eq!(normalize_version("V1.2.3-beta"), "1.2.3");
+    }
+
+    #[test]
+    fn rejects_untrusted_release_links() {
+        let good = "https://github.com/fyh386/Omall/releases/tag/v0.22.0";
+        assert_eq!(safe_release_url(good), good);
+        assert_eq!(safe_release_url("https://evil.example/fyh386/Omall/"), RELEASES_URL);
+        assert_eq!(safe_release_url("https://github.com/fyh386/Omall-evil/x"), RELEASES_URL);
+        assert_eq!(safe_release_url("http://github.com/fyh386/Omall/releases"), RELEASES_URL);
+        assert_eq!(safe_release_url("javascript:alert(1)"), RELEASES_URL);
+        assert_eq!(safe_release_url(""), RELEASES_URL);
+
+        let xml = r#"<feed><entry><title>v0.23.0</title><link rel="alternate" href="https://evil.example/release"/></entry></feed>"#;
+        let info = parse_feed_latest(xml).unwrap();
+        assert_eq!(info.html_url, RELEASES_URL);
     }
 }

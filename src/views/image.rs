@@ -27,6 +27,8 @@ const PDF_MAX_PAGES: usize = 2000;
 const THUMB_MAX_W: u32 = 160;
 const THUMB_MAX_H: u32 = 120;
 const THUMB_CACHE_LIMIT: usize = 128;
+/// 已打开图片/PDF 条目上限：超过时淘汰最旧的非当前条目，避免整图位图无限累积。
+const IMAGE_ITEM_LIMIT: usize = 24;
 const IMAGE_CANVAS_PAD: f32 = 26.0;
 pub(crate) const GALLERY_PANEL_W: f32 = 236.0;
 /// 图片源码尺寸预检上限：超大图不整图解码，避免内存暴涨。
@@ -171,6 +173,8 @@ pub struct ImageView {
     pub pdf_find_current: usize,
     pub pdf_text: Option<(PathBuf, Vec<String>)>,
     pub pdf_text_pending: Option<Receiver<(PathBuf, Result<Vec<String>, String>)>>,
+    pdf_find_index: Option<(PathBuf, Vec<crate::views::FindTextIndex>)>,
+    pdf_find_cache: Option<(PathBuf, String, Vec<(usize, usize)>)>,
     thumb_pending: Option<Receiver<ThumbMsg>>,
     thumb_generation: u64,
     samples_loaded: bool,
@@ -205,6 +209,8 @@ impl ImageView {
             pdf_find_current: 0,
             pdf_text: None,
             pdf_text_pending: None,
+            pdf_find_index: None,
+            pdf_find_cache: None,
             thumb_pending: None,
             thumb_generation: 0,
             samples_loaded: false,
@@ -436,27 +442,55 @@ impl ImageView {
             });
     }
 
-    pub fn pdf_find_matches(&self, query: &str) -> Vec<(usize, usize)> {
+    /// 按 PDF 文本与查询缓存匹配结果，查询或文本未变化时直接复用。
+    pub fn pdf_find_matches(&mut self, query: &str) -> Vec<(usize, usize)> {
         let Some(pdf_path) = self.current_pdf_path() else {
             return Vec::new();
         };
-        let Some((text_path, pages)) = &self.pdf_text else {
-            return Vec::new();
-        };
-        if text_path != &pdf_path {
+        if self.pdf_text.as_ref().is_none_or(|(p, _)| p != &pdf_path) {
             return Vec::new();
         }
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        for (pi, text) in pages.iter().enumerate() {
-            for (start, _) in crate::views::find_case_insensitive(text, query) {
-                out.push((pi, start));
-            }
+        if self.pdf_find_index.as_ref().is_none_or(|(p, _)| p != &pdf_path) {
+            let indexes = self
+                .pdf_text
+                .as_ref()
+                .map(|(_, pages)| {
+                    pages
+                        .iter()
+                        .map(|text| crate::views::FindTextIndex::new(text))
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.pdf_find_index = Some((pdf_path.clone(), indexes));
         }
-        out
+        if let Some((p, q, cached)) = &self.pdf_find_cache
+            && p == &pdf_path
+            && q == query
+        {
+            return cached.clone();
+        }
+        let matches: Vec<(usize, usize)> = self
+            .pdf_find_index
+            .as_ref()
+            .map(|(_, indexes)| {
+                indexes
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(pi, index)| {
+                        index
+                            .find(query)
+                            .into_iter()
+                            .map(move |(start, _)| (pi, start))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.pdf_find_cache = Some((pdf_path, query.to_string(), matches.clone()));
+        matches
     }
 
     pub fn pdf_find_goto(&mut self, query: &str, index: usize) -> (usize, usize) {
@@ -680,6 +714,8 @@ impl ImageView {
                 match result {
                     Ok(pages) => {
                         self.pdf_text = Some((path.clone(), pages));
+                        self.pdf_find_index = None;
+                        self.pdf_find_cache = None;
                         if self.pdf_find_open {
                             if let Some(cur_path) = self.current_pdf_path() {
                                 if cur_path == path {
@@ -770,6 +806,7 @@ impl ImageView {
             }
             None => {}
         }
+        self.enforce_item_limit();
         changed
     }
 
@@ -782,6 +819,8 @@ impl ImageView {
         self.pdf_pending = None;
         self.pdf_text_pending = None;
         self.pdf_text = None;
+        self.pdf_find_index = None;
+        self.pdf_find_cache = None;
         self.pdf_find_open = false;
         self.pdf_find_query.clear();
         self.pdf_find_current = 0;
@@ -928,8 +967,53 @@ impl ImageView {
         self.open_path(path);
     }
 
+    /// 条目超过上限时淘汰最旧的非当前条目（保留当前项、加载中项与当前 PDF 各页）。
+    /// 有在途消息携带条目下标时暂不淘汰，避免下标错位，等空闲后再清理。
+    fn enforce_item_limit(&mut self) {
+        if self.items.len() <= IMAGE_ITEM_LIMIT {
+            return;
+        }
+        if self.image_pending.is_some()
+            || !self.image_queue.is_empty()
+            || self.pdf_probe_pending.is_some()
+            || self.pdf_pending.is_some()
+        {
+            return;
+        }
+        let current_pdf = self
+            .items
+            .get(self.active)
+            .and_then(|it| it.pdf.as_ref())
+            .map(|p| p.path.clone());
+        let mut i = 0usize;
+        while self.items.len() > IMAGE_ITEM_LIMIT && i < self.items.len() {
+            let keep = i == self.active
+                || self.items[i].loading
+                || current_pdf.as_ref().is_some_and(|pdf| {
+                    self.items[i]
+                        .pdf
+                        .as_ref()
+                        .is_some_and(|p| &p.path == pdf)
+                });
+            if keep {
+                i += 1;
+                continue;
+            }
+            self.items.remove(i);
+            if self.active > i {
+                self.active -= 1;
+            }
+            for (idx, _) in self.image_queue.iter_mut() {
+                if *idx > i {
+                    *idx -= 1;
+                }
+            }
+        }
+    }
+
     fn open_file_internal(&mut self, path: PathBuf, rescan_gallery: bool) -> bool {
         self.notice = None;
+        self.enforce_item_limit();
         let file_name = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -962,6 +1046,8 @@ impl ImageView {
                 source_path: Some(path.clone()),
             });
             self.active = index;
+            self.enforce_item_limit();
+            let index = self.active;
             self.reset_view();
             self.path = Some(path.clone());
             self.notice = Some("正在读取 PDF…".into());
@@ -994,6 +1080,8 @@ impl ImageView {
             source_path: Some(path.clone()),
         });
         self.active = index;
+        self.enforce_item_limit();
+        let index = self.active;
         self.reset_view();
         self.path = Some(path.clone());
         self.image_queue.push_back((index, path.clone()));
@@ -1331,8 +1419,7 @@ impl Omall {
     fn set_image_wheel_mode(&mut self, mode: ImageWheelMode, cx: &mut Context<Self>) {
         let mut prefs = cx.global::<Prefs>().clone();
         prefs.image_wheel_mode = mode;
-        prefs.save();
-        cx.set_global(prefs);
+        crate::settings::commit_prefs(cx, &prefs);
         self.image.context_menu = None;
         self.image.notice = Some(format!("已设置：{}", mode.label()));
         cx.notify();
@@ -1383,7 +1470,8 @@ impl Omall {
         let current_wheel = cx.global::<Prefs>().image_wheel_mode;
         let is_pdf = current.pdf.is_some();
         let pdf_find_bar = if self.image.pdf_find_open && is_pdf {
-            let matches = self.image.pdf_find_matches(&self.image.pdf_find_query);
+            let query = self.image.pdf_find_query.clone();
+            let matches = self.image.pdf_find_matches(&query);
             let text_ready = self
                 .image
                 .current_pdf_path()
@@ -1765,8 +1853,7 @@ impl Omall {
                                                         cx.global::<Prefs>().clone();
                                                     prefs.image_gallery_pinned =
                                                         !prefs.image_gallery_pinned;
-                                                    prefs.save();
-                                                    cx.set_global(prefs);
+                                                    crate::settings::commit_prefs(cx, &prefs);
                                                     this.image.gallery_hovered = true;
                                                     cx.notify();
                                                 },

@@ -254,8 +254,7 @@ impl DownloadState {
         self.save_dir = dir.clone();
         let mut prefs = cx.global::<Prefs>().clone();
         prefs.download_dir = Some(dir.to_string_lossy().to_string());
-        prefs.save();
-        cx.set_global(prefs);
+        crate::settings::commit_prefs(cx, &prefs);
         self.notice = Some(format!("保存目录已改为：{}", dir.display()));
     }
 

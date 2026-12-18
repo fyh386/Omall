@@ -167,7 +167,13 @@ impl Omall {
                     .w_full()
                     .h(px(26.))
                     .text_size(px(12.)),
-            );
+            )
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
+                if ev.keystroke.key == "enter" && this.files.search_active() {
+                    this.files.flush_search_debounce();
+                    cx.notify();
+                }
+            }));
 
         // 所选动作 / 文件夹动作
         let mut actions: Vec<AnyElement> = Vec::new();

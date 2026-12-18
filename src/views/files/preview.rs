@@ -165,9 +165,13 @@ impl Omall {
 impl FilesState {
     pub(super) fn refresh_preview(&mut self) {
         if !self.preview_open || !matches!(self.active_pane().location, Location::Dir(_)) {
-            if self.preview.key.is_some() {
+            if self.preview.key.is_some()
+                || self.preview_pending.is_some()
+                || self.preview_debounce_due.is_some()
+            {
                 self.preview_generation += 1;
                 self.preview_pending = None;
+                self.preview_debounce_due = None;
                 self.preview.key = None;
                 self.preview.data = PreviewData::None;
             }
@@ -183,12 +187,13 @@ impl FilesState {
             None
         };
         let key = target.as_ref().map(|e| e.path.clone());
-        if self.preview.key == key && self.preview_pending.is_none() {
+        // 同一 key 已在待加载/加载/已展示时不重复起线程。
+        if self.preview.key == key {
             return;
         }
         self.preview_generation += 1;
-        let token = self.preview_generation;
         self.preview_pending = None;
+        self.preview_debounce_due = None;
         self.preview.key = key.clone();
         let Some(entry) = target else {
             self.preview.data = PreviewData::None;
@@ -199,7 +204,16 @@ impl FilesState {
             return;
         }
         self.preview.data = PreviewData::Loading;
-        let path = entry.path.clone();
+        self.preview_debounce_due = Some(Instant::now() + PREVIEW_DEBOUNCE);
+    }
+
+    /// 防抖到期后启动预览加载线程；过期结果由 generation/token 丢弃。
+    fn start_preview_load(&mut self) {
+        self.preview_debounce_due = None;
+        let Some(path) = self.preview.key.clone() else {
+            return;
+        };
+        let token = self.preview_generation;
         let key_for_msg = path.clone();
         let (tx, rx) = mpsc::channel();
         self.preview_pending = Some(rx);
@@ -216,13 +230,19 @@ impl FilesState {
     }
 
     pub(super) fn poll_preview(&mut self) -> bool {
+        if self.preview_pending.is_none()
+            && let Some(due) = self.preview_debounce_due
+            && Instant::now() >= due
+        {
+            self.start_preview_load();
+        }
         let msg = self.preview_pending.as_ref().map(|rx| rx.try_recv());
         match msg {
             Some(Ok(PreviewMsg::Done { token, key, data })) => {
+                self.preview_pending = None;
                 if token != self.preview_generation {
                     return false;
                 }
-                self.preview_pending = None;
                 if self.preview.key.as_deref() != Some(key.as_path()) {
                     return false;
                 }

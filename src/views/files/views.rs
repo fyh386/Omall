@@ -515,11 +515,8 @@ impl Omall {
     ) -> AnyElement {
         let card = theme::card();
         let paper = theme::panel_bg();
-        let has_bg_image = cx
-            .global::<Prefs>()
-            .files_background_image
-            .as_deref()
-            .is_some_and(|path| std::path::Path::new(path).is_file());
+        let bg_path = cx.global::<Prefs>().files_background_image.clone();
+        let has_bg_image = bg_path.is_some_and(|path| self.files.background_image_state(&path).0);
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let accent = theme::accent();

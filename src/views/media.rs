@@ -33,6 +33,8 @@ pub struct MediaState {
     pub error: Option<String>,
     pub notice: Option<String>,
     pub frame_image: Option<Arc<RenderImage>>,
+    /// 无窗口时待释放的帧纹理（shutdown 时入队，下次渲染/打开拿到窗口后调用 drop_image）。
+    pending_drop_images: Vec<Arc<RenderImage>>,
     pub last_snapshot: MediaSnapshot,
     pub default_software: bool,
     pub volume: f64,
@@ -57,6 +59,7 @@ impl MediaState {
             error: None,
             notice: None,
             frame_image: None,
+            pending_drop_images: Vec::new(),
             last_snapshot: MediaSnapshot::default(),
             default_software: false,
             volume: initial_volume.clamp(0.0, 100.0),
@@ -302,12 +305,19 @@ impl MediaState {
         self.driver_download = None;
         self.driver_progress = None;
         self.driver_retry = false;
-        self.frame_image = None;
+        if let Some(old) = self.frame_image.take() {
+            self.pending_drop_images.push(old);
+        }
         self.last_snapshot = MediaSnapshot::default();
         self.last_seq = 0;
     }
 
     pub fn sync_frame(&mut self, window: &mut Window) {
+        if !self.pending_drop_images.is_empty() {
+            for old in self.pending_drop_images.drain(..) {
+                let _ = window.drop_image(old);
+            }
+        }
         let Some(engine) = &self.engine else {
             return;
         };
@@ -355,8 +365,7 @@ impl MediaState {
         let mut prefs = cx.global::<Prefs>().clone();
         if (prefs.media_volume - self.volume).abs() > 0.01 {
             prefs.media_volume = self.volume;
-            prefs.save();
-            cx.set_global(prefs);
+            crate::settings::commit_prefs(cx, &prefs);
         }
     }
 

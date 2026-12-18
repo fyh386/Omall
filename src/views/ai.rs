@@ -14,6 +14,9 @@ use crate::prefs::Prefs;
 use crate::settings::SettingsTab;
 use crate::theme;
 
+/// 保留的最大消息条数（含界面展示与请求历史），超出时丢弃最旧消息。
+const MAX_MESSAGES: usize = 200;
+
 pub struct AiState {
     pub input: Entity<TextareaState>,
     pub messages: Vec<ChatMessage>,
@@ -74,6 +77,10 @@ impl AiState {
             role: Role::User,
             content: text.clone(),
         });
+        if history.len() > MAX_MESSAGES {
+            let drop = history.len() - MAX_MESSAGES;
+            history.drain(..drop);
+        }
         self.messages.push(ChatMessage {
             role: Role::User,
             content: text,
@@ -82,6 +89,10 @@ impl AiState {
             role: Role::Assistant,
             content: String::new(),
         });
+        if self.messages.len() > MAX_MESSAGES {
+            let drop = self.messages.len() - MAX_MESSAGES;
+            self.messages.drain(..drop);
+        }
         self.error = None;
         self.notice = None;
         self.streaming = true;

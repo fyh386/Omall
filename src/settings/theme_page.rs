@@ -110,12 +110,9 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         let mut prefs = cx.global::<Prefs>().clone();
                         prefs.theme = pref;
-                        prefs.save();
-                        theme::configure(prefs.theme, &prefs.theme_override);
-                        cx.set_global(prefs.clone());
+                        super::commit_prefs(cx, &prefs);
                         this.prefs = prefs;
                         app::apply_component_theme(window, cx);
-                        cx.refresh_windows();
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -161,12 +158,9 @@ impl SettingsView {
                 }
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.theme_override = overlay;
-                prefs.save();
-                theme::configure(prefs.theme, &prefs.theme_override);
-                cx.set_global(prefs.clone());
+                super::commit_prefs(cx, &prefs);
                 this.prefs = prefs;
                 app::apply_component_theme(window, cx);
-                cx.refresh_windows();
                 this.message = Some("自定义样式注入已保存，立即生效".into());
                 cx.notify();
             }));
@@ -188,12 +182,9 @@ impl SettingsView {
                     .update(cx, |state, cx| state.set_value("", window, cx));
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.theme_override = ThemeOverride::default();
-                prefs.save();
-                theme::configure(prefs.theme, &prefs.theme_override);
-                cx.set_global(prefs.clone());
+                super::commit_prefs(cx, &prefs);
                 this.prefs = prefs;
                 app::apply_component_theme(window, cx);
-                cx.refresh_windows();
                 this.message = Some("已清除自定义样式注入".into());
                 cx.notify();
             }));

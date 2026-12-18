@@ -1,41 +1,6 @@
 use super::*;
 
 impl SettingsView {
-    fn general_card(title: &'static str, desc: &'static str, children: Vec<AnyElement>) -> AnyElement {
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .p(px(16.))
-            .rounded(px(12.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::stroke())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::ink())
-                            .child(crate::i18n::t(title)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .line_height(relative(1.6))
-                            .text_color(theme::ink2())
-                            .child(crate::i18n::t(desc)),
-                    ),
-            )
-            .children(children)
-            .into_any_element()
-    }
-
     fn general_action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
         div()
             .id(id)
@@ -72,7 +37,7 @@ impl SettingsView {
             Self::general_action("general-autostart-on", "开启开机自启", true)
         };
 
-        let startup = Self::general_card(
+        let startup = Self::settings_card(
             "启动与关闭",
             "控制窗口关闭行为与当前用户的登录启动项。",
             vec![
@@ -234,13 +199,13 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
-        let data = Self::general_card(
+        let data = Self::settings_card(
             "数据与缓存",
             "打开配置目录，清空文件历史或预览/缩略图缓存，查看或删除运行日志；不会删除个人文件。",
             data_children,
         );
 
-        let backup = Self::general_card(
+        let backup = Self::settings_card(
             "配置备份与恢复",
             "导出或导入 settings.json，也可以把全部设置恢复为默认值。",
             vec![Self::setting_row(

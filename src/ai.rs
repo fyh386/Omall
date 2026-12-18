@@ -18,6 +18,7 @@ const CONNECT_TIMEOUT_SECS: u64 = 20;
 const MAX_ERROR_BODY: usize = 4000;
 const ANTHROPIC_MAX_TOKENS: u32 = 4096;
 const ANTHROPIC_VERSION: &str = "2023-06-01";
+const DEFAULT_AI_ERROR: &str = "AI 服务返回错误";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -226,7 +227,8 @@ pub fn start_chat(
     tx: Sender<AiEvent>,
     cancel: Arc<AtomicBool>,
 ) {
-    let _ = std::thread::Builder::new()
+    let err_tx = tx.clone();
+    let spawned = std::thread::Builder::new()
         .name("omall-ai".into())
         .spawn(move || {
             let result = run_chat(&config, &messages, &tx, &cancel);
@@ -236,6 +238,9 @@ pub fn start_chat(
                 let _ = tx.send(AiEvent::Error(e));
             }
         });
+    if let Err(e) = spawned {
+        let _ = err_tx.send(AiEvent::Error(format!("启动 AI 请求线程失败：{e}")));
+    }
 }
 
 fn run_chat(
@@ -251,7 +256,7 @@ fn run_chat(
     rt.block_on(async {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
-            .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+            .read_timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
             .build()
             .map_err(|e| format!("创建网络客户端失败：{e}"))?;
         let url = endpoint(config.format, &config.base_url, &config.model);
@@ -332,32 +337,45 @@ fn run_chat(
         }
 
         let mut stream = resp.bytes_stream();
-        let mut buffer = String::new();
+        // 按字节缓冲，确保跨 chunk 的多字节 UTF-8 在拼成完整行后再解码。
+        let mut buffer: Vec<u8> = Vec::new();
+        let mut stopped = false;
         while let Some(chunk) = stream.next().await {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(());
             }
             let chunk = chunk.map_err(|e| format!("读取 AI 流失败：{e}"))?;
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(pos) = buffer.find('\n') {
-                let line: String = buffer.drain(..=pos).collect();
+            buffer.extend_from_slice(&chunk);
+            while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
+                let line_bytes: Vec<u8> = buffer.drain(..=pos).collect();
+                let line = decode_stream_line(&line_bytes);
                 let line = line.trim_end_matches(['\r', '\n']);
-                if let Some(stop) = handle_sse_line(line, config.format, tx)? {
-                    if stop {
-                        return Ok(());
-                    }
+                if handle_sse_line(line, config.format, tx)?.is_some() {
+                    stopped = true;
+                    break;
                 }
             }
+            if stopped {
+                break;
+            }
         }
-        if !buffer.is_empty() {
-            let line = buffer.trim_end_matches(['\r', '\n']);
-            let _ = handle_sse_line(line, config.format, tx)?;
+        if !stopped && !buffer.is_empty() {
+            let line = decode_stream_line(&buffer);
+            let line = line.trim_end_matches(['\r', '\n']);
+            stopped = handle_sse_line(line, config.format, tx)?.is_some();
         }
-        if !cancel.load(Ordering::Relaxed) {
+        if !stopped && !cancel.load(Ordering::Relaxed) {
             let _ = tx.send(AiEvent::Done);
         }
         Ok(())
     })
+}
+
+fn decode_stream_line(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => String::from_utf8_lossy(bytes).to_string(),
+    }
 }
 
 /// 返回 Some(true) 表示流已结束（如 OpenAI 的 [DONE]）。
@@ -380,11 +398,14 @@ fn handle_sse_line(
     let Ok(value) = serde_json::from_str::<Value>(data) else {
         return Ok(None);
     };
-    if value.get("type").and_then(Value::as_str) == Some("error") {
+    if value.get("type").and_then(Value::as_str) == Some("error")
+        || value.get("error").is_some_and(|e| !e.is_null())
+    {
         let msg = value
             .pointer("/error/message")
             .and_then(Value::as_str)
-            .unwrap_or("AI 服务返回错误");
+            .or_else(|| value.get("error").and_then(Value::as_str))
+            .unwrap_or(DEFAULT_AI_ERROR);
         return Err(msg.to_string());
     }
     if let Some(text) = delta_text(format, &value)
@@ -571,6 +592,82 @@ mod tests {
             }
         }
         assert_eq!(text, "hello world");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn recognizes_openai_style_error_events() {
+        use std::sync::mpsc::channel;
+        let (tx, _rx) = channel();
+        let err = handle_sse_line(
+            r#"data: {"error":{"message":"额度不足","type":"insufficient_quota"}}"#,
+            AiFormat::OpenAi,
+            &tx,
+        )
+        .unwrap_err();
+        assert_eq!(err, "额度不足");
+        let (tx, _rx) = channel();
+        let err = handle_sse_line(
+            r#"data: {"type":"error","error":{"type":"overloaded_error","message":"繁忙"}}"#,
+            AiFormat::Anthropic,
+            &tx,
+        )
+        .unwrap_err();
+        assert_eq!(err, "繁忙");
+    }
+
+    #[test]
+    fn decodes_utf8_lines_with_lossy_fallback() {
+        assert_eq!(decode_stream_line("中文行\r\n".as_bytes()), "中文行\r\n");
+        let broken = [0xe4, 0xb8];
+        assert!(!decode_stream_line(&broken).is_empty());
+    }
+
+    #[test]
+    fn streams_utf8_split_across_chunks_without_trailing_newline() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc::channel;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(head.as_bytes());
+            let line = "data: {\"choices\":[{\"delta\":{\"content\":\"中文测试\"}}]}\n";
+            let bytes = line.as_bytes();
+            let cut = line.find('中').unwrap() + 1;
+            let _ = stream.write_all(&bytes[..cut]);
+            let _ = stream.flush();
+            std::thread::sleep(Duration::from_millis(30));
+            let _ = stream.write_all(&bytes[cut..]);
+            let _ = stream.flush();
+        });
+        let config = AiConfig {
+            format: AiFormat::OpenAi,
+            base_url: format!("http://{addr}/v1"),
+            model: "mock".into(),
+            api_key: String::new(),
+        };
+        let messages = vec![ChatMessage {
+            role: Role::User,
+            content: "hi".into(),
+        }];
+        let (tx, rx) = channel();
+        run_chat(&config, &messages, &tx, &AtomicBool::new(false)).unwrap();
+        let mut text = String::new();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
+                AiEvent::Delta(d) => text.push_str(&d),
+                AiEvent::Done => break,
+                AiEvent::Error(e) => panic!("unexpected error: {e}"),
+            }
+        }
+        assert_eq!(text, "中文测试");
         server.join().unwrap();
     }
 

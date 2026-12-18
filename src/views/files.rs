@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -47,6 +47,10 @@ const DOUBLE_CLICK_MS: u128 = 450;
 const TREE_CHILD_LIMIT: usize = 120;
 const COLUMN_ITEM_LIMIT: usize = 400;
 const AUTO_REFRESH_INTERVAL: Duration = Duration::from_millis(2000);
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(180);
+const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(120);
+const DIRECT_PLACES_TTL: Duration = Duration::from_secs(5);
+const BG_IMAGE_RECHECK: Duration = Duration::from_secs(2);
 const UI_SCALE_MIN: f32 = 0.8;
 const UI_SCALE_MAX: f32 = 2.0;
 const UI_SCALE_STEP: f32 = 0.1;
@@ -375,9 +379,12 @@ pub struct FilesState {
     external_drop_paths: Option<Vec<PathBuf>>,
     search_scope: crate::search::SearchScope,
     pub(crate) search_results: Vec<crate::search::SearchHit>,
-    search_pending: Option<Receiver<Vec<crate::search::SearchHit>>>,
+    search_pending: Option<Receiver<(u64, Vec<crate::search::SearchHit>)>>,
     search_cancel: Arc<AtomicBool>,
     search_running: bool,
+    search_generation: u64,
+    search_debounce_due: Option<Instant>,
+    search_parsed: Option<(String, crate::search::ParsedQuery)>,
     pub(crate) search_selected: usize,
     op_pending_move: Option<Vec<PathBuf>>,
     generation: u64,
@@ -389,10 +396,14 @@ pub struct FilesState {
     preview: preview::PreviewState,
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
+    preview_debounce_due: Option<Instant>,
     image_thumbs: thumbs::ThumbCache,
     video_thumbs: thumbs::ThumbCache,
     file_icons: thumbs::ThumbCache,
     bg_image_cache: Option<(String, Arc<Image>)>,
+    bg_image_checked_path: Option<String>,
+    bg_image_checked: Instant,
+    bg_image_valid: bool,
     drives: Vec<DriveInfo>,
     pub(super) network_places: Vec<NetworkPlace>,
     drives_pending: Option<Receiver<(Vec<DriveInfo>, Vec<NetworkPlace>)>>,
@@ -449,7 +460,19 @@ fn default_location(prefs: &Prefs) -> Location {
         .unwrap_or(Location::Home)
 }
 
+thread_local! {
+    static DIRECT_PLACES_CACHE: RefCell<Option<(Instant, Vec<PlaceItem>)>> = const { RefCell::new(None) };
+}
+
 pub fn direct_places() -> Vec<PlaceItem> {
+    if let Some(cached) = DIRECT_PLACES_CACHE.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < DIRECT_PLACES_TTL)
+            .map(|(_, items)| items.clone())
+    }) {
+        return cached;
+    }
     let Some(profile) = home_dir() else {
         return Vec::new();
     };
@@ -474,6 +497,7 @@ pub fn direct_places() -> Vec<PlaceItem> {
             });
         }
     }
+    DIRECT_PLACES_CACHE.with(|cell| *cell.borrow_mut() = Some((Instant::now(), out.clone())));
     out
 }
 
@@ -498,7 +522,7 @@ pub(super) fn format_relative_time(t: Option<SystemTime>) -> String {
         return "—".into();
     };
     let odt: time::OffsetDateTime = t.into();
-    let now = time::OffsetDateTime::now_local().unwrap_or(odt);
+    let now = crate::history::cached_local_now().unwrap_or(odt);
     let local = odt.to_offset(now.offset());
     let diff = now.date().to_julian_day() - local.date().to_julian_day();
     if diff == 0 {
@@ -617,6 +641,9 @@ impl FilesState {
             search_pending: None,
             search_cancel: Arc::new(AtomicBool::new(false)),
             search_running: false,
+            search_generation: 0,
+            search_debounce_due: None,
+            search_parsed: None,
             search_selected: 0,
             op_pending_move: None,
             generation: 0,
@@ -628,10 +655,14 @@ impl FilesState {
             preview: preview::PreviewState::default(),
             preview_pending: None,
             preview_generation: 0,
+            preview_debounce_due: None,
             image_thumbs: thumbs::ThumbCache::new(thumbs::CacheKind::ImageThumb),
             video_thumbs: thumbs::ThumbCache::new(thumbs::CacheKind::VideoThumb),
             file_icons: thumbs::ThumbCache::new(thumbs::CacheKind::ShellIcon),
             bg_image_cache: None,
+            bg_image_checked_path: None,
+            bg_image_checked: Instant::now(),
+            bg_image_valid: false,
             drives: Vec::new(),
             network_places: Vec::new(),
             drives_pending: None,
@@ -672,6 +703,9 @@ impl FilesState {
         self.pending.is_some()
             || self.op_pending.is_some()
             || self.preview_pending.is_some()
+            || self.preview_debounce_due.is_some()
+            || self.search_running
+            || self.search_debounce_due.is_some()
             || self.drives_pending.is_some()
             || !self.tree_pending.is_empty()
             || !self.column_pending.is_empty()
@@ -895,8 +929,7 @@ impl FilesState {
             changed = true;
         }
         if changed {
-            prefs.save();
-            cx.set_global(prefs);
+            crate::settings::commit_prefs(cx, &prefs);
         }
     }
 
@@ -1034,21 +1067,31 @@ impl FilesState {
                 changed = true;
             }
         }
+        if self.search_pending.is_none()
+            && let Some(due) = self.search_debounce_due
+            && Instant::now() >= due
+        {
+            self.start_search_now();
+        }
         if let Some(rx) = &self.search_pending {
             match rx.try_recv() {
-                Ok(hits) => {
+                Ok((token, hits)) => {
                     self.search_pending = None;
-                    self.search_running = false;
-                    self.search_results = hits;
-                    self.search_selected = self
-                        .search_selected
-                        .min(self.search_results.len().saturating_sub(1));
-                    changed = true;
+                    if token == self.search_generation {
+                        self.search_running = false;
+                        self.search_results = hits;
+                        self.search_selected = self
+                            .search_selected
+                            .min(self.search_results.len().saturating_sub(1));
+                        changed = true;
+                    } else {
+                        self.search_running = self.search_debounce_due.is_some();
+                    }
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
                     self.search_pending = None;
-                    self.search_running = false;
+                    self.search_running = self.search_debounce_due.is_some();
                     changed = true;
                 }
             }
@@ -1700,8 +1743,7 @@ impl FilesState {
         let mut prefs = cx.global::<Prefs>().clone();
         if prefs.files_show_hidden != show_hidden {
             prefs.files_show_hidden = show_hidden;
-            prefs.save();
-            cx.set_global(prefs);
+            crate::settings::commit_prefs(cx, &prefs);
         }
     }
 
@@ -1745,6 +1787,7 @@ impl FilesState {
         }
         self.active_pane_mut().query = q;
         self.active_pane_mut().top_row = 0;
+        self.search_parsed = None;
         if self.search_active() {
             self.restart_search();
         } else {
@@ -1770,14 +1813,42 @@ impl FilesState {
 
     fn cancel_search(&mut self) {
         self.search_cancel.store(true, Ordering::Relaxed);
+        self.search_generation = self.search_generation.wrapping_add(1);
+        self.search_debounce_due = None;
         self.search_pending = None;
         self.search_running = false;
         self.search_results.clear();
         self.search_selected = 0;
     }
 
+    /// 输入变化时取消旧搜索并延迟启动（防抖），查询解析结果同步失效。
     fn restart_search(&mut self) {
         self.search_cancel.store(true, Ordering::Relaxed);
+        self.search_generation = self.search_generation.wrapping_add(1);
+        self.search_pending = None;
+        self.search_debounce_due = None;
+        let q = self.active_pane().query.trim().to_string();
+        if self.active_pane().location.dir().is_none() || q.is_empty() {
+            self.cancel_search();
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.search_cancel = cancel;
+        self.search_running = true;
+        self.search_results.clear();
+        self.search_selected = 0;
+        self.search_debounce_due = Some(Instant::now() + SEARCH_DEBOUNCE);
+    }
+
+    /// 立即执行待启动的搜索（回车触发）。
+    pub(crate) fn flush_search_debounce(&mut self) {
+        if self.search_debounce_due.is_some() && self.search_pending.is_none() {
+            self.start_search_now();
+        }
+    }
+
+    fn start_search_now(&mut self) {
+        self.search_debounce_due = None;
         let q = self.active_pane().query.trim().to_string();
         let Some(dir) = self.active_pane().location.dir().cloned() else {
             self.cancel_search();
@@ -1789,19 +1860,36 @@ impl FilesState {
         }
         let scope = self.search_scope;
         let show_hidden = self.active_pane().show_hidden;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.search_cancel = cancel.clone();
+        let cancel = self.search_cancel.clone();
+        let token = self.search_generation;
         let (tx, rx) = mpsc::channel();
         self.search_pending = Some(rx);
         self.search_running = true;
-        self.search_results.clear();
-        self.search_selected = 0;
         let _ = std::thread::Builder::new()
             .name("omall-files-search".into())
             .spawn(move || {
                 let hits = crate::search::search(scope, Some(&dir), &q, show_hidden, &cancel);
-                let _ = tx.send(hits);
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send((token, hits));
+                }
             });
+    }
+
+    /// 当前查询的解析结果（仅在查询变化时重新解析）。
+    pub(super) fn parsed_query(&mut self) -> crate::search::ParsedQuery {
+        let query = self.active_pane().query.clone();
+        if self
+            .search_parsed
+            .as_ref()
+            .is_none_or(|(q, _)| q != &query)
+        {
+            let parsed = crate::search::parse_query(&query);
+            self.search_parsed = Some((query, parsed));
+        }
+        self.search_parsed
+            .as_ref()
+            .map(|(_, parsed)| parsed.clone())
+            .unwrap_or_default()
     }
 
 
@@ -1844,8 +1932,7 @@ impl FilesState {
             .iter()
             .map(|(k, v)| (k.clone(), v.key().to_string()))
             .collect();
-        prefs.save();
-        cx.set_global(prefs);
+        crate::settings::commit_prefs(cx, &prefs);
     }
 
     fn toggle_preview(&mut self) {
@@ -2036,26 +2123,52 @@ impl FilesState {
         }
     }
 
-    pub(super) fn background_image(&mut self, path: &str) -> Option<Arc<Image>> {
-        let meta = std::fs::metadata(path).ok()?;
-        let stamp = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let key = format!("{path}:{}:{stamp}", meta.len());
-        if let Some((cached_key, image)) = &self.bg_image_cache
-            && cached_key == &key
-        {
-            return Some(image.clone());
+    /// 文件管理背景图：路径或复查周期变化时才重新 stat，解码结果按文件状态缓存。
+    pub(super) fn background_image_state(&mut self, path: &str) -> (bool, Option<Arc<Image>>) {
+        let need_check = self.bg_image_checked_path.as_deref() != Some(path)
+            || self.bg_image_checked.elapsed() >= BG_IMAGE_RECHECK;
+        if need_check {
+            self.bg_image_checked_path = Some(path.to_string());
+            self.bg_image_checked = Instant::now();
+            let meta = std::fs::metadata(path).ok().filter(|m| m.is_file());
+            self.bg_image_valid = meta.is_some();
+            let Some(meta) = meta else {
+                self.bg_image_cache = None;
+                return (false, None);
+            };
+            let stamp = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let key = format!("{path}:{}:{stamp}", meta.len());
+            if let Some((cached_key, image)) = &self.bg_image_cache
+                && cached_key == &key
+            {
+                return (true, Some(image.clone()));
+            }
+            let Some(bytes) = std::fs::read(path).ok() else {
+                self.bg_image_cache = None;
+                return (true, None);
+            };
+            let Some((png, _, _)) =
+                crate::views::decode_image_png(&bytes, crate::views::IMAGE_ASSET_MAX_SIDE)
+            else {
+                self.bg_image_cache = None;
+                return (true, None);
+            };
+            let image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
+            self.bg_image_cache = Some((key, image.clone()));
+            return (true, Some(image));
         }
-        let bytes = std::fs::read(path).ok()?;
-        let (png, _, _) =
-            crate::views::decode_image_png(&bytes, crate::views::IMAGE_ASSET_MAX_SIDE)?;
-        let image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
-        self.bg_image_cache = Some((key, image.clone()));
-        Some(image)
+        if !self.bg_image_valid {
+            return (false, None);
+        }
+        (
+            true,
+            self.bg_image_cache.as_ref().map(|(_, image)| image.clone()),
+        )
     }
 
     pub(super) fn row_height_for(&self, mode: ViewMode) -> f32 {
@@ -2951,8 +3064,7 @@ impl FilesState {
             .filter_map(|f| f.location.as_ref())
             .map(|p| p.to_string_lossy().to_string())
             .collect();
-        prefs.save();
-        cx.set_global(prefs);
+        crate::settings::commit_prefs(cx, &prefs);
     }
 
     pub(super) fn is_favorite(&self, path: &Path) -> bool {

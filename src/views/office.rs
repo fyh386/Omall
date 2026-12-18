@@ -33,6 +33,9 @@ pub struct OfficeState {
     pub find_query: String,
     pub find_current: usize,
     pub find_scroll: ScrollHandle,
+    segments: Vec<OfficeMdSegment>,
+    find_indexes: Vec<Option<crate::views::FindTextIndex>>,
+    find_cache: Option<(String, Vec<OfficeMatch>)>,
 }
 
 impl OfficeState {
@@ -50,6 +53,9 @@ impl OfficeState {
             find_query: String::new(),
             find_current: 0,
             find_scroll: ScrollHandle::new(),
+            segments: Vec::new(),
+            find_indexes: Vec::new(),
+            find_cache: None,
         }
     }
 
@@ -66,6 +72,49 @@ impl OfficeState {
         self.find_open = false;
         self.find_query.clear();
         self.find_current = 0;
+        self.rebuild_markdown_cache();
+    }
+
+    /// 按当前文档重建分段与查找小写索引（仅文档变化时调用）。
+    fn rebuild_markdown_cache(&mut self) {
+        self.segments = match &self.doc {
+            Some(OfficeDoc::Converted(c)) => split_office_markdown(&c.markdown),
+            _ => Vec::new(),
+        };
+        self.find_indexes = self
+            .segments
+            .iter()
+            .map(|seg| match seg {
+                OfficeMdSegment::Text(text) => Some(crate::views::FindTextIndex::new(text)),
+                OfficeMdSegment::Image { .. } => None,
+            })
+            .collect();
+        self.find_cache = None;
+    }
+
+    /// 查找查询变化时重扫已缓存索引，查询未变时直接复用匹配结果。
+    fn ensure_find_matches(&mut self) {
+        let query = self.find_query.trim().to_string();
+        if self.find_cache.as_ref().is_none_or(|(q, _)| q != &query) {
+            let mut out = Vec::new();
+            if !query.is_empty() {
+                for (segment, index) in self.find_indexes.iter().enumerate() {
+                    if let Some(index) = index {
+                        for (start, end) in index.find(&query) {
+                            out.push(OfficeMatch { segment, start, end });
+                        }
+                    }
+                }
+            }
+            self.find_cache = Some((query, out));
+        }
+    }
+
+    fn find_matches_cached(&self) -> &[OfficeMatch] {
+        self.find_cache
+            .as_ref()
+            .map(|(_, matches)| matches.as_slice())
+            .unwrap_or(&[])
     }
 
     pub fn open(&mut self, path: PathBuf) {
@@ -113,11 +162,12 @@ impl OfficeState {
             }
             Err(e) => self.error = Some(e),
         }
+        self.rebuild_markdown_cache();
     }
 }
 
 enum OfficeMdSegment {
-    Text(String),
+    Text(SharedString),
     Image { alt: String, id: String },
 }
 
@@ -133,7 +183,9 @@ fn split_office_markdown(md: &str) -> Vec<OfficeMdSegment> {
                 .and_then(|s| s.strip_suffix(')'))
         {
             if !text.trim().is_empty() {
-                out.push(OfficeMdSegment::Text(std::mem::take(&mut text)));
+                out.push(OfficeMdSegment::Text(SharedString::from(std::mem::take(
+                    &mut text,
+                ))));
             } else {
                 text.clear();
             }
@@ -147,7 +199,7 @@ fn split_office_markdown(md: &str) -> Vec<OfficeMdSegment> {
         text.push('\n');
     }
     if !text.trim().is_empty() {
-        out.push(OfficeMdSegment::Text(text));
+        out.push(OfficeMdSegment::Text(SharedString::from(text)));
     }
     out
 }
@@ -157,22 +209,6 @@ struct OfficeMatch {
     segment: usize,
     start: usize,
     end: usize,
-}
-
-fn office_find_matches(md: &str, query: &str) -> Vec<OfficeMatch> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for (segment, seg) in split_office_markdown(md).into_iter().enumerate() {
-        if let OfficeMdSegment::Text(text) = seg {
-            for (start, end) in crate::views::find_case_insensitive(&text, query) {
-                out.push(OfficeMatch { segment, start, end });
-            }
-        }
-    }
-    out
 }
 
 fn highlight_office_text(text: &str, ranges: &[(usize, usize, bool)]) -> String {
@@ -197,7 +233,8 @@ fn highlight_office_text(text: &str, ranges: &[(usize, usize, bool)]) -> String 
 }
 
 fn office_markdown_view(
-    md: String,
+    segments: &[OfficeMdSegment],
+    source_md: &str,
     scale: f32,
     colors: &theme::ContentColors,
     images: Arc<HashMap<String, OfficeImageHandle>>,
@@ -209,7 +246,7 @@ fn office_markdown_view(
     text_style.heading_base_font_size = px(15. * scale);
     text_style.is_dark = colors.is_dark;
     let mut children: Vec<AnyElement> = Vec::new();
-    for (idx, seg) in split_office_markdown(&md).into_iter().enumerate() {
+    for (idx, seg) in segments.iter().enumerate() {
         match seg {
             OfficeMdSegment::Text(text) => {
                 let seg_ranges: Vec<(usize, usize, bool)> = matches
@@ -219,14 +256,14 @@ fn office_markdown_view(
                     .map(|(i, m)| (m.start, m.end, i == current))
                     .collect();
                 let rendered = if seg_ranges.is_empty() {
-                    text
+                    text.clone()
                 } else {
-                    highlight_office_text(&text, &seg_ranges)
+                    SharedString::from(highlight_office_text(text, &seg_ranges))
                 };
                 children.push(
                     TextView::markdown(
                         SharedString::from(format!("office-markdown-{idx}")),
-                        SharedString::from(rendered),
+                        rendered,
                     )
                     .selectable(true)
                     .style(text_style.clone())
@@ -235,7 +272,7 @@ fn office_markdown_view(
                 );
             }
             OfficeMdSegment::Image { alt, id } => {
-                let el = match images.get(&id) {
+                let el = match images.get(id) {
                     Some(asset) => {
                         let ratio = (asset.width / asset.height).max(0.01);
                         div()
@@ -286,7 +323,7 @@ fn office_markdown_view(
     }
     if children.is_empty() {
         children.push(
-            TextView::markdown("office-markdown", md)
+            TextView::markdown("office-markdown", SharedString::from(source_md))
                 .selectable(true)
                 .style(text_style)
                 .w_full()
@@ -315,16 +352,12 @@ fn office_markdown_view(
 }
 
 impl Omall {
-    fn office_find_matches_now(&self) -> Vec<OfficeMatch> {
+    fn office_find_matches_now(&mut self) -> Vec<OfficeMatch> {
         if !self.office.find_open {
             return Vec::new();
         }
-        match &self.office.doc {
-            Some(OfficeDoc::Converted(c)) => {
-                office_find_matches(&c.markdown, &self.office.find_query)
-            }
-            _ => Vec::new(),
-        }
+        self.office.ensure_find_matches();
+        self.office.find_matches_cached().to_vec()
     }
 
     pub(crate) fn open_office_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -389,18 +422,22 @@ impl Omall {
         let scale = (cx.global::<Prefs>().office_font_scale_percent as f32 / 100.0).clamp(0.8, 1.3);
         let notice = self.office.notice.clone();
         let error = self.office.error.clone();
-        let office_find_total = if self.office.find_open {
-            match &self.office.doc {
-                Some(OfficeDoc::Converted(c)) => {
-                    office_find_matches(&c.markdown, &self.office.find_query).len()
-                }
-                _ => 0,
-            }
+        if self.office.find_open {
+            self.office.ensure_find_matches();
+        }
+        let matches: &[OfficeMatch] = if self.office.find_open {
+            self.office.find_matches_cached()
         } else {
+            &[]
+        };
+        let office_find_total = matches.len();
+        let find_current = if matches.is_empty() {
             0
+        } else {
+            self.office.find_current.min(matches.len() - 1)
         };
         let find_bar = self.office.find_open.then(|| {
-            let status = crate::views::find_status(self.office.find_current, office_find_total);
+            let status = crate::views::find_status(find_current, office_find_total);
             crate::views::render_find_bar(
                 "office-find",
                 &self.find_input,
@@ -453,16 +490,6 @@ impl Omall {
             let handles = self.office.image_handles.clone();
             match doc {
                 OfficeDoc::Converted(converted) => {
-                    let matches = if self.office.find_open {
-                        office_find_matches(&converted.markdown, &self.office.find_query)
-                    } else {
-                        Vec::new()
-                    };
-                    let current = if matches.is_empty() {
-                        0
-                    } else {
-                        self.office.find_current.min(matches.len() - 1)
-                    };
                     let scroll = self.office.find_scroll.clone();
                     div()
                         .flex_1()
@@ -472,12 +499,13 @@ impl Omall {
                         .justify_center()
                         .p(px(24.))
                         .child(office_markdown_view(
-                            converted.markdown.clone(),
+                            &self.office.segments,
+                            &converted.markdown,
                             scale,
                             &colors,
                             handles,
-                            &matches,
-                            current,
+                            matches,
+                            find_current,
                             scroll,
                         ))
                         .into_any_element()

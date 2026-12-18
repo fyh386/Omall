@@ -1,14 +1,9 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.viewer.image",
   "name": "图像查看",
   "version": "1.2.0",
   "description": "打开即看，支持同级图片目录与缩略图面板、拖拽图片/PDF 到窗口打开、右键设置滚轮缩放或上一张下一张、缩放旋转、PDF 页面渲染与设为壁纸；白天主题跟随浅色背景。",
-  "icon": "icons/image.svg",
-  "tab_icon": "icons/image.svg",
-  "capabilities": ["fs.read:image/*", "fs.read:pdf"],
   "file_bindings": [
-    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf"], "view": "main", "priority": 100 }
+    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf"], "priority": 100 }
   ],
   "commands": [
     { "id": "image.open", "title": "打开图片", "shortcut": "Ctrl+O" },
@@ -27,12 +22,8 @@
       "items": ["image.open", "image.prev", "image.next", "image.zoom_out", "image.zoom_in", "image.rotate", "image.fit", "image.set_wallpaper"]
     }
   ],
-  "settings": [
-    { "key": "double_click_zoom", "label": "双击放大 / 还原", "type": "boolean", "default": true }
-  ],
   "views": {
     "main": {
-      "title": "图像查看",
       "style": {
         "surface": "dark",
         "canvas": "#0b0d12",
@@ -46,7 +37,7 @@
         "type": "stack",
         "props": { "gap": 0 },
         "children": [
-          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "toolbar" },
           { "type": "image_viewport", "props": { "fit": "contain", "double_click_zoom": true } },
           { "type": "status_bar", "fields": ["dimensions", "size", "zoom", "index"] }
         ]

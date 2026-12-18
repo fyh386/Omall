@@ -19,8 +19,8 @@ impl Omall {
         let favorites_collapsed = self.files.favorites_collapsed;
         let drives = self.files.drives.clone();
         let local_drives: Vec<DriveInfo> = drives.iter().filter(|d| !d.kind.is_network()).cloned().collect();
-        let expanded = self.files.expanded.clone();
-        let tree_children = self.files.tree_children.clone();
+        let expanded = &self.files.expanded;
+        let tree_children = &self.files.tree_children;
         let profile = home_dir();
         let profile_name = profile
             .as_ref()
@@ -475,8 +475,8 @@ impl Omall {
                     let name = d.display_name();
                     let free = d.free_label();
                     let bar_color = if ratio >= 0.9 { danger } else { accent };
-                    let children = tree_children.get(&d.root).cloned().unwrap_or_default();
-                    let children_loaded = tree_children.contains_key(&d.root);
+                    let children = tree_children.get(&d.root);
+                    let children_loaded = children.is_some();
                     let mut col: Vec<AnyElement> = Vec::new();
                     col.push(
                         div()
@@ -581,44 +581,46 @@ impl Omall {
                                     .into_any_element(),
                             );
                         }
-                        for (ci, child) in children.iter().enumerate() {
-                            let p = child.clone();
-                            let cname = p
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_default();
-                            let sel = current_loc.dir() == Some(&p);
-                            col.push(
-                                div()
-                                    .id(SharedString::from(format!("files-tree-drive-{prefix}-{di}-{ci}")))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .h(px(26.))
-                                    .pl(px(28.))
-                                    .pr(px(6.))
-                                    .rounded(px(6.))
-                                    .cursor_pointer()
-                                    .when(sel, |d| d.bg(soft))
-                                    .hover(move |s| s.bg(soft))
-                                    .child(assets::icon(Icon::Files, 13., theme::hex(0xd4a72c)))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_size(px(12.))
-                                            .text_color(ink)
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .whitespace_nowrap()
-                                            .child(cname),
-                                    )
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                        this.files.open_dir(p.clone(), window, cx);
-                                        cx.notify();
-                                    }))
-                                    .into_any_element(),
-                            );
+                        if let Some(children) = children {
+                            for (ci, child) in children.iter().enumerate() {
+                                let p = child.clone();
+                                let cname = p
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().to_string())
+                                    .unwrap_or_default();
+                                let sel = current_loc.dir() == Some(&p);
+                                col.push(
+                                    div()
+                                        .id(SharedString::from(format!("files-tree-drive-{prefix}-{di}-{ci}")))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .h(px(26.))
+                                        .pl(px(28.))
+                                        .pr(px(6.))
+                                        .rounded(px(6.))
+                                        .cursor_pointer()
+                                        .when(sel, |d| d.bg(soft))
+                                        .hover(move |s| s.bg(soft))
+                                        .child(assets::icon(Icon::Files, 13., theme::hex(0xd4a72c)))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_size(px(12.))
+                                                .text_color(ink)
+                                                .overflow_hidden()
+                                                .text_ellipsis()
+                                                .whitespace_nowrap()
+                                                .child(cname),
+                                        )
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                            this.files.open_dir(p.clone(), window, cx);
+                                            cx.notify();
+                                        }))
+                                        .into_any_element(),
+                                );
+                            }
                         }
                     }
                     div().flex().flex_col().children(col).into_any_element()

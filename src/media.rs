@@ -888,20 +888,30 @@ impl Drop for MediaEngine {
             *d = true;
             self.wake.ready.notify_all();
         }
-        if let Some(t) = self.render_thread.take() {
-            let _ = t.join();
-        }
-        let quit = b"quit\0";
-        let args = [quit.as_ptr() as *const c_char, ptr::null()];
-        unsafe {
-            let _ = (self.lib.command)(self.handle, args.as_ptr());
-        }
-        if let Some(t) = self.event_thread.take() {
-            let _ = t.join();
-        }
-        unsafe {
-            (self.lib.terminate_destroy)(self.handle);
-        }
+        let render_thread = self.render_thread.take();
+        let event_thread = self.event_thread.take();
+        let lib = self.lib;
+        let handle = self.handle as usize;
+        // 释放顺序保持：等待渲染线程 -> 通知事件线程退出 -> 销毁 mpv 实例；
+        // 放到分离线程执行，避免在 UI 线程阻塞等待。
+        let _ = thread::Builder::new()
+            .name("omall-mpv-cleanup".into())
+            .spawn(move || {
+                if let Some(t) = render_thread {
+                    let _ = t.join();
+                }
+                let quit = b"quit\0";
+                let args = [quit.as_ptr() as *const c_char, ptr::null()];
+                unsafe {
+                    let _ = (lib.command)(handle as *mut MpvHandle, args.as_ptr());
+                }
+                if let Some(t) = event_thread {
+                    let _ = t.join();
+                }
+                unsafe {
+                    (lib.terminate_destroy)(handle as *mut MpvHandle);
+                }
+            });
     }
 }
 

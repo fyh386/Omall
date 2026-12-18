@@ -1,14 +1,9 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.editor.text",
   "name": "文本编辑器",
   "version": "1.0.0",
   "description": "纸面风格文本编辑器：小文件可编辑，大文件自动进入只读虚拟滚动模式，极速打开与跳转。",
-  "icon": "icons/text.svg",
-  "tab_icon": "icons/text.svg",
-  "capabilities": ["fs.read:text/*", "fs.write:text/*"],
   "file_bindings": [
-    { "extensions": ["txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv"], "view": "main", "priority": 90 }
+    { "extensions": ["txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv"], "priority": 90 }
   ],
   "commands": [
     { "id": "text.open", "title": "打开文本", "shortcut": "Ctrl+O" },
@@ -19,13 +14,8 @@
   "menus": [
     { "slot": "viewer.toolbar", "items": ["text.open", "text.save"] }
   ],
-  "settings": [
-    { "key": "tab_size", "label": "缩进空格数", "type": "number", "default": 2 },
-    { "key": "soft_wrap", "label": "自动换行", "type": "boolean", "default": true }
-  ],
   "views": {
     "main": {
-      "title": "文本编辑器",
       "style": {
         "surface": "paper",
         "paper": "#faf7f0",
@@ -40,7 +30,7 @@
         "type": "stack",
         "props": { "gap": 0 },
         "children": [
-          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "toolbar" },
           { "type": "code_editor", "props": { "language": "plain", "wrap": true, "tab_size": 2 } },
           { "type": "status_bar", "fields": ["cursor", "lines", "chars", "words", "encoding", "syntax"] }
         ]

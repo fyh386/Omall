@@ -1,19 +1,12 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.tool.notes",
   "name": "记事本",
   "version": "1.0.0",
   "description": "Obsidian 风格的 Markdown 笔记本：层级目录树、新建 / 删除 / 重命名与实时保存。",
-  "icon": "icons/markdown.svg",
-  "tab_icon": "icons/markdown.svg",
-  "capabilities": ["fs.read:user", "fs.write:user"],
   "file_bindings": [],
   "commands": [],
   "menus": [],
-  "settings": [],
   "views": {
     "main": {
-      "title": "记事本",
       "style": {
         "surface": "paper",
         "paper": "#faf7f0",

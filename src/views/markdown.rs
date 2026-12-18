@@ -65,6 +65,9 @@ pub struct MarkdownState {
     cached_meta: views::TextMeta,
     cached_parsed: Rc<ParsedMd>,
     image_cache: views::ImageAssetCache,
+    image_handles_parsed: Option<Rc<ParsedMd>>,
+    image_handles_base: Option<PathBuf>,
+    image_handles: Rc<HashMap<String, Option<Arc<Image>>>>,
     sample_loaded: bool,
 }
 
@@ -86,8 +89,27 @@ impl MarkdownState {
                 outline: Vec::new(),
             }),
             image_cache: views::ImageAssetCache::new(),
+            image_handles_parsed: None,
+            image_handles_base: None,
+            image_handles: Rc::new(HashMap::new()),
             sample_loaded: false,
         }
+    }
+
+    /// 关闭功能时释放解析与图片缓存，并清空当前文件状态。
+    pub fn release(&mut self) {
+        self.path = None;
+        self.notice = None;
+        self.selected_heading = None;
+        self.cached_value = SharedString::default();
+        self.cached_parsed = Rc::new(ParsedMd {
+            blocks: Vec::new(),
+            outline: Vec::new(),
+        });
+        self.image_cache.clear();
+        self.image_handles_parsed = None;
+        self.image_handles_base = None;
+        self.image_handles = Rc::new(HashMap::new());
     }
 
     /// 首次进入 Markdown 视图且未打开文件时才载入示例文档，避免启动期解析示例内容。
@@ -129,6 +151,9 @@ impl MarkdownState {
         }
         self.path = Some(path);
         self.image_cache.clear();
+        self.image_handles_parsed = None;
+        self.image_handles_base = None;
+        self.image_handles = Rc::new(HashMap::new());
         let prefs = cx.global::<Prefs>();
         self.mode = if prefs.markdown_default_split {
             MdMode::Split
@@ -1156,9 +1181,10 @@ fn resolve_md_image(
         if !meta.to_ascii_lowercase().contains(";base64") {
             return None;
         }
-        let bytes = decode_base64(data.trim())?;
-        let key = format!("data:{:016x}", fnv1a64(&bytes));
-        return cache.get_or_load(&key, views::IMAGE_ASSET_MAX_SIDE, || Some(bytes));
+        let key = format!("data:{:016x}", fnv1a64(src.as_bytes()));
+        return cache.get_or_load(&key, views::IMAGE_ASSET_MAX_SIDE, || {
+            decode_base64(data.trim())
+        });
     }
     let decoded = percent_encoding::percent_decode_str(src)
         .decode_utf8_lossy()
@@ -1431,11 +1457,22 @@ impl Omall {
             .as_ref()
             .and_then(|p| p.parent())
             .map(Path::to_path_buf);
-        let mut image_handles: HashMap<String, Option<Arc<Image>>> = HashMap::new();
-        for src in collect_md_image_srcs(&parsed) {
-            let handle = resolve_md_image(&src, base_dir.as_deref(), &mut self.md.image_cache);
-            image_handles.insert(src, handle);
+        let parsed_changed = self
+            .md
+            .image_handles_parsed
+            .as_ref()
+            .is_none_or(|p| !Rc::ptr_eq(p, &parsed));
+        if parsed_changed || self.md.image_handles_base != base_dir {
+            let mut handles: HashMap<String, Option<Arc<Image>>> = HashMap::new();
+            for src in collect_md_image_srcs(&parsed) {
+                let handle = resolve_md_image(&src, base_dir.as_deref(), &mut self.md.image_cache);
+                handles.insert(src, handle);
+            }
+            self.md.image_handles = Rc::new(handles);
+            self.md.image_handles_parsed = Some(parsed.clone());
+            self.md.image_handles_base = base_dir;
         }
+        let image_handles = self.md.image_handles.clone();
 
         // ---- outline sidebar ----
         let mut outline_rows: Vec<AnyElement> = Vec::new();

@@ -15,7 +15,7 @@
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.22.0"><img src="https://img.shields.io/badge/version-0.22.0-2ea44f" alt="v0.22.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.30.0"><img src="https://img.shields.io/badge/version-0.30.0-2ea44f" alt="v0.30.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
@@ -360,7 +360,7 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
   <p>
     <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#build-from-source"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.22.0"><img src="https://img.shields.io/badge/version-0.22.0-2ea44f" alt="v0.22.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.30.0"><img src="https://img.shields.io/badge/version-0.30.0-2ea44f" alt="v0.30.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 

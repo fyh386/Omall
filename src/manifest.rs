@@ -1,5 +1,4 @@
-//! 插件清单（manifest）唯一声明来源：功能注册（命令/菜单）、权限、文件绑定、声明式界面与风格。
-#![allow(dead_code)] // 声明式 schema：部分字段（settings/shortcut/surface 等）供后续宿主阶段消费
+//! 插件清单（manifest）唯一声明来源：功能注册（命令/菜单）、文件绑定与声明式界面/风格。
 
 use std::collections::HashMap;
 
@@ -8,24 +7,16 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Manifest {
-    pub manifest_version: String,
-    pub id: String,
     pub name: String,
     pub version: String,
     #[serde(default)]
     pub description: String,
-    #[serde(default)]
-    pub icon: String,
-    #[serde(default)]
-    pub capabilities: Vec<String>,
     #[serde(default)]
     pub file_bindings: Vec<FileBinding>,
     #[serde(default)]
     pub commands: Vec<CommandDecl>,
     #[serde(default)]
     pub menus: Vec<MenuContribution>,
-    #[serde(default)]
-    pub settings: Vec<SettingDecl>,
     pub views: HashMap<String, ViewDecl>,
 }
 
@@ -33,8 +24,6 @@ pub struct Manifest {
 pub struct FileBinding {
     #[serde(default)]
     pub extensions: Vec<String>,
-    #[serde(default)]
-    pub view: String,
     #[serde(default)]
     pub priority: i32,
 }
@@ -55,18 +44,7 @@ pub struct MenuContribution {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct SettingDecl {
-    pub key: String,
-    pub label: String,
-    #[serde(rename = "type", default)]
-    pub kind: String,
-    #[serde(default)]
-    pub default: Value,
-}
-
-#[derive(Debug, Clone, Deserialize)]
 pub struct ViewDecl {
-    pub title: String,
     #[serde(default)]
     pub style: ViewStyle,
     pub layout: LayoutNode,
@@ -213,8 +191,6 @@ pub struct LayoutNode {
     #[serde(default)]
     pub fields: Vec<String>,
     #[serde(default)]
-    pub slot: Option<String>,
-    #[serde(default)]
     pub children: Vec<LayoutNode>,
 }
 
@@ -249,10 +225,6 @@ impl Manifest {
             .find("status_bar")
             .map(|n| n.fields.clone())
             .unwrap_or_default()
-    }
-
-    pub fn layout_has(&self, kind: &str) -> bool {
-        self.main_view().layout.find(kind).is_some()
     }
 
     pub fn layout_prop(&self, kind: &str, prop: &str) -> Option<Value> {

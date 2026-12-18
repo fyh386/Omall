@@ -1,5 +1,6 @@
 //! 文件管理各视图的图片缩略图缓存：后台线程按需解码，结果回到 FilesState 轮询。
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool as CacheClearFlag, Ordering as CacheOrdering};
@@ -35,9 +36,13 @@ pub(super) enum CacheKind {
     ShellIcon,
 }
 
+/// 单个缩略图缓存容量上限（三类缓存各自独立计数）。
+const THUMB_CACHE_LIMIT: usize = 512;
+
 pub(super) struct ThumbCache {
     kind: CacheKind,
     states: HashMap<PathBuf, ThumbState>,
+    order: VecDeque<PathBuf>,
     tx: Option<Sender<PathBuf>>,
     rx: Option<Receiver<ThumbMsg>>,
 }
@@ -47,6 +52,7 @@ impl ThumbCache {
         Self {
             kind,
             states: HashMap::new(),
+            order: VecDeque::new(),
             tx: None,
             rx: None,
         }
@@ -54,6 +60,23 @@ impl ThumbCache {
 
     pub fn clear(&mut self) {
         self.states.clear();
+        self.order.clear();
+    }
+
+    /// 超出容量上限时按插入顺序淘汰最旧的非加载中项（加载中保留，避免重复请求）。
+    fn evict_overflow(&mut self) {
+        while self.states.len() > THUMB_CACHE_LIMIT {
+            let Some(pos) = self.order.iter().position(|p| {
+                self.states
+                    .get(p)
+                    .is_some_and(|s| !matches!(s, ThumbState::Loading))
+            }) else {
+                break;
+            };
+            if let Some(path) = self.order.remove(pos) {
+                self.states.remove(&path);
+            }
+        }
     }
 
     /// 清空缓存并停止后台缩略图线程（下次使用时按需重建）。
@@ -80,6 +103,8 @@ impl ThumbCache {
             return None;
         }
         self.states.insert(path.to_path_buf(), ThumbState::Loading);
+        self.order.push_back(path.to_path_buf());
+        self.evict_overflow();
         if let Some(tx) = &self.tx {
             let _ = tx.send(path.to_path_buf());
         }
@@ -178,6 +203,7 @@ impl ThumbCache {
                 }
             }
         }
+        self.evict_overflow();
         changed
     }
 }

@@ -1,14 +1,9 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.viewer.markdown",
   "name": "Markdown",
   "version": "1.0.0",
   "description": "左侧大纲 + 阅读 / 编辑 / 分栏同屏实时预览的 Markdown 视图，附编辑格式工具栏。",
-  "icon": "icons/markdown.svg",
-  "tab_icon": "icons/markdown.svg",
-  "capabilities": ["fs.read:text/markdown", "fs.write:text/markdown"],
   "file_bindings": [
-    { "extensions": ["md", "markdown", "mdown", "mkd"], "view": "main", "priority": 95 }
+    { "extensions": ["md", "markdown", "mdown", "mkd"], "priority": 95 }
   ],
   "commands": [
     { "id": "md.open", "title": "打开 Markdown", "shortcut": "Ctrl+O" },
@@ -20,12 +15,8 @@
   "menus": [
     { "slot": "viewer.toolbar", "items": ["md.open", "md.save", "md.toggle"] }
   ],
-  "settings": [
-    { "key": "outline_width", "label": "大纲宽度", "type": "number", "default": 220 }
-  ],
   "views": {
     "main": {
-      "title": "Markdown",
       "style": {
         "surface": "paper",
         "paper": "#faf7f0",
@@ -41,7 +32,7 @@
         "type": "stack",
         "props": { "gap": 0 },
         "children": [
-          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "toolbar" },
           {
             "type": "split",
             "props": { "sidebar": "outline", "sidebar_width": 220 },

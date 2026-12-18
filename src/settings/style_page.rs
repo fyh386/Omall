@@ -124,13 +124,10 @@ impl SettingsView {
         cx: &mut Context<Self>,
         message: &str,
     ) {
-        prefs.save();
-        crate::style_fonts::apply(cx, &prefs);
-        cx.set_global(prefs.clone());
+        super::commit_prefs(cx, &prefs);
         self.prefs = prefs;
         self.message = Some(message.to_string());
         crate::app::apply_component_theme(window, cx);
-        cx.refresh_windows();
         cx.notify();
     }
 

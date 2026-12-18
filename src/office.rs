@@ -3,7 +3,6 @@
 //! 旧版二进制 .doc / .xls / .ppt 仅提示使用系统 Office 编辑。
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
 
 use crate::docx::{self, Block, DocImage};
@@ -119,30 +118,11 @@ pub fn load(path: &Path) -> Result<OfficeDoc, String> {
 }
 
 fn read_part(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<String> {
-    let f = zip.by_name(name).ok()?;
-    if f.size() as usize > MAX_XML_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    f.take(MAX_XML_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > MAX_XML_BYTES {
-        return None;
-    }
-    let text = crate::encoding::decode_text(&bytes);
-    Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+    docx::read_zip_text(zip, name, MAX_XML_BYTES)
 }
 
 fn read_binary(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {
-    let f = zip.by_name(name).ok()?;
-    if f.size() as usize > MAX_IMAGE_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    f.take(MAX_IMAGE_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return None;
-    }
-    Some(bytes)
+    docx::read_zip_binary(zip, name, MAX_IMAGE_BYTES)
 }
 
 fn parent_dir(part: &str) -> &str {
@@ -155,32 +135,7 @@ fn rels_path_for(part: &str) -> Option<String> {
 }
 
 fn normalize_part(base: &str, target: &str) -> Option<String> {
-    let target = target.trim();
-    if target.is_empty() || target.contains("://") {
-        return None;
-    }
-    let joined = if let Some(rest) = target.strip_prefix('/') {
-        rest.to_string()
-    } else if base.is_empty() {
-        target.to_string()
-    } else {
-        format!("{base}/{target}")
-    };
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in joined.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("/"))
-    }
+    docx::normalize_zip_part(base, target)
 }
 
 fn parse_relationships(xml: &str) -> HashMap<String, String> {

@@ -1,11 +1,16 @@
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::app::{Omall, Tab};
 use crate::theme;
+
+/// 打印预览/打印临时文件前缀（由 `unique_temp` 生成），清理时只处理该前缀。
+const PRINT_TEMP_PREFIX: &str = "omall-print-";
+/// 打印临时文件保留时长，超过后在下一次打印或预览前清理。
+const PRINT_TEMP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone)]
 pub enum PrintPreviewBody {
@@ -49,9 +54,40 @@ fn unique_temp(ext: &str) -> PathBuf {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     std::env::temp_dir().join(format!(
-        "omall-print-{}-{stamp}.{ext}",
+        "{PRINT_TEMP_PREFIX}{}-{stamp}.{ext}",
         std::process::id()
     ))
+}
+
+/// 清理超过保留时长的旧打印临时文件；只匹配自身前缀且跳过目录。
+fn cleanup_stale_print_temp() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with(PRINT_TEMP_PREFIX) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let expired = meta
+            .modified()
+            .ok()
+            .and_then(|time| now.duration_since(time).ok())
+            .is_some_and(|age| age >= PRINT_TEMP_MAX_AGE);
+        if expired {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn resolve_print_image_url(
@@ -201,6 +237,7 @@ fn build_html(preview: &PrintPreview, auto_print: bool) -> Result<String, String
 }
 
 fn open_system_print(preview: &PrintPreview, auto_print: bool) -> Result<(), String> {
+    cleanup_stale_print_temp();
     let html = build_html(preview, auto_print)?;
     let path = unique_temp("html");
     std::fs::write(&path, html.as_bytes()).map_err(|e| format!("写入打印文件失败：{e}"))?;
@@ -312,7 +349,7 @@ impl Omall {
     pub(crate) fn open_print_preview(&mut self, cx: &mut Context<Self>) {
         self.view_context_menu = None;
         let preview = self.current_print_preview(cx);
-        let result = open_system_print(&preview, true);
+        let result = open_system_print(&preview, false);
         self.set_print_notice(result);
         cx.notify();
     }

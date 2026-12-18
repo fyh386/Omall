@@ -62,8 +62,7 @@ impl SettingsView {
                                         .map(|feat| assoc::restore_ext(feat, &ext_rm, &mut prevs));
                                     prefs.previous_defaults = prevs;
                                     let caps = assoc::refresh_capabilities(&prefs.assoc_rules);
-                                    prefs.save();
-                                    cx.set_global(prefs.clone());
+                                    super::commit_prefs(cx, &prefs);
                                     this.prefs = prefs;
                                     let mut msg = match restore {
                                         Some(Ok(())) => format!("已移除 .{ext_rm} 并恢复原关联"),
@@ -141,8 +140,7 @@ impl SettingsView {
                                             prefs.previous_defaults = prevs;
                                             let caps =
                                                 assoc::refresh_capabilities(&prefs.assoc_rules);
-                                            prefs.save();
-                                            cx.set_global(prefs.clone());
+                                            super::commit_prefs(cx, &prefs);
                                             this.prefs = prefs;
                                             state_for_add.update(cx, |s, cx| {
                                                 s.set_value("", window, cx)
@@ -215,8 +213,7 @@ impl SettingsView {
                     let res = assoc::associate_exts(feat, &exts_now, &mut prevs);
                     prefs.previous_defaults = prevs;
                     let caps = assoc::refresh_capabilities(&prefs.assoc_rules);
-                    prefs.save();
-                    cx.set_global(prefs.clone());
+                    super::commit_prefs(cx, &prefs);
                     this.prefs = prefs;
                     let mut msg = match res {
                         Ok((n, 0)) => {

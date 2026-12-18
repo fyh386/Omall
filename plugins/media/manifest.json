@@ -1,12 +1,7 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.viewer.media",
   "name": "媒体播放",
   "version": "1.1.0",
   "description": "基于 mpv 播放内核，支持常见音视频格式与字幕、倍速播放，硬件解码优先并支持软件解码。",
-  "icon": "icons/media.svg",
-  "tab_icon": "icons/media.svg",
-  "capabilities": ["fs.read:audio/*", "fs.read:video/*"],
   "file_bindings": [
     {
       "extensions": [
@@ -15,7 +10,6 @@
         "mp3", "flac", "wav", "aac", "m4a", "ogg", "oga", "opus", "wma", "ape",
         "aiff", "aif", "ac3", "mka", "wv", "amr"
       ],
-      "view": "main",
       "priority": 100
     }
   ],
@@ -34,13 +28,8 @@
       "items": ["media.open", "media.toggle_play", "media.stop", "media.toggle_hwdec", "media.open_subtitle", "media.speed", "media.fullscreen"]
     }
   ],
-  "settings": [
-    { "key": "hwdec", "label": "硬件解码优先", "type": "boolean", "default": true },
-    { "key": "volume", "label": "默认音量", "type": "number", "default": 100 }
-  ],
   "views": {
     "main": {
-      "title": "媒体播放",
       "style": {
         "surface": "dark",
         "canvas": "#08090c",
@@ -54,7 +43,7 @@
         "type": "stack",
         "props": { "gap": 0 },
         "children": [
-          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "toolbar" },
           { "type": "media_viewport", "props": { "fit": "contain", "engine": "mpv" } },
           { "type": "status_bar", "fields": ["resolution", "codec", "hwdec", "duration"] }
         ]

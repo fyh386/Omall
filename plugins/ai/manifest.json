@@ -1,12 +1,7 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.tool.ai",
   "name": "AI 对话",
   "version": "1.0.0",
   "description": "原生 AI 对话插件：支持 OpenAI 兼容 / Anthropic / Gemini 三种主流请求格式，流式输出，API Key 使用 Windows DPAPI 加密保存在本机。",
-  "icon": "icons/ai.svg",
-  "tab_icon": "icons/ai.svg",
-  "capabilities": ["net.ai", "fs.write:settings"],
   "file_bindings": [],
   "commands": [
     { "id": "ai.new", "title": "新对话", "shortcut": "Ctrl+Shift+N" },
@@ -18,10 +13,8 @@
       "items": ["ai.new", "ai.settings"]
     }
   ],
-  "settings": [],
   "views": {
     "main": {
-      "title": "AI 对话",
       "style": {
         "surface": "paper",
         "paper": "#faf7f0",
@@ -35,7 +28,7 @@
       "layout": {
         "type": "stack",
         "children": [
-          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "toolbar" },
           { "type": "ai_chat", "props": { "stream": true } },
           { "type": "status_bar", "fields": ["format", "model", "status"] }
         ]

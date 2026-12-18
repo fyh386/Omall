@@ -164,14 +164,9 @@ fn count_words(text: &str) -> usize {
     words
 }
 
+/// 文件大小格式化统一出口（含 GB 档），供各视图复用。
 pub fn format_size(bytes: usize) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f32 / 1048576.0)
-    } else if bytes >= 1024 {
-        format!("{:.1} KB", bytes as f32 / 1024.0)
-    } else {
-        format!("{bytes} B")
-    }
+    crate::large_text::format_size(bytes as u64)
 }
 
 
@@ -246,38 +241,52 @@ pub fn animated_side_panel(
         .into_any_element()
 }
 
-/// 大小写不敏感子串查找，返回原文中的字节区间。
-pub(crate) fn find_case_insensitive(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
-    let needle = needle.trim();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    let mut lower = String::with_capacity(haystack.len());
-    let mut map: Vec<usize> = Vec::with_capacity(haystack.len() + 1);
-    for (i, ch) in haystack.char_indices() {
-        let before = lower.len();
-        for lc in ch.to_lowercase() {
-            lower.push(lc);
+/// 大小写不敏感查找索引：缓存原文对应的小写文本与字节映射，查询变化时只重扫。
+#[derive(Default)]
+pub(crate) struct FindTextIndex {
+    lower: String,
+    map: Vec<usize>,
+}
+
+impl FindTextIndex {
+    pub fn new(haystack: &str) -> Self {
+        let mut lower = String::with_capacity(haystack.len());
+        let mut map: Vec<usize> = Vec::with_capacity(haystack.len() + 1);
+        for (i, ch) in haystack.char_indices() {
+            let before = lower.len();
+            for lc in ch.to_lowercase() {
+                lower.push(lc);
+            }
+            for _ in before..lower.len() {
+                map.push(i);
+            }
         }
-        for _ in before..lower.len() {
-            map.push(i);
-        }
+        map.push(haystack.len());
+        Self { lower, map }
     }
-    map.push(haystack.len());
-    let needle_lower = needle.to_lowercase();
-    let mut out = Vec::new();
-    let mut from = 0usize;
-    while let Some(pos) = lower[from..].find(&needle_lower) {
-        let start = from + pos;
-        let end = start + needle_lower.len();
-        let orig_start = map.get(start).copied().unwrap_or(haystack.len());
-        let orig_end = map.get(end).copied().unwrap_or(haystack.len());
-        if orig_end > orig_start {
-            out.push((orig_start, orig_end));
+
+    /// 返回原文中的字节区间（与 `find_case_insensitive` 语义一致）。
+    pub fn find(&self, needle: &str) -> Vec<(usize, usize)> {
+        let needle = needle.trim();
+        if needle.is_empty() {
+            return Vec::new();
         }
-        from = end.max(start + 1);
+        let needle_lower = needle.to_lowercase();
+        let hay_len = self.map.last().copied().unwrap_or(0);
+        let mut out = Vec::new();
+        let mut from = 0usize;
+        while let Some(pos) = self.lower[from..].find(&needle_lower) {
+            let start = from + pos;
+            let end = start + needle_lower.len();
+            let orig_start = self.map.get(start).copied().unwrap_or(hay_len);
+            let orig_end = self.map.get(end).copied().unwrap_or(hay_len);
+            if orig_end > orig_start {
+                out.push((orig_start, orig_end));
+            }
+            from = end.max(start + 1);
+        }
+        out
     }
-    out
 }
 
 pub(crate) fn find_status(current: usize, total: usize) -> String {

@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Deserialize;
+use crate::files::path_key;
 
 #[derive(Debug, Deserialize)]
 struct RulesFile {
@@ -115,10 +116,6 @@ fn is_reparse(meta: &fs::Metadata) -> bool {
         let _ = meta;
         false
     }
-}
-
-fn path_key(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
 }
 
 fn cancelled(cancel: &AtomicBool) -> bool {

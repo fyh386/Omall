@@ -272,6 +272,8 @@ pub struct Omall {
     app_tab_menu: Option<(u64, f32, f32)>,
     pub view_context_menu: Option<(f32, f32)>,
     pub taskbar_monitor: TaskbarMonitor,
+    /// 上一次同步给任务栏监控的配置，用于避免每轮 tick 重建。
+    taskbar_config: Option<MonitorConfig>,
     tray: Tray,
     close_prompt: bool,
     close_remember: bool,
@@ -554,7 +556,7 @@ impl Omall {
             window,
             |this: &mut Omall, input, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
-                    this.notes.on_editor_change(input.read(cx).value().to_string());
+                    this.notes.on_editor_change(input.read(cx).value());
                     cx.notify();
                 }
             },
@@ -592,12 +594,11 @@ impl Omall {
                     .await;
                 let alive = this.update(cx, |this: &mut Omall, cx| {
                     this.drain_file_nav_events();
-                    let prefs_now = cx.global::<Prefs>().clone();
-                    let layout = prefs_now.layout;
+                    let layout = cx.global::<Prefs>().layout;
                     let mut changed = false;
                     // 功能开关由开→关：清理该功能的后台线程/引擎/任务。
                     for (i, tab) in Tab::ALL.iter().enumerate() {
-                        let enabled = tab.enabled_in(&prefs_now);
+                        let enabled = layout.panel(tab.panel_id()).enabled;
                         if this.feature_enabled[i] && !enabled {
                             this.cleanup_feature(*tab);
                             changed = true;
@@ -608,13 +609,13 @@ impl Omall {
                         this.history.clear();
                         changed = true;
                     }
-                    if this.files.sync_show_hidden(prefs_now.files_show_hidden) {
+                    if this.files.sync_show_hidden(cx.global::<Prefs>().files_show_hidden) {
                         changed = true;
                     }
-                    if this.files.sync_preview_width(prefs_now.files_preview_width()) {
+                    if this.files.sync_preview_width(cx.global::<Prefs>().files_preview_width()) {
                         changed = true;
                     }
-                    if this.download.sync_defaults(&prefs_now) {
+                    if this.download.sync_defaults(cx.global::<Prefs>()) {
                         changed = true;
                     }
                     if this.pending_cli_extract.is_some() && !layout.archive.enabled {
@@ -678,38 +679,55 @@ impl Omall {
                     if this.taskbar_monitor.take_close_request() {
                         let mut p = cx.global::<Prefs>().clone();
                         p.layout.taskbar.enabled = false;
-                        p.save();
-                        cx.set_global(p);
-                        cx.refresh_windows();
+                        crate::settings::commit_prefs(cx, &p);
                         changed = true;
                     }
-                    let monitor_prefs = cx.global::<Prefs>().clone();
-                    let tb = &monitor_prefs.taskbar_monitor;
-                    this.taskbar_monitor.sync(MonitorConfig {
-                        enabled: monitor_prefs.layout.taskbar.enabled,
-                        show_cpu: tb.show_cpu,
-                        show_memory: tb.show_memory,
-                        show_network: tb.show_network,
-                        interval_ms: tb.interval_ms,
-                        dark: monitor_prefs.is_dark(),
-                        font_family: if tb.font_family.trim().is_empty() {
-                            "Microsoft YaHei UI".to_string()
+                    {
+                        let prefs = cx.global::<Prefs>();
+                        let tb = &prefs.taskbar_monitor;
+                        let enabled = prefs.layout.taskbar.enabled;
+                        let dark = prefs.is_dark();
+                        let font = tb.font_family.trim();
+                        let font = if font.is_empty() {
+                            "Microsoft YaHei UI"
                         } else {
-                            tb.font_family.trim().to_string()
-                        },
-                        cpu_color: crate::taskbar_monitor::parse_color(
-                            &tb.cpu_color,
-                            [0x6E, 0xC8, 0xFF],
-                        ),
-                        memory_color: crate::taskbar_monitor::parse_color(
-                            &tb.memory_color,
-                            [0xBC, 0xAA, 0xFF],
-                        ),
-                        network_color: crate::taskbar_monitor::parse_color(
-                            &tb.network_color,
-                            [0x7F, 0xE0, 0xC0],
-                        ),
-                    });
+                            font
+                        };
+                        let cpu_color =
+                            crate::taskbar_monitor::parse_color(&tb.cpu_color, [0x6E, 0xC8, 0xFF]);
+                        let memory_color =
+                            crate::taskbar_monitor::parse_color(&tb.memory_color, [0xBC, 0xAA, 0xFF]);
+                        let network_color =
+                            crate::taskbar_monitor::parse_color(&tb.network_color, [0x7F, 0xE0, 0xC0]);
+                        let config_changed = this.taskbar_config.as_ref().is_none_or(|c| {
+                            c.enabled != enabled
+                                || c.show_cpu != tb.show_cpu
+                                || c.show_memory != tb.show_memory
+                                || c.show_network != tb.show_network
+                                || c.interval_ms != tb.interval_ms
+                                || c.dark != dark
+                                || c.font_family != font
+                                || c.cpu_color != cpu_color
+                                || c.memory_color != memory_color
+                                || c.network_color != network_color
+                        });
+                        if config_changed {
+                            let config = MonitorConfig {
+                                enabled,
+                                show_cpu: tb.show_cpu,
+                                show_memory: tb.show_memory,
+                                show_network: tb.show_network,
+                                interval_ms: tb.interval_ms,
+                                dark,
+                                font_family: font.to_string(),
+                                cpu_color,
+                                memory_color,
+                                network_color,
+                            };
+                            this.taskbar_monitor.sync(config.clone());
+                            this.taskbar_config = Some(config);
+                        }
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -742,6 +760,7 @@ impl Omall {
             app_tab_menu: None,
             view_context_menu: None,
             taskbar_monitor,
+            taskbar_config: None,
             tray: Tray::new(),
             close_prompt: false,
             close_remember: false,
@@ -1122,6 +1141,7 @@ impl Omall {
                 let Some(path) = tab.path.clone() else {
                     return;
                 };
+                let restored_cached = tab.cached_text.is_some();
                 match tab.kind {
                     Tab::Text if tab.cached_text.is_some() => {
                         self.restore_text_tab(&path, tab.cached_text.clone().unwrap(), window, cx)
@@ -1134,6 +1154,14 @@ impl Omall {
                         cx,
                     ),
                     _ => self.load_view_for(tab.kind, &path, window, cx),
+                }
+                // 文本已恢复到当前视图，清空标签上的后台副本以释放内存。
+                if restored_cached
+                    && matches!(tab.kind, Tab::Text | Tab::Markdown)
+                    && let Some(stored) = self.tabs.iter_mut().find(|t| t.id == id)
+                {
+                    stored.cached_text = None;
+                    stored.cached_md_mode = None;
                 }
                 self.active = tab.kind;
                 if tab.kind == Tab::Image {
@@ -1151,7 +1179,7 @@ impl Omall {
                 self.text.large.take();
                 self.text.path = None;
             }
-            Tab::Markdown => {}
+            Tab::Markdown => self.md.release(),
             Tab::Office => self.office.release(),
             Tab::Archive => {
                 self.archive.release_background();
@@ -1849,9 +1877,7 @@ impl Omall {
         if remember {
             let mut prefs = cx.global::<Prefs>().clone();
             prefs.close_action = action;
-            prefs.save();
-            cx.set_global(prefs);
-            cx.refresh_windows();
+            crate::settings::commit_prefs(cx, &prefs);
         }
         match action {
             CloseAction::MinimizeToTray => self.minimize_to_tray(window, cx),
@@ -2753,38 +2779,6 @@ impl Omall {
         cx.notify();
     }
 
-    fn caption_button(
-        id: &'static str,
-        icon: Icon,
-        area: WindowControlArea,
-        close: bool,
-    ) -> Stateful<Div> {
-        let fg = if close { theme::ink() } else { theme::ink2() };
-        div()
-            .id(id)
-            .w(px(46.))
-            .h(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .window_control_area(area)
-            .hover(move |s| {
-                if close {
-                    s.bg(theme::danger()).text_color(theme::danger_ink())
-                } else {
-                    s.bg(theme::hover_strong())
-                }
-            })
-            .active(move |s| {
-                if close {
-                    s.bg(theme::danger_press())
-                } else {
-                    s.bg(theme::press())
-                }
-            })
-            .child(assets::icon(icon, 14., fg))
-    }
-
     fn tab_label(&self, tab: &AppTab) -> String {
         if tab.kind == Tab::Files {
             if self.files.file_name.trim().is_empty() {
@@ -3066,15 +3060,15 @@ impl Omall {
                     .window_control_area(WindowControlArea::Drag),
             )
             .child(menu_btn)
-            .child(Self::caption_button("win-min", Icon::WinMin, WindowControlArea::Min, false))
+            .child(caption_button("win-min", Icon::WinMin, WindowControlArea::Min, false))
             .child(if window.is_maximized() {
-                Self::caption_button("win-restore", Icon::WinMax, WindowControlArea::Max, false)
+                caption_button("win-restore", Icon::WinMax, WindowControlArea::Max, false)
                     .into_any_element()
             } else {
-                Self::caption_button("win-max", Icon::WinMax, WindowControlArea::Max, false)
+                caption_button("win-max", Icon::WinMax, WindowControlArea::Max, false)
                     .into_any_element()
             })
-            .child(Self::caption_button("win-close", Icon::WinClose, WindowControlArea::Close, true))
+            .child(caption_button("win-close", Icon::WinClose, WindowControlArea::Close, true))
     }
 
     /// 顶部工具菜单栏：根据当前打开的视图，渲染其 manifest 声明的工具栏命令。
@@ -3454,10 +3448,8 @@ impl Omall {
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                             let mut prefs = cx.global::<Prefs>().clone();
                             prefs.history_pinned = !prefs.history_pinned;
-                            prefs.save();
-                            cx.set_global(prefs);
+                            crate::settings::commit_prefs(cx, &prefs);
                             this.history_hovered = true;
-                            cx.refresh_windows();
                             cx.notify();
                         })),
                 );
@@ -3676,6 +3668,9 @@ impl Render for Omall {
             if let Some(menu) = self.render_view_context_menu(window, cx) {
                 base = base.child(menu);
             }
+            if self.app_tab_menu.is_some() {
+                base = base.child(self.render_app_tab_menu(cx));
+            }
             let base = base.into_any_element();
             return self.wrap_password_modal(base, cx);
         }
@@ -3689,7 +3684,7 @@ impl Render for Omall {
         // 文件管理采用 Arke 风格整屏布局：标题栏下直接铺满文件管理器（含自有顶栏/侧栏/预览/状态栏），
         // 不再叠加通用工具菜单栏与文件历史侧栏；其余查看器保留原有工具菜单栏与历史栏逻辑。
         if is_files {
-            let root = div()
+            let mut root = div()
                 .id("omall-root-files")
                 .size_full()
                 .relative()
@@ -3714,13 +3709,16 @@ impl Render for Omall {
                 .child(title)
                 .when_some(app_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
+            if self.app_tab_menu.is_some() {
+                root = root.child(self.render_app_tab_menu(cx));
+            }
             let base = root
                 .when(self.menu_open, |d| d.child(self.render_menu(cx)))
                 .into_any_element();
             return self.wrap_password_modal(base, cx);
         }
         if matches!(self.active, Tab::Notes) {
-            let root = div()
+            let mut root = div()
                 .id("omall-root-notes")
                 .size_full()
                 .relative()
@@ -3733,6 +3731,9 @@ impl Render for Omall {
                 .child(title)
                 .when_some(app_tabs, |d, t| d.child(t))
                 .child(div().flex_1().min_h_0().min_w_0().child(center));
+            if self.app_tab_menu.is_some() {
+                root = root.child(self.render_app_tab_menu(cx));
+            }
             let base = root
                 .when(self.menu_open, |d| d.child(self.render_menu(cx)))
                 .into_any_element();
@@ -3876,4 +3877,36 @@ impl Render for Omall {
             .into_any_element();
         self.wrap_password_modal(base, cx)
     }
+}
+
+pub(crate) fn caption_button(
+    id: &'static str,
+    icon: Icon,
+    area: WindowControlArea,
+    close: bool,
+) -> Stateful<Div> {
+    let fg = if close { theme::ink() } else { theme::ink2() };
+    div()
+        .id(id)
+        .w(px(46.))
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .window_control_area(area)
+        .hover(move |s| {
+            if close {
+                s.bg(theme::danger()).text_color(theme::danger_ink())
+            } else {
+                s.bg(theme::hover_strong())
+            }
+        })
+        .active(move |s| {
+            if close {
+                s.bg(theme::danger_press())
+            } else {
+                s.bg(theme::press())
+            }
+        })
+        .child(assets::icon(icon, 14., fg))
 }

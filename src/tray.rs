@@ -79,10 +79,11 @@ impl Tray {
         let main = self.main_hwnd.clone();
         let hwnd_slot = self.hwnd.clone();
         let tid_slot = self.thread_id.clone();
-        let stop_requested = self.stop_requested.clone();
+        // 每次启动使用独立停止标志，避免旧线程未退出时被新线程复用而失效。
+        let stop_requested = Arc::new(AtomicBool::new(false));
+        self.stop_requested = stop_requested.clone();
         hwnd_slot.store(0, Ordering::SeqCst);
         tid_slot.store(0, Ordering::SeqCst);
-        stop_requested.store(false, Ordering::SeqCst);
         self.events_rx = Some(rx);
         self.thread = std::thread::Builder::new()
             .name("omall-tray".into())
@@ -127,7 +128,12 @@ impl Tray {
                     }
                 }
             }
-            let _ = handle.join();
+            // 不阻塞 UI 线程：分离线程等待托盘线程退出并释放资源。
+            let _ = std::thread::Builder::new()
+                .name("omall-tray-join".into())
+                .spawn(move || {
+                    let _ = handle.join();
+                });
         }
         self.events_rx = None;
     }

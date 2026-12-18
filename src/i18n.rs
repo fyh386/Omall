@@ -77,11 +77,7 @@ fn system_language() -> LanguagePref {
         return LanguagePref::ZhCn;
     }
     let locale = String::from_utf16_lossy(&buf[..(len as usize - 1).min(buf.len())]).to_lowercase();
-    if locale.starts_with("zh-tw")
-        || locale.starts_with("zh-hk")
-        || locale.starts_with("zh-mo")
-        || locale.starts_with("zh-hant")
-    {
+    if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| locale.starts_with(p)) {
         LanguagePref::ZhTw
     } else if locale.starts_with("zh") {
         LanguagePref::ZhCn
@@ -123,439 +119,88 @@ pub fn s(text: &str) -> String {
     }
 }
 
-pub fn disk_space(free: &str, total: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{free} free / {total} total"),
-        LanguagePref::ZhTw => to_traditional(&format!("可用 {free} / 共 {total}")),
-        LanguagePref::ZhCn => format!("可用 {free} / 共 {total}"),
+/// 模板翻译：`key` 为简体模板，占位符写作 `{name}`，英文模板从 `EN_ENTRIES` 读取。
+fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
+    let tw = language() == LanguagePref::ZhTw;
+    let mut out = String::new();
+    let mut rest = t(key);
+    while let Some(p) = rest.find('{')
+        && let Some(e) = rest[p..].find('}')
+        && let Some((_, v)) = args.iter().find(|(k, _)| *k == &rest[p + 1..p + e])
+    {
+        out.push_str(&rest[..p]);
+        out.push_str(&if tw { to_traditional(v) } else { (*v).to_string() });
+        rest = &rest[p + e + 1..];
     }
+    out + rest
 }
 
-pub fn page_label(page: usize, total: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Page {page}/{total}"),
-        LanguagePref::ZhTw => format!("第 {page}/{total} 頁"),
-        LanguagePref::ZhCn => format!("第 {page}/{total} 页"),
-    }
-}
+pub fn disk_space(free: &str, total: &str) -> String { tf("可用 {free} / 共 {total}", &[("free", free), ("total", total)]) }
+pub fn page_label(page: usize, total: usize) -> String { tf("第 {range} 页", &[("range", &format!("{page}/{total}"))]) }
 
-pub fn zoom_percent(percent: i32) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Zoom {percent}%"),
-        LanguagePref::ZhTw => format!("縮放 {percent}%"),
-        LanguagePref::ZhCn => format!("缩放 {percent}%"),
-    }
-}
+pub fn zoom_percent(percent: i32) -> String { tf("缩放 {n}%", &[("n", &percent.to_string())]) }
+pub fn sibling_gallery(count: usize) -> String { tf("同级图片目录（{n}）", &[("n", &count.to_string())]) }
+pub fn save_to(path: &str) -> String { tf("保存到 {path}", &[("path", path)]) }
+pub fn downloaded(size: &str) -> String { tf("已下载 {size}", &[("size", size)]) }
 
-pub fn sibling_gallery(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Sibling images ({count})"),
-        LanguagePref::ZhTw => to_traditional(&format!("同級圖片目錄（{count}）")),
-        LanguagePref::ZhCn => format!("同级图片目录（{count}）"),
-    }
-}
+pub fn chunk_progress(done: u64, total: u64, size: &str) -> String { tf("分片 {progress} · 已下载 {size}", &[("progress", &format!("{done}/{total}")), ("size", size)]) }
 
-pub fn save_to(path: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Saved to {path}"),
-        LanguagePref::ZhTw => to_traditional(&format!("儲存到 {path}")),
-        LanguagePref::ZhCn => format!("保存到 {path}"),
-    }
-}
+pub fn remaining(eta: &str) -> String { tf("剩余 {eta}", &[("eta", eta)]) }
+pub fn task_count(count: usize) -> String { tf("共 {n} 个任务", &[("n", &count.to_string())]) }
+pub fn active_tasks(count: usize) -> String { tf("进行中 {n}", &[("n", &count.to_string())]) }
+pub fn total_speed(speed: &str) -> String { tf("总速度 {speed}", &[("speed", speed)]) }
+pub fn speed_limit(label: &str) -> String { tf("限速：{label}", &[("label", label)]) }
+pub fn archive_items(count: usize) -> String { tf("{n} 项", &[("n", &count.to_string())]) }
+pub fn items(count: usize) -> String { tf("{n} 个项目", &[("n", &count.to_string())]) }
 
-pub fn downloaded(size: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Downloaded {size}"),
-        LanguagePref::ZhTw => to_traditional(&format!("已下載 {size}")),
-        LanguagePref::ZhCn => format!("已下载 {size}"),
-    }
-}
+pub fn hidden_items(count: usize) -> String { tf("另有 {n} 个隐藏项 (Ctrl+H 显示)", &[("n", &count.to_string())]) }
 
-pub fn chunk_progress(done: u64, total: u64, size: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Chunks {done}/{total} · downloaded {size}"),
-        LanguagePref::ZhTw => to_traditional(&format!("分片 {done}/{total} · 已下載 {size}")),
-        LanguagePref::ZhCn => format!("分片 {done}/{total} · 已下载 {size}"),
-    }
-}
+pub fn selected_items(count: usize) -> String { tf("已选择 {n} 个", &[("n", &count.to_string())]) }
+pub fn modified_at(time: &str) -> String { tf("修改于 {time}", &[("time", time)]) }
+pub fn created_at(time: &str) -> String { tf("创建于 {time}", &[("time", time)]) }
 
-pub fn remaining(eta: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{eta} left"),
-        LanguagePref::ZhTw => to_traditional(&format!("剩餘 {eta}")),
-        LanguagePref::ZhCn => format!("剩余 {eta}"),
-    }
-}
+pub fn today_time(hour: u8, minute: u8) -> String { tf("今天 {time}", &[("time", &format!("{hour}:{minute:02}"))]) }
+pub fn yesterday_time(hour: u8, minute: u8) -> String { tf("昨天 {time}", &[("time", &format!("{hour}:{minute:02}"))]) }
+pub fn month_day(month: u8, day: u8) -> String { tf("{month}月{day}日", &[("month", &month.to_string()), ("day", &day.to_string())]) }
 
-pub fn task_count(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} tasks"),
-        LanguagePref::ZhTw => to_traditional(&format!("共 {count} 個任務")),
-        LanguagePref::ZhCn => format!("共 {count} 个任务"),
-    }
-}
+pub fn searching() -> &'static str { t("正在搜索…") }
+pub fn no_results() -> &'static str { t("没有找到匹配项") }
+pub fn found_results(count: usize) -> String { tf("找到 {n} 项", &[("n", &count.to_string())]) }
+pub fn cleaning() -> &'static str { t("正在清理…") }
 
-pub fn active_tasks(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} active"),
-        LanguagePref::ZhTw => to_traditional(&format!("進行中 {count}")),
-        LanguagePref::ZhCn => format!("进行中 {count}"),
-    }
-}
+pub fn clean_selected(categories: usize, size: &str) -> String { tf("清理所选（{categories} 类 / {size}）", &[("categories", &categories.to_string()), ("size", size)]) }
+pub fn scan_summary(categories: usize, files: usize, size: &str) -> String { tf("发现 {categories} 类可清理项，共 {files} 个文件，{size}", &[("categories", &categories.to_string()), ("files", &files.to_string()), ("size", size)]) }
+pub fn category_counts(files: usize, targets: usize) -> String { tf("{files} 个文件 · {targets} 项", &[("files", &files.to_string()), ("targets", &targets.to_string())]) }
+pub fn more_targets(shown: usize, total: usize) -> String { tf("仅显示前 {shown} 项，共 {total} 项目标；清理时会处理全部", &[("shown", &shown.to_string()), ("total", &total.to_string())]) }
+pub fn confirm_clean(categories: usize, size: &str) -> String { tf("将永久删除所选 {categories} 类目标（约 {size}），删除后无法恢复，确认继续？", &[("categories", &categories.to_string()), ("size", size)]) }
 
-pub fn total_speed(speed: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Total speed {speed}"),
-        LanguagePref::ZhTw => to_traditional(&format!("總速度 {speed}")),
-        LanguagePref::ZhCn => format!("总速度 {speed}"),
-    }
-}
+pub fn memory_percent(value: f32) -> String { tf("内存 {value}%", &[("value", &format!("{value:.0}"))]) }
 
-pub fn speed_limit(label: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Limit: {label}"),
-        LanguagePref::ZhTw => to_traditional(&format!("限速：{label}")),
-        LanguagePref::ZhCn => format!("限速：{label}"),
-    }
-}
+pub fn cursor_label(line: usize, col: usize) -> String { tf("行 {line}，列 {col}", &[("line", &line.to_string()), ("col", &col.to_string())]) }
 
-pub fn archive_items(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} items"),
-        LanguagePref::ZhTw => to_traditional(&format!("{count} 項")),
-        LanguagePref::ZhCn => format!("{count} 项"),
-    }
-}
+pub fn line_count(count: usize) -> String { tf("共 {n} 行", &[("n", &count.to_string())]) }
+pub fn char_count(count: usize) -> String { tf("{n} 字符", &[("n", &count.to_string())]) }
+pub fn word_count(count: usize) -> String { tf("{n} 词", &[("n", &count.to_string())]) }
+pub fn top_line(line: usize) -> String { tf("第 {n} 行", &[("n", &line.to_string())]) }
+pub fn size_label(size: &str) -> String { tf("体积 {size}", &[("size", size)]) }
 
-pub fn items(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} items"),
-        LanguagePref::ZhTw => to_traditional(&format!("{count} 个项目")),
-        LanguagePref::ZhCn => format!("{count} 个项目"),
-    }
-}
+pub fn index_progress(percent: i32, lines: usize) -> String { tf("索引中 {percent}% · 已索引 {lines} 行", &[("percent", &percent.to_string()), ("lines", &lines.to_string())]) }
 
-pub fn hidden_items(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} hidden items (Ctrl+H to show)"),
-        LanguagePref::ZhTw => to_traditional(&format!("另有 {count} 個隱藏項 (Ctrl+H 顯示)")),
-        LanguagePref::ZhCn => format!("另有 {count} 个隐藏项 (Ctrl+H 显示)"),
-    }
-}
-
-pub fn selected_items(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Selected {count}"),
-        LanguagePref::ZhTw => to_traditional(&format!("已選擇 {count} 個")),
-        LanguagePref::ZhCn => format!("已选择 {count} 个"),
-    }
-}
-
-pub fn modified_at(time: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Modified {time}"),
-        LanguagePref::ZhTw => to_traditional(&format!("修改於 {time}")),
-        LanguagePref::ZhCn => format!("修改于 {time}"),
-    }
-}
-
-pub fn created_at(time: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Created {time}"),
-        LanguagePref::ZhTw => to_traditional(&format!("建立於 {time}")),
-        LanguagePref::ZhCn => format!("创建于 {time}"),
-    }
-}
-
-pub fn today_time(hour: u8, minute: u8) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Today {hour}:{minute:02}"),
-        LanguagePref::ZhTw => to_traditional(&format!("今天 {hour}:{minute:02}")),
-        LanguagePref::ZhCn => format!("今天 {hour}:{minute:02}"),
-    }
-}
-
-pub fn yesterday_time(hour: u8, minute: u8) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Yesterday {hour}:{minute:02}"),
-        LanguagePref::ZhTw => to_traditional(&format!("昨天 {hour}:{minute:02}")),
-        LanguagePref::ZhCn => format!("昨天 {hour}:{minute:02}"),
-    }
-}
-
-pub fn month_day(month: u8, day: u8) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{month}/{day}"),
-        LanguagePref::ZhTw => format!("{month}月{day}日"),
-        LanguagePref::ZhCn => format!("{month}月{day}日"),
-    }
-}
-
-pub fn searching() -> &'static str {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => "Searching…",
-        LanguagePref::ZhTw => "正在搜尋…",
-        LanguagePref::ZhCn => "正在搜索…",
-    }
-}
-
-pub fn no_results() -> &'static str {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => "No matches found",
-        LanguagePref::ZhTw => "找不到符合項目",
-        LanguagePref::ZhCn => "没有找到匹配项",
-    }
-}
-
-pub fn found_results(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} results"),
-        LanguagePref::ZhTw => to_traditional(&format!("找到 {count} 項")),
-        LanguagePref::ZhCn => format!("找到 {count} 项"),
-    }
-}
-
-pub fn cleaning() -> &'static str {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => "Cleaning…",
-        LanguagePref::ZhTw => "正在清理…",
-        LanguagePref::ZhCn => "正在清理…",
-    }
-}
-
-pub fn clean_selected(categories: usize, size: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Clean selected ({categories} categories / {size})"),
-        LanguagePref::ZhTw => to_traditional(&format!("清理所選（{categories} 類 / {size}）")),
-        LanguagePref::ZhCn => format!("清理所选（{categories} 类 / {size}）"),
-    }
-}
-
-pub fn scan_summary(categories: usize, files: usize, size: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Found {categories} categories, {files} files, {size}"),
-        LanguagePref::ZhTw => to_traditional(&format!(
-            "發現 {categories} 類可清理項，共 {files} 個檔案，{size}"
-        )),
-        LanguagePref::ZhCn => format!("发现 {categories} 类可清理项，共 {files} 个文件，{size}"),
-    }
-}
-
-pub fn category_counts(files: usize, targets: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{files} files · {targets} targets"),
-        LanguagePref::ZhTw => to_traditional(&format!("{files} 個檔案 · {targets} 項")),
-        LanguagePref::ZhCn => format!("{files} 个文件 · {targets} 项"),
-    }
-}
-
-pub fn more_targets(shown: usize, total: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Showing the first {shown} of {total} targets; cleaning handles all of them"),
-        LanguagePref::ZhTw => to_traditional(&format!(
-            "僅顯示前 {shown} 項，共 {total} 項目標；清理時會處理全部"
-        )),
-        LanguagePref::ZhCn => format!("仅显示前 {shown} 项，共 {total} 项目标；清理时会处理全部"),
-    }
-}
-
-pub fn confirm_clean(categories: usize, size: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!(
-            "Permanently delete the selected {categories} categories (about {size})? This cannot be undone."
-        ),
-        LanguagePref::ZhTw => to_traditional(&format!(
-            "將永久刪除所選 {categories} 類目標（約 {size}），刪除後無法復原，確認繼續？"
-        )),
-        LanguagePref::ZhCn => format!(
-            "将永久删除所选 {categories} 类目标（约 {size}），删除后无法恢复，确认继续？"
-        ),
-    }
-}
-
-pub fn memory_percent(value: f32) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Mem {value:.0}%"),
-        LanguagePref::ZhTw => format!("記憶體 {value:.0}%"),
-        LanguagePref::ZhCn => format!("内存 {value:.0}%"),
-    }
-}
-
-pub fn cursor_label(line: usize, col: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Ln {line}, Col {col}"),
-        LanguagePref::ZhTw => format!("第 {line} 行，第 {col} 欄"),
-        LanguagePref::ZhCn => format!("行 {line}，列 {col}"),
-    }
-}
-
-pub fn line_count(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} lines"),
-        LanguagePref::ZhTw => to_traditional(&format!("共 {count} 行")),
-        LanguagePref::ZhCn => format!("共 {count} 行"),
-    }
-}
-
-pub fn char_count(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} chars"),
-        LanguagePref::ZhTw => to_traditional(&format!("{count} 字元")),
-        LanguagePref::ZhCn => format!("{count} 字符"),
-    }
-}
-
-pub fn word_count(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{count} words"),
-        LanguagePref::ZhTw => to_traditional(&format!("{count} 詞")),
-        LanguagePref::ZhCn => format!("{count} 词"),
-    }
-}
-
-pub fn top_line(line: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Line {line}"),
-        LanguagePref::ZhTw => to_traditional(&format!("第 {line} 行")),
-        LanguagePref::ZhCn => format!("第 {line} 行"),
-    }
-}
-
-pub fn size_label(size: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Size {size}"),
-        LanguagePref::ZhTw => to_traditional(&format!("體積 {size}")),
-        LanguagePref::ZhCn => format!("体积 {size}"),
-    }
-}
-
-pub fn index_progress(percent: i32, lines: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Indexing {percent}% · {lines} lines indexed"),
-        LanguagePref::ZhTw => to_traditional(&format!(
-            "建立索引中 {percent}% · 已索引 {lines} 行"
-        )),
-        LanguagePref::ZhCn => format!("索引中 {percent}% · 已索引 {lines} 行"),
-    }
-}
-
-pub fn undo_action(verb: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Undo “{verb}”"),
-        LanguagePref::ZhTw => to_traditional(&format!("復原「{verb}」")),
-        LanguagePref::ZhCn => format!("撤销「{verb}」"),
-    }
-}
-
-pub fn redo_action(verb: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Redo “{verb}”"),
-        LanguagePref::ZhTw => to_traditional(&format!("重做「{verb}」")),
-        LanguagePref::ZhCn => format!("重做「{verb}」"),
-    }
-}
-
-pub fn copy_selected(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Copy {count} selected items"),
-        LanguagePref::ZhTw => to_traditional(&format!("複製所選 {count} 項")),
-        LanguagePref::ZhCn => format!("复制所选 {count} 项"),
-    }
-}
-
-pub fn cut_selected(count: usize) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("Cut {count} selected items"),
-        LanguagePref::ZhTw => to_traditional(&format!("剪下所選 {count} 項")),
-        LanguagePref::ZhCn => format!("剪切所选 {count} 项"),
-    }
-}
-
-pub fn feature_disabled(name: &str) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En => format!("{name} is turned off"),
-        LanguagePref::ZhTw => to_traditional(&format!("「{name}」功能已關閉")),
-        LanguagePref::ZhCn => format!("「{name}」功能已关闭"),
-    }
-}
+pub fn undo_action(verb: &str) -> String { tf("撤销「{verb}」", &[("verb", verb)]) }
+pub fn redo_action(verb: &str) -> String { tf("重做「{verb}」", &[("verb", verb)]) }
+pub fn copy_selected(count: usize) -> String { tf("复制所选 {n} 项", &[("n", &count.to_string())]) }
+pub fn cut_selected(count: usize) -> String { tf("剪切所选 {n} 项", &[("n", &count.to_string())]) }
+pub fn feature_disabled(name: &str) -> String { tf("「{name}」功能已关闭", &[("name", name)]) }
 
 pub fn confirm_delete(name: &str, permanent: bool) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En if permanent => {
-            format!("Permanently delete “{name}”? This cannot be undone.")
-        }
-        LanguagePref::En => format!("Move “{name}” to the Recycle Bin?"),
-        LanguagePref::ZhTw if permanent => {
-            to_traditional(&format!("確定永久刪除「{name}」？此操作無法復原"))
-        }
-        LanguagePref::ZhTw => to_traditional(&format!("確定將「{name}」移入資源回收筒？")),
-        LanguagePref::ZhCn if permanent => format!("确定永久删除「{name}」？此操作不可恢复"),
-        LanguagePref::ZhCn => format!("确定将「{name}」移入回收站？"),
-    }
+    let key = if permanent { "确定永久删除「{name}」？此操作不可恢复" } else { "确定将「{name}」移入回收站？" };
+    tf(key, &[("name", name)])
 }
 
 pub fn confirm_delete_many(count: usize, permanent: bool) -> String {
-    match language() {
-        LanguagePref::System => unreachable!(),
-        LanguagePref::En if permanent => {
-            format!("Permanently delete the selected {count} items? This cannot be undone.")
-        }
-        LanguagePref::En => format!("Move the selected {count} items to the Recycle Bin?"),
-        LanguagePref::ZhTw if permanent => {
-            to_traditional(&format!("確定永久刪除所選的 {count} 項？此操作無法復原"))
-        }
-        LanguagePref::ZhTw => {
-            to_traditional(&format!("確定將所選的 {count} 項移入資源回收筒？"))
-        }
-        LanguagePref::ZhCn if permanent => {
-            format!("确定永久删除所选的 {count} 项？此操作不可恢复")
-        }
-        LanguagePref::ZhCn => format!("确定将所选的 {count} 项移入回收站？"),
-    }
+    let n = count.to_string();
+    let key = if permanent { "确定永久删除所选的 {n} 项？此操作不可恢复" } else { "确定将所选的 {n} 项移入回收站？" };
+    tf(key, &[("n", &n)])
 }
 
 fn en_map() -> &'static HashMap<&'static str, &'static str> {
@@ -564,6 +209,9 @@ fn en_map() -> &'static HashMap<&'static str, &'static str> {
 }
 
 fn traditional_static(key: &'static str) -> &'static str {
+    if let Some((_, text)) = TW_OVERRIDES.iter().find(|(zh, _)| *zh == key) {
+        return *text;
+    }
     static CACHE: OnceLock<Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock()
@@ -609,24 +257,44 @@ fn is_han(ch: char) -> bool {
     matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF)
 }
 
+// 系统逐字转换无法覆盖的繁体模板（与旧版硬编码文案逐字一致）。
+static TW_OVERRIDES: &[(&str, &str)] = &[
+    ("保存到 {path}", "儲存到 {path}"),
+    ("剩余 {eta}", "剩餘 {eta}"),
+    ("修改于 {time}", "修改於 {time}"),
+    ("创建于 {time}", "建立於 {time}"),
+    ("正在搜索…", "正在搜尋…"),
+    ("没有找到匹配项", "找不到符合項目"),
+    ("发现 {categories} 类可清理项，共 {files} 个文件，{size}", "發現 {categories} 類可清理項，共 {files} 個檔案，{size}"),
+    ("{files} 个文件 · {targets} 项", "{files} 個檔案 · {targets} 項"),
+    ("将永久删除所选 {categories} 类目标（约 {size}），删除后无法恢复，确认继续？", "將永久刪除所選 {categories} 類目標（約 {size}），刪除後無法復原，確認繼續？"),
+    ("内存 {value}%", "記憶體 {value}%"),
+    ("行 {line}，列 {col}", "第 {line} 行，第 {col} 欄"),
+    ("{n} 字符", "{n} 字元"),
+    ("索引中 {percent}% · 已索引 {lines} 行", "建立索引中 {percent}% · 已索引 {lines} 行"),
+    ("撤销「{verb}」", "復原「{verb}」"),
+    ("复制所选 {n} 项", "複製所選 {n} 項"),
+    ("剪切所选 {n} 项", "剪下所選 {n} 項"),
+    ("确定永久删除「{name}」？此操作不可恢复", "確定永久刪除「{name}」？此操作無法復原"),
+    ("确定将「{name}」移入回收站？", "確定將「{name}」移入資源回收筒？"),
+    ("确定永久删除所选的 {n} 项？此操作不可恢复", "確定永久刪除所選的 {n} 項？此操作無法復原"),
+    ("确定将所选的 {n} 项移入回收站？", "確定將所選的 {n} 項移入資源回收筒？"),
+];
+
 static EN_ENTRIES: &[(&str, &str)] = &[
     // 外壳 / 设置导航
     ("设置", "Settings"),
     ("功能开关", "Features"),
     ("文件关联", "File associations"),
     ("AI 对话", "AI Chat"),
-    ("主题", "Theme"),
-    ("样式", "Style"),
     ("功能插件市场", "Plugins"),
     ("关于", "About"),
     ("语言", "Language"),
     ("跟随系统", "Follow system"),
     ("根据系统显示语言自动切换简体中文、繁体中文或英文。", "Automatically switch between Simplified Chinese, Traditional Chinese and English based on the system display language."),
-    ("系统", "System"),
     ("语言与地区", "Language & region"),
     ("界面语言", "Interface language"),
     ("选择后立即应用到所有窗口。", "Applied to all windows immediately."),
-    ("创建新的功能标签页", "Create a new feature tab"),
     ("文件管理", "File manager"),
     ("图像查看", "Image viewer"),
     ("文本编辑器", "Text editor"),
@@ -636,13 +304,13 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("未打开压缩包", "No archive open"),
     ("正在读取 PDF…", "Reading PDF…"),
     ("未打开 Office 文件", "No Office file open"),
+    ("尚未打开 Office 文件", "No Office file opened yet"),
     ("解压此文件…", "Extract this file…"),
     ("解压此文件夹…", "Extract this folder…"),
     ("不限速", "Unlimited"),
     ("双击在文件管理中定位", "double-click to reveal in File manager"),
     ("显示主窗口", "Show main window"),
     ("退出 omall", "Exit omall"),
-    ("试试调整关键词或筛选项", "try different keywords or filters"),
     ("暂停", "Pause"),
     ("开始", "Start"),
     ("移除", "Remove"),
@@ -700,7 +368,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("已开启", "On"),
     ("已关闭", "Off"),
     ("开启", "On"),
-    ("关闭", "Off"),
     ("应用", "Apply"),
     ("应用到", "Applies to"),
     ("每个功能（包括文件历史栏）均可独立开启或关闭；点击各功能的「设置」进入详情页配置布局与样式。", "Each feature can be enabled or disabled independently. Open a feature’s settings to configure its layout and style."),
@@ -745,11 +412,9 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("上一张 / 下一张", "Previous / next"),
     ("同级图片栏固定", "Pin sibling image strip"),
     ("大文件只读阈值", "Large-file read-only threshold"),
-    ("默认编辑模式", "Default edit mode"),
     ("阅读", "Reading"),
     ("编辑", "Editing"),
     ("分栏", "Split"),
-    ("默认显示大纲", "Show outline by default"),
     ("显示", "Show"),
     ("隐藏", "Hide"),
     ("预览字号", "Preview font size"),
@@ -757,7 +422,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("标准", "Standard"),
     ("大", "Large"),
     ("特大", "Extra large"),
-    ("压缩包内嵌预览", "Inline archive preview"),
     ("默认解码方式", "Default decoding"),
     ("硬件解码优先", "Prefer hardware decoding"),
     ("软件解码", "Software decoding"),
@@ -772,7 +436,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("libmpv 路径已保存", "libmpv path saved"),
     ("已清除 libmpv 路径，将使用自动查找", "libmpv path cleared; auto-detection will be used"),
     ("可指定 libmpv-2.dll 文件或其所在目录；留空时依次查找 OMALL_MPV_DLL、程序同目录与 mpv 子目录。修改后对后续加载生效。", "Point to libmpv-2.dll or its folder. When empty, lookup checks OMALL_MPV_DLL, the app folder and the mpv subfolder. Changes apply to future loads."),
-    ("未找到 libmpv-2.dll（请在 设置 → 功能开关 → 媒体播放 → 设置 中指定路径，或放在 omall.exe 同目录 / 设置环境变量 OMALL_MPV_DLL）。", "libmpv-2.dll not found. Set its path in Settings → Features → Media player → Settings, place it beside omall.exe, or set OMALL_MPV_DLL."),
     ("默认显示隐藏文件", "Show hidden files by default"),
     ("Markdown 目录导航", "Markdown outline navigation"),
     ("刷新间隔", "Refresh interval"),
@@ -810,7 +473,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）", "Browse, extract and create archives by folder hierarchy, including zip / 7z / rar / tar and common compressed tar formats."),
     ("基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式", "Audio and video playback powered by mpv / libmpv. You can switch decoding from the playback bar; this sets the default for newly opened media."),
     ("HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头", "HTTP multi-connection downloads, magnet/torrent and m3u8 video downloads with resume, speed limits, pause/resume/stop and file deletion. Supports proxies, cookies and custom headers."),
-    ("Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 回收站 / 磁盘容量 / 多标签、多视图与 DOCX 预览", "Arke-style local file manager with favorites, recycle bin, disk usage, tabs, multiple views and DOCX preview."),
     ("OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置", "Streaming chat with OpenAI-compatible, Anthropic and Gemini APIs. Configure the endpoint, model and API key on the AI Chat page."),
     ("无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储", "User-level cleanup without administrator rights: temporary files, browser/app/social caches, GPU shader caches and crash dumps."),
     ("Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存", "Obsidian-style Markdown notes with a hierarchy tree, create/delete/rename and live saving."),
@@ -897,12 +559,8 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("重命名为", "Rename to"),
     ("名称", "Name"),
     ("路径", "Path"),
-    ("状态", "Status"),
     ("保存到", "Save to"),
-    ("打开", "Open"),
     ("添加", "Add"),
-    ("继续", "Continue"),
-    ("返回", "Back"),
     ("刷新", "Refresh"),
     ("停止", "Stop"),
     ("开始扫描", "Scan"),
@@ -930,7 +588,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("正在生成…", "Generating…"),
     ("有什么可以帮你？", "How can I help?"),
     ("配置 AI 服务", "Configure AI service"),
-    ("请输入消息", "Type a message"),
     ("输入消息，Enter 发送，Shift+Enter 换行", "Type a message. Enter to send, Shift+Enter for newline"),
     ("Enter 发送 · Shift+Enter 换行", "Enter to send · Shift+Enter for newline"),
     ("支持 OpenAI 兼容 / Anthropic / Gemini，回复实时流式呈现", "Supports OpenAI-compatible, Anthropic and Gemini APIs with live streaming replies"),
@@ -975,7 +632,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("仅保存在本机，使用 Windows DPAPI 加密；本地 Ollama 可留空", "Stored locally and encrypted with Windows DPAPI. Leave empty for local Ollama."),
     ("OpenAI 兼容填到 /v1；Anthropic 填域名；Gemini 填到 /v1beta", "For OpenAI-compatible APIs use /v1; for Anthropic use the host name; for Gemini use /v1beta."),
     ("例如 gpt-4o-mini / deepseek-chat / claude-3-5-sonnet-latest / gemini-2.0-flash", "For example gpt-4o-mini / deepseek-chat / claude-3-5-sonnet-latest / gemini-2.0-flash"),
-    ("自定义样式注入", "Custom style override"),
     ("主题设置", "Theme settings"),
     ("内置主流主题预设与全局自定义样式注入，切换后立即生效并同步到所有窗口。", "Built-in theme presets plus a global custom style override. Changes apply immediately to all windows."),
     ("样式设置", "Style settings"),
@@ -996,7 +652,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("保存样式设置", "Save style settings"),
     ("恢复默认设置", "Reset to defaults"),
     ("图标大小会随默认字体大小同步缩放", "Icon size scales with the default font size"),
-    ("功能插件市场", "Plugins"),
     ("已启用", "Enabled"),
     ("规划中", "Planned"),
     ("哈希校验", "Hash check"),
@@ -1004,7 +659,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("本地计算 SHA-256 / SHA-512", "Compute SHA-256 / SHA-512 locally"),
     ("PNG / JPEG / WebP 互转，本地完成", "Convert PNG / JPEG / WebP locally"),
     ("所有工具以声明式插件接入：功能注册、文件类型与界面风格均由 manifest 声明。", "All tools are declarative plugins: features, file types and UI styles are declared in manifests."),
-    ("一个入口，装下所有小工具", "One place for all your tools"),
     ("Rust + GPUI 原生绘制，不使用 WebView2", "Native rendering with Rust + GPUI; no WebView2"),
     ("主程序单文件绿色运行（媒体播放可用 OMALL_MPV_DLL 指定 libmpv-2.dll）", "Portable single executable (OMALL_MPV_DLL can point to libmpv-2.dll for media playback)"),
     ("作者 @fangyihang · 全程使用 deepseek-flash 制作", "By @fangyihang · built with deepseek-flash"),
@@ -1059,7 +713,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("兼容 OpenAI / DeepSeek / Qwen / Moonshot / OpenRouter / Ollama：地址以 /v1 结尾", "OpenAI / DeepSeek / Qwen / Moonshot / OpenRouter / Ollama compatible; the endpoint should end with /v1"),
     ("Claude 原生 Messages API：地址填 https://api.anthropic.com", "Native Claude Messages API; use https://api.anthropic.com"),
     ("Google Gemini 原生 API：地址填 .../v1beta", "Native Google Gemini API; use the .../v1beta endpoint"),
-    ("仅保存在本机，使用 Windows DPAPI 加密；本地 Ollama 可留空", "Stored locally and encrypted with Windows DPAPI. Leave empty for local Ollama."),
     ("用户临时文件", "User temporary files"),
     ("崩溃转储与诊断", "Crash dumps & diagnostics"),
     ("GPU 着色器缓存", "GPU shader cache"),
@@ -1076,9 +729,7 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("打开即看，支持同级图片目录与缩略图面板、拖拽图片/PDF 到窗口打开、右键设置滚轮缩放或上一张下一张、缩放旋转、PDF 页面渲染与设为壁纸；白天主题跟随浅色背景。", "Open-and-view image/PDF support with a sibling thumbnail strip, drag-and-drop opening, wheel zoom or previous/next, rotation, PDF page rendering and wallpaper support. Light themes use a light background."),
     ("纸面风格文本编辑器：小文件可编辑，大文件自动进入只读虚拟滚动模式，极速打开与跳转。", "Paper-style text editor: editable for small files, with a fast read-only virtual-scroll mode for large files."),
     ("左侧大纲 + 阅读 / 编辑 / 分栏同屏实时预览的 Markdown 视图，附编辑格式工具栏。", "Markdown view with an outline, reading/editing modes and a live split preview, plus a formatting toolbar."),
-    ("按目录层级查看 / 解压 / 新建压缩包：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等；查看时按目录层级浏览，双击文件夹进入，支持上一级与面包屑返回；列表右键可只解压所选文件或文件夹。", "Browse, extract and create archives by folder hierarchy. Double-click folders to enter, use Up or breadcrumbs to go back, and extract only selected files or folders from the context menu."),
     ("基于 mpv 播放内核，支持常见音视频格式与字幕、倍速播放，硬件解码优先并支持软件解码。", "mpv-powered playback for common audio/video formats, subtitles, speed control and hardware or software decoding."),
-    ("参考 Arke 的本地文件管理器：收藏夹/回收站/磁盘容量/网络位置/跨重启标签页侧栏、面包屑与实时搜索、复制剪切粘贴、详细信息/列表/图标/分栏/照片五种视图、DOCX/图片/文本右侧预览面板、多选与批量文件操作。", "Arke-inspired local file manager with favorites, recycle bin, disk usage, network locations, persistent tabs, breadcrumbs, live search, copy/cut/paste, five view modes, a preview pane and batch file operations."),
     ("原生 AI 对话插件：支持 OpenAI 兼容 / Anthropic / Gemini 三种主流请求格式，流式输出，API Key 使用 Windows DPAPI 加密保存在本机。", "Native AI chat with OpenAI-compatible, Anthropic and Gemini request formats, streaming output and an API key encrypted locally with Windows DPAPI."),
     ("无需管理员权限的用户级系统清理：扫描并清理临时文件、浏览器缓存、AI 工具缓存、社交软件缓存、GPU 着色器缓存与崩溃转储。", "User-level cleanup without administrator rights: scans and removes temporary files, browser/app/social caches, GPU shader caches and crash dumps."),
     ("HTTP 多连接分片、磁力/种子（BT）与 m3u8 视频并发分片下载，支持断点续传、限速、暂停/继续/停止、列表与文件删除；磁力/种子元数据就绪后可勾选部分文件下载；HTTP/HLS 支持代理、Cookie 与自定义请求头；可从更多功能进入，已完成任务双击在内置文件管理中定位并选中。", "HTTP multi-connection, magnet/torrent and m3u8 downloads with resume, speed limits, pause/resume/stop, list and file deletion. Select individual torrent files once metadata is ready. Supports proxies, cookies and custom headers for HTTP/HLS."),
@@ -1149,15 +800,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("没有匹配搜索条件的项目", "No items match the search"),
     ("此文件夹为空", "This folder is empty"),
     ("位置", "Location"),
-    ("请先在 设置 → AI 对话 中配置服务地址与模型", "Configure the endpoint and model in Settings → AI Chat first"),
-    ("已停止生成", "Generation stopped"),
-    ("模型没有返回内容", "The model returned no content"),
-    ("AI 请求线程意外退出", "The AI request worker exited unexpectedly"),
-    ("正在生成", "Generating"),
-    ("生成中", "Generating"),
-    ("未配置模型", "No model configured"),
-    ("就绪", "Ready"),
-    ("未配置", "Not configured"),
     // 工具栏命令
     ("新对话", "New chat"),
     ("AI 配置", "AI settings"),
@@ -1179,15 +821,14 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("打开 Markdown", "Open Markdown"),
     ("切换阅读 / 编辑 / 分栏", "Switch reading / edit / split"),
     ("加载字幕", "Load subtitles"),
+    ("已取消加载字幕", "Subtitle loading canceled"),
     ("切换倍速", "Playback speed"),
     ("切换解码", "Switch decoding"),
     ("播放/暂停", "Play / pause"),
     ("打开文本", "Open text"),
     ("打印", "Print"),
     ("打印预览", "Print preview"),
-    ("当前内容不可打印", "Current content cannot be printed"),
     ("大文件只读模式：打印将调用系统默认打印程序", "Large-file read-only mode: printing uses the system default print handler"),
-    ("已发送到系统打印", "Sent to the system printer"),
     ("已调用系统打印", "System print dialog opened"),
     ("打印失败", "Print failed"),
     // 新版设置中心
@@ -1223,7 +864,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("导出设置", "Export settings"),
     ("导入设置", "Import settings"),
     ("全部恢复默认", "Reset everything"),
-    ("设置已导出", "Settings exported"),
     ("设置已导入并应用", "Settings imported and applied"),
     ("已将全部设置恢复默认", "All settings reset to defaults"),
     ("外观", "Appearance"),
@@ -1276,12 +916,61 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("忽略此版本", "Ignore this version"),
     ("自动检查更新", "Check for updates automatically"),
     ("检查频率", "Check interval"),
-    ("已忽略版本：", "Ignored version: "),
-    ("打开系统「默认应用」设置", "Open Default Apps settings"),
     ("点击切换；未勾选的项目不会出现在文件管理右键菜单中。", "Click to toggle. Unchecked items are hidden from the file manager context menu."),
     ("右键菜单", "Context menu"),
     ("字体预览", "Font preview"),
     ("实际界面字体与字号预览；保存样式后立即应用。", "Preview of the actual interface font and size; applied immediately after saving."),
     ("Aa 字体预览 · 文件管理 · Markdown 0123456789", "Aa Font preview · File manager · Markdown 0123456789"),
-    ("发布时间：", "Published: "),
+    // 动态文案模板（占位符 {name}）
+    // 文件 / 图片 / 文本
+    ("正在搜索…", "Searching…"),
+    ("没有找到匹配项", "No matches found"),
+    ("正在清理…", "Cleaning…"),
+    ("可用 {free} / 共 {total}", "{free} free / {total} total"),
+    ("第 {range} 页", "Page {range}"),
+    ("缩放 {n}%", "Zoom {n}%"),
+    ("同级图片目录（{n}）", "Sibling images ({n})"),
+    ("{n} 项", "{n} items"),
+    ("{n} 个项目", "{n} items"),
+    ("另有 {n} 个隐藏项 (Ctrl+H 显示)", "{n} hidden items (Ctrl+H to show)"),
+    ("已选择 {n} 个", "Selected {n}"),
+    ("找到 {n} 项", "{n} results"),
+    ("修改于 {time}", "Modified {time}"),
+    ("创建于 {time}", "Created {time}"),
+    ("今天 {time}", "Today {time}"),
+    ("昨天 {time}", "Yesterday {time}"),
+    ("{month}月{day}日", "{month}/{day}"),
+    ("行 {line}，列 {col}", "Ln {line}, Col {col}"),
+    ("共 {n} 行", "{n} lines"),
+    ("{n} 字符", "{n} chars"),
+    ("{n} 词", "{n} words"),
+    ("第 {n} 行", "Line {n}"),
+    ("体积 {size}", "Size {size}"),
+    ("索引中 {percent}% · 已索引 {lines} 行", "Indexing {percent}% · {lines} lines indexed"),
+    // 下载
+    ("保存到 {path}", "Saved to {path}"),
+    ("已下载 {size}", "Downloaded {size}"),
+    ("分片 {progress} · 已下载 {size}", "Chunks {progress} · downloaded {size}"),
+    ("剩余 {eta}", "{eta} left"),
+    ("共 {n} 个任务", "{n} tasks"),
+    ("进行中 {n}", "{n} active"),
+    ("总速度 {speed}", "Total speed {speed}"),
+    ("限速：{label}", "Limit: {label}"),
+    // 清理与任务栏
+    ("清理所选（{categories} 类 / {size}）", "Clean selected ({categories} categories / {size})"),
+    ("发现 {categories} 类可清理项，共 {files} 个文件，{size}", "Found {categories} categories, {files} files, {size}"),
+    ("{files} 个文件 · {targets} 项", "{files} files · {targets} targets"),
+    ("仅显示前 {shown} 项，共 {total} 项目标；清理时会处理全部", "Showing the first {shown} of {total} targets; cleaning handles all of them"),
+    ("将永久删除所选 {categories} 类目标（约 {size}），删除后无法恢复，确认继续？", "Permanently delete the selected {categories} categories (about {size})? This cannot be undone."),
+    ("内存 {value}%", "Mem {value}%"),
+    // 操作与确认
+    ("撤销「{verb}」", "Undo “{verb}”"),
+    ("重做「{verb}」", "Redo “{verb}”"),
+    ("复制所选 {n} 项", "Copy {n} selected items"),
+    ("剪切所选 {n} 项", "Cut {n} selected items"),
+    ("「{name}」功能已关闭", "{name} is turned off"),
+    ("确定永久删除「{name}」？此操作不可恢复", "Permanently delete “{name}”? This cannot be undone."),
+    ("确定将「{name}」移入回收站？", "Move “{name}” to the Recycle Bin?"),
+    ("确定永久删除所选的 {n} 项？此操作不可恢复", "Permanently delete the selected {n} items? This cannot be undone."),
+    ("确定将所选的 {n} 项移入回收站？", "Move the selected {n} items to the Recycle Bin?"),
 ];

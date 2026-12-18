@@ -185,8 +185,7 @@ impl SettingsView {
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.ai.base_url = base;
                 prefs.ai.model = model;
-                prefs.save();
-                cx.set_global(prefs.clone());
+                super::commit_prefs(cx, &prefs);
                 this.prefs = prefs;
                 match crate::ai::save_api_key(&key) {
                     Ok(()) => {

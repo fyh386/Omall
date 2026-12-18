@@ -12,7 +12,7 @@ impl Omall {
         let card = theme::card();
         let scope = self.files.search_scope;
         let query = self.files.active_pane().query.clone();
-        let parsed = crate::search::parse_query(&query);
+        let parsed = self.files.parsed_query();
         let running = self.files.search_running;
         let count = self.files.search_results.len();
 

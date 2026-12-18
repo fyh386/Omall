@@ -65,7 +65,14 @@ fn trim_if_needed(path: &Path) -> std::io::Result<()> {
         .position(|&b| b == b'\n')
         .map(|i| mid + i + 1)
         .unwrap_or(mid);
-    fs::write(path, &bytes[start..])
+    // 先写同目录临时文件再替换，避免截断写盘中途崩溃留下半截日志。
+    let tmp = path.with_extension("log.tmp");
+    fs::write(&tmp, &bytes[start..])?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// 读取最近 `max_lines` 行日志内容。

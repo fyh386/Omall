@@ -17,45 +17,6 @@ const ACCENT_PRESETS: [(&str, u32); 12] = [
 ];
 
 impl SettingsView {
-    fn appearance_card(
-        title: &'static str,
-        desc: &'static str,
-        children: Vec<AnyElement>,
-    ) -> AnyElement {
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .p(px(16.))
-            .rounded(px(12.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::stroke())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::ink())
-                            .child(crate::i18n::t(title)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .line_height(relative(1.6))
-                            .text_color(theme::ink2())
-                            .child(crate::i18n::t(desc)),
-                    ),
-            )
-            .children(children)
-            .into_any_element()
-    }
-
     fn appearance_row(
         title: &'static str,
         desc: &'static str,
@@ -100,14 +61,10 @@ impl SettingsView {
         cx: &mut Context<Self>,
         message: &str,
     ) {
-        prefs.save();
-        crate::style_fonts::apply(cx, &prefs);
-        crate::theme::configure(prefs.theme, &prefs.theme_override);
-        cx.set_global(prefs.clone());
+        super::commit_prefs(cx, &prefs);
         self.prefs = prefs;
         self.message = Some(message.to_string());
         app::apply_component_theme(window, cx);
-        cx.refresh_windows();
         cx.notify();
     }
 
@@ -220,7 +177,7 @@ impl SettingsView {
                 this.accent_input.update(cx, |st, cx| st.set_value("", window, cx));
                 this.apply_appearance_prefs(prefs, window, cx, "已恢复主题默认强调色");
             }));
-        extra.push(Self::appearance_card(
+        extra.push(Self::settings_card(
             "强调色",
             "用于选中项、焦点与主要按钮；可选择预设或输入 #RRGGBB 自定义颜色。",
             vec![
@@ -283,7 +240,7 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
-        extra.push(Self::appearance_card(
+        extra.push(Self::settings_card(
             "界面缩放与密度",
             "界面缩放同步调整默认字号与图标；列表密度影响设置行与文件列表行高。",
             vec![
@@ -395,7 +352,7 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
-        extra.push(Self::appearance_card(
+        extra.push(Self::settings_card(
             "文件管理背景",
             "在文件列表后方显示自定义背景图片，并调节其不透明度。",
             vec![
@@ -428,7 +385,7 @@ impl SettingsView {
             ],
         ));
 
-        let preview = Self::appearance_card(
+        let preview = Self::settings_card(
             "字体预览",
             "实际界面字体与字号预览；保存样式后立即应用。",
             vec![

@@ -58,7 +58,12 @@ pub fn load(path: &Path) -> Result<Vec<Block>, String> {
     Ok(parse_document_full(&xml, &styles, &rels, &media))
 }
 
-fn read_binary(zip: &mut zip::ZipArchive<std::fs::File>, name: &str, limit: usize) -> Option<Vec<u8>> {
+/// 读取 zip 内二进制条目，超过 limit 直接拒绝（防止压缩炸弹）。
+pub(crate) fn read_zip_binary(
+    zip: &mut zip::ZipArchive<std::fs::File>,
+    name: &str,
+    limit: usize,
+) -> Option<Vec<u8>> {
     let f = zip.by_name(name).ok()?;
     if f.size() as usize > limit {
         return None;
@@ -71,13 +76,20 @@ fn read_binary(zip: &mut zip::ZipArchive<std::fs::File>, name: &str, limit: usiz
     Some(bytes)
 }
 
-fn normalize_part(base: &str, target: &str) -> Option<String> {
+fn read_binary(zip: &mut zip::ZipArchive<std::fs::File>, name: &str, limit: usize) -> Option<Vec<u8>> {
+    read_zip_binary(zip, name, limit)
+}
+
+/// 规范化 Office 包内相对路径（支持空 base，越出根目录的 `..` 逐级弹出）。
+pub(crate) fn normalize_zip_part(base: &str, target: &str) -> Option<String> {
     let target = target.trim();
     if target.is_empty() || target.contains("://") {
         return None;
     }
     let joined = if let Some(rest) = target.strip_prefix('/') {
         rest.to_string()
+    } else if base.is_empty() {
+        target.to_string()
     } else {
         format!("{base}/{target}")
     };
@@ -98,6 +110,10 @@ fn normalize_part(base: &str, target: &str) -> Option<String> {
     }
 }
 
+fn normalize_part(base: &str, target: &str) -> Option<String> {
+    normalize_zip_part(base, target)
+}
+
 fn parse_rels(xml: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for tok in Tokenizer::new(xml) {
@@ -113,18 +129,19 @@ fn parse_rels(xml: &str) -> HashMap<String, String> {
     map
 }
 
-fn read_part(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<String> {
-    let f = zip.by_name(name).ok()?;
-    if f.size() as usize > MAX_DOC_XML {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    f.take(MAX_DOC_XML as u64 + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > MAX_DOC_XML {
-        return None;
-    }
+/// 读取 zip 内文本条目并按统一编码探针解码，超过 limit 直接拒绝。
+pub(crate) fn read_zip_text(
+    zip: &mut zip::ZipArchive<std::fs::File>,
+    name: &str,
+    limit: usize,
+) -> Option<String> {
+    let bytes = read_zip_binary(zip, name, limit)?;
     let text = crate::encoding::decode_text(&bytes);
     Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+}
+
+fn read_part(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<String> {
+    read_zip_text(zip, name, MAX_DOC_XML)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -806,43 +823,62 @@ fn parse_attrs(src: &str) -> Vec<(String, String)> {
     out
 }
 
-fn decode_entities(src: &str) -> String {
-    if !src.contains('&') {
-        return src.to_string();
-    }
-    let mut out = String::with_capacity(src.len());
-    let mut i = 0;
-    while i < src.len() {
-        let ch = src[i..].chars().next().unwrap();
-        if ch != '&' {
-            out.push(ch);
-            i += ch.len_utf8();
+/// 解码 XML/HTML 实体（含命名实体、十进制与十六进制字符引用）；未知实体原样保留。
+pub(crate) fn decode_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '&' {
+            out.push(c);
             continue;
         }
-        let Some(semi) = src[i..].find(';') else {
-            out.push('&');
-            i += 1;
+        let mut ent = String::new();
+        let mut found = false;
+        while let Some(&next) = chars.peek() {
+            chars.next();
+            if next == ';' {
+                found = true;
+                break;
+            }
+            if ent.len() >= 12 || next.is_whitespace() {
+                out.push('&');
+                out.push_str(&ent);
+                if !next.is_whitespace() {
+                    out.push(next);
+                }
+                ent.clear();
+                found = false;
+                break;
+            }
+            ent.push(next);
+        }
+        if !found {
+            if !ent.is_empty() {
+                out.push('&');
+                out.push_str(&ent);
+            }
             continue;
-        };
-        let ent = &src[i + 1..i + semi];
-        let decoded = match ent {
-            "amp" => Some('&'),
+        }
+        let decoded = match ent.as_str() {
             "lt" => Some('<'),
             "gt" => Some('>'),
+            "amp" => Some('&'),
             "quot" => Some('"'),
             "apos" => Some('\''),
+            "nbsp" => Some(' '),
             _ if ent.starts_with("#x") || ent.starts_with("#X") => {
                 u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
             }
             _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
         };
-        if let Some(c) = decoded {
-            out.push(c);
-            i += semi + 1;
-        } else {
-            out.push('&');
-            i += 1;
+        match decoded {
+            Some(ch) => out.push(ch),
+            None => {
+                out.push('&');
+                out.push_str(&ent);
+                out.push(';');
+            }
         }
     }
     out

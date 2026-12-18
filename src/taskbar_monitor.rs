@@ -100,10 +100,11 @@ impl TaskbarMonitor {
                     .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2))
             {
                 self.last_spawn = Some(Instant::now());
-                self.hwnd.store(0, Ordering::SeqCst);
+                let hwnd = Arc::new(AtomicIsize::new(0));
+                self.hwnd = hwnd.clone();
+                let close_requested = Arc::new(AtomicBool::new(false));
+                self.close_requested = close_requested.clone();
                 let config = self.config.clone();
-                let close_requested = self.close_requested.clone();
-                let hwnd = self.hwnd.clone();
                 self.thread = std::thread::Builder::new()
                     .name("omall-taskbar-monitor".into())
                     .spawn(move || run_monitor(config, close_requested, hwnd))
@@ -126,7 +127,12 @@ impl TaskbarMonitor {
                     PostMessageW(h as *mut std::ffi::c_void, WM_CLOSE, 0, 0);
                 }
             }
-            let _ = handle.join();
+            // 不阻塞 UI 线程：分离线程等待监控线程退出并释放任务栏窗口。
+            let _ = std::thread::Builder::new()
+                .name("omall-taskbar-monitor-join".into())
+                .spawn(move || {
+                    let _ = handle.join();
+                });
         }
     }
 }

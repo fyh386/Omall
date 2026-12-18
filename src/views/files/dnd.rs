@@ -60,7 +60,7 @@ impl DragKeys {
 }
 
 fn path_key(p: &Path) -> String {
-    p.to_string_lossy().to_lowercase()
+    crate::files::path_key(p)
 }
 
 /// 卷标识：本地盘符或 UNC `\\server\share`（Arke dnd::volume）。

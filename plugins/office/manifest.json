@@ -1,14 +1,9 @@
 {
-  "manifest_version": "0.1",
-  "id": "omall.viewer.office",
   "name": "Office 查看",
   "version": "1.1.0",
   "description": "Office 文档预览：DOCX / XLSX / PPTX 内嵌查看，渲染结果支持鼠标拖选与 Ctrl+C 复制；菜单栏「编辑」按钮通过系统「打开方式」选择本机 Office 编辑软件打开，旧版 DOC / XLS / PPT 可交给系统 Office。",
-  "icon": "icons/office.svg",
-  "tab_icon": "icons/office.svg",
-  "capabilities": ["fs.read:office"],
   "file_bindings": [
-    { "extensions": ["doc", "docx", "xls", "xlsx", "ppt", "pptx"], "view": "main", "priority": 96 }
+    { "extensions": ["doc", "docx", "xls", "xlsx", "ppt", "pptx"], "priority": 96 }
   ],
   "commands": [
     { "id": "office.open", "title": "打开 Office 文件", "shortcut": "Ctrl+O" },
@@ -18,12 +13,8 @@
   "menus": [
     { "slot": "viewer.toolbar", "items": ["office.open", "office.edit"] }
   ],
-  "settings": [
-    { "key": "font_scale", "label": "预览字号", "type": "number", "default": 100 }
-  ],
   "views": {
     "main": {
-      "title": "Office 查看",
       "style": {
         "surface": "paper",
         "paper": "#faf7f0",
@@ -38,7 +29,7 @@
         "type": "stack",
         "props": { "gap": 0 },
         "children": [
-          { "type": "toolbar", "slot": "viewer.toolbar" },
+          { "type": "toolbar" },
           { "type": "office_viewer", "props": { "preview": true } },
           { "type": "status_bar", "fields": ["format", "size"] }
         ]

@@ -1088,7 +1088,8 @@ fn scan_entry(path: &Path, name: &str) -> Option<ScanEntry> {
     })
 }
 
-fn path_key(p: &Path) -> String {
+/// 路径比较键：Windows 文件系统大小写不敏感。
+pub(crate) fn path_key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
@@ -1740,27 +1741,25 @@ pub fn create_shortcut(lnk_path: &Path, target: &Path) -> Result<(), String> {
     }
 }
 
-/// 在系统终端（cmd）中打开目录。
+/// 在系统终端（PowerShell）中打开目录。
 pub fn open_terminal(dir: &Path) -> Result<(), String> {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use std::os::windows::process::CommandExt;
     if !dir.is_dir() {
         return Err("不是文件夹".into());
     }
-    let params = format!("/K cd /d \"{}\"", dir.display());
-    let verb = wide_null("open");
-    let file = wide_null("cmd.exe");
-    let params_w = wide_null(&params);
-    std::thread::spawn(move || unsafe {
-        ShellExecuteW(
-            ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            params_w.as_ptr(),
-            ptr::null(),
-            SW_SHOWNORMAL,
-        );
-    });
+    // 目录通过环境变量传给 PowerShell，避免路径拼进命令行被 cmd/shell 展开或注入。
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NoExit",
+            "-Command",
+            "Set-Location -LiteralPath $env:OMALL_TERMINAL_DIR",
+        ])
+        .env("OMALL_TERMINAL_DIR", dir)
+        .creation_flags(CREATE_NEW_CONSOLE)
+        .spawn()
+        .map_err(|e| format!("打开终端失败：{e}"))?;
     Ok(())
 }
 

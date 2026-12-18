@@ -97,7 +97,10 @@ pub struct NotesState {
     pub file_name: String,
     pub dirty: bool,
     dirty_at: Option<Instant>,
-    cached_value: String,
+    cached_value: SharedString,
+    text_rev: u64,
+    preview_outline: Vec<(usize, u8, SharedString)>,
+    outline_rev: u64,
     started: bool,
 }
 
@@ -121,7 +124,10 @@ impl NotesState {
             file_name: "记事本".into(),
             dirty: false,
             dirty_at: None,
-            cached_value: String::new(),
+            cached_value: SharedString::default(),
+            text_rev: 0,
+            preview_outline: Vec::new(),
+            outline_rev: 0,
             started: false,
         }
     }
@@ -169,17 +175,14 @@ impl NotesState {
         }
     }
 
-    pub fn on_editor_change(&mut self, value: String) {
+    pub fn on_editor_change(&mut self, value: SharedString) {
         if self.current_file.is_none() || value == self.cached_value {
             return;
         }
         self.cached_value = value;
+        self.text_rev = self.text_rev.wrapping_add(1);
         self.dirty = true;
         self.dirty_at = Some(Instant::now());
-    }
-
-    pub fn sync_editor_value(&mut self, value: String) {
-        self.on_editor_change(value);
     }
 
     /// 轮询自动保存，返回是否需要刷新界面状态。
@@ -215,8 +218,9 @@ impl NotesState {
             }
             Err(e) => {
                 self.notice = Some(format!("保存失败：{e}"));
-                self.dirty = false;
-                self.dirty_at = None;
+                // 写入失败保留 dirty 并刷新时间，下一轮自动保存继续重试。
+                self.dirty = true;
+                self.dirty_at = Some(Instant::now());
                 true
             }
         }
@@ -233,7 +237,8 @@ impl NotesState {
             return;
         };
         let text = crate::encoding::decode_text(&bytes);
-        self.cached_value = text.clone();
+        self.cached_value = SharedString::from(text.clone());
+        self.text_rev = self.text_rev.wrapping_add(1);
         self.dirty = false;
         self.dirty_at = None;
         self.editor
@@ -423,7 +428,9 @@ impl NotesState {
             .is_some_and(|p| p == &target || p.starts_with(&target));
         if is_current {
             self.current_file = None;
-            self.cached_value.clear();
+            self.cached_value = SharedString::default();
+            self.text_rev = self.text_rev.wrapping_add(1);
+            self.preview_outline.clear();
             self.dirty = false;
             self.dirty_at = None;
             self.editor
@@ -570,7 +577,7 @@ impl NotesState {
 
 }
 
-fn note_outline(md: &str) -> Vec<(usize, u8, String)> {
+fn note_outline(md: &str) -> Vec<(usize, u8, SharedString)> {
     let mut out = Vec::new();
     let mut offset = 0usize;
     for line in md.split_inclusive('\n') {
@@ -584,10 +591,9 @@ fn note_outline(md: &str) -> Vec<(usize, u8, String)> {
         {
             let text = trimmed[level..]
                 .trim_start_matches([' ', '#'])
-                .trim()
-                .to_string();
+                .trim();
             if !text.is_empty() {
-                out.push((offset, level as u8, text));
+                out.push((offset, level as u8, SharedString::from(text)));
             }
         }
         offset += line.len();
@@ -679,8 +685,7 @@ fn notes_button(id: &'static str, label: &'static str, enabled: bool, primary: b
 impl Omall {
     pub fn render_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.notes.ensure_started(window, cx);
-        let value = self.notes.editor.read(cx).value().to_string();
-        self.notes.sync_editor_value(value.clone());
+        let preview_text = self.notes.cached_value.clone();
 
         let prefs = cx.global::<Prefs>().clone();
         let show_outline = prefs.notes_show_outline;
@@ -1048,7 +1053,7 @@ impl Omall {
                         .max_w(px(820.))
                         .mx_auto()
                         .child(
-                            TextView::markdown(md_id, value.clone())
+                            TextView::markdown(md_id, preview_text.clone())
                                 .selectable(true)
                                 .style(style)
                                 .w_full(),
@@ -1150,38 +1155,40 @@ impl Omall {
             );
         }
 
-        let outline = if show_outline && current_file.is_some() {
-            note_outline(&value)
-        } else {
-            Vec::new()
-        };
+        let outline_visible = show_outline && current_file.is_some();
+        if outline_visible && self.notes.outline_rev != self.notes.text_rev {
+            self.notes.preview_outline = note_outline(&self.notes.cached_value);
+            self.notes.outline_rev = self.notes.text_rev;
+        }
         let mut outline_rows: Vec<AnyElement> = Vec::new();
-        for (offset, level, text) in outline {
-            let offset_click = offset;
-            outline_rows.push(
-                div()
-                    .id(SharedString::from(format!("notes-outline-{offset}")))
-                    .w_full()
-                    .min_h(px(24.))
-                    .flex()
-                    .items_center()
-                    .px(px(8.))
-                    .pl(px(8. + (level.saturating_sub(1)) as f32 * 10.))
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .text_size(px(if level <= 2 { 12. } else { 11. }))
-                    .text_color(if level <= 2 { ink } else { ink2 })
-                    .hover(move |s| s.bg(soft))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(text)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.notes.goto_line(offset_click, window, cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+        if outline_visible {
+            for &(offset, level, ref text) in &self.notes.preview_outline {
+                let text = text.clone();
+                outline_rows.push(
+                    div()
+                        .id(SharedString::from(format!("notes-outline-{offset}")))
+                        .w_full()
+                        .min_h(px(24.))
+                        .flex()
+                        .items_center()
+                        .px(px(8.))
+                        .pl(px(8. + (level.saturating_sub(1)) as f32 * 10.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .text_size(px(if level <= 2 { 12. } else { 11. }))
+                        .text_color(if level <= 2 { ink } else { ink2 })
+                        .hover(move |s| s.bg(soft))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(text)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.notes.goto_line(offset, window, cx);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
         }
 
         let mut mode_buttons: Vec<AnyElement> = Vec::new();
@@ -1270,9 +1277,7 @@ impl Omall {
                             .on_click(cx.listener(|_this, _: &ClickEvent, _window, cx| {
                                 let mut p = cx.global::<Prefs>().clone();
                                 p.notes_show_outline = !p.notes_show_outline;
-                                p.save();
-                                cx.set_global(p);
-                                cx.refresh_windows();
+                                crate::settings::commit_prefs(cx, &p);
                                 cx.notify();
                             })),
                     )

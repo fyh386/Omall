@@ -29,8 +29,7 @@ impl SettingsView {
             .unwrap_or(0);
         let mut prefs = cx.global::<Prefs>().clone();
         prefs.last_update_check_unix = now;
-        prefs.save();
-        cx.set_global(prefs.clone());
+        super::commit_prefs(cx, &prefs);
         self.prefs = prefs;
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = std::thread::Builder::new()

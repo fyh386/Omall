@@ -11,8 +11,7 @@ impl Omall {
         let bg_image = files_prefs
             .files_background_image
             .clone()
-            .filter(|path| std::path::Path::new(path).is_file())
-            .and_then(|path| self.files.background_image(&path));
+            .and_then(|path| self.files.background_image_state(&path).1);
         let bg_opacity = files_prefs.files_background_opacity();
         let ink = theme::ink();
         let line = theme::stroke();

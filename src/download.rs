@@ -502,34 +502,57 @@ fn hls_temp_dir(save_dir: &Path, id: u64) -> PathBuf {
     save_dir.join(format!(".omall_dl_{id}"))
 }
 
+/// 规范化为绝对路径并解析最近存在祖先的真实路径（不要求目标存在）。
+/// 目标不存在且路径含 `..` 时直接拒绝，避免词法前缀比较被绕过或符号链接解析不一致。
+fn resolve_path(path: &Path) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::path::Component;
+    if path.as_os_str().is_empty() {
+        return None;
+    }
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().ok()?.join(path)
+    };
+    if let Ok(real) = fs::canonicalize(&abs) {
+        return Some(real);
+    }
+    if abs.components().any(|c| matches!(c, Component::ParentDir)) {
+        return None;
+    }
+    let mut cur = abs.as_path();
+    let mut tail: Vec<OsString> = Vec::new();
+    loop {
+        if let Ok(real) = fs::canonicalize(cur) {
+            let mut out = real;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return Some(out);
+        }
+        let name = cur.file_name()?.to_os_string();
+        tail.push(name);
+        cur = cur.parent()?;
+    }
+}
+
 /// 校验目标路径位于保存目录内（解析符号链接后）；越界返回错误。
 fn ensure_in_save_dir(path: &Path, save_dir: &Path) -> Result<(), String> {
     if path.as_os_str().is_empty() {
         return Err("下载路径为空".into());
     }
-    let dir = fs::canonicalize(save_dir)
-        .map_err(|e| format!("保存目录无效：{}（{e}）", save_dir.display()))?;
     if path.file_name().is_none() {
         return Err(format!("下载路径无效：{}", path.display()));
     }
-    let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) else {
-        return Err(format!("下载路径无效：{}", path.display()));
-    };
-    match fs::canonicalize(parent) {
-        Ok(parent_real) => {
-            if !parent_real.starts_with(&dir) {
-                return Err(format!("拒绝访问保存目录之外的路径：{}", path.display()));
-            }
-            if let Ok(real) = fs::canonicalize(path)
-                && !real.starts_with(&dir)
-            {
-                return Err(format!("拒绝访问保存目录之外的路径：{}", path.display()));
-            }
-            Ok(())
-        }
-        Err(_) if !path.exists() && path.starts_with(save_dir) => Ok(()),
-        Err(e) => Err(format!("下载路径无效：{}（{e}）", path.display())),
+    let dir = resolve_path(save_dir)
+        .ok_or_else(|| format!("保存目录无效：{}", save_dir.display()))?;
+    let real = resolve_path(path)
+        .ok_or_else(|| format!("下载路径无效：{}", path.display()))?;
+    if real == dir || !real.starts_with(&dir) {
+        return Err(format!("拒绝访问保存目录之外的路径：{}", path.display()));
     }
+    Ok(())
 }
 
 fn safe_delete(path: &Path, save_dir: &Path) -> Result<(), String> {
@@ -555,6 +578,75 @@ fn safe_temp_dir(save_dir: &Path, id: u64) -> Option<PathBuf> {
     }
     let dir = hls_temp_dir(save_dir, id);
     ensure_in_save_dir(&dir, save_dir).ok().map(|_| dir)
+}
+
+fn default_save_dir() -> PathBuf {
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let p = PathBuf::from(profile).join("Downloads");
+        if p.parent().is_some() {
+            return p;
+        }
+    }
+    Prefs::dir().join("downloads")
+}
+
+/// 安全基线只取当前配置中的保存目录（与下载视图默认保存目录一致）。
+fn configured_save_dir() -> PathBuf {
+    Prefs::load()
+        .download_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_save_dir)
+}
+
+/// 校验并恢复一条持久化任务；历史路径越界或无法规范化时返回 None（丢弃）。
+fn restore_task(p: PersistedTask, base: &Path) -> Option<TaskRec> {
+    let dir = resolve_path(Path::new(&p.save_dir))?;
+    if !dir.starts_with(base) {
+        return None;
+    }
+    let save_dir = Path::new(&p.save_dir);
+    if !p.output_path.trim().is_empty()
+        && ensure_in_save_dir(Path::new(&p.output_path), save_dir).is_err()
+    {
+        return None;
+    }
+    let mut files = Vec::with_capacity(p.files.len());
+    for f in &p.files {
+        if f.trim().is_empty() {
+            continue;
+        }
+        ensure_in_save_dir(Path::new(f), save_dir).ok()?;
+        files.push(f.clone());
+    }
+    let progress = Arc::new(Progress::default());
+    progress.set_total(p.total);
+    progress.set_done(if p.total > 0 {
+        p.done.min(p.total)
+    } else {
+        p.done
+    });
+    let status = match p.status {
+        TaskStatus::Downloading | TaskStatus::Queued => TaskStatus::Paused,
+        other => other,
+    };
+    Some(TaskRec {
+        id: p.id,
+        kind: p.kind,
+        source: p.source,
+        name: p.name,
+        save_dir: p.save_dir,
+        output_path: p.output_path,
+        status,
+        error: p.error,
+        created_at: p.created_at,
+        files,
+        selecting: false,
+        torrent_files: Vec::new(),
+        progress,
+    })
 }
 
 impl DownloadManager {
@@ -593,6 +685,7 @@ impl DownloadManager {
             return false;
         }
         let loaded = read_persist(&self.persist_sibling, &self.persist_fallback);
+        let base = resolve_path(&configured_save_dir());
         let mut s = lock(&self.shared);
         if s.loaded {
             return false;
@@ -601,32 +694,13 @@ impl DownloadManager {
         let mut max_id = 0u64;
         for p in loaded.tasks {
             max_id = max_id.max(p.id);
-            let progress = Arc::new(Progress::default());
-            progress.set_total(p.total);
-            progress.set_done(if p.total > 0 {
-                p.done.min(p.total)
-            } else {
-                p.done
-            });
-            let status = match p.status {
-                TaskStatus::Downloading | TaskStatus::Queued => TaskStatus::Paused,
-                other => other,
+            let Some(base) = base.as_deref() else {
+                continue;
             };
-            tasks.push(TaskRec {
-                id: p.id,
-                kind: p.kind,
-                source: p.source,
-                name: p.name,
-                save_dir: p.save_dir,
-                output_path: p.output_path,
-                status,
-                error: p.error,
-                created_at: p.created_at,
-                files: p.files,
-                selecting: false,
-                torrent_files: Vec::new(),
-                progress,
-            });
+            let Some(task) = restore_task(p, base) else {
+                continue;
+            };
+            tasks.push(task);
         }
         s.tasks = tasks;
         s.next_id = s.next_id.max(loaded.next_id).max(max_id + 1).max(1);
@@ -1686,5 +1760,99 @@ mod tests {
         assert!(outside.exists());
         drop(manager);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ensure_in_save_dir_rejects_dotdot_and_accepts_new_subpaths() {
+        let dir = std::env::temp_dir().join(format!("omall_dl_paths_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let save_dir = dir.join("save");
+        fs::create_dir_all(save_dir.join("sub")).unwrap();
+        let outside = dir.join("outside.txt");
+        fs::write(&outside, b"keep").unwrap();
+        // 父目录存在：.. 解析后越界
+        let escape = save_dir.join("sub").join("..").join("..").join("outside.txt");
+        assert!(ensure_in_save_dir(&escape, &save_dir).is_err());
+        // 父目录不存在：带 .. 的词法路径不再放行
+        let missing = save_dir.join("missing").join("..").join("evil.txt");
+        assert!(ensure_in_save_dir(&missing, &save_dir).is_err());
+        assert!(ensure_in_save_dir(&save_dir, &save_dir).is_err());
+        assert!(ensure_in_save_dir(&save_dir.join("ok.txt"), &save_dir).is_ok());
+        assert!(ensure_in_save_dir(&save_dir.join("new").join("ok.txt"), &save_dir).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn sample_persisted(id: u64, save_dir: &Path, output: String, files: Vec<String>) -> PersistedTask {
+        PersistedTask {
+            id,
+            kind: TaskKind::Http,
+            source: "https://example.com/a".into(),
+            name: "a.bin".into(),
+            save_dir: save_dir.to_string_lossy().to_string(),
+            output_path: output,
+            status: TaskStatus::Completed,
+            error: None,
+            created_at: 0,
+            total: 10,
+            done: 10,
+            files,
+        }
+    }
+
+    #[test]
+    fn restore_task_rejects_paths_outside_configured_dir() {
+        let dir = std::env::temp_dir().join(format!("omall_dl_restore_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let base = dir.join("base");
+        let outside = dir.join("outside");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let base_canon = fs::canonicalize(&base).unwrap();
+        let ok_file = base.join("a.bin");
+        let ok_path = ok_file.to_string_lossy().to_string();
+
+        let valid = sample_persisted(1, &base, ok_path.clone(), vec![ok_path.clone()]);
+        assert_eq!(restore_task(valid, &base_canon).unwrap().id, 1);
+
+        let bad_dir = sample_persisted(2, &outside, String::new(), Vec::new());
+        assert!(restore_task(bad_dir, &base_canon).is_none());
+
+        let evil = outside.join("evil.txt").to_string_lossy().to_string();
+        let bad_output = sample_persisted(3, &base, evil.clone(), Vec::new());
+        assert!(restore_task(bad_output, &base_canon).is_none());
+
+        let bad_files = sample_persisted(4, &base, String::new(), vec![evil]);
+        assert!(restore_task(bad_files, &base_canon).is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hls_playlist_fingerprint_changes_with_source() {
+        let base = Url::parse("https://example.com/v/index.m3u8").unwrap();
+        let a = parse_media_playlist(
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXTINF:4,\nseg0.ts\n#EXTINF:4,\nseg1.ts\n",
+            &base,
+        )
+        .unwrap();
+        let b = parse_media_playlist(
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXTINF:4,\nseg0.ts\n#EXTINF:4,\nseg1.ts\n",
+            &base,
+        )
+        .unwrap();
+        assert_eq!(playlist_fingerprint(&a), playlist_fingerprint(&b));
+        let changed_seg = parse_media_playlist(
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXTINF:4,\nseg0.ts\n#EXTINF:4,\nseg9.ts\n",
+            &base,
+        )
+        .unwrap();
+        assert_ne!(playlist_fingerprint(&a), playlist_fingerprint(&changed_seg));
+        let changed_key = parse_media_playlist(
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k2.bin\"\n#EXTINF:4,\nseg0.ts\n#EXTINF:4,\nseg1.ts\n",
+            &base,
+        )
+        .unwrap();
+        assert_ne!(playlist_fingerprint(&a), playlist_fingerprint(&changed_key));
     }
 }

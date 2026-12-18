@@ -842,10 +842,7 @@ fn everything_query(
 }
 
 fn path_key(path: &Path) -> String {
-    path.to_string_lossy()
-        .to_lowercase()
-        .trim_end_matches('\\')
-        .to_string()
+    crate::files::path_key(path).trim_end_matches('\\').to_string()
 }
 
 fn search_with_everything(

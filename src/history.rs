@@ -1,14 +1,37 @@
 //! 文件历史记录：保存在程序同级目录的 history.json（不可写时回退到 %APPDATA%\omall）。
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::prefs::Prefs;
 
 static CLEAR_REQUEST: AtomicBool = AtomicBool::new(false);
+
+/// 本地时间缓存有效期：列表每帧多行格式化时避免重复调用系统本地时区接口。
+const LOCAL_NOW_TTL: Duration = Duration::from_secs(1);
+
+thread_local! {
+    static LOCAL_NOW_CACHE: Cell<Option<(Instant, time::OffsetDateTime)>> = const { Cell::new(None) };
+}
+
+/// 带短 TTL 的当前本地时间缓存；失败时返回 None 由调用方回退。
+pub(crate) fn cached_local_now() -> Option<time::OffsetDateTime> {
+    LOCAL_NOW_CACHE.with(|cell| {
+        let now = Instant::now();
+        if let Some((at, odt)) = cell.get()
+            && now.duration_since(at) < LOCAL_NOW_TTL
+        {
+            return Some(odt);
+        }
+        let odt = time::OffsetDateTime::now_local().ok()?;
+        cell.set(Some((now, odt)));
+        Some(odt)
+    })
+}
 
 pub fn request_clear_all() {
     CLEAR_REQUEST.store(true, Ordering::Relaxed);
@@ -110,7 +133,7 @@ impl History {
         let Ok(utc) = time::OffsetDateTime::from_unix_timestamp(secs as i64) else {
             return String::new();
         };
-        let offset = time::OffsetDateTime::now_local()
+        let offset = cached_local_now()
             .map(|now| now.offset())
             .unwrap_or(time::UtcOffset::UTC);
         utc.to_offset(offset).format(&fmt).unwrap_or_default()

@@ -13,6 +13,10 @@ use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 const DLL_NAME_64: &str = "Everything64.dll";
 const DLL_NAME_32: &str = "Everything32.dll";
 const DLL_ENV: &str = "OMALL_EVERYTHING_DLL";
+/// LoadLibraryExW：仅从目标 DLL 所在目录（及其依赖）与 System32 搜索，
+/// 避免当前目录 / PATH 中的同名 DLL 劫持依赖。
+const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 
 const REQUEST_FILE_NAME: u32 = 0x0000_0001;
 const REQUEST_PATH: u32 = 0x0000_0002;
@@ -86,7 +90,14 @@ fn optional_symbol<T: Copy>(lib: &Library, name: &[u8]) -> Option<T> {
 impl EverythingApi {
     fn load() -> Option<Self> {
         let path = dll_path()?;
-        let lib = unsafe { Library::new(&path).ok()? };
+        let lib: Library = unsafe {
+            libloading::os::windows::Library::load_with_flags(
+                &path,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+        }
+        .ok()?
+        .into();
         let set_search: FnSetSearch = unsafe { *lib.get(b"Everything_SetSearchW\0").ok()? };
         let query: FnQuery = unsafe { *lib.get(b"Everything_QueryW\0").ok()? };
         let get_num_results: FnGetNumResults =
@@ -209,6 +220,14 @@ fn dll_path() -> Option<PathBuf> {
     FOUND.get_or_init(find_dll).clone()
 }
 
+fn absolute_candidate(path: PathBuf) -> Option<PathBuf> {
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        std::env::current_dir().ok().map(|dir| dir.join(path))
+    }
+}
+
 fn find_dll() -> Option<PathBuf> {
     let dll = dll_name();
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -216,7 +235,7 @@ fn find_dll() -> Option<PathBuf> {
     if let Some(raw) = std::env::var_os(DLL_ENV) {
         let path = PathBuf::from(raw);
         if path.is_file() {
-            return Some(path);
+            return absolute_candidate(path);
         }
         if path.is_dir() {
             candidates.push(path.join(dll));
@@ -228,12 +247,6 @@ fn find_dll() -> Option<PathBuf> {
     {
         candidates.push(dir.join(dll));
         candidates.push(dir.join("Everything").join(dll));
-    }
-
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            candidates.push(dir.join(dll));
-        }
     }
 
     for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
@@ -272,7 +285,10 @@ fn find_dll() -> Option<PathBuf> {
         }
     }
 
-    candidates.into_iter().find(|path| path.is_file())
+    candidates
+        .into_iter()
+        .filter(|path| path.is_file())
+        .find_map(absolute_candidate)
 }
 
 fn wide_string(ptr: *const u16) -> String {
