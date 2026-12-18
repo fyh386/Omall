@@ -992,7 +992,7 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("所有工具以声明式插件接入：功能注册、文件类型与界面风格均由 manifest 声明。", "All tools are declarative plugins: features, file types and UI styles are declared in manifests."),
     ("一个入口，装下所有小工具", "One place for all your tools"),
     ("Rust + GPUI 原生绘制，不使用 WebView2", "Native rendering with Rust + GPUI; no WebView2"),
-    ("主程序单文件绿色运行（媒体播放需同目录 libmpv-2.dll）", "Portable single executable (media playback needs libmpv-2.dll beside it)"),
+    ("主程序单文件绿色运行（媒体播放可用 OMALL_MPV_DLL 指定 libmpv-2.dll）", "Portable single executable (OMALL_MPV_DLL can point to libmpv-2.dll for media playback)"),
     ("作者 @fangyihang · 全程使用 deepseek-flash 制作", "By @fangyihang · built with deepseek-flash"),
     ("插件以 manifest 声明命令、文件绑定、界面配置与风格 token", "Plugins declare commands, file bindings, UI config and style tokens in manifests"),
     ("本地优先：文件默认留在本机", "Local-first: files stay on your machine by default"),

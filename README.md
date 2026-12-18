@@ -125,7 +125,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 ### 使用发布版
 
 1. 从 [Releases](https://github.com/fyh386/Omall/releases) 下载最新的 Windows 发布包并解压（文件名形如 `YYYYMMDD_omall-vX.Y.Z-win64.zip`）。
-2. 保持 `omall.exe` 与 `libmpv-2.dll` 在同一目录（不使用媒体播放时可删除 DLL）。
+2. 将 `libmpv-2.dll` 放在 `omall.exe` 同目录，或通过 `OMALL_MPV_DLL` 指定路径（不使用媒体播放时可跳过）。
 3. 双击 `omall.exe` 默认打开文件管理；`plugins/` 与界面资源已内嵌进 exe，无需额外复制。
 
 ```bat
@@ -458,7 +458,7 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 ### Using a release
 
 1. Download and extract the latest Windows package from [Releases](https://github.com/fyh386/Omall/releases) (named like `YYYYMMDD_omall-vX.Y.Z-win64.zip`).
-2. Keep `omall.exe` and `libmpv-2.dll` in the same folder (the DLL can be removed if you do not use media playback).
+2. Put `libmpv-2.dll` next to `omall.exe`, or point to it with `OMALL_MPV_DLL` (skip if you do not use media playback).
 3. Double-click `omall.exe` to open the file manager by default. `plugins/` and UI assets are embedded in the executable and do not need to be copied separately.
 
 ```bat
