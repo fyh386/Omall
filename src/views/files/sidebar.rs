@@ -111,34 +111,76 @@ impl Omall {
                 }))
                 .into_any_element(),
         );
+        rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
+
         // 直达
-        let direct_active = matches!(current_loc, Location::Direct);
+        let direct_collapsed = self.files.direct_collapsed;
         rows.push(
             div()
-                .id("files-side-direct")
+                .id("files-direct-header")
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .h(px(32.))
-                .px(px(10.))
-                .rounded(px(7.))
+                .gap(px(6.))
+                .h(px(26.))
+                .px(px(6.))
+                .rounded(px(6.))
                 .cursor_pointer()
-                .when(direct_active, |d| d.bg(soft))
                 .hover(move |s| s.bg(soft))
-                .child(assets::icon(Icon::Link, 16., if direct_active { accent } else { ink2 }))
+                .child(assets::icon(Icon::Link, 13., ink2))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
                         .child(crate::i18n::t("直达")),
                 )
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.files.open_direct(window, cx);
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    this.files.direct_collapsed = !this.files.direct_collapsed;
                     cx.notify();
                 }))
                 .into_any_element(),
         );
-        rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
+        if !direct_collapsed {
+            for (i, fav) in direct_places().into_iter().enumerate() {
+                let Some(loc) = fav.location.clone() else {
+                    continue;
+                };
+                let is_sel = current_loc.dir() == Some(&loc);
+                let fav_hi = self.files.drag_hover.as_deref() == Some(loc.as_path());
+                let loc_drop = loc.clone();
+                let fav_el = div()
+                    .id(SharedString::from(format!("files-direct-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .h(px(30.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .when(is_sel, |d| d.bg(soft))
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(fav.icon, 15., fav.color))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(if is_sel { ink } else { ink2 })
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(crate::i18n::s(&fav.label)),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.files.open_dir(loc.clone(), window, cx);
+                        cx.notify();
+                    }));
+                rows.push(
+                    super::dnd::with_folder_target(fav_el, cx, loc_drop, fav_hi)
+                        .into_any_element(),
+                );
+            }
+        }
 
         // 收藏夹
         let fav_header_children: Vec<AnyElement> = vec![

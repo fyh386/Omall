@@ -10,7 +10,6 @@ impl Omall {
         let mut parts: Vec<String> = Vec::new();
         match &pane.location {
             Location::Home => parts.push(crate::i18n::t("主页").to_string()),
-            Location::Direct => parts.push(crate::i18n::t("直达").to_string()),
             Location::RecycleBin => {
                 parts.push(format!("{} · {}", crate::i18n::t("回收站"), crate::i18n::items(pane.entries.len())));
             }

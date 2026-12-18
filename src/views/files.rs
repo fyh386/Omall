@@ -98,7 +98,6 @@ impl ViewMode {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Location {
     Home,
-    Direct,
     RecycleBin,
     Dir(PathBuf),
 }
@@ -116,7 +115,6 @@ impl Location {
     pub fn title(&self) -> String {
         match self {
             Location::Home => "主页".into(),
-            Location::Direct => "直达".into(),
             Location::RecycleBin => "回收站".into(),
             Location::Dir(p) => p
                 .file_name()
@@ -137,7 +135,6 @@ impl Location {
 fn encode_tab_location(location: &Location) -> String {
     match location {
         Location::Home => "::home".into(),
-        Location::Direct => "::direct".into(),
         Location::RecycleBin => "::recycle".into(),
         Location::Dir(p) => p.to_string_lossy().into_owned(),
     }
@@ -146,7 +143,6 @@ fn encode_tab_location(location: &Location) -> String {
 fn decode_tab_location(text: &str) -> Option<Location> {
     match text {
         "::home" => Some(Location::Home),
-        "::direct" => Some(Location::Direct),
         "::recycle" => Some(Location::RecycleBin),
         _ if text.is_empty() => None,
         _ => {
@@ -411,6 +407,7 @@ pub struct FilesState {
     tree_loading: HashSet<PathBuf>,
     tree_pending: Vec<Receiver<TreeMsg>>,
     favorites_collapsed: bool,
+    direct_collapsed: bool,
     clipboard_has_files: bool,
     last_clipboard_check: Instant,
     pub rename_target: Option<PathBuf>,
@@ -649,6 +646,7 @@ impl FilesState {
             tree_loading: HashSet::new(),
             tree_pending: Vec::new(),
             favorites_collapsed: false,
+            direct_collapsed: false,
             clipboard_has_files: files::clipboard_has_files(),
             last_clipboard_check: Instant::now(),
             rename_target: None,
@@ -925,7 +923,7 @@ impl FilesState {
             }
         }
         self.sync_mirror();
-        if matches!(loc, Location::Home | Location::Direct) {
+        if matches!(loc, Location::Home) {
             self.tabs[tab_i].panes[pane_i].loading = false;
             self.pending = None;
             self.refresh_preview();
@@ -957,7 +955,7 @@ impl FilesState {
                         pane: pane_i,
                         items: files::list_recycle_bin(),
                     },
-                    Location::Home | Location::Direct => return,
+                    Location::Home => return,
                 };
                 let _ = tx.send(msg);
             });
@@ -1512,10 +1510,6 @@ impl FilesState {
 
     pub fn open_home(&mut self, window: &mut Window, cx: &mut App) {
         self.navigate_location(Location::Home, true, window, cx);
-    }
-
-    pub fn open_direct(&mut self, window: &mut Window, cx: &mut App) {
-        self.navigate_location(Location::Direct, true, window, cx);
     }
 
     pub fn open_recycle_bin(&mut self, window: &mut Window, cx: &mut App) {
@@ -3204,7 +3198,6 @@ impl FilesState {
         let loc = self.active_pane().location.clone();
         match loc {
             Location::Home => vec![("主页".into(), Location::Home)],
-            Location::Direct => vec![("直达".into(), Location::Direct)],
             Location::RecycleBin => vec![("回收站".into(), Location::RecycleBin)],
             Location::Dir(path) => {
                 let mut chain: Vec<&Path> = path.ancestors().collect();

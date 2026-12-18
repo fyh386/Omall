@@ -15,7 +15,7 @@ impl Omall {
         let layer = theme::layer();
 
         let loc = self.files.active_pane().location.clone();
-        let can_up = !matches!(loc, Location::Home | Location::Direct);
+        let can_up = !matches!(loc, Location::Home);
         let path_editing = self.files.path_editing;
         let segments = self.files.path_segments();
         let view_mode = self.files.view_mode;

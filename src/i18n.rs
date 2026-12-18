@@ -831,8 +831,6 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("文档", "Documents"),
     ("桌面", "Desktop"),
     ("直达", "Quick access"),
-    ("常用文件夹一键直达", "Quick access to common folders"),
-    ("未找到常用文件夹", "No common folders found"),
     ("收藏夹", "Favorites"),
     ("收藏夹 · 此电脑 · 最近浏览", "Favorites · This PC · Recent"),
     ("加入收藏夹", "Add to favorites"),
