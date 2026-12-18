@@ -134,9 +134,10 @@ impl SettingsView {
                 this.start_update_check(cx);
             }));
 
-        let available = match &self.update_state {
+        let release_info = match &self.update_state {
+            UpdateUiState::Latest(info) => Some((info.clone(), false)),
             UpdateUiState::Available(info) if ignored.as_deref() != Some(info.version.as_str()) => {
-                Some(info.clone())
+                Some((info.clone(), true))
             }
             _ => None,
         };
@@ -173,10 +174,73 @@ impl SettingsView {
                 .child(check_btn)
                 .into_any_element(),
         ];
-        if let Some(info) = available {
+        if let Some((info, is_newer)) = release_info {
             let url = info.html_url.clone();
             let ignore_version = info.version.clone();
             let published = info.published_at.clone();
+            let title = if is_newer {
+                format!("{} {}", crate::i18n::t("新版本"), info.version)
+            } else {
+                format!("{} · v{}", crate::i18n::t("本次更新内容"), info.version)
+            };
+            let mut header = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink())
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .id("about-open-release")
+                        .h(px(28.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .bg(theme::accent())
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::hex(0xffffff))
+                        .child(crate::i18n::t("打开发布页"))
+                        .on_click(cx.listener(move |_this, _: &ClickEvent, _window, _cx| {
+                            let _ = crate::files::shell_execute_async(
+                                "open",
+                                std::ffi::OsStr::new(&url),
+                            );
+                        })),
+                );
+            if is_newer {
+                header = header.child(
+                    div()
+                        .id("about-ignore-version")
+                        .h(px(28.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .text_size(px(11.5))
+                        .text_color(theme::ink2())
+                        .hover(|s| s.bg(theme::hover_strong()))
+                        .child(crate::i18n::t("忽略此版本"))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            let version = ignore_version.clone();
+                            this.apply_prefs_change(cx, move |p| {
+                                p.ignored_update_version = Some(version.clone());
+                            });
+                        })),
+                );
+            }
+            let body_text = info.body.trim().to_string();
             update_children.push(
                 div()
                     .p(px(12.))
@@ -187,69 +251,7 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::ink())
-                                    .child(format!(
-                                        "{} {}",
-                                        crate::i18n::t("新版本"),
-                                        info.version
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("about-open-release")
-                                    .h(px(28.))
-                                    .px(px(10.))
-                                    .flex()
-                                    .items_center()
-                                    .rounded(px(7.))
-                                    .cursor_pointer()
-                                    .bg(theme::accent())
-                                    .text_size(px(11.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::hex(0xffffff))
-                                    .child(crate::i18n::t("打开发布页"))
-                                    .on_click(cx.listener(move |_this, _: &ClickEvent, _window, _cx| {
-                                        let _ = crate::files::shell_execute_async(
-                                            "open",
-                                            std::ffi::OsStr::new(&url),
-                                        );
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("about-ignore-version")
-                                    .h(px(28.))
-                                    .px(px(9.))
-                                    .flex()
-                                    .items_center()
-                                    .rounded(px(7.))
-                                    .cursor_pointer()
-                                    .border_1()
-                                    .border_color(theme::stroke())
-                                    .text_size(px(11.5))
-                                    .text_color(theme::ink2())
-                                    .hover(|s| s.bg(theme::hover_strong()))
-                                    .child(crate::i18n::t("忽略此版本"))
-                                    .on_click(cx.listener(
-                                        move |this, _: &ClickEvent, _window, cx| {
-                                            let version = ignore_version.clone();
-                                            this.apply_prefs_change(cx, move |p| {
-                                                p.ignored_update_version = Some(version.clone());
-                                            });
-                                        },
-                                    )),
-                            ),
-                    )
+                    .child(header)
                     .when(!published.is_empty(), |d| {
                         d.child(
                             div()
@@ -258,11 +260,11 @@ impl SettingsView {
                                 .child(format!("发布时间：{published}")),
                         )
                     })
-                    .when(!info.body.trim().is_empty(), |d| {
+                    .when(!body_text.is_empty(), |d| {
                         d.child(
                             div()
                                 .id("about-update-body")
-                                .max_h(px(180.))
+                                .max_h(px(220.))
                                 .overflow_y_scroll()
                                 .p(px(9.))
                                 .rounded(px(7.))
@@ -270,7 +272,15 @@ impl SettingsView {
                                 .text_size(px(11.5))
                                 .line_height(relative(1.6))
                                 .text_color(theme::ink2())
-                                .child(info.body.chars().take(2000).collect::<String>()),
+                                .child(body_text.chars().take(4000).collect::<String>()),
+                        )
+                    })
+                    .when(body_text.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(theme::ink2())
+                                .child(crate::i18n::t("暂无更新说明")),
                         )
                     })
                     .into_any_element(),

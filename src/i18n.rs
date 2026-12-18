@@ -1263,6 +1263,8 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("从 GitHub Releases 检查最新版本；下载后手动替换程序即可。", "Check GitHub Releases for the latest version. Download and replace the executable manually."),
     ("尚未检查更新", "Update not checked yet"),
     ("正在检查更新…", "Checking for updates…"),
+    ("本次更新内容", "What's new in this release"),
+    ("暂无更新说明", "No release notes available"),
     ("已是最新版本", "Up to date"),
     ("发现新版本", "New version available"),
     ("已忽略此版本", "This version is ignored"),
