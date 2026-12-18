@@ -142,16 +142,14 @@ impl MarkdownState {
     }
 
     pub fn save(&mut self, cx: &mut App) {
-        let text = self.editor.read(cx).value().to_string();
-        let target = match &self.path {
-            Some(path) => Some(path.clone()),
-            None => rfd::FileDialog::new()
-                .set_file_name(&self.file_name)
-                .save_file(),
-        };
-        let Some(path) = target else {
+        let Some(path) = self.path.clone() else {
             return;
         };
+        let text = self.editor.read(cx).value().to_string();
+        self.write_to(path, text);
+    }
+
+    pub fn write_to(&mut self, path: std::path::PathBuf, text: String) {
         match std::fs::write(&path, text.as_bytes()) {
             Ok(()) => {
                 if let Some(name) = path.file_name() {

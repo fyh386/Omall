@@ -788,23 +788,34 @@ impl SettingsView {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "默认：用户下载文件夹".to_string());
         let choose_dir = action_btn("layout-download-dir".into(), "更改目录").on_click(
-            cx.listener(|this, _: &ClickEvent, _window, cx| {
+            cx.listener(|_this, _: &ClickEvent, window, cx| {
                 let start = cx
                     .global::<Prefs>()
                     .download_dir
                     .clone()
                     .filter(|s| !s.trim().is_empty())
                     .map(std::path::PathBuf::from);
-                let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::t("选择默认下载保存目录"));
-                if let Some(dir) = start {
-                    dialog = dialog.set_directory(dir);
-                }
-                if let Some(dir) = dialog.pick_folder() {
-                    let text = dir.to_string_lossy().to_string();
-                    this.apply_prefs_change(cx, |p| p.download_dir = Some(text));
-                    this.message = Some(format!("默认下载保存目录已更新：{}", dir.display()));
-                    cx.notify();
-                }
+                crate::dialog::pick_folder(
+                    window,
+                    cx,
+                    move |mut dialog| {
+                        dialog = dialog.set_title(crate::i18n::t("选择默认下载保存目录"));
+                        if let Some(dir) = start {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        dialog
+                    },
+                    |picked, this, _window, cx| {
+                        let Some(dir) = picked else {
+                            return;
+                        };
+                        let text = dir.to_string_lossy().to_string();
+                        this.apply_prefs_change(cx, |p| p.download_dir = Some(text));
+                        this.message =
+                            Some(format!("默认下载保存目录已更新：{}", dir.display()));
+                        cx.notify();
+                    },
+                );
             }),
         );
         out.push(

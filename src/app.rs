@@ -1402,34 +1402,40 @@ impl Omall {
         in_files: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(dest) = rfd::FileDialog::new()
-            .set_title(crate::i18n::t("选择解压目标文件夹"))
-            .pick_folder()
-        else {
-            let msg = Some("已取消解压".into());
-            if in_files {
-                self.files.notice = msg;
-            } else {
-                self.archive.notice = msg;
-            }
-            cx.notify();
-            return;
-        };
-        let password = if !in_files && self.archive.path.as_deref() == Some(path.as_path()) {
-            self.archive.password.clone().filter(|p| !p.is_empty())
-        } else {
-            None
-        };
-        self.start_extract(
-            ExtractRequest {
-                path,
-                dest,
-                label,
-                entry,
-                in_files,
-            },
-            password,
+        crate::dialog::pick_folder_ctx(
             cx,
+            |dialog| dialog.set_title(crate::i18n::t("选择解压目标文件夹")),
+            move |picked, this, cx| {
+                let Some(dest) = picked else {
+                    let msg = Some("已取消解压".into());
+                    if in_files {
+                        this.files.notice = msg;
+                    } else {
+                        this.archive.notice = msg;
+                    }
+                    cx.notify();
+                    return;
+                };
+                let password = if !in_files
+                    && this.archive.path.as_deref() == Some(path.as_path())
+                {
+                    this.archive.password.clone().filter(|p| !p.is_empty())
+                } else {
+                    None
+                };
+                this.start_extract(
+                    ExtractRequest {
+                        path,
+                        dest,
+                        label,
+                        entry,
+                        in_files,
+                    },
+                    password,
+                    cx,
+                );
+                cx.notify();
+            },
         );
     }
 
@@ -2309,12 +2315,21 @@ impl Omall {
                 self.open_settings(window, cx, SettingsTab::Ai);
             }
             "image.open" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(crate::i18n::t("图片"), crate::views::IMAGE_EXTS)
-                    .pick_file()
-                {
-                    self.route_path(path, window, cx);
-                }
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("图片"),
+                            crate::views::IMAGE_EXTS,
+                        )
+                    },
+                    |picked, this, window, cx| {
+                        if let Some(path) = picked {
+                            this.route_path(path, window, cx);
+                        }
+                    },
+                );
             }
             "image.prev" => self.image.prev(),
             "image.next" => self.image.next(),
@@ -2329,28 +2344,80 @@ impl Omall {
                 }
             }
             "text.open" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        crate::i18n::t("文本"),
-                        &[
-                            "txt", "log", "json", "xml", "yaml", "yml", "toml", "ini", "csv", "md",
-                        ],
-                    )
-                    .pick_file()
-                {
-                    self.route_path(path, window, cx);
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("文本"),
+                            &[
+                                "txt", "log", "json", "xml", "yaml", "yml", "toml", "ini",
+                                "csv", "md",
+                            ],
+                        )
+                    },
+                    |picked, this, window, cx| {
+                        if let Some(path) = picked {
+                            this.route_path(path, window, cx);
+                        }
+                    },
+                );
+            }
+            "text.save" => {
+                if self.text.path.is_some() {
+                    self.text.save(cx);
+                } else {
+                    let file_name = self.text.file_name.clone();
+                    let text = self.text.editor.read(cx).value().to_string();
+                    crate::dialog::save_file(
+                        window,
+                        cx,
+                        move |dialog| dialog.set_file_name(file_name),
+                        |picked, this, _window, cx| {
+                            if let Some(path) = picked {
+                                this.text.write_to(path, text);
+                                cx.notify();
+                            }
+                        },
+                    );
                 }
             }
-            "text.save" => self.text.save(cx),
             "md.open" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"])
-                    .pick_file()
-                {
-                    self.route_path(path, window, cx);
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            "Markdown",
+                            &["md", "markdown", "mdown", "mkd", "txt"],
+                        )
+                    },
+                    |picked, this, window, cx| {
+                        if let Some(path) = picked {
+                            this.route_path(path, window, cx);
+                        }
+                    },
+                );
+            }
+            "md.save" => {
+                if self.md.path.is_some() {
+                    self.md.save(cx);
+                } else {
+                    let file_name = self.md.file_name.clone();
+                    let text = self.md.editor.read(cx).value().to_string();
+                    crate::dialog::save_file(
+                        window,
+                        cx,
+                        move |dialog| dialog.set_file_name(file_name),
+                        |picked, this, _window, cx| {
+                            if let Some(path) = picked {
+                                this.md.write_to(path, text);
+                                cx.notify();
+                            }
+                        },
+                    );
                 }
             }
-            "md.save" => self.md.save(cx),
             "md.toggle" => {
                 self.md.mode = match self.md.mode {
                     MdMode::Read => MdMode::Edit,
@@ -2359,15 +2426,21 @@ impl Omall {
                 };
             }
             "office.open" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        crate::i18n::t("Office 文档"),
-                        &["doc", "docx", "xls", "xlsx", "ppt", "pptx"],
-                    )
-                    .pick_file()
-                {
-                    self.route_path(path, window, cx);
-                }
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("Office 文档"),
+                            &["doc", "docx", "xls", "xlsx", "ppt", "pptx"],
+                        )
+                    },
+                    |picked, this, window, cx| {
+                        if let Some(path) = picked {
+                            this.route_path(path, window, cx);
+                        }
+                    },
+                );
             }
             "office.edit" => {
                 if let Some(path) = self.office.path.clone() {
@@ -2384,18 +2457,24 @@ impl Omall {
                 }
             }
             "archive.open" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        crate::i18n::t("压缩包"),
-                        &[
-                            "zip", "7z", "rar", "tar", "tgz", "gz", "txz", "xz", "tzst",
-                            "zst", "tbz2", "bz2",
-                        ],
-                    )
-                    .pick_file()
-                {
-                    self.route_path(path, window, cx);
-                }
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("压缩包"),
+                            &[
+                                "zip", "7z", "rar", "tar", "tgz", "gz", "txz", "xz",
+                                "tzst", "zst", "tbz2", "bz2",
+                            ],
+                        )
+                    },
+                    |picked, this, window, cx| {
+                        if let Some(path) = picked {
+                            this.route_path(path, window, cx);
+                        }
+                    },
+                );
             }
             "archive.extract_all" => {
                 if let Some(path) = self.archive.path.clone() {
@@ -2405,41 +2484,63 @@ impl Omall {
                 }
             }
             "archive.create" => {
-                if let Some(files) = rfd::FileDialog::new()
-                    .set_title(crate::i18n::t("选择要压缩的文件"))
-                    .pick_files()
-                    && !files.is_empty()
-                    && let Some(mut out) = rfd::FileDialog::new()
-                        .add_filter(crate::i18n::t("ZIP 压缩包"), &["zip"])
-                        .add_filter(crate::i18n::t("RAR 压缩包"), &["rar"])
-                        .set_file_name("archive.zip")
-                        .save_file()
-                {
-                    if out.extension().is_none() {
-                        out.set_extension("zip");
-                    }
-                    let ext = out
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    if ext == "zip" || ext == "rar" {
-                        self.open_password_prompt(
-                            crate::i18n::t("创建压缩包"),
-                            crate::i18n::t("设置压缩密码（留空则不加密）：ZIP 使用 AES-256，RAR 使用 RAR5 AES-256"),
-                            "创建",
-                            PasswordAction::CreateArchive { out, files },
-                            true,
-                            None,
+                crate::dialog::pick_files(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.set_title(crate::i18n::t("选择要压缩的文件"))
+                    },
+                    |picked, _this, window, cx| {
+                        let Some(files) = picked else {
+                            return;
+                        };
+                        if files.is_empty() {
+                            return;
+                        }
+                        crate::dialog::save_file(
                             window,
                             cx,
+                            |dialog| {
+                                dialog
+                                    .add_filter(crate::i18n::t("ZIP 压缩包"), &["zip"])
+                                    .add_filter(crate::i18n::t("RAR 压缩包"), &["rar"])
+                                    .set_file_name("archive.zip")
+                            },
+                            |picked_out, this, window, cx| {
+                                let Some(mut out) = picked_out else {
+                                    return;
+                                };
+                                if out.extension().is_none() {
+                                    out.set_extension("zip");
+                                }
+                                let ext = out
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .map(|e| e.to_ascii_lowercase())
+                                    .unwrap_or_default();
+                                if ext == "zip" || ext == "rar" {
+                                    this.open_password_prompt(
+                                        crate::i18n::t("创建压缩包"),
+                                        crate::i18n::t(
+                                            "设置压缩密码（留空则不加密）：ZIP 使用 AES-256，RAR 使用 RAR5 AES-256",
+                                        ),
+                                        "创建",
+                                        PasswordAction::CreateArchive { out, files },
+                                        true,
+                                        None,
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    this.archive.notice = Some(format!(
+                                        "仅支持创建 .zip 或 .rar 压缩包（当前 .{ext}）"
+                                    ));
+                                    cx.notify();
+                                }
+                            },
                         );
-                    } else {
-                        self.archive.notice =
-                            Some(format!("仅支持创建 .zip 或 .rar 压缩包（当前 .{ext}）"));
-                        cx.notify();
-                    }
-                }
+                    },
+                );
             }
             "media.open" => {
                 let exts: Vec<String> = self
@@ -2449,13 +2550,20 @@ impl Omall {
                     .iter()
                     .flat_map(|b| b.extensions.iter().cloned())
                     .collect();
-                let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(crate::i18n::t("音视频"), &refs)
-                    .pick_file()
-                {
-                    self.route_path(path, window, cx);
-                }
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    move |dialog| {
+                        let refs: Vec<&str> =
+                            exts.iter().map(String::as_str).collect();
+                        dialog.add_filter(crate::i18n::t("音视频"), &refs)
+                    },
+                    |picked, this, window, cx| {
+                        if let Some(path) = picked {
+                            this.route_path(path, window, cx);
+                        }
+                    },
+                );
             }
             "media.toggle_play" => self.media.toggle_play(),
             "media.stop" => self.media.stop(),
@@ -2465,23 +2573,44 @@ impl Omall {
                 cx.notify();
             }
             "media.open_subtitle" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(crate::i18n::t("字幕文件"), &["srt", "ass", "ssa", "vtt", "sub"])
-                    .pick_file()
-                {
-                    self.media.open_subtitle(&path);
-                } else {
-                    self.media.notice = Some("已取消加载字幕".into());
-                }
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("字幕文件"),
+                            &["srt", "ass", "ssa", "vtt", "sub"],
+                        )
+                    },
+                    |picked, this, _window, cx| {
+                        if let Some(path) = picked {
+                            this.media.open_subtitle(&path);
+                        } else {
+                            this.media.notice =
+                                Some(crate::i18n::t("已取消加载字幕").to_string());
+                        }
+                        cx.notify();
+                    },
+                );
             }
             "media.speed" => self.media.cycle_speed(),
             "download.open_torrent" => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"])
-                    .pick_file()
-                {
-                    self.download.add_torrent_file(&path);
-                }
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("BitTorrent 种子"),
+                            &["torrent"],
+                        )
+                    },
+                    |picked, this, _window, cx| {
+                        if let Some(path) = picked {
+                            this.download.add_torrent_file(&path);
+                            cx.notify();
+                        }
+                    },
+                );
             }
             "download.pause_all" => self.download.manager.pause_all(),
             "download.resume_all" => self.download.manager.resume_all(),

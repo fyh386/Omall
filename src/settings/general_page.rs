@@ -162,55 +162,77 @@ impl SettingsView {
                 "配置文件",
                 vec![
                     Self::general_action("general-export", "导出设置", false)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                            let Some(path) = rfd::FileDialog::new()
-                                .set_title(crate::i18n::t("导出设置"))
-                                .set_file_name("omall-settings.json")
-                                .save_file()
-                            else {
-                                return;
-                            };
-                            let prefs = cx.global::<Prefs>().clone();
-                            match serde_json::to_string_pretty(&prefs)
-                                .map_err(|e| e.to_string())
-                                .and_then(|text| {
-                                    std::fs::write(&path, text).map_err(|e| e.to_string())
-                                }) {
-                                Ok(()) => {
-                                    this.message = Some(format!(
-                                        "设置已导出：{}",
-                                        path.display()
-                                    ));
-                                }
-                                Err(err) => this.message = Some(format!("导出失败：{err}")),
-                            }
-                            cx.notify();
+                        .on_click(cx.listener(|_this, _: &ClickEvent, window, cx| {
+                            crate::dialog::save_file(
+                                window,
+                                cx,
+                                |dialog| {
+                                    dialog
+                                        .set_title(crate::i18n::t("导出设置"))
+                                        .set_file_name("omall-settings.json")
+                                },
+                                |picked, this, _window, cx| {
+                                    let Some(path) = picked else {
+                                        return;
+                                    };
+                                    let prefs = cx.global::<Prefs>().clone();
+                                    match serde_json::to_string_pretty(&prefs)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|text| {
+                                            std::fs::write(&path, text)
+                                                .map_err(|e| e.to_string())
+                                        }) {
+                                        Ok(()) => {
+                                            this.message = Some(format!(
+                                                "设置已导出：{}",
+                                                path.display()
+                                            ));
+                                        }
+                                        Err(err) => {
+                                            this.message = Some(format!("导出失败：{err}"));
+                                        }
+                                    }
+                                    cx.notify();
+                                },
+                            );
                         }))
                         .into_any_element(),
                     Self::general_action("general-import", "导入设置", false)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            let Some(path) = rfd::FileDialog::new()
-                                .set_title(crate::i18n::t("导入设置"))
-                                .add_filter("JSON", &["json"])
-                                .pick_file()
-                            else {
-                                return;
-                            };
-                            let result = std::fs::read_to_string(&path)
-                                .map_err(|e| format!("读取失败：{e}"))
-                                .and_then(|text| {
-                                    serde_json::from_str::<Prefs>(&text)
-                                        .map_err(|e| format!("配置格式无效：{e}"))
-                                });
-                            match result {
-                                Ok(prefs) => {
-                                    this.apply_full_prefs(prefs, window, cx, "设置已导入并应用");
-                                }
-                                Err(err) => {
-                                    this.message = Some(err);
-                                    cx.notify();
-                                }
-                            }
+                        .on_click(cx.listener(|_this, _: &ClickEvent, window, cx| {
+                            crate::dialog::pick_file(
+                                window,
+                                cx,
+                                |dialog| {
+                                    dialog
+                                        .set_title(crate::i18n::t("导入设置"))
+                                        .add_filter("JSON", &["json"])
+                                },
+                                |picked, this, window, cx| {
+                                    let Some(path) = picked else {
+                                        return;
+                                    };
+                                    let result = std::fs::read_to_string(&path)
+                                        .map_err(|e| format!("读取失败：{e}"))
+                                        .and_then(|text| {
+                                            serde_json::from_str::<Prefs>(&text)
+                                                .map_err(|e| format!("配置格式无效：{e}"))
+                                        });
+                                    match result {
+                                        Ok(prefs) => {
+                                            this.apply_full_prefs(
+                                                prefs,
+                                                window,
+                                                cx,
+                                                "设置已导入并应用",
+                                            );
+                                        }
+                                        Err(err) => {
+                                            this.message = Some(err);
+                                            cx.notify();
+                                        }
+                                    }
+                                },
+                            );
                         }))
                         .into_any_element(),
                     Self::general_action("general-reset-all", "全部恢复默认", false)

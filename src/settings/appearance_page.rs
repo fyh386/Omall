@@ -328,16 +328,31 @@ impl SettingsView {
             .text_color(theme::accent())
             .hover(|s| s.bg(theme::accent().opacity(0.22)))
             .child(crate::i18n::t("选择图片"))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                let Some(path) = rfd::FileDialog::new()
-                    .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-                    .pick_file()
-                else {
-                    return;
-                };
-                let mut prefs = cx.global::<Prefs>().clone();
-                prefs.files_background_image = Some(path.to_string_lossy().to_string());
-                this.apply_appearance_prefs(prefs, window, cx, "文件管理背景图片已更新");
+            .on_click(cx.listener(|_this, _: &ClickEvent, window, cx| {
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(
+                            crate::i18n::t("图片"),
+                            &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
+                        )
+                    },
+                    |picked, this, window, cx| {
+                        let Some(path) = picked else {
+                            return;
+                        };
+                        let mut prefs = cx.global::<Prefs>().clone();
+                        prefs.files_background_image =
+                            Some(path.to_string_lossy().to_string());
+                        this.apply_appearance_prefs(
+                            prefs,
+                            window,
+                            cx,
+                            "文件管理背景图片已更新",
+                        );
+                    },
+                );
             }));
         let clear_bg = div()
             .id("appearance-bg-clear")

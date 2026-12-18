@@ -313,53 +313,71 @@ impl SettingsView {
         let text_line_state = self.style_text_line_height.clone();
         let text_letter_state = self.style_text_letter_spacing.clone();
 
-        let pick_global_file = cx.listener(|this, _: &ClickEvent, window, cx| {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter("字体文件", &["ttf", "otf", "ttc"])
-                .pick_file()
-            else {
-                return;
-            };
-            let family = match crate::style_fonts::load_font_file(cx, &path) {
-                Ok(f) => f,
-                Err(e) => {
-                    this.message = Some(e);
-                    cx.notify();
-                    return;
-                }
-            };
-            let mut prefs = cx.global::<Prefs>().clone();
-            prefs.style.font_family = family.clone();
-            prefs.style.font_file = Some(path.to_string_lossy().to_string());
-            this.style_font_family.update(cx, |st, cx| {
-                st.set_value(&family, window, cx)
-            });
-            this.style_font_picker = None;
-            this.apply_style_prefs(prefs, window, cx, &format!("已加载字体：{family}"));
+        let pick_global_file = cx.listener(|_this, _: &ClickEvent, window, cx| {
+            crate::dialog::pick_file(
+                window,
+                cx,
+                |dialog| dialog.add_filter("字体文件", &["ttf", "otf", "ttc"]),
+                |picked, this, window, cx| {
+                    let Some(path) = picked else {
+                        return;
+                    };
+                    let family = match crate::style_fonts::load_font_file(cx, &path) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            this.message = Some(e);
+                            cx.notify();
+                            return;
+                        }
+                    };
+                    let mut prefs = cx.global::<Prefs>().clone();
+                    prefs.style.font_family = family.clone();
+                    prefs.style.font_file = Some(path.to_string_lossy().to_string());
+                    this.style_font_family.update(cx, |st, cx| {
+                        st.set_value(&family, window, cx)
+                    });
+                    this.style_font_picker = None;
+                    this.apply_style_prefs(
+                        prefs,
+                        window,
+                        cx,
+                        &format!("已加载字体：{family}"),
+                    );
+                },
+            );
         });
-        let pick_text_file = cx.listener(|this, _: &ClickEvent, window, cx| {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter("字体文件", &["ttf", "otf", "ttc"])
-                .pick_file()
-            else {
-                return;
-            };
-            let family = match crate::style_fonts::load_font_file(cx, &path) {
-                Ok(f) => f,
-                Err(e) => {
-                    this.message = Some(e);
-                    cx.notify();
-                    return;
-                }
-            };
-            let mut prefs = cx.global::<Prefs>().clone();
-            prefs.style.text.font_family = Some(family.clone());
-            prefs.style.text.font_file = Some(path.to_string_lossy().to_string());
-            this.style_text_font_family.update(cx, |st, cx| {
-                st.set_value(&family, window, cx)
-            });
-            this.style_font_picker = None;
-            this.apply_style_prefs(prefs, window, cx, &format!("已加载字体：{family}"));
+        let pick_text_file = cx.listener(|_this, _: &ClickEvent, window, cx| {
+            crate::dialog::pick_file(
+                window,
+                cx,
+                |dialog| dialog.add_filter("字体文件", &["ttf", "otf", "ttc"]),
+                |picked, this, window, cx| {
+                    let Some(path) = picked else {
+                        return;
+                    };
+                    let family = match crate::style_fonts::load_font_file(cx, &path) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            this.message = Some(e);
+                            cx.notify();
+                            return;
+                        }
+                    };
+                    let mut prefs = cx.global::<Prefs>().clone();
+                    prefs.style.text.font_family = Some(family.clone());
+                    prefs.style.text.font_file = Some(path.to_string_lossy().to_string());
+                    this.style_text_font_family.update(cx, |st, cx| {
+                        st.set_value(&family, window, cx)
+                    });
+                    this.style_font_picker = None;
+                    this.apply_style_prefs(
+                        prefs,
+                        window,
+                        cx,
+                        &format!("已加载字体：{family}"),
+                    );
+                },
+            );
         });
 
         let global_file_hint = prefs

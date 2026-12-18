@@ -250,19 +250,13 @@ impl DownloadState {
         self.add_torrent_file(path);
     }
 
-    pub fn choose_dir(&mut self, cx: &mut App) {
-        let picked = rfd::FileDialog::new()
-            .set_title(crate::i18n::t("选择下载保存目录"))
-            .set_directory(&self.save_dir)
-            .pick_folder();
-        if let Some(dir) = picked {
-            self.save_dir = dir.clone();
-            let mut prefs = cx.global::<Prefs>().clone();
-            prefs.download_dir = Some(dir.to_string_lossy().to_string());
-            prefs.save();
-            cx.set_global(prefs);
-            self.notice = Some(format!("保存目录已改为：{}", dir.display()));
-        }
+    pub fn set_save_dir(&mut self, dir: std::path::PathBuf, cx: &mut App) {
+        self.save_dir = dir.clone();
+        let mut prefs = cx.global::<Prefs>().clone();
+        prefs.download_dir = Some(dir.to_string_lossy().to_string());
+        prefs.save();
+        cx.set_global(prefs);
+        self.notice = Some(format!("保存目录已改为：{}", dir.display()));
     }
 
     /// 设置页修改默认保存目录 / 下载网络配置后同步到下载视图（返回是否有变化）。
@@ -456,14 +450,20 @@ impl Omall {
             }),
         );
         let pick_torrent = make_btn("download-pick-torrent", "选择种子", ink, soft).on_click(
-            cx.listener(|this, _: &ClickEvent, _window, cx| {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"])
-                    .pick_file()
-                {
-                    this.download.add_torrent_file(&path);
-                    cx.notify();
-                }
+            cx.listener(|_this, _: &ClickEvent, window, cx| {
+                crate::dialog::pick_file(
+                    window,
+                    cx,
+                    |dialog| {
+                        dialog.add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"])
+                    },
+                    |picked, this, _window, cx| {
+                        if let Some(path) = picked {
+                            this.download.add_torrent_file(&path);
+                            cx.notify();
+                        }
+                    },
+                );
             }),
         );
         let new_bar = div()
@@ -481,9 +481,23 @@ impl Omall {
             .child(pick_torrent);
 
         let choose_dir_btn = make_btn("download-choose-dir", "更改目录", ink, soft)
-            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                this.download.choose_dir(cx);
-                cx.notify();
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                let start = this.download.save_dir.clone();
+                crate::dialog::pick_folder(
+                    window,
+                    cx,
+                    move |dialog| {
+                        dialog
+                            .set_title(crate::i18n::t("选择下载保存目录"))
+                            .set_directory(start)
+                    },
+                    |picked, this, _window, cx| {
+                        if let Some(dir) = picked {
+                            this.download.set_save_dir(dir, cx);
+                            cx.notify();
+                        }
+                    },
+                );
             }));
         let speed_pill = div()
             .id("download-speed-limit")

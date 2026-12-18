@@ -5,6 +5,7 @@ mod ai;
 mod archive;
 mod assoc;
 mod autostart;
+mod dialog;
 mod docx;
 mod download;
 mod encoding;
