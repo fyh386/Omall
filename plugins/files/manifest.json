@@ -3,7 +3,7 @@
   "id": "omall.tool.files",
   "name": "文件管理",
   "version": "1.2.0",
-  "description": "参考 Arke 的本地文件管理器：收藏夹/回收站/暂存架/磁盘容量/网络位置/跨重启标签页侧栏、面包屑与实时搜索、复制剪切粘贴、详细信息/列表/图标/分栏/照片五种视图、DOCX/图片/文本右侧预览面板、多选与批量文件操作。",
+  "description": "参考 Arke 的本地文件管理器：收藏夹/回收站/磁盘容量/网络位置/跨重启标签页侧栏、面包屑与实时搜索、复制剪切粘贴、详细信息/列表/图标/分栏/照片五种视图、DOCX/图片/文本右侧预览面板、多选与批量文件操作。",
   "icon": "icons/files.svg",
   "tab_icon": "icons/files.svg",
   "capabilities": ["fs.read:filesystem", "fs.write:filesystem"],

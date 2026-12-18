@@ -75,7 +75,6 @@ icons![
     Office => "office",
     Home => "home",
     Pin => "pin",
-    Shelf => "shelf",
     Drive => "drive",
     Network => "network",
     Plus => "plus",

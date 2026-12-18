@@ -57,7 +57,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
     <td width="50%"><img src="assets/screenshots/image-viewer.webp" alt="图像查看" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>文件管理</b> · 标签页、多视图、回收站、暂存架与实时预览</sub></td>
+    <td align="center"><sub><b>文件管理</b> · 标签页、多视图、回收站与实时预览</sub></td>
     <td align="center"><sub><b>图像查看</b> · 同级目录缩略图、滚轮缩放与设为桌面壁纸</sub></td>
   </tr>
   <tr>
@@ -98,7 +98,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 ### 文件与阅读
 
-- **文件管理**：Arke 风格整屏布局，左侧收藏夹 / 回收站 / 暂存架 / 此电脑 / 网络（映射驱动器与 Windows 网络位置，可刷新发现）/ 标签页；支持详细信息、列表、图标、分栏与照片视图，图片直接显示缩略图，视频显示系统缩略图，快捷方式 / 安装包 / 可执行文件等读取 Windows 资源管理器图标；支持多选、批量复制移动、重命名、移入回收站、实时搜索、隐藏文件切换、Ctrl+滚轮缩放、自动刷新与右侧预览（图片 / 文本 / DOCX）；右键菜单可在设置中逐项开关，支持自定义背景图片与不透明度。
+- **文件管理**：Arke 风格整屏布局，左侧收藏夹 / 回收站 / 此电脑 / 网络（映射驱动器与 Windows 网络位置，可刷新发现）/ 标签页；支持详细信息、列表、图标、分栏与照片视图，图片直接显示缩略图，视频显示系统缩略图，快捷方式 / 安装包 / 可执行文件等读取 Windows 资源管理器图标；支持多选、批量复制移动、重命名、移入回收站、实时搜索、隐藏文件切换、Ctrl+滚轮缩放、自动刷新与右侧预览（图片 / 文本 / DOCX）；右键菜单可在设置中逐项开关，支持自定义背景图片与不透明度。
 - **文件搜索与 Everything**：搜索支持当前文件夹 / 子文件夹 / 此电脑，以及 `type:`、`ext:`、`size:`、`dm:`、`file:`、`folder:`、`content:`、通配符和 `folder\name` 路径限定。本地存在匹配位数的 `Everything64.dll` / `Everything32.dll` 时优先通过 Everything SDK 查询，自动从程序目录、PATH、Program Files、LocalAppData 与注册表定位，也可用 `OMALL_EVERYTHING_DLL` 指定；DLL 缺失、Everything 未运行或 `content:` 内容搜索时回退内置文件系统遍历。标准 Everything 安装包不一定附带 SDK DLL。
 - **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图。图片滚轮可设为缩放或上一张 / 下一张；PDF 默认滚轮翻页、`Ctrl+滚轮` 缩放，放大后左键拖拽平移；支持旋转、适应窗口与设为桌面壁纸。
 - **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑 / 分栏实时预览、编辑工具栏与衬线排版，支持 `![alt](src)` 与 HTML `<img src="...">` 图片渲染（相对 / 绝对路径、`file://`、`data:` base64 与 http(s) 链接）。
@@ -168,7 +168,6 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 | 当前目录搜索 | `Ctrl+F` |
 | 显示隐藏文件 | `Ctrl+H` |
 | 全选 / 重命名 | `Ctrl+A` / `F2` |
-| 加入暂存架 | `Ctrl+Shift+A` |
 | 图片上一张 / 下一张 | `←` / `→` |
 
 ## 插件模型
@@ -403,7 +402,7 @@ omall gathers the scattered image viewers, archive tools, document readers, text
     <td width="50%"><img src="assets/screenshots/image-viewer.webp" alt="Image viewer" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>File manager</b> · Tabs, multiple views, recycle bin, shelf and live preview</sub></td>
+    <td align="center"><sub><b>File manager</b> · Tabs, multiple views, recycle bin and live preview</sub></td>
     <td align="center"><sub><b>Image viewer</b> · Thumbnails from the same folder, wheel zoom and set as wallpaper</sub></td>
   </tr>
   <tr>
@@ -444,7 +443,7 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 
 ### Files and reading
 
-- **File manager**: Arke-style full-screen layout with favorites / recycle bin / shelf / This PC / Network (mapped drives and Windows network locations with refreshable discovery) / tabs on the left. Supports details, list, icons, columns and photo views; images show inline thumbnails, videos use system thumbnails, and shortcuts / installers / executables read their Windows Explorer icons. Includes multi-select, batch copy and move, rename, move to recycle bin, live search, hidden-file toggling, Ctrl+wheel zoom, auto-refresh and a right preview panel (images / text / DOCX). Context menu items can be individually hidden in Settings, and a custom background image with adjustable opacity is supported.
+- **File manager**: Arke-style full-screen layout with favorites / recycle bin / This PC / Network (mapped drives and Windows network locations with refreshable discovery) / tabs on the left. Supports details, list, icons, columns and photo views; images show inline thumbnails, videos use system thumbnails, and shortcuts / installers / executables read their Windows Explorer icons. Includes multi-select, batch copy and move, rename, move to recycle bin, live search, hidden-file toggling, Ctrl+wheel zoom, auto-refresh and a right preview panel (images / text / DOCX). Context menu items can be individually hidden in Settings, and a custom background image with adjustable opacity is supported.
 - **Search and Everything**: Supports current folder / subfolders / This PC scopes, plus `type:`, `ext:`, `size:`, `dm:`, `file:`, `folder:`, `content:`, wildcards and the `folder\name` qualifier. When a matching `Everything64.dll` / `Everything32.dll` is available locally, search uses the Everything SDK, discovered from the app directory, PATH, Program Files, LocalAppData and the registry, or explicitly via `OMALL_EVERYTHING_DLL`. Missing DLLs, a stopped Everything process or `content:` searches fall back to the built-in filesystem traversal. Standard Everything installers do not always include the SDK DLL.
 - **Images / PDF**: Supports png / jpg / jpeg / gif / webp / bmp and PDF pages. The viewer scans the same folder for thumbnails. Images can use the wheel for zoom or previous / next; PDF defaults to wheel page turns, `Ctrl+wheel` zoom and left-drag panning when zoomed. Rotation, fit-to-window and set-as-wallpaper are supported.
 - **Text / Markdown**: Full-height editing with live line and column counts for small files. Files of 1 MB or larger automatically switch to a read-only speed mode (memory mapping + sparse line index) so large files do not freeze the app. Markdown offers an outline, reading / editing / split live preview, an editing toolbar and serif typography, and renders images from both `![alt](src)` and HTML `<img src="...">` (relative / absolute paths, `file://`, `data:` base64 and http(s) links).
@@ -514,7 +513,6 @@ Release packages ship `libmpv-2.dll` separately; it is not embedded in the exe, 
 | Search the current folder | `Ctrl+F` |
 | Show hidden files | `Ctrl+H` |
 | Select all / rename | `Ctrl+A` / `F2` |
-| Add to shelf | `Ctrl+Shift+A` |
 | Previous / next image | `←` / `→` |
 
 ## Plugin model

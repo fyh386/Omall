@@ -655,8 +655,6 @@ pub struct Prefs {
     #[serde(default)]
     pub files_last_dir: Option<String>,
     #[serde(default)]
-    pub files_shelf: Vec<String>,
-    #[serde(default)]
     pub image_wheel_mode: ImageWheelMode,
     #[serde(default = "default_text_threshold_kb")]
     pub text_large_threshold_kb: u32,
@@ -1024,7 +1022,6 @@ impl Default for Prefs {
             layout: LayoutPrefs::default(),
             download_dir: None,
             files_last_dir: None,
-            files_shelf: Vec::new(),
             image_wheel_mode: ImageWheelMode::default(),
             text_large_threshold_kb: default_text_threshold_kb(),
             markdown_default_edit: false,

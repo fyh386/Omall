@@ -43,8 +43,6 @@ impl Omall {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "用户".into());
-        let shelf = self.files.shelf.clone();
-        let shelf_expanded = self.files.shelf_expanded;
         let tabs: Vec<(String, bool)> = self
             .files
             .tabs
@@ -236,174 +234,11 @@ impl Omall {
                 })),
                 cx,
                 "recycle",
-                0,
                 recycle_hi,
             )
             .into_any_element(),
         );
 
-        // 暂存架
-        let shelf_hi = self.files.drag_special_hover.as_deref() == Some("shelf");
-        rows.push(
-            super::dnd::with_special_target(
-                div()
-                .id("files-side-shelf")
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(30.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(soft))
-                .child(assets::icon(Icon::Shelf, 15., ink2))
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(ink)
-                        .child(format!("{}{}", crate::i18n::t("暂存架"), if shelf.is_empty() { String::new() } else { format!(" ({})", shelf.len()) })),
-                )
-                .child(assets::icon(
-                    if shelf_expanded { Icon::ChevronDown } else { Icon::ChevronRight },
-                    12.,
-                    ink2,
-                ))
-                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                    this.files.shelf_expanded = !this.files.shelf_expanded;
-                    if this.files.shelf_expanded {
-                        let existing: Vec<PathBuf> = this
-                            .files
-                            .shelf
-                            .iter()
-                            .filter(|p| p.exists())
-                            .cloned()
-                            .collect();
-                        this.files.shelf = existing;
-                    }
-                    cx.notify();
-                })),
-                cx,
-                "shelf",
-                1,
-                shelf_hi,
-            )
-            .into_any_element(),
-        );
-        if shelf_expanded {
-            let mut shelf_items: Vec<AnyElement> = Vec::new();
-            if shelf.is_empty() {
-                shelf_items.push(
-                    div()
-                        .px(px(12.))
-                        .py(px(3.))
-                        .text_size(px(11.))
-                        .text_color(ink2)
-                        .child(crate::i18n::t("选中文件后按 Ctrl+Shift+A 加入暂存架"))
-                        .into_any_element(),
-                );
-            } else {
-                for (i, p) in shelf.iter().enumerate() {
-                    let path_rm = p.clone();
-                    let label = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| p.to_string_lossy().to_string());
-                    let missing = !p.exists();
-                    shelf_items.push(
-                        div()
-                            .id(SharedString::from(format!("files-shelf-item-{i}")))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .h(px(26.))
-                            .pl(px(12.))
-                            .pr(px(4.))
-                            .rounded(px(6.))
-                            .hover(move |s| s.bg(soft))
-                            .child(assets::icon(Icon::File, 13., if missing { ink2.opacity(0.5) } else { ink2 }))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(11.5))
-                                    .text_color(if missing { ink2 } else { ink })
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("files-shelf-rm-{i}")))
-                                    .w(px(18.))
-                                    .h(px(18.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(4.))
-                                    .cursor_pointer()
-                                    .text_size(px(12.))
-                                    .text_color(ink2)
-                                    .hover(move |s| s.bg(soft).text_color(ink))
-                                    .child("×")
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                        this.files.remove_shelf_item(&path_rm, cx);
-                                        cx.notify();
-                                    })),
-                            )
-                            .into_any_element(),
-                    );
-                }
-                shelf_items.push(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(10.))
-                        .py(px(4.))
-                        .child(
-                            div()
-                                .id("files-shelf-copy")
-                                .flex()
-                                .items_center()
-                                .h(px(24.))
-                                .px(px(8.))
-                                .rounded(px(6.))
-                                .cursor_pointer()
-                                .bg(soft)
-                                .text_size(px(11.))
-                                .text_color(ink)
-                                .hover(move |s| s.bg(soft))
-                                .child(crate::i18n::t("复制到此处"))
-                                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                    this.files.shelf_apply(false);
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("files-shelf-move")
-                                .flex()
-                                .items_center()
-                                .h(px(24.))
-                                .px(px(8.))
-                                .rounded(px(6.))
-                                .cursor_pointer()
-                                .bg(soft)
-                                .text_size(px(11.))
-                                .text_color(ink)
-                                .hover(move |s| s.bg(soft))
-                                .child(crate::i18n::t("移动到此处"))
-                                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                    this.files.shelf_apply(true);
-                                    cx.notify();
-                                })),
-                        )
-                        .into_any_element(),
-                );
-            }
-            rows.push(div().flex().flex_col().gap(px(1.)).children(shelf_items).into_any_element());
-        }
         rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
 
         // 此电脑

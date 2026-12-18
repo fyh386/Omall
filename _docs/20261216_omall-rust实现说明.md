@@ -228,11 +228,11 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - 回收站：`list_recycle_bin` 扫描各本机盘 `$Recycle.Bin` 下的 `$I`/`$R` 对，解析 v2/v1 元数据（原路径、大小、删除时间）；`restore_recycle_item`（还原并清理 `$I`，重名自动编号）、`delete_recycle_item`、`open_in_explorer`。
 - **DOCX 解析 `src/docx.rs`**：zip 读取 `word/document.xml` / `word/styles.xml`，自研流式 XML 分词与 WordprocessingML 状态机，提取标题（styleId → styles.xml 名称 / basedOn 继承 / HeadingN / Title）、段落、列表项（numPr/ilvl）、表格，以及 run 级粗体/斜体；忽略 `Fallback`/`del` 子树与字段代码。用截图中的真实 DOCX 验证：80 个块（9 标题、17 列表、3 表格、12 含粗体块）。
 - **文件管理视图 `src/views/files.rs` + `views.rs` + `preview.rs`**：
-  - 布局：Arke 风格整屏（app.rs 在 `Tab::Files` 时隐藏通用工具菜单栏与文件历史侧栏，标题栏下直接铺满）；左侧 224px 侧栏（顶栏导航/品牌 + 主页 + 收藏夹网格 + 回收站 + 暂存架 + 此电脑用户/驱动器树与容量条 + 网络 + 标签页列表 + 设置），右侧主区（顶栏 + 列表/分栏 + 预览面板 + 状态栏）。
+  - 布局：Arke 风格整屏（app.rs 在 `Tab::Files` 时隐藏通用工具菜单栏与文件历史侧栏，标题栏下直接铺满）；左侧 224px 侧栏（顶栏导航/品牌 + 主页 + 收藏夹网格 + 回收站 + 此电脑用户/驱动器树与容量条 + 网络 + 标签页列表 + 设置），右侧主区（顶栏 + 列表/分栏 + 预览面板 + 状态栏）。
   - 状态重构：`FilesState { tabs: Vec<TabState>, active_tab }`，每个 `TabState` 支持 1~2 个 `PaneState`（拆分视图），每窗格独立位置/历史/选择/排序/隐藏/查询/滚动；`Location::{Home, RecycleBin, Dir}`；多选 `selected: HashSet<usize>` + cursor/anchor，支持 Ctrl/Shift/Ctrl+A 与键盘导航；标签页新建/复制/关闭/切换。
   - 顶栏：上一级、面包屑（片段点击跳转、`>` 分隔、右侧下拉最近位置/收藏/磁盘）、可编辑路径（Ctrl+L/铅笔）、动态占位符搜索框（`搜索 "Desktop" (Ctrl+F)`）、选中项动作（打开/剪切/复制/重命名/删除）或文件夹动作（粘贴/新建文件夹）、排序方向与排序键切换、5 种视图分段控件、预览开关、拆分开关。
   - 视图：详细信息（名称/修改时间/类型/大小，自适应窄宽隐藏列、列头排序、虚拟滚动、滚动条、状态栏隐藏项统计）、列表（纵向分栏 + 横向滚动偏移与滚动条）、图标（网格 + 大图标卡片）、分栏（祖先列缓存 + 当前列选择）、照片（图片/视频网格）；拆分模式下每个窗格有独立标题条并可点击激活。
-  - 文件操作：Ctrl+C/X/V 内部剪贴板（剪切项半透明语义由提示表达）、F2 重命名、Delete 回收站/永久删除确认条、Ctrl+Shift+N 新建文件夹、Ctrl+Shift+A 加入暂存架（持久化 `Prefs.files_shelf`）、Ctrl+Shift+C 复制路径、F5 刷新、Ctrl+H 隐藏文件、Space 预览开关、Esc 清理状态；操作完成后清空选择并后台重新加载。
+  - 文件操作：Ctrl+C/X/V 内部剪贴板（剪切项半透明语义由提示表达）、F2 重命名、Delete 回收站/永久删除确认条、Ctrl+Shift+N 新建文件夹、Ctrl+Shift+C 复制路径、F5 刷新、Ctrl+H 隐藏文件、Space 预览开关、Esc 清理状态；操作完成后清空选择并后台重新加载。
   - 预览面板：后台线程加载（token 防过期），DOCX 按块渲染（标题 19/15/13px 粗体、段落 StyledText 富文本、项目符号列表、网格表格），图片解码缩放为 PNG 走 `RenderImage` canvas 绘制，文本/代码按等宽或正文字体展示，文件夹显示图标；底部显示文件名、打开/复制路径/资源管理器定位按钮与“信息”五项（类型/大小/创建日期/修改日期/位置），日期采用 今天/昨天/M月D日/跨年 格式。
 - **验证**：`cargo check` 0 warning；`cargo test` 33 项通过（新增文件复制/移动/自动重命名、回收站 `$I` 解析、Shell 类型名/磁盘容量/回收站探测、DOCX 标题列表粗体表格解析与真实文档探针）；按静默约束未启动可见 GUI 窗口，界面交互需在发布包目视确认。
 
@@ -288,7 +288,7 @@ cargo build            # 首次约 5 分钟（gpui-kit 依赖）
   - 命令行 `--extract <path>`：`app.rs::omall::new` 解析参数并路由到压缩包视图后设置 `pending_cli_extract`；16ms tick 延迟约 20 帧（等待主窗口可见）后调用共享的 `extract_archive_dialog(path, cx)`（`rfd` 选择目标文件夹 + `archive::extract` + 提示），与压缩包工具栏「解压全部」共用同一实现。
 - 内置文件管理器右键菜单（`src/views/files.rs` + `src/views/files/views.rs`）：
   - 行添加 `on_mouse_down(Right)` 监听：激活所在窗格；若右键项未选中则单选，已选中则保留多选并更新 cursor；以 `root_bounds` 画布探针换算根内坐标并夹取弹出位置，`context_menu` 状态在导航时清空。
-  - `render_files_context_menu` 全屏 backdrop + 上下文面板：回收站显示「还原 / 永久删除」；普通目录根据选中项显示「打开文件夹」或按扩展名经 `omall_feature_for`（关联规则优先，其次 manifest.file_bindings）显示的 omall 动作（压缩包额外「使用 omall 解压…」调用 `extract_archive_selected`：rfd 选择目标目录 → `spawn_op` 背景线程 `archive::extract` → 完成后刷新目录并提示）、「用系统默认程序打开」，以及复制/剪切/重命名/删除到回收站/复制路径/加入暂存架等标准动作；多选时显示「复制所选 N 项 / 剪切所选 N 项」并保留删除等批量动作。
+  - `render_files_context_menu` 全屏 backdrop + 上下文面板：回收站显示「还原 / 永久删除」；普通目录根据选中项显示「打开文件夹」或按扩展名经 `omall_feature_for`（关联规则优先，其次 manifest.file_bindings）显示的 omall 动作（压缩包额外「使用 omall 解压…」调用 `extract_archive_selected`：rfd 选择目标目录 → `spawn_op` 背景线程 `archive::extract` → 完成后刷新目录并提示）、「用系统默认程序打开」，以及复制 / 剪切 / 重命名 / 删除到回收站 / 复制路径等标准动作；多选时显示「复制所选 N 项 / 剪切所选 N 项」并保留删除等批量动作。
   - 详细信息 / 列表 / 图标 / 照片 / 分栏（当前列）视图行均接入右键；左键点击与右键互相 `stop_propagation`，避免互相误触。
 - 测试：新增 `assoc::tests::writes_shell_context_verbs_for_archive_and_other_types`（隔离注册表键验证 zip 的 Open/Extract 标签与命令、png 的「查看」标签且不生成 Extract）；`cargo test` 共 38 项通过；`cargo check` 无警告。
 

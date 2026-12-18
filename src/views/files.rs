@@ -223,7 +223,6 @@ impl ConflictDialogState {
 struct DropAskState {
     paths: Vec<PathBuf>,
     dest: PathBuf,
-    from_shelf: bool,
     at: (f32, f32),
 }
 
@@ -381,7 +380,6 @@ pub struct FilesState {
     search_running: bool,
     pub(crate) search_selected: usize,
     op_pending_move: Option<Vec<PathBuf>>,
-    op_remove_shelf: Option<Vec<PathBuf>>,
     generation: u64,
     view_mode: ViewMode,
     view_modes: HashMap<String, ViewMode>,
@@ -409,8 +407,6 @@ pub struct FilesState {
     tree_loading: HashSet<PathBuf>,
     tree_pending: Vec<Receiver<TreeMsg>>,
     favorites_collapsed: bool,
-    shelf_expanded: bool,
-    shelf: Vec<PathBuf>,
     clipboard_has_files: bool,
     last_clipboard_check: Instant,
     pub rename_target: Option<PathBuf>,
@@ -535,7 +531,6 @@ impl FilesState {
             .filter(|p| p.is_dir())
             .map(Location::Dir)
             .unwrap_or_else(|| default_location(&prefs));
-        let shelf: Vec<PathBuf> = prefs.files_shelf.iter().map(PathBuf::from).collect();
         let favorites = favorites();
         let show_hidden = prefs.files_show_hidden;
         let restored: Vec<TabState> = if initial_dir.is_none() {
@@ -604,7 +599,6 @@ impl FilesState {
             search_running: false,
             search_selected: 0,
             op_pending_move: None,
-            op_remove_shelf: None,
             generation: 0,
             view_mode: initial_view,
             view_modes,
@@ -632,8 +626,6 @@ impl FilesState {
             tree_loading: HashSet::new(),
             tree_pending: Vec::new(),
             favorites_collapsed: false,
-            shelf_expanded: false,
-            shelf,
             clipboard_has_files: files::clipboard_has_files(),
             last_clipboard_check: Instant::now(),
             rename_target: None,
@@ -885,17 +877,6 @@ impl FilesState {
             prefs.save();
             cx.set_global(prefs);
         }
-    }
-
-    fn save_shelf(&mut self, cx: &mut App) {
-        let mut prefs = cx.global::<Prefs>().clone();
-        prefs.files_shelf = self
-            .shelf
-            .iter()
-            .map(|p| p.to_string_lossy().to_string())
-            .collect();
-        prefs.save();
-        cx.set_global(prefs);
     }
 
     fn load_active_pane(&mut self, clear: bool) {
@@ -1291,9 +1272,6 @@ impl FilesState {
                     files::finish_move_clipboard(&paths);
                     self.clipboard_has_files = files::clipboard_has_files();
                 }
-                if let Some(paths) = self.op_remove_shelf.take() {
-                    self.shelf.retain(|p| !paths.contains(p));
-                }
                 if let Some(after) = self.pending_after_op.take() {
                     match after {
                         PendingAfterOp::SelectAndRename(path) => {
@@ -1322,7 +1300,6 @@ impl FilesState {
                     self.push_history(HistoryEntry::Blocked { id: 0, verb });
                 }
                 self.op_pending_move = None;
-                self.op_remove_shelf = None;
                 if crate::archive::is_password_error(&e) {
                     self.op_password_error = Some(e);
                     self.notice = Some("解压需要密码".into());
@@ -2941,63 +2918,6 @@ impl FilesState {
                 files::delete_recycle_item(it)?;
             }
             Ok(format!("已清空回收站（{} 项）", items.len()))
-        });
-    }
-
-    fn add_to_shelf(&mut self, cx: &mut App) {
-        let entries = self.selected_entries();
-        if entries.is_empty() {
-            self.notice = Some("请先选择要暂存的项目".into());
-            return;
-        }
-        let mut added = 0;
-        for e in &entries {
-            if !e.is_drive && !self.shelf.contains(&e.path) {
-                self.shelf.push(e.path.clone());
-                added += 1;
-            }
-        }
-        self.shelf_expanded = true;
-        self.save_shelf(cx);
-        self.notice = Some(if added > 0 {
-            format!("已加入暂存架 {added} 项（共 {} 项）", self.shelf.len())
-        } else {
-            "所选项目已在暂存架中".into()
-        });
-    }
-
-    fn remove_shelf_item(&mut self, path: &Path, cx: &mut App) {
-        self.shelf.retain(|p| p != path);
-        self.save_shelf(cx);
-    }
-
-    fn shelf_apply(&mut self, is_move: bool) {
-        let Some(dest) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入目标文件夹".into());
-            return;
-        };
-        let paths: Vec<PathBuf> = self
-            .shelf
-            .iter()
-            .filter(|p| p.exists())
-            .cloned()
-            .collect();
-        if paths.is_empty() {
-            self.notice = Some("暂存架没有可用项目".into());
-            return;
-        }
-        let count = paths.len();
-        if is_move {
-            self.op_remove_shelf = Some(paths.clone());
-        }
-        self.spawn_op(move || {
-            if is_move {
-                files::move_many(&paths, &dest)?;
-                Ok(format!("已从暂存架移动 {count} 项到当前文件夹"))
-            } else {
-                files::copy_many(&paths, &dest)?;
-                Ok(format!("已从暂存架复制 {count} 项到当前文件夹"))
-            }
         });
     }
 

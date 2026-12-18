@@ -370,10 +370,6 @@ impl Omall {
             self.files.begin_path_edit(window, cx);
             return true;
         }
-        if ctrl && shift && key == "a" {
-            self.files.add_to_shelf(cx);
-            return true;
-        }
         if ctrl && shift && (key == "n") {
             self.files.new_folder();
             return true;
@@ -1711,7 +1707,6 @@ impl Omall {
                         drag_payload.unwrap_or_else(|| super::dnd::FilesDrag {
                             paths: Vec::new(),
                             from_recycle: false,
-                            from_shelf: false,
                         }),
                         dir_for_click.clone(),
                         is_dir && current_col,
@@ -1756,7 +1751,6 @@ impl Omall {
         let soft = theme::hover_strong();
         let favorites = self.files.favorites.clone();
         let drives = self.files.drives.clone();
-        let shelf = self.files.shelf.clone();
 
         let mut fav_cards: Vec<AnyElement> = Vec::new();
         for fav in favorites {
@@ -1890,24 +1884,6 @@ impl Omall {
                 .into_any_element(),
         );
         content.push(div().flex().flex_wrap().gap(px(10.)).children(drive_cards).into_any_element());
-        if !shelf.is_empty() {
-            content.push(
-                div()
-                    .pt(px(10.))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(ink)
-                    .child(format!("{} ({})", crate::i18n::t("暂存架"), crate::i18n::items(shelf.len())))
-                    .into_any_element(),
-            );
-            content.push(
-                div()
-                    .text_size(px(12.))
-                    .text_color(ink2)
-                    .child(crate::i18n::t("在文件列表按 Ctrl+Shift+A 可继续收集文件；展开左侧暂存架可复制或移动到当前文件夹"))
-                    .into_any_element(),
-            );
-        }
         div()
             .id("files-home-scroll")
             .flex_1()

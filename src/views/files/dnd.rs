@@ -1,11 +1,10 @@
 use super::*;
 
-/// 正在拖拽的文件集合（对照 Arke dnd::DraggedFiles / ShelfDrag）。
+/// 正在拖拽的文件集合（对照 Arke dnd::DraggedFiles）。
 #[derive(Clone)]
 pub(super) struct FilesDrag {
     pub paths: Vec<PathBuf>,
     pub from_recycle: bool,
-    pub from_shelf: bool,
 }
 
 /// 拖拽跟随卡片：只显示项目数/名称。
@@ -123,14 +122,12 @@ impl FilesState {
             return FilesDrag {
                 paths: Vec::new(),
                 from_recycle: false,
-                from_shelf: false,
             };
         };
         let Some(pane) = tab.panes.get(pane_idx) else {
             return FilesDrag {
                 paths: Vec::new(),
                 from_recycle: false,
-                from_shelf: false,
             };
         };
         let collect = |sel: bool| -> Vec<PathBuf> {
@@ -152,7 +149,6 @@ impl FilesState {
         FilesDrag {
             paths: collect(pane.selected.contains(&idx)),
             from_recycle: matches!(pane.location, Location::RecycleBin),
-            from_shelf: false,
         }
     }
 
@@ -202,7 +198,6 @@ impl FilesState {
             self.drop_ask = Some(DropAskState {
                 paths: drag.paths,
                 dest,
-                from_shelf: drag.from_shelf,
                 at: (120., 120.),
             });
             self.notice = Some("请选择拖放操作".into());
@@ -210,22 +205,20 @@ impl FilesState {
         }
         let same_dir = same_dir_as_sources(&drag.paths, &dest);
         // Ctrl+Shift 创建快捷方式（本地/共享文件夹）
-        if keys.ctrl && keys.shift && !drag.from_shelf {
+        if keys.ctrl && keys.shift {
             self.create_shortcuts_into(&drag.paths, &dest);
             return;
         }
-        let default_move = !drag.from_shelf
-            && same_volume(drag.paths.first().map(PathBuf::as_path).unwrap_or(Path::new("")), &dest);
-        let is_move = if drag.from_shelf {
-            keys.shift && !keys.ctrl
-        } else if keys.ctrl {
+        let default_move =
+            same_volume(drag.paths.first().map(PathBuf::as_path).unwrap_or(Path::new("")), &dest);
+        let is_move = if keys.ctrl {
             false
         } else if keys.shift {
             true
         } else {
             default_move
         };
-        self.execute_drop_transfer(drag.paths, dest, is_move, drag.from_shelf, same_dir);
+        self.execute_drop_transfer(drag.paths, dest, is_move, same_dir);
     }
 
     fn execute_drop_transfer(
@@ -233,15 +226,11 @@ impl FilesState {
         paths: Vec<PathBuf>,
         dest: PathBuf,
         is_move: bool,
-        from_shelf: bool,
         same_dir: bool,
     ) {
         if same_dir && is_move {
             self.notice = Some("项目已在该文件夹中".into());
             return;
-        }
-        if is_move && from_shelf {
-            self.op_remove_shelf = Some(paths.clone());
         }
         self.begin_transfer(paths, dest, is_move);
     }
@@ -282,24 +271,6 @@ impl FilesState {
         self.rename_target = None;
         self.delete_permanent = keys.shift;
         self.delete_targets = targets;
-    }
-
-    pub(super) fn perform_drop_shelf(&mut self, drag: FilesDrag, cx: &mut App) {
-        if drag.from_shelf || drag.from_recycle {
-            return;
-        }
-        let mut added = 0;
-        for p in drag.paths {
-            if p.file_name().is_some() && !self.shelf.contains(&p) {
-                self.shelf.push(p);
-                added += 1;
-            }
-        }
-        if added > 0 {
-            self.shelf_expanded = true;
-            self.save_shelf(cx);
-            self.notice = Some(format!("已加入暂存架 {added} 项"));
-        }
     }
 
     fn create_shortcuts_into(&mut self, paths: &[PathBuf], dest: &Path) {
@@ -347,8 +318,8 @@ impl FilesState {
             return;
         };
         match kind {
-            0 => self.execute_drop_transfer(ask.paths, ask.dest, false, ask.from_shelf, false),
-            1 => self.execute_drop_transfer(ask.paths, ask.dest, true, ask.from_shelf, false),
+            0 => self.execute_drop_transfer(ask.paths, ask.dest, false, false),
+            1 => self.execute_drop_transfer(ask.paths, ask.dest, true, false),
             2 => self.create_shortcuts_into(&ask.paths, &ask.dest),
             _ => self.notice = Some("已取消".into()),
         }
@@ -481,7 +452,7 @@ pub(super) fn with_item_drag(
     el
 }
 
-/// 文件夹落点（侧栏收藏 / 路径面包屑 / 标签页 / 暂存架 / 回收站等）通用装饰。
+/// 文件夹落点（侧栏收藏 / 路径面包屑 / 标签页 / 回收站等）通用装饰。
 pub(super) fn with_folder_target(
     el: Stateful<Div>,
     cx: &mut Context<Omall>,
@@ -507,7 +478,6 @@ pub(super) fn with_special_target(
     el: Stateful<Div>,
     cx: &mut Context<Omall>,
     key: &'static str,
-    kind: u8,
     highlighted: bool,
 ) -> Stateful<Div> {
     let key_owned = key.to_string();
@@ -518,11 +488,7 @@ pub(super) fn with_special_target(
             cx.notify();
         }))
         .on_drop(cx.listener(move |this, drag: &FilesDrag, _window, cx| {
-            match kind {
-                0 => this.files.perform_drop_recycle(drag.clone()),
-                1 => this.files.perform_drop_shelf(drag.clone(), cx),
-                _ => {}
-            }
+            this.files.perform_drop_recycle(drag.clone());
             cx.stop_propagation();
             cx.notify();
         }));

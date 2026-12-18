@@ -914,6 +914,7 @@ fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     }
 }
 
+#[cfg(test)]
 fn copy_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     if !src.exists() {
         return Err(format!("源路径不存在：{}", src.display()));
@@ -937,6 +938,7 @@ fn copy_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
+#[cfg(test)]
 fn move_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     if !src.exists() {
         return Err(format!("源路径不存在：{}", src.display()));
@@ -974,20 +976,6 @@ pub fn copy_entry(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
 #[cfg(test)]
 pub fn move_entry(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     move_into_dir(src, dest_dir)
-}
-
-pub fn copy_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
-    for p in paths {
-        copy_into_dir(p, dest_dir)?;
-    }
-    Ok(paths.len())
-}
-
-pub fn move_many(paths: &[PathBuf], dest_dir: &Path) -> Result<usize, String> {
-    for p in paths {
-        move_into_dir(p, dest_dir)?;
-    }
-    Ok(paths.len())
 }
 
 // ---------------------------------------------------------------------------

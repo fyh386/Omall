@@ -364,15 +364,6 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
-            rows.push(
-                item("files-ctx-shelf", "加入暂存架".into(), false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.files.context_menu = None;
-                        this.files.add_to_shelf(cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
             if single.is_some() {
                 rows.push(
                     item("files-ctx-properties", "属性".into(), false)
