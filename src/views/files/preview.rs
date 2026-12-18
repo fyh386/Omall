@@ -64,7 +64,7 @@ fn load_preview_data(path: &Path) -> PreviewLoaded {
         };
     }
     if crate::views::is_image_ext(&ext) {
-        return match image::open(path) {
+        return match crate::views::image::open_image_checked(path) {
             Ok(img) => {
                 let (w0, h0) = (img.width(), img.height());
                 let (max_w, max_h) = (720u32, 960u32);

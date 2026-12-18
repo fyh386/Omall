@@ -852,6 +852,14 @@ pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     Err("无法生成唯一文件夹名称".into())
 }
 
+/// 判断两个路径是否指向同一文件（Windows 下大小写不敏感，`foo` 与 `Foo` 为同一文件）。
+fn same_file_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     let new_name = validate_new_name(new_name)?;
@@ -860,7 +868,7 @@ pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     if target == old {
         return Ok(target);
     }
-    if target.exists() {
+    if target.exists() && !same_file_path(old, &target) {
         return Err("目标名称已存在".into());
     }
     fs::rename(old, &target).map_err(|e| format!("重命名失败：{e}"))?;
@@ -1388,6 +1396,50 @@ fn check_replace_expected(dst: &Path, expected: &Option<ConflictSide>) -> Result
     Ok(())
 }
 
+/// 生成同目录备份路径，用于替换冲突时暂存被覆盖的原目标。
+fn replacement_backup_path(dst: &Path) -> Result<PathBuf, String> {
+    let parent = dst.parent().ok_or_else(|| "无法替换磁盘根目录".to_string())?;
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| "无效的目标路径".to_string())?;
+    let is_dir = fs::symlink_metadata(dst).map(|m| m.is_dir()).unwrap_or(false);
+    unique_target(parent, &format!(".omall-backup-{name}"), is_dir)
+}
+
+/// 覆盖替换目标：先把旧目标改名备份，写入失败则清理半成品并恢复旧目标，成功后再删备份。
+fn replace_target(
+    dst: &Path,
+    expected: &Option<ConflictSide>,
+    write: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if !dst.exists() {
+        return write();
+    }
+    check_replace_expected(dst, expected)?;
+    let backup = replacement_backup_path(dst)?;
+    fs::rename(dst, &backup)
+        .map_err(|e| format!("无法备份原文件（可能被占用）：{e}"))?;
+    match write() {
+        Ok(()) => {
+            let _ = delete_path(&backup);
+            Ok(())
+        }
+        Err(err) => {
+            if dst.exists() {
+                let _ = delete_path(dst);
+            }
+            match fs::rename(&backup, dst) {
+                Ok(()) => Err(err),
+                Err(restore_err) => Err(format!(
+                    "{err}；恢复原文件失败：{restore_err}（原文件已备份到 {}）",
+                    backup.display()
+                )),
+            }
+        }
+    }
+}
+
 impl FileAction {
     pub fn apply(&self, reverse: bool) -> Result<(), String> {
         match self {
@@ -1413,7 +1465,7 @@ impl FileAction {
                 if !a.exists() {
                     return Err(format!("源路径不存在：{}", a.display()));
                 }
-                if b.exists() && a != b {
+                if b.exists() && a != b && !same_file_path(a, b) {
                     return Err(format!("目标名称已存在：{}", b.display()));
                 }
                 fs::rename(a, b).map_err(|e| format!("重命名失败：{e}"))
@@ -1426,15 +1478,13 @@ impl FileAction {
             } => {
                 if reverse {
                     delete_path(dst)
-                } else {
-                    if dst.exists() && dst != src {
-                        if *overwrite {
-                            check_replace_expected(dst, expected)?;
-                            delete_path(dst)?;
-                        } else {
-                            return Err(format!("目标已存在：{}", dst.display()));
-                        }
+                } else if dst.exists() && dst != src {
+                    if *overwrite {
+                        replace_target(dst, expected, || copy_recursive(src, dst))
+                    } else {
+                        Err(format!("目标已存在：{}", dst.display()))
                     }
+                } else {
                     copy_recursive(src, dst)
                 }
             }
@@ -1454,13 +1504,13 @@ impl FileAction {
                 }
                 if b.exists() && a != b {
                     if *overwrite {
-                        check_replace_expected(b, exp)?;
-                        delete_path(b)?;
+                        replace_target(b, exp, || move_path(a, b))
                     } else {
-                        return Err(format!("目标已存在：{}", b.display()));
+                        Err(format!("目标已存在：{}", b.display()))
                     }
+                } else {
+                    move_path(a, b)
                 }
-                move_path(a, b)
             }
             Self::RemoveDirIfEmpty(p) => {
                 if reverse {
@@ -1661,7 +1711,7 @@ pub fn plan_rename(old: &Path, new_name: &str) -> Result<Option<FileAction>, Str
     if target == old {
         return Ok(None);
     }
-    if target.exists() {
+    if target.exists() && !same_file_path(old, &target) {
         return Err("目标名称已存在".into());
     }
     Ok(Some(FileAction::Rename {
@@ -2317,7 +2367,10 @@ fn move_path(src: &Path, dest: &Path) -> Result<(), String> {
     if fs::rename(src, dest).is_ok() {
         return Ok(());
     }
-    copy_recursive(src, dest)?;
+    if let Err(e) = copy_recursive(src, dest) {
+        let _ = delete_path(dest);
+        return Err(e);
+    }
     delete_path(src)
 }
 
@@ -2534,6 +2587,83 @@ mod tests {
         }
         assert_eq!(fs::read(dest.join("sub").join("x.txt")).unwrap(), b"x");
         assert_eq!(fs::read(dest.join("sub").join("y (2).txt")).unwrap(), b"newy");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replace_failure_restores_original_target() {
+        let root = std::env::temp_dir().join(format!("omall_replace_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let dst = root.join("a.txt");
+        fs::write(&dst, b"old").unwrap();
+
+        // 写入失败：原目标必须恢复
+        let err = replace_target(&dst, &None, || Err("模拟写入失败".into())).unwrap_err();
+        assert!(err.contains("模拟写入失败"));
+        assert_eq!(fs::read(&dst).unwrap(), b"old");
+
+        // 半成品写入后失败：清理半成品并恢复原目标
+        let err = replace_target(&dst, &None, || {
+            fs::write(&dst, b"partial").unwrap();
+            Err("boom".into())
+        })
+        .unwrap_err();
+        assert_eq!(err, "boom");
+        assert_eq!(fs::read(&dst).unwrap(), b"old");
+
+        // 成功：替换为目标新内容且不残留备份
+        replace_target(&dst, &None, || fs::write(&dst, b"new").map_err(|e| e.to_string()))
+            .unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".omall-backup-"))
+            .collect();
+        assert!(leftovers.is_empty());
+
+        // Copy 覆盖失败（源不存在）时原目标不被删除
+        let missing = root.join("missing.txt");
+        let action = FileAction::Copy {
+            src: missing,
+            dst: dst.clone(),
+            overwrite: true,
+            expected: None,
+        };
+        assert!(action.apply(false).is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn case_only_rename_is_allowed() {
+        let root = std::env::temp_dir().join(format!("omall_case_rename_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("foo.txt");
+        fs::write(&file, b"x").unwrap();
+
+        let action = plan_rename(&file, "Foo.txt").unwrap().unwrap();
+        action.apply(false).unwrap();
+        let names: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["Foo.txt".to_string()]);
+
+        action.apply(true).unwrap();
+        let names: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["foo.txt".to_string()]);
+
+        // 真正同名的其他文件仍应拒绝
+        fs::write(root.join("bar.txt"), b"y").unwrap();
+        assert!(plan_rename(&root.join("foo.txt"), "bar.txt").is_err());
         let _ = fs::remove_dir_all(&root);
     }
 }

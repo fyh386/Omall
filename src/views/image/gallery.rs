@@ -115,16 +115,7 @@ pub(super) fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
 }
 
 pub(crate) fn make_thumbnail(path: &Path) -> Option<Vec<u8>> {
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    let (w, h) = reader.into_dimensions().ok()?;
-    if w == 0
-        || h == 0
-        || w.max(h) > THUMB_MAX_SOURCE_SIDE
-        || (w as u64).saturating_mul(h as u64) > THUMB_MAX_SOURCE_PIXELS
-    {
-        return None;
-    }
-    let img = image::ImageReader::open(path).ok()?.decode().ok()?;
+    let img = open_image_checked(path).ok()?;
     let thumb = img.thumbnail(THUMB_MAX_W, THUMB_MAX_H);
     Some(samples::encode_png(&thumb))
 }

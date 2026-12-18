@@ -29,9 +29,11 @@ const THUMB_MAX_H: u32 = 120;
 const THUMB_CACHE_LIMIT: usize = 128;
 const IMAGE_CANVAS_PAD: f32 = 26.0;
 pub(crate) const GALLERY_PANEL_W: f32 = 236.0;
-/// 缩略图预检上限：超大图不整图解码，避免内存暴涨。
-const THUMB_MAX_SOURCE_SIDE: u32 = 12000;
-const THUMB_MAX_SOURCE_PIXELS: u64 = 80_000_000;
+/// 图片源码尺寸预检上限：超大图不整图解码，避免内存暴涨。
+pub(crate) const IMAGE_SOURCE_MAX_SIDE: u32 = 12000;
+pub(crate) const IMAGE_SOURCE_MAX_PIXELS: u64 = 80_000_000;
+/// PDF 文件读取上限，避免一次性载入超大文件占满内存。
+const PDF_MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// 主图显示长边上限（与原先同步打开时一致）。
 const IMAGE_MAX_DISPLAY_SIDE: u32 = 2400;
 
@@ -67,8 +69,34 @@ struct PdfPageMsg {
 
 
 
+/// 图片尺寸/像素数预检：超过上限返回错误，避免整图解码占用大量内存。
+pub(crate) fn check_image_source_size(w: u32, h: u32) -> Result<(), String> {
+    if w == 0 || h == 0 {
+        return Err("图片尺寸无效".into());
+    }
+    if w.max(h) > IMAGE_SOURCE_MAX_SIDE
+        || (w as u64).saturating_mul(h as u64) > IMAGE_SOURCE_MAX_PIXELS
+    {
+        return Err(format!("图片尺寸过大（{w}×{h}），已跳过解码"));
+    }
+    Ok(())
+}
+
+/// 图片统一解码入口：先预检尺寸再整图解码，供图片查看与文件预览复用。
+pub(crate) fn open_image_checked(path: &Path) -> Result<DynamicImage, String> {
+    let reader = image::ImageReader::open(path)
+        .map_err(|e| format!("无法打开图片：{e}"))?
+        .with_guessed_format()
+        .map_err(|e| format!("无法识别图片格式：{e}"))?;
+    let (w, h) = reader
+        .into_dimensions()
+        .map_err(|e| format!("无法读取图片尺寸：{e}"))?;
+    check_image_source_size(w, h)?;
+    image::open(path).map_err(|e| format!("无法解码该图片文件：{e}"))
+}
+
 fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
-    let img = image::open(path).map_err(|e| format!("无法解码该图片文件：{e}"))?;
+    let img = open_image_checked(path)?;
     let (w, h) = (img.width(), img.height());
     let data = if w.max(h) > IMAGE_MAX_DISPLAY_SIDE {
         img.thumbnail(IMAGE_MAX_DISPLAY_SIDE, IMAGE_MAX_DISPLAY_SIDE)
@@ -1088,8 +1116,21 @@ fn build_item_with_size(
     }
 }
 
+fn read_pdf_bytes(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| format!("无法读取 PDF 信息：{e}"))?
+        .len();
+    if len > PDF_MAX_FILE_BYTES {
+        return Err(format!(
+            "PDF 文件过大（{} MB），无法打开",
+            len / (1024 * 1024)
+        ));
+    }
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
 fn pdf_page_count(path: &std::path::Path) -> Result<usize, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = read_pdf_bytes(path)?;
     let pdf = hayro::hayro_syntax::Pdf::new(bytes).map_err(|e| format!("{e:?}"))?;
     Ok(pdf.pages().len())
 }
@@ -1142,7 +1183,7 @@ fn extract_pdf_text_pages(path: &std::path::Path) -> Result<Vec<String>, String>
     };
     use hayro::kurbo::Rect;
 
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = read_pdf_bytes(path)?;
     let pdf = Pdf::new(bytes).map_err(|e| format!("{e:?}"))?;
     let cache = InterpreterCache::new();
     let settings = InterpreterSettings::default();
@@ -1177,7 +1218,7 @@ fn render_pdf_page(path: &std::path::Path, page_index: usize) -> Result<DynamicI
     use hayro::vello_cpu::color::palette::css::WHITE;
     use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = read_pdf_bytes(path)?;
     let pdf = Pdf::new(bytes).map_err(|e| format!("{e:?}"))?;
     let pages = pdf.pages();
     let page = pages
@@ -1185,7 +1226,8 @@ fn render_pdf_page(path: &std::path::Path, page_index: usize) -> Result<DynamicI
         .ok_or_else(|| "页码超出范围".to_string())?;
     let (pw, ph) = page.render_dimensions();
     let max_side = pw.max(ph).max(1.0);
-    let scale = (PDF_RENDER_MAX_SIDE / max_side).clamp(1.0, 2.5);
+    // 超大页面按比例缩小到长边上限，避免渲染出超大位图。
+    let scale = (PDF_RENDER_MAX_SIDE / max_side).min(2.5);
     let cache = RenderCache::new();
     let interpreter_settings = InterpreterSettings::default();
     let render_settings = RenderSettings::default();
@@ -2014,11 +2056,17 @@ mod tests {
     use super::{ImageView, ThumbState};
 
     fn minimal_pdf() -> Vec<u8> {
+        minimal_pdf_size(200, 100)
+    }
+
+    fn minimal_pdf_size(media_w: u32, media_h: u32) -> Vec<u8> {
         let content = "BT /F1 24 Tf 20 40 Td (Hello) Tj ET";
         let objs = [
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {media_w} {media_h}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+            ),
             format!("<< /Length {} >>\nstream\n{}\nendstream", content.len(), content),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
         ];
@@ -2055,6 +2103,37 @@ mod tests {
         assert_eq!(pdf_page_count(&path).unwrap(), 1);
         let img = render_pdf_page(&path, 0).unwrap();
         assert_eq!((img.width(), img.height()), (500, 250));
+
+        // 超大页面按长边上限缩小，不按原始尺寸渲染
+        let big = dir.join("big.pdf");
+        std::fs::write(&big, minimal_pdf_size(4000, 2000)).unwrap();
+        let img = render_pdf_page(&big, 0).unwrap();
+        assert_eq!(img.width().max(img.height()), super::PDF_RENDER_MAX_SIDE as u32);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn image_source_size_limits_reject_oversized() {
+        use super::{check_image_source_size, open_image_checked};
+        assert!(check_image_source_size(4000, 3000).is_ok());
+        assert!(check_image_source_size(12001, 1).is_err());
+        assert!(check_image_source_size(12000, 7000).is_err());
+        assert!(check_image_source_size(0, 10).is_err());
+
+        let dir = std::env::temp_dir().join(format!("omall_img_limit_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok_path = dir.join("ok.png");
+        let img = image::DynamicImage::new_rgba8(4, 3);
+        std::fs::write(&ok_path, crate::samples::encode_png(&img)).unwrap();
+        let loaded = open_image_checked(&ok_path).unwrap();
+        assert_eq!((loaded.width(), loaded.height()), (4, 3));
+
+        let wide_path = dir.join("wide.png");
+        let wide = image::DynamicImage::new_rgba8(13000, 1);
+        std::fs::write(&wide_path, crate::samples::encode_png(&wide)).unwrap();
+        let err = open_image_checked(&wide_path).unwrap_err();
+        assert!(err.contains("图片尺寸过大"), "err={err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
