@@ -398,6 +398,93 @@ pub fn open_path(path: &Path) -> Result<(), String> {
     }
 }
 
+/// 在资源管理器中定位并选中目标。
+pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut param = std::ffi::OsString::from("/select,\"");
+        param.push(path.as_os_str());
+        param.push("\"");
+        Command::new("explorer.exe")
+            .arg(param)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("打开资源管理器失败：{e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("仅支持 Windows".into())
+    }
+}
+
+/// 删除到回收站（复用文件管理现有实现）。
+pub fn recycle(paths: &[PathBuf]) -> Result<(), String> {
+    crate::files::move_many_to_recycle_bin(paths)
+}
+
+/// 鼠标左键当前是否按下（跨窗口拖拽结束时判断释放用）。
+pub fn left_button_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        (unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// 屏幕光标位置（物理像素）。
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut pt = POINT { x: 0, y: 0 };
+        if unsafe { GetCursorPos(&mut pt) } == 0 {
+            return None;
+        }
+        Some((pt.x, pt.y))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// 屏幕坐标处顶层窗口句柄（用于跨栅栏窗口拖放命中）。
+pub fn window_at_point(x: i32, y: i32) -> isize {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+        let pt = POINT { x, y };
+        unsafe {
+            let hwnd = WindowFromPoint(pt);
+            if hwnd.is_null() {
+                return 0;
+            }
+            let root = GetAncestor(hwnd, GA_ROOT);
+            if root.is_null() {
+                hwnd as isize
+            } else {
+                root as isize
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y);
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

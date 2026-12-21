@@ -75,8 +75,8 @@ impl FenceKind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DesktopViewMode {
-    #[default]
     Icons,
+    #[default]
     List,
     Details,
 }
@@ -189,11 +189,11 @@ impl Default for Fence {
             kind: FenceKind::Virtual,
             x: 80.0,
             y: 80.0,
-            w: 420.0,
-            h: 320.0,
+            w: 340.0,
+            h: 380.0,
             folder: None,
             smart: None,
-            view: DesktopViewMode::Icons,
+            view: DesktopViewMode::List,
             icon_size: 48,
             sort: FenceSort::Name,
             ascending: true,
@@ -377,9 +377,9 @@ impl DesktopConfig {
         if !self.fences.is_empty() {
             return;
         }
-        let gap = 24.0;
-        let fw = ((area.w - gap * 3.0) / 2.0).clamp(300.0, 560.0);
-        let fh = ((area.h - gap * 3.0) / 2.0).clamp(220.0, 420.0);
+        let gap = 20.0;
+        let fw = ((area.w - gap * 3.0) / 2.0).clamp(280.0, 460.0);
+        let fh = ((area.h - gap * 3.0) / 2.0).clamp(240.0, 460.0);
         let mut make = |title: &str, kind: FenceKind, col: usize, row: usize| {
             let mut f = Fence {
                 title: title.into(),
