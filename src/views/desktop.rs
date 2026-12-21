@@ -438,6 +438,7 @@ struct TickOutcome {
     close: bool,
     changed: bool,
     resize: Option<(f32, f32)>,
+    fast_poll: bool,
 }
 
 impl Default for TickOutcome {
@@ -446,8 +447,26 @@ impl Default for TickOutcome {
             close: false,
             changed: false,
             resize: None,
+            fast_poll: false,
         }
     }
+}
+
+/// 手动拖动/缩放状态：由栅栏窗口轮询光标位置并调用 SetWindowPos，不阻塞 GPUI 消息循环。
+#[derive(Clone, Copy)]
+enum WindowDragOp {
+    Move {
+        hwnd: isize,
+        start_cursor: (i32, i32),
+        start_left: i32,
+        start_top: i32,
+    },
+    Resize {
+        hwnd: isize,
+        start_cursor: (i32, i32),
+        start_w: i32,
+        start_h: i32,
+    },
 }
 
 /// 内部拖拽负载（栅栏之间、栅栏到桌面/文件夹）。
@@ -655,6 +674,7 @@ struct FenceView {
     last_bounds_save: Instant,
     last_rolled: Option<bool>,
     last_size: (f32, f32),
+    drag_op: Option<WindowDragOp>,
     _task: Task<()>,
 }
 
@@ -685,6 +705,7 @@ impl FenceView {
         };
         let task = cx.spawn_in(window, async move |this, cx| {
             let mut first = true;
+            let mut delay_ms = 80u64;
             loop {
                 if first {
                     let _ = cx.update(|window, _| {
@@ -695,13 +716,14 @@ impl FenceView {
                     first = false;
                 }
                 cx.background_executor()
-                    .timer(Duration::from_millis(320))
+                    .timer(Duration::from_millis(delay_ms))
                     .await;
                 let bounds = cx.update(|window, _| window.bounds()).ok();
                 let outcome = match this.update(cx, |view, cx| view.tick(cx, bounds)) {
                     Ok(o) => o,
                     Err(_) => break,
                 };
+                delay_ms = if outcome.fast_poll { 16 } else { 80 };
                 if let Some((w, h)) = outcome.resize {
                     let _ = cx.update(|window, _| window.resize(size(px(w), px(h))));
                 }
@@ -732,6 +754,7 @@ impl FenceView {
             last_bounds_save: Instant::now() - Duration::from_secs(2),
             last_rolled: rolled,
             last_size: fence_size,
+            drag_op: None,
             _task: task,
         }
     }
@@ -1476,16 +1499,64 @@ impl FenceView {
             outcome.changed = true;
         }
 
+        // 手动窗口拖动/缩放（非阻塞 SetWindowPos，16ms 快速轮询直到松开鼠标）
+        if let Some(op) = self.drag_op {
+            outcome.fast_poll = true;
+            if !win::left_button_down() {
+                self.drag_op = None;
+                self.last_bounds_save = Instant::now() - Duration::from_secs(2);
+                outcome.changed = true;
+            } else if let Some((cx_now, cy_now)) = win::cursor_pos() {
+                match op {
+                    WindowDragOp::Move {
+                        hwnd,
+                        start_cursor,
+                        start_left,
+                        start_top,
+                    } => {
+                        let nx = start_left + (cx_now - start_cursor.0);
+                        let ny = start_top + (cy_now - start_cursor.1);
+                        if let Some((l, t, r, b)) = win::window_rect(hwnd)
+                            && (l != nx || t != ny)
+                        {
+                            win::set_window_rect(hwnd, nx, ny, r - l, b - t);
+                        }
+                    }
+                    WindowDragOp::Resize {
+                        hwnd,
+                        start_cursor,
+                        start_w,
+                        start_h,
+                    } => {
+                        let nw = (start_w + (cx_now - start_cursor.0)).max(220);
+                        let nh = (start_h + (cy_now - start_cursor.1))
+                            .max(Fence::TITLE_HEIGHT as i32);
+                        if let Some((l, t, r, b)) = win::window_rect(hwnd)
+                            && (r - l != nw || b - t != nh)
+                        {
+                            win::set_window_rect(hwnd, l, t, nw, nh);
+                        }
+                    }
+                }
+            }
+        }
+
         if scan_due {
             self.last_scan = Instant::now();
         }
-        let fresh_items = {
-            let rt = lock(&self.runtime);
-            fence_items(&fence, &rt)
-        };
-        if fresh_items != self.items {
-            self.items = fresh_items;
-            outcome.changed = true;
+        // 文件夹门户/智能栅栏按 1.5s 节流读盘；虚拟/桌面/桌面栅栏仅内存过滤可每轮刷新。
+        let refresh_items = scan_due
+            || self.items.is_empty()
+            || !matches!(fence.kind, FenceKind::Folder | FenceKind::Smart);
+        if refresh_items {
+            let fresh_items = {
+                let rt = lock(&self.runtime);
+                fence_items(&fence, &rt)
+            };
+            if fresh_items != self.items {
+                self.items = fresh_items;
+                outcome.changed = true;
+            }
         }
         let missing_icons: Vec<PathBuf> = self
             .items
@@ -1633,7 +1704,7 @@ impl Render for FenceView {
         let accent = fence_accent(&fence);
         let muted = theme::white(0.55);
         let line = theme::white(0.13);
-        let bg_alpha = (fence.opacity * 0.48).clamp(0.24, 0.68);
+        let bg_alpha = (fence.opacity * 0.26).clamp(0.10, 0.42);
         let rolled = fence.rolled;
         let locked = fence.locked;
         let view_mode = fence.view;
@@ -1749,6 +1820,7 @@ impl Render for FenceView {
                 MouseButton::Left,
                 cx.listener(move |view, ev: &MouseDownEvent, window, cx| {
                     view.context_menu = None;
+                    view.drag_op = None;
                     if ev.click_count >= 2 {
                         view.set_rolled(!rolled, window, cx);
                     } else if !locked {
@@ -1757,7 +1829,17 @@ impl Render for FenceView {
                         } else {
                             window_hwnd(window).unwrap_or(0)
                         };
-                        win::begin_window_drag(hwnd);
+                        if hwnd != 0
+                            && let (Some(cur), Some(rect)) =
+                                (win::cursor_pos(), win::window_rect(hwnd))
+                        {
+                            view.drag_op = Some(WindowDragOp::Move {
+                                hwnd,
+                                start_cursor: cur,
+                                start_left: rect.0,
+                                start_top: rect.1,
+                            });
+                        }
                     }
                     cx.notify();
                 }),
@@ -2505,7 +2587,7 @@ impl Render for FenceView {
             .rounded(px(14.))
             .bg(theme::black(bg_alpha))
             .border_1()
-            .border_color(theme::white(0.16))
+            .border_color(theme::white(0.22))
             .overflow_hidden()
             .text_color(theme::white(0.92))
             .track_focus(&self.focus)
@@ -2567,7 +2649,18 @@ impl Render for FenceView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, _: &MouseDownEvent, _window, cx| {
-                            win::begin_window_resize(view.hwnd);
+                            let hwnd = view.hwnd;
+                            if hwnd != 0
+                                && let (Some(cur), Some(rect)) =
+                                    (win::cursor_pos(), win::window_rect(hwnd))
+                            {
+                                view.drag_op = Some(WindowDragOp::Resize {
+                                    hwnd,
+                                    start_cursor: cur,
+                                    start_w: rect.2 - rect.0,
+                                    start_h: rect.3 - rect.1,
+                                });
+                            }
                             cx.stop_propagation();
                             cx.notify();
                         }),

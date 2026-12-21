@@ -427,57 +427,31 @@ pub fn recycle(paths: &[PathBuf]) -> Result<(), String> {
     crate::files::move_many_to_recycle_bin(paths)
 }
 
-/// 无边框窗口拖动：发送标题栏拖动消息让系统接管移动循环（GPUI Windows 未实现 start_window_move）。
-pub fn begin_window_drag(hwnd: isize) {
+/// 直接设置窗口屏幕矩形（物理像素），非阻塞；用于手动标题栏拖动与右下角缩放，避免在 GPUI 回调里进入系统模态循环。
+pub fn set_window_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SendMessageW, HTCAPTION, WM_NCLBUTTONDOWN,
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
         };
         if hwnd == 0 {
             return;
         }
         unsafe {
-            ReleaseCapture();
-            SendMessageW(
+            SetWindowPos(
                 hwnd as *mut std::ffi::c_void,
-                WM_NCLBUTTONDOWN,
-                HTCAPTION as usize,
-                0,
+                std::ptr::null_mut(),
+                x,
+                y,
+                w.max(1),
+                h.max(1),
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
             );
         }
     }
     #[cfg(not(windows))]
     {
-        let _ = hwnd;
-    }
-}
-
-/// 无边框窗口缩放：发送右下角缩放消息让系统接管缩放循环。
-pub fn begin_window_resize(hwnd: isize) {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SendMessageW, HTBOTTOMRIGHT, WM_NCLBUTTONDOWN,
-        };
-        if hwnd == 0 {
-            return;
-        }
-        unsafe {
-            ReleaseCapture();
-            SendMessageW(
-                hwnd as *mut std::ffi::c_void,
-                WM_NCLBUTTONDOWN,
-                HTBOTTOMRIGHT as usize,
-                0,
-            );
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = hwnd;
+        let _ = (hwnd, x, y, w, h);
     }
 }
 
