@@ -408,36 +408,32 @@ impl SettingsView {
 
     fn render_title_bar(window: &Window) -> Div {
         div()
-            .h(px(32.))
+            .h(px(38.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .pl(px(12.))
-            .bg(theme::window_bg())
+            .pl(px(13.))
+            .bg(theme::card())
+            .border_b_1()
+            .border_color(theme::stroke())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(img(assets::brand_image()).w(px(22.)).h(px(22.)))
+                    .child(img(assets::brand_image()).w(px(19.)).h(px(19.)))
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child("omall"),
                     ),
             )
+            .child(div().w(px(1.)).h(px(13.)).mx(px(10.)).bg(theme::stroke()))
             .child(
                 div()
-                    .w(px(1.))
-                    .h(px(12.))
-                    .mx(px(10.))
-                    .bg(theme::stroke_strong()),
-            )
-            .child(
-                div()
-                    .text_size(px(12.5))
+                    .text_size(px(11.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("设置")),
             )
@@ -555,7 +551,7 @@ impl SettingsView {
             hay.contains(&query)
         };
         let ui = theme::ui_scale();
-        let item_height = (34.0 * theme::density_scale() * ui).round();
+        let item_height = (31.0 * theme::density_scale() * ui).round();
         let nav_item = |tab: SettingsTab, cx: &mut Context<Self>| -> AnyElement {
             let (title, _, icon, _) = Self::tab_meta(tab);
             let display = tab;
@@ -568,24 +564,34 @@ impl SettingsView {
                 .w_full()
                 .flex()
                 .items_center()
-                .gap(px((9.0 * ui).round()))
+                .gap(px(9.))
                 .h(px(item_height))
-                .px(px((11.0 * ui).round()))
-                .rounded(px(9.))
+                .px(px(9.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(if active {
+                    theme::stroke()
+                } else {
+                    theme::accent().opacity(0.0)
+                })
                 .cursor_pointer()
-                .text_size(px(12.5 * ui))
+                .text_size(px(12.0 * ui))
                 .font_weight(if active {
-                    FontWeight::MEDIUM
+                    FontWeight::SEMIBOLD
                 } else {
                     FontWeight::NORMAL
                 })
                 .text_color(if active { theme::ink() } else { theme::ink2() })
-                .when(active, |d| d.bg(theme::accent().opacity(0.13)))
+                .when(active, |d| d.bg(theme::panel_bg()))
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(
                     icon,
                     15.,
-                    if active { theme::accent() } else { theme::ink2() },
+                    if active {
+                        theme::accent()
+                    } else {
+                        theme::ink2().opacity(0.7)
+                    },
                 ))
                 .child(crate::i18n::t(title))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -600,7 +606,7 @@ impl SettingsView {
 
         let groups: [(&'static str, &[SettingsTab]); 3] = [
             (
-                "设置",
+                "偏好",
                 &[
                     SettingsTab::General,
                     SettingsTab::Appearance,
@@ -616,7 +622,7 @@ impl SettingsView {
                     SettingsTab::Ai,
                 ],
             ),
-            ("其他", &[SettingsTab::About]),
+            ("其他", &[SettingsTab::Market, SettingsTab::About]),
         ];
         let mut nav: Vec<AnyElement> = Vec::new();
         let mut any_match = false;
@@ -629,12 +635,12 @@ impl SettingsView {
             any_match = true;
             nav.push(
                 div()
-                    .pt(px(10.))
-                    .pb(px(3.))
-                    .px(px(10.))
-                    .text_size(px(10.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::ink2().opacity(0.75))
+                    .pt(px(11.))
+                    .pb(px(4.))
+                    .px(px(8.))
+                    .text_size(px(9.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::ink2().opacity(0.8))
                     .child(crate::i18n::t(group))
                     .into_any_element(),
             );
@@ -655,35 +661,37 @@ impl SettingsView {
         }
 
         div()
-            .w(px((236.0 * ui).round()))
+            .w(px((232.0 * ui).round()))
             .h_full()
             .flex_shrink_0()
             .flex()
             .flex_col()
+            .gap(px(10.))
             .px(px(12.))
-            .py(px(12.))
-            .bg(theme::panel_bg())
+            .pt(px(16.))
+            .pb(px(12.))
+            .bg(theme::card())
             .border_r_1()
             .border_color(theme::stroke())
             .child(
                 div()
-                    .h(px((34.0 * ui).round()))
-                    .px(px((10.0 * ui).round()))
+                    .h(px((30.0 * ui).round()))
+                    .px(px(9.))
                     .flex()
                     .items_center()
                     .gap(px(7.))
-                    .rounded(px(9.))
-                    .bg(theme::card())
+                    .rounded(px(6.))
+                    .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
-                    .child(assets::icon(Icon::Search, 14., theme::ink2()))
+                    .child(assets::icon(Icon::Search, 14., theme::ink2().opacity(0.7)))
                     .child(
                         Input::new(&self.search_input)
                             .appearance(false)
                             .bordered(false)
                             .w_full()
-                            .h(px(28.))
-                            .text_size(px(12.)),
+                            .h(px(26.))
+                            .text_size(px(11.5)),
                     ),
             )
             .child(
@@ -694,17 +702,29 @@ impl SettingsView {
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .pt(px(4.))
+                    .gap(px(1.))
                     .children(nav),
             )
             .child(
                 div()
-                    .px(px(8.))
-                    .pt(px(8.))
-                    .text_size(px(11.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pt(px(10.))
+                    .border_t_1()
+                    .border_color(theme::stroke())
+                    .px(px(4.))
+                    .text_size(px(10.))
                     .text_color(theme::ink2())
-                    .child(concat!("omall v", env!("CARGO_PKG_VERSION"))),
+                    .child(concat!("omall v", env!("CARGO_PKG_VERSION")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .child(assets::icon(Icon::Info, 11., theme::ink2().opacity(0.7)))
+                            .child(crate::i18n::t("本地优先")),
+                    ),
             )
     }
 
@@ -725,24 +745,91 @@ impl SettingsView {
         let density = theme::density_scale();
         div()
             .id(SharedString::from(id))
-            .h(px((26.0 * density).round()))
+            .h(px((24.0 * density).round()))
             .px(px((10.0 * density).round()))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .gap(px(5.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(if active {
+                theme::stroke()
+            } else {
+                theme::accent().opacity(0.0)
+            })
             .cursor_pointer()
-            .text_size(px(11.5))
-            .text_color(if active {
+            .text_size(px(11.))
+            .font_weight(if active {
+                FontWeight::MEDIUM
+            } else {
+                FontWeight::NORMAL
+            })
+            .text_color(if active { theme::ink() } else { theme::ink2() })
+            .when(active, |d| d.bg(theme::panel_bg()))
+            .hover(|s| s.text_color(theme::ink()))
+            .child(crate::i18n::s(label))
+    }
+
+    pub(super) fn seg_group(children: Vec<AnyElement>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(7.))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke())
+            .children(children)
+            .into_any_element()
+    }
+
+    pub(super) fn toggle_switch(id: SharedString, on: bool) -> Stateful<Div> {
+        div()
+            .id(id)
+            .relative()
+            .w(px(34.))
+            .h(px(19.))
+            .flex_shrink_0()
+            .rounded_full()
+            .cursor_pointer()
+            .bg(if on {
                 theme::accent()
             } else {
-                theme::ink2()
+                theme::stroke_strong()
             })
-            .when(active, |d| {
-                d.bg(theme::accent().opacity(0.14))
-                    .font_weight(FontWeight::MEDIUM)
-            })
-            .hover(|s| s.bg(theme::hover_strong()))
-            .child(crate::i18n::s(label))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(2.))
+                    .left(px(if on { 17. } else { 2. }))
+                    .w(px(15.))
+                    .h(px(15.))
+                    .rounded_full()
+                    .bg(theme::hex(0xffffff)),
+            )
+    }
+
+    fn card_icon(title: &str) -> Option<Icon> {
+        Some(match title {
+            "启动与关闭" => Icon::Settings,
+            "数据与缓存" => Icon::Files,
+            "配置备份与恢复" => Icon::History,
+            "自身运行监控" => Icon::Chip,
+            "主题" => Icon::Sun,
+            "强调色" => Icon::Edit,
+            "界面与排版" | "界面缩放与密度" | "字体预览" => Icon::Text,
+            "界面语言" => Icon::Info,
+            "全局快捷键" => Icon::Cut,
+            "保存与录制" => Icon::Media,
+            "使用说明" | "隐私与说明" | "开源许可" => Icon::Info,
+            "扩展名规则" => Icon::Link,
+            "服务配置" | "AI 对话" => Icon::Ai,
+            "内置插件" => Icon::Store,
+            "自动检查" => Icon::Refresh,
+            "更新日志" => Icon::File,
+            _ => return None,
+        })
     }
 
     pub(super) fn settings_card(
@@ -750,52 +837,121 @@ impl SettingsView {
         desc: &'static str,
         children: Vec<AnyElement>,
     ) -> AnyElement {
-        div()
+        let head = div()
             .w_full()
             .flex()
-            .flex_col()
+            .items_start()
             .gap(px(12.))
-            .p(px(16.))
-            .rounded(px(12.))
+            .px(px(20.))
+            .py(px(14.))
             .bg(theme::card())
-            .border_1()
+            .border_b_1()
             .border_color(theme::stroke())
+            .when_some(Self::card_icon(title), |d, icon| {
+                d.child(
+                    div()
+                        .w(px(28.))
+                        .h(px(28.))
+                        .flex_shrink_0()
+                        .rounded(px(7.))
+                        .bg(theme::panel_bg())
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(assets::icon(icon, 15., theme::ink2())),
+                )
+            })
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(title)),
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
-                            .line_height(relative(1.6))
+                            .text_size(px(11.))
+                            .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(desc)),
                     ),
-            )
-            .children(children)
-            .into_any_element()
+            );
+        let mut card = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .rounded(px(10.))
+            .bg(theme::panel_bg())
+            .border_1()
+            .border_color(theme::stroke())
+            .overflow_hidden()
+            .child(head);
+        if !children.is_empty() {
+            card = card.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(20.))
+                    .pt(px(2.))
+                    .pb(px(6.))
+                    .children(children),
+            );
+        }
+        card.into_any_element()
     }
 
     fn setting_row(label: &'static str, controls: Vec<AnyElement>) -> AnyElement {
+        Self::setting_row_with_hint(label, None, controls)
+    }
+
+    pub(super) fn setting_row_with_hint(
+        label: &'static str,
+        hint: Option<&'static str>,
+        controls: Vec<AnyElement>,
+    ) -> AnyElement {
         div()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .min_h(px((30.0 * theme::density_scale()).round()))
             .flex_wrap()
+            .gap(px(24.))
+            .py(px(12.))
+            .min_h(px((46.0 * theme::density_scale()).round()))
+            .border_b_1()
+            .border_color(theme::stroke())
             .child(
                 div()
-                    .text_size(px(11.5))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::t(label)),
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::ink())
+                            .child(crate::i18n::t(label)),
+                    )
+                    .when_some(hint, |d, hint| {
+                        d.child(
+                            div()
+                                .text_size(px(10.8))
+                                .line_height(relative(1.5))
+                                .text_color(theme::ink2())
+                                .child(crate::i18n::t(hint)),
+                        )
+                    }),
             )
             .children(controls)
             .into_any_element()
@@ -810,107 +966,133 @@ impl SettingsView {
     ) -> AnyElement {
         let prefs = cx.global::<Prefs>().clone();
         let enabled = prefs.layout.panel(pid).enabled;
-        let (t_bg, t_fg, t_label) = if enabled {
-            (theme::hover_strong(), theme::ink(), "关闭")
-        } else {
-            (theme::accent().opacity(0.14), theme::accent(), "开启")
+        let icon = match pid {
+            PanelId::History => Icon::History,
+            PanelId::Image => Icon::Image,
+            PanelId::Text => Icon::Text,
+            PanelId::Markdown => Icon::Markdown,
+            PanelId::Office => Icon::Office,
+            PanelId::Archive => Icon::Archive,
+            PanelId::Media => Icon::Media,
+            PanelId::Download => Icon::Download,
+            PanelId::Files => Icon::Files,
+            PanelId::Ai => Icon::Ai,
+            PanelId::Clean => Icon::Clean,
+            PanelId::Notes => Icon::Markdown,
+            PanelId::Taskbar => Icon::Chip,
+            PanelId::Clipboard => Icon::Clipboard,
+            PanelId::Desktop => Icon::Desktop,
+            PanelId::Recommend => Icon::Recommend,
         };
         div()
+            .w_full()
             .flex()
             .flex_col()
             .gap(px(10.))
             .p(px(14.))
             .rounded(px(10.))
-            .bg(theme::card())
+            .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::stroke())
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
+                            .w(px(30.))
+                            .h(px(30.))
+                            .flex_shrink_0()
+                            .rounded(px(7.))
+                            .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(assets::icon(icon, 15., theme::ink2())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(name)),
                     )
                     .child(
+                        Self::toggle_switch(
+                            SharedString::from(format!("layout-toggle-{}", pid.key())),
+                            enabled,
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            this.apply_prefs_change(cx, |p| {
+                                let panel = p.layout.panel_mut(pid);
+                                panel.enabled = !panel.enabled;
+                            });
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .max_h(px(34.))
+                    .overflow_hidden()
+                    .text_size(px(11.))
+                    .line_height(relative(1.55))
+                    .text_color(theme::ink2())
+                    .child(crate::i18n::s(desc)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pt(px(2.))
+                    .child(
                         div()
-                            .px(px(8.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(if enabled {
-                                theme::accent().opacity(0.14)
-                            } else {
-                                theme::hover_strong()
-                            })
-                            .text_size(px(11.))
-                            .text_color(if enabled {
-                                theme::accent()
-                            } else {
-                                theme::ink2()
-                            })
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(10.5))
+                            .text_color(theme::ink2())
+                            .child(
+                                div()
+                                    .w(px(5.))
+                                    .h(px(5.))
+                                    .rounded_full()
+                                    .bg(if enabled {
+                                        theme::hex(0x1a7f37)
+                                    } else {
+                                        theme::ink2().opacity(0.5)
+                                    }),
+                            )
                             .child(crate::i18n::t(if enabled { "已开启" } else { "已关闭" })),
                     )
-                    .child(div().flex_1())
                     .child(
                         div()
                             .id(SharedString::from(format!("layout-settings-{}", pid.key())))
                             .flex()
                             .items_center()
-                            .gap(px(5.))
-                            .justify_center()
-                            .h(px(32.))
-                            .px(px(12.))
-                            .rounded(px(8.))
+                            .gap(px(3.))
+                            .h(px(24.))
+                            .px(px(6.))
+                            .rounded(px(5.))
                             .cursor_pointer()
-                            .flex_shrink_0()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(theme::ink2())
                             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
-                            .child(assets::icon(Icon::Settings, 13., theme::ink2()))
                             .child(crate::i18n::t("设置"))
+                            .child(assets::icon(Icon::ChevronRight, 11., theme::ink2().opacity(0.7)))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.open_feature_detail(pid, window, cx);
                             })),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("layout-toggle-{}", pid.key())))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .h(px(32.))
-                            .px(px(14.))
-                            .rounded(px(8.))
-                            .cursor_pointer()
-                            .flex_shrink_0()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t_fg)
-                            .bg(t_bg)
-                            .hover(|s| s.opacity(0.85))
-                            .child(t_label)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                this.apply_prefs_change(cx, |p| {
-                                    let panel = p.layout.panel_mut(pid);
-                                    panel.enabled = !panel.enabled;
-                                });
-                            })),
                     ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(relative(1.5))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::s(desc)),
             )
             .into_any_element()
     }
-
 
     fn apply_full_prefs(
         &mut self,
@@ -1035,7 +1217,7 @@ impl Render for SettingsView {
         self.maybe_auto_update(cx);
         let ui = theme::ui_scale();
         let display_tab = self.tab;
-        let (title, desc, icon, _) = Self::tab_meta(display_tab);
+        let (title, desc, _icon, _) = Self::tab_meta(display_tab);
         let content = match self.tab {
             SettingsTab::General => self.render_general(cx),
             SettingsTab::Appearance => {
@@ -1054,20 +1236,17 @@ impl Render for SettingsView {
         let reset = (show_header && self.tab != SettingsTab::Market).then(|| {
             div()
                 .id("settings-reset-page")
-                .h(px(30.))
-                .px(px(11.))
+                .h(px(28.))
+                .px(px(8.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(theme::stroke())
-                .bg(theme::card())
+                .gap(px(5.))
+                .rounded(px(6.))
                 .cursor_pointer()
                 .text_size(px(11.5))
                 .text_color(theme::ink2())
                 .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
-                .child(assets::icon(Icon::Refresh, 12., theme::ink2()))
+                .child(assets::icon(Icon::Refresh, 12., theme::ink2().opacity(0.75)))
                 .child(crate::i18n::t("重置本页"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.reset_current_page(window, cx);
@@ -1077,21 +1256,10 @@ impl Render for SettingsView {
             div()
                 .w_full()
                 .flex()
-                .items_start()
-                .gap(px(14.))
-                .pb(px(6.))
-                .child(
-                    div()
-                        .w(px((38.0 * ui).round()))
-                        .h(px((38.0 * ui).round()))
-                        .flex_shrink_0()
-                        .rounded(px((11.0 * ui).round()))
-                        .bg(theme::accent().opacity(0.12))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(assets::icon(icon, 19., theme::accent())),
-                )
+                .items_end()
+                .justify_between()
+                .gap(px(24.))
+                .pb(px(4.))
                 .child(
                     div()
                         .flex_1()
@@ -1101,14 +1269,22 @@ impl Render for SettingsView {
                         .gap(px(4.))
                         .child(
                             div()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::ink2().opacity(0.75))
+                                .child(format!("SETTINGS · {}", tab_number(display_tab))),
+                        )
+                        .child(
+                            div()
                                 .text_size(px(23.0 * ui))
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::ink())
                                 .child(crate::i18n::t(title)),
                         )
                         .child(
                             div()
-                                .text_size(px(12.5 * ui))
+                                .max_w(px(660.))
+                                .text_size(px(12.0 * ui))
                                 .line_height(relative(1.6))
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t(desc)),
@@ -1118,7 +1294,15 @@ impl Render for SettingsView {
         });
         let message = self.message.clone().map(|msg| {
             div()
+                .w_full()
+                .px(px(10.))
+                .py(px(7.))
+                .rounded(px(6.))
+                .bg(theme::accent().opacity(0.07))
+                .border_1()
+                .border_color(theme::accent().opacity(0.2))
                 .text_size(px(11.5))
+                .line_height(relative(1.55))
                 .text_color(theme::accent())
                 .child(crate::i18n::s(&msg))
         });
@@ -1213,16 +1397,18 @@ impl Render for SettingsView {
                             .min_w_0()
                             .h_full()
                             .overflow_y_scroll()
-                            .px(px((30.0 * ui).round()))
-                            .py(px((24.0 * ui).round()))
+                            .bg(theme::panel_bg())
+                            .px(px((42.0 * ui).round()))
+                            .pt(px((30.0 * ui).round()))
+                            .pb(px(56.))
                             .child(
                                 div()
                                     .w_full()
-                                    .max_w(px(940.))
+                                    .max_w(px(1000.))
                                     .mx_auto()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(16.))
+                                    .gap(px(18.))
                                     .when_some(header, |d, header| d.child(header))
                                     .when_some(message, |d, msg| d.child(msg))
                                     .child(content),
@@ -1242,6 +1428,20 @@ pub(crate) fn commit_prefs(cx: &mut gpui_kit::App, prefs: &Prefs) {
     crate::clipboard::apply_prefs(prefs);
     cx.set_global(prefs.clone());
     cx.refresh_windows();
+}
+
+fn tab_number(tab: SettingsTab) -> &'static str {
+    match tab {
+        SettingsTab::General => "01",
+        SettingsTab::Appearance => "02",
+        SettingsTab::Language => "03",
+        SettingsTab::Shortcuts => "04",
+        SettingsTab::Layout => "05",
+        SettingsTab::Associations => "06",
+        SettingsTab::Ai => "07",
+        SettingsTab::Market => "08",
+        SettingsTab::About => "09",
+    }
 }
 
 fn tab_label_id(tab: SettingsTab) -> &'static str {

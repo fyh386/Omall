@@ -110,25 +110,13 @@ impl SettingsView {
             UpdateUiState::Error(err) => format!("{}：{err}", crate::i18n::t("检查失败")),
         };
         let checking = matches!(self.update_state, UpdateUiState::Checking);
-        let check_btn = div()
-            .id("about-check-update")
-            .h(px(32.))
-            .px(px(13.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .bg(theme::accent().opacity(0.14))
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::accent())
-            .hover(|s| s.bg(theme::accent().opacity(0.22)))
+        let check_label = if checking {
+            "正在检查…"
+        } else {
+            "立即检查"
+        };
+        let check_btn = Self::general_action("about-check-update", check_label, true)
             .when(checking, |d| d.opacity(0.6))
-            .child(crate::i18n::t(if checking {
-                "正在检查…"
-            } else {
-                "立即检查"
-            }))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.start_update_check(cx);
             }));
@@ -197,16 +185,19 @@ impl SettingsView {
                 .child(
                     div()
                         .id("about-open-release")
-                        .h(px(28.))
-                        .px(px(10.))
+                        .h(px(26.))
+                        .px(px(9.))
                         .flex()
                         .items_center()
-                        .rounded(px(7.))
+                        .rounded(px(6.))
                         .cursor_pointer()
-                        .bg(theme::accent())
-                        .text_size(px(11.5))
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .bg(theme::panel_bg())
+                        .text_size(px(11.))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::hex(0xffffff))
+                        .text_color(theme::ink())
+                        .hover(|s| s.bg(theme::card()))
                         .child(crate::i18n::t("打开发布页"))
                         .on_click(cx.listener(move |_this, _: &ClickEvent, _window, _cx| {
                             let _ = crate::files::shell_execute_async(
@@ -296,24 +287,22 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
-        let auto_text = if self.prefs.auto_check_update {
-            crate::i18n::t("开启")
-        } else {
-            crate::i18n::t("关闭")
-        };
-        let auto_btn = Self::seg_btn(
-            "update-auto-toggle".to_string(),
-            auto_text,
+        let auto_switch = Self::toggle_switch(
+            SharedString::from("update-auto-toggle"),
             self.prefs.auto_check_update,
         )
         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
             this.apply_prefs_change(cx, |p| p.auto_check_update = !p.auto_check_update);
         }));
-        update_children.push(Self::setting_row(
+        update_children.push(Self::setting_row_with_hint(
             "自动检查更新",
-            vec![auto_btn.into_any_element()],
+            Some("打开设置窗口且到达检查间隔时触发。"),
+            vec![auto_switch.into_any_element()],
         ));
-        update_children.push(Self::setting_row("检查频率", interval_controls));
+        update_children.push(Self::setting_row(
+            "检查频率",
+            vec![Self::seg_group(interval_controls)],
+        ));
         if let Some(version) = ignored {
             update_children.push(
                 div()
@@ -324,31 +313,11 @@ impl SettingsView {
             );
         }
 
-        let update_card = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .p(px(16.))
-            .rounded(px(12.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::stroke())
-            .child(
-                div()
-                    .text_size(px(13.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::ink())
-                    .child(crate::i18n::t("软件更新")),
-            )
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .line_height(relative(1.6))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::t("从 GitHub Releases 检查最新版本；下载后手动替换程序即可。")),
-            )
-            .children(update_children);
+        let update_card = Self::settings_card(
+            "软件更新",
+            "从 GitHub Releases 检查最新版本；下载后手动替换程序即可。",
+            update_children,
+        );
 
         let bullets = [
             "Rust + GPUI 原生绘制，不使用 WebView2",
@@ -396,9 +365,9 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .p(px(18.))
-                    .rounded(px(12.))
-                    .bg(theme::card())
+                    .p(px(20.))
+                    .rounded(px(10.))
+                    .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
                     .child(
@@ -408,14 +377,16 @@ impl SettingsView {
                             .gap(px(12.))
                             .child(
                                 div()
-                                    .w(px(50.))
-                                    .h(px(50.))
-                                    .rounded(px(14.))
-                                    .bg(theme::accent().opacity(0.12))
+                                    .w(px(46.))
+                                    .h(px(46.))
+                                    .rounded(px(11.))
+                                    .bg(theme::card())
+                                    .border_1()
+                                    .border_color(theme::stroke())
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(img(assets::brand_image()).w(px(34.)).h(px(34.))),
+                                    .child(img(assets::brand_image()).w(px(32.)).h(px(32.))),
                             )
                             .child(
                                 div()
@@ -425,7 +396,7 @@ impl SettingsView {
                                     .child(
                                         div()
                                             .text_size(px(18.))
-                                            .font_weight(FontWeight::BOLD)
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme::ink())
                                             .child("omall"),
                                     )

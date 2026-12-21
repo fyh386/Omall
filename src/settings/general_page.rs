@@ -24,40 +24,51 @@ fn format_monitor_time(ms: u64) -> String {
 
 impl SettingsView {
     pub(super) fn general_action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
+        let danger = !primary && (label.contains("删除") || label.contains("恢复默认"));
+        let (bg, hover_bg, fg, border) = if primary {
+            (
+                theme::hex(0x1f883d),
+                theme::hex(0x1a7f37),
+                theme::hex(0xffffff),
+                theme::hex(0x1f883d),
+            )
+        } else if danger {
+            (
+                theme::panel_bg(),
+                theme::danger().opacity(0.07),
+                theme::danger(),
+                theme::danger().opacity(0.35),
+            )
+        } else {
+            (
+                theme::panel_bg(),
+                theme::card(),
+                theme::ink(),
+                theme::stroke(),
+            )
+        };
         div()
             .id(id)
             .h(px(30.))
-            .px(px(12.))
+            .px(px(11.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .gap(px(5.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(border)
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(px(11.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if primary { theme::accent() } else { theme::ink() })
-            .bg(if primary {
-                theme::accent().opacity(0.14)
-            } else {
-                theme::hover_strong()
-            })
-            .hover(move |s| {
-                if primary {
-                    s.bg(theme::accent().opacity(0.22))
-                } else {
-                    s.bg(theme::stroke())
-                }
-            })
+            .text_color(fg)
+            .bg(bg)
+            .hover(move |s| s.bg(hover_bg))
             .child(crate::i18n::t(label))
     }
 
     pub(super) fn render_general(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let auto_start = crate::autostart::is_enabled();
-        let auto_start_btn = if auto_start {
-            Self::general_action("general-autostart-off", "已开启，点击关闭", false)
-        } else {
-            Self::general_action("general-autostart-on", "开启开机自启", true)
-        };
 
         let startup = Self::settings_card(
             "启动与关闭",
@@ -75,34 +86,52 @@ impl SettingsView {
                     ],
                     |p, v| p.close_action = v,
                 ),
-                Self::setting_row(
+                Self::setting_row_with_hint(
                     "开机自启",
+                    Some("写入当前用户启动项，无需管理员权限。"),
                     vec![
                         div()
-                            .text_size(px(11.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(10.8))
                             .text_color(theme::ink2())
+                            .child(
+                                div()
+                                    .w(px(5.))
+                                    .h(px(5.))
+                                    .rounded_full()
+                                    .bg(if auto_start {
+                                        theme::hex(0x1a7f37)
+                                    } else {
+                                        theme::ink2().opacity(0.5)
+                                    }),
+                            )
                             .child(if auto_start {
                                 crate::i18n::t("已写入当前用户启动项")
                             } else {
                                 crate::i18n::t("未开启")
                             })
                             .into_any_element(),
-                        auto_start_btn
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                let next = !crate::autostart::is_enabled();
-                                match crate::autostart::set_enabled(next) {
-                                    Ok(()) => {
-                                        this.message = Some(if next {
-                                            crate::i18n::t("已开启开机自启").to_string()
-                                        } else {
-                                            crate::i18n::t("已关闭开机自启").to_string()
-                                        });
-                                    }
-                                    Err(err) => this.message = Some(err),
+                        Self::toggle_switch(
+                            SharedString::from("general-autostart-toggle"),
+                            auto_start,
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            let next = !crate::autostart::is_enabled();
+                            match crate::autostart::set_enabled(next) {
+                                Ok(()) => {
+                                    this.message = Some(if next {
+                                        crate::i18n::t("已开启开机自启").to_string()
+                                    } else {
+                                        crate::i18n::t("已关闭开机自启").to_string()
+                                    });
                                 }
-                                cx.notify();
-                            }))
-                            .into_any_element(),
+                                Err(err) => this.message = Some(err),
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
                     ],
                 ),
             ],
@@ -122,8 +151,9 @@ impl SettingsView {
         };
         let log_open = self.log_view_open;
         let mut data_children = vec![
-            Self::setting_row(
-                "操作",
+            Self::setting_row_with_hint(
+                "配置与缓存",
+                Some("打开配置目录，清空文件历史或预览/缩略图缓存；不会删除个人文件。"),
                 vec![
                     Self::general_action("general-open-data-dir", "打开配置目录", false)
                         .on_click(cx.listener(|_this, _: &ClickEvent, _window, _cx| {
@@ -151,8 +181,9 @@ impl SettingsView {
                         .into_any_element(),
                 ],
             ),
-            Self::setting_row(
-                "日志",
+            Self::setting_row_with_hint(
+                "运行日志",
+                Some("omall.log 保存在配置目录，超过 2 MB 自动保留最近内容。"),
                 vec![
                     div()
                         .flex_1()

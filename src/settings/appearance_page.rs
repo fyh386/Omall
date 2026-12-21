@@ -26,8 +26,11 @@ impl SettingsView {
             .w_full()
             .flex()
             .items_center()
-            .gap(px(14.))
-            .py(px(4.))
+            .gap(px(24.))
+            .py(px(12.))
+            .min_h(px(46.))
+            .border_b_1()
+            .border_color(theme::stroke())
             .child(
                 div()
                     .flex_1()
@@ -44,7 +47,7 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(10.8))
                             .line_height(relative(1.5))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(desc)),
@@ -99,22 +102,32 @@ impl SettingsView {
         let mut extra: Vec<AnyElement> = Vec::new();
 
         // ---- 强调色 ----
+        let current_accent = self
+            .prefs
+            .theme_override
+            .accent
+            .as_deref()
+            .map(|v| v.trim().trim_start_matches('#').to_ascii_uppercase());
         let mut swatches: Vec<AnyElement> = Vec::new();
         for (_name, value) in ACCENT_PRESETS {
             let hex = format!("#{value:06X}");
             let color = theme::hex(value);
+            let selected = current_accent.as_deref() == Some(hex.trim_start_matches('#'));
             swatches.push(
                 div()
                     .id(SharedString::from(format!("accent-preset-{value:06x}")))
-                    .w(px(26.))
-                    .h(px(26.))
+                    .w(px(22.))
+                    .h(px(22.))
                     .rounded_full()
                     .bg(color)
                     .border_2()
-                    .border_color(theme::stroke().opacity(0.6))
+                    .border_color(if selected {
+                        theme::accent()
+                    } else {
+                        theme::stroke()
+                    })
                     .cursor_pointer()
                     .hover(|s| s.border_color(theme::ink()))
-                    .child(div().size_full().rounded_full().border_1().border_color(theme::white(0.35)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.apply_accent_color(&hex, window, cx);
                     }))
@@ -123,14 +136,14 @@ impl SettingsView {
         }
         let accent_input_el = div()
             .w(px(132.))
-            .h(px(30.))
+            .h(px(32.))
             .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(8.))
+            .rounded(px(6.))
             .border_1()
             .border_color(theme::stroke())
-            .bg(theme::window_bg())
+            .bg(theme::panel_bg())
             .child(
                 Input::new(&self.accent_input)
                     .appearance(false)
@@ -138,38 +151,12 @@ impl SettingsView {
                     .w_full()
                     .text_size(px(12.)),
             );
-        let accent_apply = div()
-            .id("accent-apply-custom")
-            .h(px(30.))
-            .px(px(11.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .bg(theme::accent().opacity(0.14))
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::accent())
-            .hover(|s| s.bg(theme::accent().opacity(0.22)))
-            .child(crate::i18n::t("应用"))
+        let accent_apply = Self::general_action("accent-apply-custom", "应用", true)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 let raw = this.accent_input.read(cx).value().trim().to_string();
                 this.apply_accent_color(&raw, window, cx);
             }));
-        let accent_reset = div()
-            .id("accent-reset")
-            .h(px(30.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .border_1()
-            .border_color(theme::stroke())
-            .text_size(px(12.))
-            .text_color(theme::ink2())
-            .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
-            .child(crate::i18n::t("恢复主题默认"))
+        let accent_reset = Self::general_action("accent-reset", "恢复主题默认", false)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.theme_override.accent = None;
@@ -247,12 +234,12 @@ impl SettingsView {
                 Self::appearance_row(
                     "界面缩放",
                     "80% / 90% / 100% / 110% / 125%",
-                    div().flex().items_center().gap(px(4.)).children(scale_btns).into_any_element(),
+                    Self::seg_group(scale_btns),
                 ),
                 Self::appearance_row(
                     "列表密度",
                     "紧凑、标准或宽松",
-                    div().flex().items_center().gap(px(4.)).children(density_btns).into_any_element(),
+                    Self::seg_group(density_btns),
                 ),
             ],
         ));
@@ -271,20 +258,7 @@ impl SettingsView {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| bg_path.clone())
         };
-        let choose_bg = div()
-            .id("appearance-bg-choose")
-            .h(px(30.))
-            .px(px(11.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .bg(theme::accent().opacity(0.14))
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::accent())
-            .hover(|s| s.bg(theme::accent().opacity(0.22)))
-            .child(crate::i18n::t("选择图片"))
+        let choose_bg = Self::general_action("appearance-bg-choose", "选择图片", false)
             .on_click(cx.listener(|_this, _: &ClickEvent, window, cx| {
                 crate::dialog::pick_file(
                     window,
@@ -311,20 +285,7 @@ impl SettingsView {
                     },
                 );
             }));
-        let clear_bg = div()
-            .id("appearance-bg-clear")
-            .h(px(30.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .border_1()
-            .border_color(theme::stroke())
-            .text_size(px(12.))
-            .text_color(theme::ink2())
-            .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
-            .child(crate::i18n::t("清除"))
+        let clear_bg = Self::general_action("appearance-bg-clear", "清除", false)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.files_background_image = None;
@@ -380,7 +341,7 @@ impl SettingsView {
                 Self::appearance_row(
                     "不透明度",
                     "低透明度可保持文字清晰",
-                    div().flex().items_center().gap(px(4.)).children(opacity_btns).into_any_element(),
+                    Self::seg_group(opacity_btns),
                 ),
             ],
         ));
@@ -392,8 +353,8 @@ impl SettingsView {
                 div()
                     .w_full()
                     .p(px(14.))
-                    .rounded(px(9.))
-                    .bg(theme::window_bg())
+                    .rounded(px(6.))
+                    .bg(theme::card())
                     .border_1()
                     .border_color(theme::stroke())
                     .child(

@@ -5,10 +5,10 @@ use crate::app::Tab;
 impl SettingsView {
     pub(super) fn render_market(&mut self, _cx: &mut Context<Self>) -> AnyElement {
         let builtin = manifest::builtin();
-        let mut cards: Vec<AnyElement> = Vec::new();
+        let mut items: Vec<AnyElement> = Vec::new();
         for tab in Tab::ALL {
             let m = tab.manifest(builtin);
-            cards.push(Self::market_card(
+            items.push(Self::market_card(
                 tab.icon(),
                 &m.name,
                 &format!("v{}", m.version),
@@ -22,17 +22,33 @@ impl SettingsView {
             (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),
         ];
         for (icon, name, desc) in planned {
-            cards.push(Self::market_card(icon, name, "", desc, "规划中", false));
+            items.push(Self::market_card(icon, name, "", desc, "规划中", false));
+        }
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut iter = items.into_iter();
+        loop {
+            let Some(first) = iter.next() else {
+                break;
+            };
+            let second = iter.next();
+            let mut row = div()
+                .w_full()
+                .flex()
+                .items_stretch()
+                .gap(px(12.))
+                .child(div().flex_1().min_w_0().child(first));
+            if let Some(second) = second {
+                row = row.child(div().flex_1().min_w_0().child(second));
+            } else {
+                row = row.child(div().flex_1().min_w_0());
+            }
+            rows.push(row.into_any_element());
         }
         div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .child(Self::page_header(
-                "功能插件市场",
-                "所有工具以声明式插件接入：功能注册、文件类型与界面风格均由 manifest 声明。",
-            ))
-            .children(cards)
+            .gap(px(12.))
+            .children(rows)
             .into_any_element()
     }
 
@@ -44,36 +60,44 @@ impl SettingsView {
         tag: &str,
         enabled: bool,
     ) -> AnyElement {
-        let tag_bg = if enabled {
-            theme::accent().opacity(0.14)
-        } else {
-            theme::hover_strong()
-        };
         let tag_fg = if enabled {
             theme::accent()
         } else {
             theme::ink2()
         };
+        let tag_bg = if enabled {
+            theme::accent().opacity(0.08)
+        } else {
+            theme::panel_bg()
+        };
+        let tag_border = if enabled {
+            theme::accent().opacity(0.3)
+        } else {
+            theme::stroke()
+        };
         div()
+            .w_full()
             .flex()
-            .items_center()
-            .gap(px(12.))
+            .items_start()
+            .gap(px(11.))
             .p(px(14.))
-            .rounded(px(10.))
+            .rounded(px(8.))
             .bg(theme::card())
             .border_1()
             .border_color(theme::stroke())
             .child(
                 div()
-                    .w(px(38.))
-                    .h(px(38.))
+                    .w(px(32.))
+                    .h(px(32.))
                     .flex_shrink_0()
-                    .rounded(px(10.))
-                    .bg(theme::accent().opacity(0.14))
+                    .rounded(px(7.))
+                    .bg(theme::panel_bg())
+                    .border_1()
+                    .border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(assets::icon(icon, 18., theme::accent())),
+                    .child(assets::icon(icon, 16., theme::ink2())),
             )
             .child(
                 div()
@@ -81,38 +105,55 @@ impl SettingsView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(3.))
+                    .gap(px(4.))
                     .child(
                         div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::ink())
-                            .child(crate::i18n::s(name)),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::ink())
+                                    .child(crate::i18n::s(name)),
+                            )
+                            .when(!version.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .font_family(theme::FONT_MONO)
+                                        .text_size(px(9.5))
+                                        .text_color(theme::ink2())
+                                        .child(version.to_string()),
+                                )
+                            })
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .h(px(21.))
+                                    .px(px(7.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(5.))
+                                    .border_1()
+                                    .border_color(tag_border)
+                                    .bg(tag_bg)
+                                    .text_size(px(10.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(tag_fg)
+                                    .child(crate::i18n::s(tag)),
+                            ),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .w_full()
+                            .max_h(px(34.))
+                            .overflow_hidden()
+                            .text_size(px(10.5))
+                            .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(crate::i18n::s(desc)),
                     ),
-            )
-            .when(!version.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(theme::ink2())
-                        .child(version.to_string()),
-                )
-            })
-            .child(
-                div()
-                    .px(px(9.))
-                    .py(px(3.))
-                    .rounded_full()
-                    .bg(tag_bg)
-                    .text_size(px(11.))
-                    .text_color(tag_fg)
-                    .child(crate::i18n::s(tag)),
             )
             .into_any_element()
     }

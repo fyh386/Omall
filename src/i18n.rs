@@ -1285,6 +1285,15 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("打码", "Mosaic"),
     ("撤销", "Undo"),
     ("完成", "Done"),
+    ("偏好", "Preferences"),
+    ("本地优先", "Local-first"),
+    ("界面语言示例", "Interface language preview"),
+    ("实时预览", "Live preview"),
+    ("连接正常", "Connection OK"),
+    ("隐私与说明", "Privacy & notes"),
+    ("选择界面语言，或跟随系统显示语言自动切换。", "Choose the interface language, or follow the system display language automatically."),
+
+
     ("涂黑", "Black out"),
     ("录制中", "Recording"),
     ("正在保存…", "Saving…"),

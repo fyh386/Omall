@@ -8,23 +8,61 @@ impl SettingsView {
         current: &str,
     ) -> AnyElement {
         let capturing = self.shortcut_capture == Some(target);
-        let shown = if capturing {
-            crate::i18n::t("请按下组合键（Esc 取消）").to_string()
+        let mut children: Vec<AnyElement> = Vec::new();
+        if capturing {
+            children.push(
+                div()
+                    .px(px(6.))
+                    .text_size(px(11.5))
+                    .text_color(theme::accent())
+                    .child(crate::i18n::t("请按下组合键（Esc 取消）"))
+                    .into_any_element(),
+            );
         } else {
-            crate::hotkey::display_shortcut(current)
-        };
+            let display = crate::hotkey::display_shortcut(current);
+            for (i, part) in display.split('+').enumerate() {
+                if i > 0 {
+                    children.push(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(theme::ink2().opacity(0.55))
+                            .child("+")
+                            .into_any_element(),
+                    );
+                }
+                children.push(
+                    div()
+                        .h(px(22.))
+                        .min_w(px(22.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .bg(theme::card())
+                        .font_family(theme::FONT_MONO)
+                        .text_size(px(10.5))
+                        .text_color(theme::ink())
+                        .child(part.trim().to_string())
+                        .into_any_element(),
+                );
+            }
+        }
         div()
             .id(SharedString::from(format!(
                 "shortcut-field-{}",
                 target.key()
             )))
-            .h(px(32.))
-            .min_w(px(200.))
-            .px(px(12.))
+            .h(px(34.))
+            .min_w(px(186.))
+            .px(px(6.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .gap(px(4.))
+            .rounded(px(7.))
             .cursor_pointer()
             .border_1()
             .border_color(if capturing {
@@ -33,19 +71,12 @@ impl SettingsView {
                 theme::stroke()
             })
             .bg(if capturing {
-                theme::accent().opacity(0.12)
+                theme::accent().opacity(0.06)
             } else {
-                theme::window_bg()
-            })
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if capturing {
-                theme::accent()
-            } else {
-                theme::ink()
+                theme::panel_bg()
             })
             .hover(|s| s.border_color(theme::accent()))
-            .child(shown)
+            .children(children)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.shortcut_capture = if this.shortcut_capture == Some(target) {
                     None
@@ -101,31 +132,48 @@ impl SettingsView {
             "全局快捷键",
             "截图与录屏使用系统级全局快捷键，在任意窗口下均可触发；点击按键框后按下新的组合键即可修改，修改后立即生效。",
             vec![
-                Self::choice_row(
-                    cx,
+                Self::setting_row_with_hint(
                     "启用截图快捷键",
-                    "shortcut-shot-enabled",
-                    prefs.shortcuts.screenshot_enabled,
-                    &[(true, "开启"), (false, "关闭")],
-                    |p, v| p.shortcuts.screenshot_enabled = v,
+                    Some("框选区域后进入标注，回车保存 PNG 并复制到剪贴板。"),
+                    vec![
+                        Self::toggle_switch(
+                            SharedString::from("shortcut-shot-enabled"),
+                            prefs.shortcuts.screenshot_enabled,
+                        )
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.apply_prefs_change(cx, |p| {
+                                p.shortcuts.screenshot_enabled =
+                                    !p.shortcuts.screenshot_enabled
+                            });
+                        }))
+                        .into_any_element(),
+                    ],
                 ),
                 shot_row,
-                Self::choice_row(
-                    cx,
+                Self::setting_row_with_hint(
                     "启用录屏快捷键",
-                    "shortcut-rec-enabled",
-                    prefs.shortcuts.recording_enabled,
-                    &[(true, "开启"), (false, "关闭")],
-                    |p, v| p.shortcuts.recording_enabled = v,
+                    Some("框选区域开始录制 H.264 + MP4，并在选区旁显示计时浮条。"),
+                    vec![
+                        Self::toggle_switch(
+                            SharedString::from("shortcut-rec-enabled"),
+                            prefs.shortcuts.recording_enabled,
+                        )
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.apply_prefs_change(cx, |p| {
+                                p.shortcuts.recording_enabled =
+                                    !p.shortcuts.recording_enabled
+                            });
+                        }))
+                        .into_any_element(),
+                    ],
                 ),
                 rec_row,
-                Self::setting_row(
+                Self::setting_row_with_hint(
                     "注册状态",
+                    Some("显示实际生效的全局快捷键；被占用时自动使用备选组合。"),
                     vec![
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(11.5))
+                            .text_size(px(11.))
                             .text_color(theme::ink2())
                             .child(crate::hotkey::status())
                             .into_any_element(),
@@ -153,15 +201,15 @@ impl SettingsView {
             }),
         );
         let dir_input = div()
-            .w(px(380.))
+            .w(px(360.))
             .h(px(32.))
-            .px(px(8.))
+            .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(7.))
+            .rounded(px(6.))
             .border_1()
             .border_color(theme::stroke())
-            .bg(theme::window_bg())
+            .bg(theme::panel_bg())
             .child(
                 Input::new(&dir_state)
                     .appearance(false)
@@ -173,20 +221,21 @@ impl SettingsView {
             "保存与录制",
             "截图与录屏文件保存到指定目录；留空时使用用户图片目录下的 omall 文件夹。",
             vec![
-                Self::setting_row(
+                Self::setting_row_with_hint(
                     "保存目录",
+                    Some("留空时使用 图片\\omall 目录；修改后对后续截图与录制生效。"),
                     vec![
                         dir_input.into_any_element(),
                         save_btn.into_any_element(),
                         open_btn.into_any_element(),
                     ],
                 ),
-                Self::setting_row(
+                Self::setting_row_with_hint(
                     "当前目录",
+                    None,
                     vec![div()
-                        .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(px(10.5))
                         .text_color(theme::ink2())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -215,16 +264,22 @@ impl SettingsView {
                     ],
                     |p, v| p.shortcuts.record_bitrate_kbps = v,
                 ),
-                Self::setting_row(
+                Self::setting_row_with_hint(
                     "输出格式",
+                    Some("系统 Media Foundation 编码，不依赖外部 FFmpeg；再次按下录屏快捷键停止并保存。"),
                     vec![div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(11.5))
+                        .h(px(21.))
+                        .px(px(7.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(5.))
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .bg(theme::card())
+                        .font_family(theme::FONT_MONO)
+                        .text_size(px(10.))
                         .text_color(theme::ink2())
-                        .child(crate::i18n::t(
-                            "H.264 + MP4（系统 Media Foundation 编码）；再次按下录屏快捷键停止并保存",
-                        ))
+                        .child("H.264 · MP4")
                         .into_any_element()],
                 ),
             ],

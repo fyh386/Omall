@@ -13,26 +13,16 @@ impl SettingsView {
                     .id(SharedString::from(id))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .p(px(12.))
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(if selected {
-                        theme::accent().opacity(0.28)
-                    } else {
-                        theme::stroke()
-                    })
-                    .bg(if selected {
-                        theme::accent().opacity(0.07)
-                    } else {
-                        theme::layer().opacity(0.35)
-                    })
+                    .gap(px(12.))
+                    .py(px(12.))
+                    .border_b_1()
+                    .border_color(theme::stroke())
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(
                         div()
-                            .w(px(16.))
-                            .h(px(16.))
+                            .w(px(15.))
+                            .h(px(15.))
                             .flex_shrink_0()
                             .rounded_full()
                             .border_1()
@@ -47,8 +37,8 @@ impl SettingsView {
                             .when(selected, |d| {
                                 d.child(
                                     div()
-                                        .w(px(8.))
-                                        .h(px(8.))
+                                        .w(px(7.))
+                                        .h(px(7.))
                                         .rounded_full()
                                         .bg(theme::accent()),
                                 )
@@ -60,10 +50,10 @@ impl SettingsView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(3.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(px(12.5))
                                     .font_weight(if selected {
                                         FontWeight::MEDIUM
                                     } else {
@@ -74,11 +64,17 @@ impl SettingsView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
-                                    .line_height(relative(1.55))
+                                    .text_size(px(10.8))
+                                    .line_height(relative(1.5))
                                     .text_color(theme::ink2())
                                     .child(language.description()),
                             ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme::ink2().opacity(0.85))
+                            .child(language.native_name()),
                     )
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                         this.apply_prefs_change(cx, move |prefs| prefs.language = language);
@@ -87,35 +83,181 @@ impl SettingsView {
             );
         }
 
+        let list = Self::settings_card(
+            "界面语言",
+            "简体中文、繁體中文与 English 覆盖主要界面与内置文案；切换后立即应用到所有窗口。",
+            rows,
+        );
+
+        let preview = Self::settings_card(
+            "界面语言示例",
+            "语言切换即时应用到标题栏、导航、菜单与提示文案。",
+            vec![
+                div()
+                    .w_full()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .overflow_hidden()
+                    .bg(theme::panel_bg())
+                    .child(
+                        div()
+                            .h(px(28.))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .px(px(10.))
+                            .bg(theme::card())
+                            .border_b_1()
+                            .border_color(theme::stroke())
+                            .child(img(assets::brand_image()).w(px(14.)).h(px(14.)))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(theme::ink2())
+                                    .child(format!("omall · {}", i18n::t("设置"))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .child(
+                                div()
+                                    .w(px(118.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .p(px(10.))
+                                    .border_r_1()
+                                    .border_color(theme::stroke())
+                                    .child(
+                                        div()
+                                            .text_size(px(9.5))
+                                            .text_color(theme::ink2().opacity(0.75))
+                                            .child(i18n::t("偏好")),
+                                    )
+                                    .child(
+                                        div()
+                                            .h(px(22.))
+                                            .px(px(7.))
+                                            .flex()
+                                            .items_center()
+                                            .rounded(px(5.))
+                                            .bg(theme::panel_bg())
+                                            .border_1()
+                                            .border_color(theme::stroke())
+                                            .text_size(px(10.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme::ink())
+                                            .child(i18n::t("常规")),
+                                    )
+                                    .child(preview_nav_item(i18n::t("外观")))
+                                    .child(preview_nav_item(i18n::t("语言")))
+                                    .child(preview_nav_item(i18n::t("快捷键"))),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .p(px(12.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme::ink())
+                                            .child(i18n::t("界面语言")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.5))
+                                            .text_color(theme::ink2())
+                                            .child(i18n::t(
+                                                "选择界面语言，或跟随系统显示语言自动切换。",
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .mt(px(6.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .pt(px(7.))
+                                            .border_t_1()
+                                            .border_color(theme::stroke())
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.5))
+                                                    .text_color(theme::ink2())
+                                                    .child(i18n::t("点击关闭按钮时")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.))
+                                                    .text_color(theme::ink())
+                                                    .child(i18n::t("最小化到任务栏")),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .pt(px(7.))
+                                            .border_t_1()
+                                            .border_color(theme::stroke())
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.5))
+                                                    .text_color(theme::ink2())
+                                                    .child(i18n::t("开机自启")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(5.))
+                                                    .text_size(px(10.))
+                                                    .text_color(theme::hex(0x1a7f37))
+                                                    .child(
+                                                        div()
+                                                            .w(px(5.))
+                                                            .h(px(5.))
+                                                            .rounded_full()
+                                                            .bg(theme::hex(0x1a7f37)),
+                                                    )
+                                                    .child(i18n::t("已开启")),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+            ],
+        );
+
         div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .child(Self::page_header(
-                "语言与地区",
-                "选择后立即应用到所有窗口。",
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.))
-                    .p(px(14.))
-                    .rounded(px(10.))
-                    .bg(theme::card())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::ink())
-                            .child(i18n::t("界面语言")),
-                    )
-                    .children(rows),
-            )
+            .gap(px(18.))
+            .child(list)
+            .child(preview)
             .into_any_element()
     }
+}
+
+fn preview_nav_item(label: &str) -> AnyElement {
+    div()
+        .h(px(22.))
+        .px(px(7.))
+        .flex()
+        .items_center()
+        .text_size(px(10.5))
+        .text_color(theme::ink2())
+        .child(label.to_string())
+        .into_any_element()
 }
 
 fn language_code(language: LanguagePref) -> &'static str {

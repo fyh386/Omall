@@ -14,56 +14,16 @@ impl SettingsView {
             } else {
                 Icon::Sun
             };
-            let preview = div()
-                .w_full()
-                .h(px(96.))
-                .rounded(px(8.))
-                .bg(pv_bg)
-                .border_1()
-                .border_color(pv_muted.opacity(0.35))
-                .p(px(12.))
-                .flex()
-                .flex_col()
-                .gap(px(7.))
-                .child(
-                    div()
-                        .w(px(94.))
-                        .h(px(9.))
-                        .rounded_full()
-                        .bg(pv_ink),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(5.))
-                        .rounded_full()
-                        .bg(pv_muted),
-                )
-                .child(
-                    div()
-                        .w(px(160.))
-                        .h(px(5.))
-                        .rounded_full()
-                        .bg(pv_muted.opacity(0.65)),
-                )
-                .child(
-                    div()
-                        .w(px(64.))
-                        .h(px(6.))
-                        .rounded_full()
-                        .bg(pv_accent),
-                );
-
             cards.push(
                 div()
                     .id(SharedString::from(format!("theme-{}", pref.key())))
                     .w(px(238.))
                     .flex()
                     .flex_col()
-                    .gap(px(9.))
-                    .p(px(13.))
-                    .rounded(px(12.))
-                    .bg(theme::card())
+                    .gap(px(8.))
+                    .p(px(10.))
+                    .rounded(px(10.))
+                    .bg(theme::panel_bg())
                     .border_1()
                     .border_color(if selected {
                         theme::accent()
@@ -72,16 +32,33 @@ impl SettingsView {
                     })
                     .cursor_pointer()
                     .hover(|s| s.border_color(theme::accent()))
-                    .child(preview)
                     .child(
                         div()
+                            .w_full()
+                            .h(px(68.))
+                            .rounded(px(6.))
+                            .bg(pv_bg)
+                            .border_1()
+                            .border_color(pv_muted.opacity(0.3))
+                            .p(px(9.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(5.))
+                            .child(div().w(px(70.)).h(px(7.)).rounded_full().bg(pv_ink))
+                            .child(div().w_full().h(px(4.)).rounded_full().bg(pv_muted))
+                            .child(div().w(px(120.)).h(px(4.)).rounded_full().bg(pv_muted.opacity(0.65)))
+                            .child(div().w(px(48.)).h(px(5.)).rounded_full().bg(pv_accent)),
+                    )
+                    .child(
+                        div()
+                            .px(px(4.))
                             .flex()
                             .items_center()
-                            .gap(px(7.))
-                            .child(assets::icon(icon, 16., theme::accent()))
+                            .gap(px(6.))
+                            .child(assets::icon(icon, 13., theme::ink2().opacity(0.7)))
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .text_size(px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::ink())
                                     .child(pref.label()),
@@ -90,20 +67,28 @@ impl SettingsView {
                             .when(selected, |d| {
                                 d.child(
                                     div()
-                                        .px(px(7.))
-                                        .py(px(2.))
-                                        .rounded_full()
-                                        .bg(theme::accent().opacity(0.14))
-                                        .text_size(px(10.5))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .text_size(px(10.))
                                         .text_color(theme::accent())
+                                        .child(
+                                            div()
+                                                .w(px(4.))
+                                                .h(px(4.))
+                                                .rounded_full()
+                                                .bg(theme::accent()),
+                                        )
                                         .child(crate::i18n::t("当前")),
                                 )
                             }),
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
-                            .line_height(relative(1.6))
+                            .px(px(4.))
+                            .pb(px(2.))
+                            .text_size(px(10.5))
+                            .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(pref.description()),
                     )
@@ -120,22 +105,7 @@ impl SettingsView {
         }
 
         let editor = self.theme_editor.clone();
-        let save_btn = div()
-            .id("theme-override-save")
-            .px(px(12.))
-            .py(px(6.))
-            .rounded(px(8.))
-            .bg(theme::accent())
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if theme::is_dark() {
-                theme::hex(0x101418)
-            } else {
-                theme::hex(0xffffff)
-            })
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.9))
-            .child(crate::i18n::t("保存样式注入"))
+        let save_btn = Self::general_action("theme-override-save", "保存样式注入", true)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 let raw = this.theme_editor.read(cx).value().trim().to_string();
                 let parsed = if raw.is_empty() {
@@ -164,19 +134,7 @@ impl SettingsView {
                 this.message = Some("自定义样式注入已保存，立即生效".into());
                 cx.notify();
             }));
-        let clear_btn = div()
-            .id("theme-override-clear")
-            .px(px(12.))
-            .py(px(6.))
-            .rounded(px(8.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::stroke())
-            .text_size(px(12.))
-            .text_color(theme::ink())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::hover_strong()))
-            .child(crate::i18n::t("恢复默认"))
+        let clear_btn = Self::general_action("theme-override-clear", "恢复默认", false)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.theme_editor
                     .update(cx, |state, cx| state.set_value("", window, cx));
@@ -194,15 +152,15 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .p(px(14.))
-            .rounded(px(12.))
-            .bg(theme::card())
+            .p(px(18.))
+            .rounded(px(10.))
+            .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::stroke())
             .child(
                 div()
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink())
                     .child(crate::i18n::t("自定义样式注入")),
             )

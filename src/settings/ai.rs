@@ -46,61 +46,39 @@ impl SettingsView {
             );
         }
 
-        let input_row = |label: &'static str, state: &Entity<InputState>, hint: &'static str| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(theme::ink2())
-                        .child(crate::i18n::t(label)),
+        let input_row =
+            |label: &'static str, state: &Entity<InputState>, hint: &'static str| {
+                let input = div()
+                    .w(px(360.))
+                    .h(px(32.))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .bg(theme::panel_bg())
+                    .child(
+                        Input::new(state)
+                            .appearance(false)
+                            .bordered(false)
+                            .w_full()
+                            .text_size(px(11.5)),
+                    );
+                Self::setting_row_with_hint(
+                    label,
+                    Some(hint),
+                    vec![input.into_any_element()],
                 )
-                .child(
-                    div()
-                        .h(px(34.))
-                        .flex()
-                        .items_center()
-                        .child(
-                            Input::new(state)
-                                .appearance(false)
-                                .bordered(true)
-                                .w_full()
-                                .h(px(34.))
-                                .px(px(10.))
-                                .text_size(px(12.)),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .text_color(theme::ink2())
-                        .child(crate::i18n::t(hint)),
-                )
-        };
+            };
 
-        let test_btn = div()
-            .id("ai-test")
-            .h(px(32.))
-            .px(px(14.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .border_1()
-            .border_color(theme::stroke())
-            .bg(theme::card())
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::ink())
-            .hover(|s| s.bg(theme::hover_strong()))
+        let test_label = if self.ai_testing {
+            "测试中…"
+        } else {
+            "测试连接"
+        };
+        let test_btn = Self::general_action("ai-test", test_label, false)
             .when(self.ai_testing, |d| d.opacity(0.6))
-            .child(crate::i18n::t(if self.ai_testing {
-                "测试中…"
-            } else {
-                "测试连接"
-            }))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 if this.ai_testing {
                     return;
@@ -164,20 +142,7 @@ impl SettingsView {
                 cx.notify();
             }));
 
-        let save = div()
-            .id("ai-save")
-            .h(px(32.))
-            .px(px(14.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .cursor_pointer()
-            .bg(theme::accent().opacity(0.16))
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::accent())
-            .hover(|s| s.bg(theme::accent().opacity(0.24)))
-            .child(crate::i18n::t("保存配置"))
+        let save = Self::general_action("ai-save", "保存配置", true)
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 let base = this.ai_inputs.base.read(cx).value().trim().to_string();
                 let model = this.ai_inputs.model.read(cx).value().trim().to_string();
@@ -201,54 +166,49 @@ impl SettingsView {
                 cx.notify();
             }));
 
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .p(px(16.))
-            .rounded(px(10.))
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::stroke())
-            .child(Self::setting_row("请求格式", format_controls))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .line_height(relative(1.6))
-                    .text_color(theme::ink2())
-                    .child(format.hint()),
-            )
-            .child(input_row(
+        let mut children: Vec<AnyElement> = vec![
+            Self::setting_row_with_hint(
+                "接口格式",
+                Some(format.hint()),
+                vec![Self::seg_group(format_controls)],
+            ),
+            input_row(
                 "服务地址",
                 &self.ai_inputs.base,
                 "OpenAI 兼容填到 /v1；Anthropic 填域名；Gemini 填到 /v1beta",
-            ))
-            .child(input_row(
+            ),
+            input_row(
                 "模型",
                 &self.ai_inputs.model,
                 "例如 gpt-4o-mini / deepseek-chat / claude-3-5-sonnet-latest / gemini-2.0-flash",
-            ))
-            .child(input_row(
+            ),
+            input_row(
                 "API Key",
                 &self.ai_inputs.key,
                 "仅保存在本机，使用 Windows DPAPI 加密；本地 Ollama 可留空",
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(test_btn)
-                    .child(save),
-            );
+            ),
+            Self::setting_row_with_hint(
+                "连接测试",
+                None,
+                vec![test_btn.into_any_element(), save.into_any_element()],
+            ),
+        ];
         if let Some(msg) = &self.message {
-            card = card.child(
+            children.push(
                 div()
-                    .text_size(px(11.5))
+                    .pt(px(4.))
+                    .text_size(px(11.))
+                    .line_height(relative(1.55))
                     .text_color(theme::accent())
-                    .child(msg.clone()),
+                    .child(msg.clone())
+                    .into_any_element(),
             );
         }
+        let card = Self::settings_card(
+            "服务配置",
+            "配置服务地址、模型与 API Key；支持 OpenAI 兼容、Anthropic 与 Gemini 三种主流格式。",
+            children,
+        );
         div()
             .flex()
             .flex_col()
@@ -258,13 +218,11 @@ impl SettingsView {
                 "配置服务地址、模型与 API Key；支持 OpenAI 兼容、Anthropic 与 Gemini 三种主流格式。",
             ))
             .child(card)
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .line_height(relative(1.7))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::t("对话入口：标题栏菜单 → AI 对话。API Key 不会写入 settings.json，单独加密保存在 %APPDATA%\\omall\\ai_key.dat。")),
-            )
+            .child(Self::settings_card(
+                "隐私与说明",
+                "对话仅保存在当前会话内，不落盘；API Key 不会写入 settings.json，单独使用 Windows DPAPI 加密保存在 %APPDATA%\\omall\\ai_key.dat。",
+                vec![],
+            ))
             .into_any_element()
     }
 }

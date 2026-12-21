@@ -17,20 +17,26 @@ impl SettingsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(3.))
-                        .h(px(26.))
-                        .pl(px(9.))
-                        .pr(px(4.))
-                        .rounded(px(6.))
-                        .bg(if is_linked {
-                            theme::accent().opacity(0.14)
+                        .gap(px(2.))
+                        .h(px(22.))
+                        .pl(px(7.))
+                        .pr(px(3.))
+                        .rounded(px(5.))
+                        .border_1()
+                        .border_color(if is_linked {
+                            theme::accent().opacity(0.28)
                         } else {
-                            theme::hover_strong()
+                            theme::stroke()
+                        })
+                        .bg(if is_linked {
+                            theme::accent().opacity(0.06)
+                        } else {
+                            theme::card()
                         })
                         .child(
                             div()
                                 .font_family(theme::FONT_MONO)
-                                .text_size(px(11.5))
+                                .text_size(px(10.5))
                                 .text_color(if is_linked {
                                     theme::accent()
                                 } else {
@@ -41,15 +47,15 @@ impl SettingsView {
                         .child(
                             div()
                                 .id(SharedString::from(format!("assoc-rm-{fkey}-{ext}")))
-                                .w(px(18.))
-                                .h(px(18.))
+                                .w(px(16.))
+                                .h(px(16.))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .rounded(px(4.))
                                 .cursor_pointer()
-                                .text_size(px(13.))
-                                .text_color(theme::ink2())
+                                .text_size(px(12.))
+                                .text_color(theme::ink2().opacity(0.7))
                                 .hover(|s| {
                                     s.bg(theme::hover_strong()).text_color(theme::ink())
                                 })
@@ -96,34 +102,39 @@ impl SettingsView {
                         .gap(px(6.))
                         .child(
                             div()
-                                .w(px(150.))
+                                .w(px(140.))
                                 .h(px(30.))
+                                .px(px(8.))
                                 .flex()
                                 .items_center()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(theme::stroke())
+                                .bg(theme::panel_bg())
                                 .child(
                                     Input::new(&state)
                                         .appearance(false)
-                                        .bordered(true)
+                                        .bordered(false)
                                         .w_full()
-                                        .h(px(30.))
-                                        .px(px(8.))
-                                        .text_size(px(12.)),
+                                        .text_size(px(11.)),
                                 ),
                         )
                         .child(
                             div()
                                 .id(SharedString::from(format!("assoc-add-{fkey}")))
-                                .h(px(30.))
-                                .px(px(11.))
+                                .h(px(28.))
+                                .px(px(10.))
                                 .flex()
                                 .items_center()
-                                .rounded(px(7.))
+                                .rounded(px(6.))
                                 .cursor_pointer()
-                                .bg(theme::accent().opacity(0.14))
-                                .text_size(px(12.))
+                                .border_1()
+                                .border_color(theme::stroke())
+                                .bg(theme::panel_bg())
+                                .text_size(px(11.5))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme::accent())
-                                .hover(|s| s.bg(theme::accent().opacity(0.22)))
+                                .text_color(theme::ink())
+                                .hover(|s| s.bg(theme::card()))
                                 .child(crate::i18n::t("添加"))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     let raw = state_for_add.read(cx).value().to_string();
@@ -178,25 +189,24 @@ impl SettingsView {
             };
             let apply_btn = div()
                 .id(SharedString::from(format!("assoc-apply-{fkey}")))
-                .h(px(28.))
-                .px(px(10.))
+                .h(px(26.))
+                .px(px(9.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
+                .rounded(px(6.))
                 .cursor_pointer()
                 .flex_shrink_0()
-                .bg(if total > 0 {
-                    theme::accent().opacity(0.14)
-                } else {
-                    theme::hover_strong()
-                })
-                .text_size(px(11.5))
+                .border_1()
+                .border_color(theme::stroke())
+                .bg(theme::panel_bg())
+                .text_size(px(11.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if total > 0 {
-                    theme::accent()
+                    theme::ink()
                 } else {
                     theme::ink2()
                 })
+                .hover(|s| s.bg(theme::card()))
                 .child(crate::i18n::t("全部设为默认"))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                     let Some(feat) = assoc::feature(fkey) else {
@@ -240,10 +250,10 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
+                    .gap(px(9.))
                     .p(px(14.))
                     .rounded(px(10.))
-                    .bg(theme::card())
+                    .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
                     .child(
@@ -253,22 +263,30 @@ impl SettingsView {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink())
                                     .child(crate::i18n::t(f.title)),
                             )
                             .child(
                                 div()
-                                    .px(px(8.))
-                                    .py(px(2.))
-                                    .rounded_full()
-                                    .bg(if linked > 0 {
-                                        theme::accent().opacity(0.14)
+                                    .h(px(21.))
+                                    .px(px(7.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(5.))
+                                    .border_1()
+                                    .border_color(if linked > 0 {
+                                        theme::accent().opacity(0.28)
                                     } else {
-                                        theme::hover_strong()
+                                        theme::stroke()
                                     })
-                                    .text_size(px(11.))
+                                    .bg(if linked > 0 {
+                                        theme::accent().opacity(0.06)
+                                    } else {
+                                        theme::card()
+                                    })
+                                    .text_size(px(10.))
                                     .text_color(if linked > 0 {
                                         theme::accent()
                                     } else {
@@ -313,20 +331,11 @@ impl SettingsView {
                     .gap(px(10.))
                     .flex_wrap()
                     .child(
-                        div()
-                            .id("assoc-open-system")
-                            .h(px(28.))
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(7.))
-                            .cursor_pointer()
-                            .bg(theme::accent().opacity(0.14))
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::accent())
-                            .hover(|s| s.bg(theme::accent().opacity(0.22)))
-                            .child(crate::i18n::t("打开系统「默认应用」设置"))
+                        Self::general_action(
+                            "assoc-open-system",
+                            "打开系统「默认应用」设置",
+                            false,
+                        )
                             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                 let caps = assoc::refresh_capabilities(&this.prefs.assoc_rules);
                                 assoc::open_default_apps_settings();

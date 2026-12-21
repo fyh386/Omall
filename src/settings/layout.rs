@@ -88,17 +88,19 @@ fn action_btn(id: String, label: &'static str) -> Stateful<Div> {
     div()
         .id(SharedString::from(id))
         .h(px(28.))
-        .px(px(11.))
+        .px(px(10.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.))
+        .rounded(px(6.))
         .cursor_pointer()
-        .bg(theme::accent().opacity(0.14))
+        .bg(theme::panel_bg())
+        .border_1()
+        .border_color(theme::stroke())
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(theme::accent())
-        .hover(|s| s.bg(theme::accent().opacity(0.22)))
+        .text_color(theme::ink())
+        .hover(|s| s.bg(theme::card()))
         .child(crate::i18n::t(label))
 }
 
@@ -205,27 +207,43 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
-        Self::setting_row(label, controls)
+        Self::setting_row(label, vec![Self::seg_group(controls)])
     }
 
     fn detail_section(title: &'static str, children: Vec<AnyElement>) -> AnyElement {
         div()
+            .w_full()
             .flex()
             .flex_col()
-            .gap(px(10.))
-            .p(px(14.))
             .rounded(px(10.))
-            .bg(theme::card())
+            .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::stroke())
+            .overflow_hidden()
             .child(
                 div()
+                    .w_full()
+                    .px(px(20.))
+                    .py(px(13.))
+                    .bg(theme::card())
+                    .border_b_1()
+                    .border_color(theme::stroke())
                     .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink())
                     .child(crate::i18n::t(title)),
             )
-            .children(children)
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(20.))
+                    .pt(px(2.))
+                    .pb(px(6.))
+                    .children(children),
+            )
             .into_any_element()
     }
 
@@ -234,8 +252,7 @@ impl SettingsView {
             return self.render_feature_detail(pid, cx);
         }
         let window_prefs = cx.global::<Prefs>().clone();
-        let mut cards: Vec<AnyElement> = Vec::new();
-        for pid in [
+        let order = [
             PanelId::History,
             PanelId::Image,
             PanelId::Text,
@@ -252,49 +269,67 @@ impl SettingsView {
             PanelId::Clipboard,
             PanelId::Desktop,
             PanelId::Recommend,
-        ] {
-            cards.push(self.feature_card(
+        ];
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut iter = order.into_iter();
+        loop {
+            let Some(first) = iter.next() else {
+                break;
+            };
+            let second = iter.next();
+            let card_a = self.feature_card(
                 cx,
-                pid,
-                Self::feature_name(pid),
-                Self::feature_desc(pid),
-            ));
+                first,
+                Self::feature_name(first),
+                Self::feature_desc(first),
+            );
+            let card_b = second.map(|pid| {
+                self.feature_card(cx, pid, Self::feature_name(pid), Self::feature_desc(pid))
+            });
+            let mut row = div().w_full().flex().items_stretch().gap(px(12.)).child(
+                div().flex_1().min_w_0().child(card_a),
+            );
+            if let Some(card_b) = card_b {
+                row = row.child(div().flex_1().min_w_0().child(card_b));
+            } else {
+                row = row.child(div().flex_1().min_w_0());
+            }
+            rows.push(row.into_any_element());
         }
         div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .child(Self::page_header(
-                "功能开关",
-                "每个功能（包括文件历史栏）均可独立开启或关闭；点击各功能的「设置」进入详情页配置布局与样式。",
-            ))
-            .children(cards)
-            .child(Self::detail_section(
-                "窗口行为",
-                vec![
-                    Self::choice_row(
-                        cx,
-                        "点击关闭按钮时",
-                        "layout-close-action",
-                        window_prefs.close_action,
-                        &[
-                            (CloseAction::Ask, "每次询问"),
-                            (CloseAction::MinimizeToTray, "最小化到任务栏"),
-                            (CloseAction::Exit, "直接退出"),
-                        ],
-                        |p, v| p.close_action = v,
-                    ),
-                    div()
-                        .text_size(px(11.5))
-                        .line_height(relative(1.65))
-                        .text_color(theme::ink2())
-                        .child(crate::i18n::t("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。"))
-                        .into_any_element(),
-                ],
-            ))
+            .gap(px(12.))
+            .children(rows)
+            .child(
+                div().pt(px(6.)).child(Self::detail_section(
+                    "窗口行为",
+                    vec![
+                        Self::choice_row(
+                            cx,
+                            "点击关闭按钮时",
+                            "layout-close-action",
+                            window_prefs.close_action,
+                            &[
+                                (CloseAction::Ask, "每次询问"),
+                                (CloseAction::MinimizeToTray, "最小化到任务栏"),
+                                (CloseAction::Exit, "直接退出"),
+                            ],
+                            |p, v| p.close_action = v,
+                        ),
+                        div()
+                            .pb(px(10.))
+                            .text_size(px(11.))
+                            .line_height(relative(1.65))
+                            .text_color(theme::ink2())
+                            .child(crate::i18n::t("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。"))
+                            .into_any_element(),
+                    ],
+                ))
+            )
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(11.))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。")),
@@ -307,10 +342,20 @@ impl SettingsView {
         let enabled = prefs.layout.panel(pid).enabled;
         let name = Self::feature_name(pid);
         let desc = Self::feature_desc(pid);
-        let (t_bg, t_fg, t_label) = if enabled {
-            (theme::hover_strong(), theme::ink(), "关闭该功能")
+        let (t_bg, t_fg, t_border, t_label) = if enabled {
+            (
+                theme::panel_bg(),
+                theme::ink(),
+                theme::stroke(),
+                "关闭该功能",
+            )
         } else {
-            (theme::accent().opacity(0.14), theme::accent(), "开启该功能")
+            (
+                theme::hex(0x1f883d),
+                theme::hex(0xffffff),
+                theme::hex(0x1f883d),
+                "开启该功能",
+            )
         };
         let back_btn = div()
             .id("layout-detail-back")
@@ -318,10 +363,10 @@ impl SettingsView {
             .items_center()
             .gap(px(5.))
             .h(px(28.))
-            .px(px(9.))
-            .rounded(px(7.))
+            .px(px(8.))
+            .rounded(px(6.))
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(px(11.5))
             .text_color(theme::ink2())
             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
             .child(assets::icon(Icon::Prev, 12., theme::ink2()))
@@ -335,8 +380,10 @@ impl SettingsView {
             .items_center()
             .justify_center()
             .h(px(30.))
-            .px(px(14.))
-            .rounded(px(8.))
+            .px(px(13.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(t_border)
             .cursor_pointer()
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
@@ -390,17 +437,19 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(px(5.))
                     .child(
                         div()
                             .text_size(px(20.))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(name)),
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .max_w(px(720.))
+                            .text_size(px(12.))
+                            .line_height(relative(1.6))
                             .text_color(theme::ink2())
                             .child(crate::i18n::s(desc)),
                     ),
