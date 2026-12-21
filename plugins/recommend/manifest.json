@@ -1,0 +1,34 @@
+{
+  "name": "软件推荐",
+  "version": "1.0.0",
+  "description": "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包。",
+  "file_bindings": [],
+  "commands": [
+    { "id": "recommend.open_ibisoffice", "title": "下载 ibisOffice 最新版" },
+    { "id": "recommend.open_argus", "title": "下载 Argus 最新版" },
+    { "id": "recommend.open_lightc", "title": "下载 LightC 最新版" },
+    { "id": "recommend.open_arke", "title": "下载 Arke 最新版" }
+  ],
+  "menus": [],
+  "views": {
+    "main": {
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1"
+      },
+      "layout": {
+        "type": "stack",
+        "props": { "gap": 0 },
+        "children": [
+          { "type": "toolbar" },
+          { "type": "recommend_panel", "props": { "snapshot": "2026-12-21" } }
+        ]
+      }
+    }
+  }
+}

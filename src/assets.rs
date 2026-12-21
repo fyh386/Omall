@@ -98,6 +98,7 @@ icons![
     Calendar => "calendar",
     Clipboard => "clipboard",
     Desktop => "desktop",
+    Recommend => "recommend",
 ];
 
 pub struct Assets;

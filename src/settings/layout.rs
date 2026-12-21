@@ -120,6 +120,7 @@ impl SettingsView {
             PanelId::Taskbar => "任务栏监控",
             PanelId::Clipboard => "剪贴板",
             PanelId::Desktop => "桌面",
+            PanelId::Recommend => "软件推荐",
         }
     }
 
@@ -140,6 +141,7 @@ impl SettingsView {
             PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
             PanelId::Clipboard => "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式",
             PanelId::Desktop => "原生复刻 PecoFence 的桌面管理：栅栏浮窗收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、布局快照与备份；开启后隐藏 Windows 桌面图标，关闭或异常退出时恢复",
+            PanelId::Recommend => "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包",
         }
     }
 
@@ -249,6 +251,7 @@ impl SettingsView {
             PanelId::Taskbar,
             PanelId::Clipboard,
             PanelId::Desktop,
+            PanelId::Recommend,
         ] {
             cards.push(self.feature_card(
                 cx,
@@ -414,6 +417,7 @@ impl SettingsView {
     ) -> Vec<AnyElement> {
         match pid {
             PanelId::Desktop => Vec::new(),
+            PanelId::Recommend => Vec::new(),
             PanelId::History => {
                 let mut rows = vec![
                     Self::choice_row(

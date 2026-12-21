@@ -53,6 +53,7 @@ pub enum Tab {
     Notes,
     Clipboard,
     Desktop,
+    Recommend,
 }
 
 impl Tab {
@@ -67,7 +68,7 @@ impl Tab {
         Tab::Download,
     ];
     /// 插件市场的展示顺序。
-    pub const ALL: [Tab; 13] = [
+    pub const ALL: [Tab; 14] = [
         Tab::Image,
         Tab::Text,
         Tab::Markdown,
@@ -81,6 +82,7 @@ impl Tab {
         Tab::Notes,
         Tab::Clipboard,
         Tab::Desktop,
+        Tab::Recommend,
     ];
 
     pub fn key(self) -> &'static str {
@@ -98,6 +100,7 @@ impl Tab {
             Tab::Notes => "notes",
             Tab::Clipboard => "clipboard",
             Tab::Desktop => "desktop",
+            Tab::Recommend => "recommend",
         }
     }
 
@@ -116,6 +119,7 @@ impl Tab {
             "notes" => Some(Tab::Notes),
             "clipboard" => Some(Tab::Clipboard),
             "desktop" => Some(Tab::Desktop),
+            "recommend" => Some(Tab::Recommend),
             _ => None,
         }
     }
@@ -139,6 +143,7 @@ impl Tab {
             Tab::Notes => Icon::Markdown,
             Tab::Clipboard => Icon::Clipboard,
             Tab::Desktop => Icon::Desktop,
+            Tab::Recommend => Icon::Recommend,
         }
     }
 
@@ -157,6 +162,7 @@ impl Tab {
             Tab::Notes => PanelId::Notes,
             Tab::Clipboard => PanelId::Clipboard,
             Tab::Desktop => PanelId::Desktop,
+            Tab::Recommend => PanelId::Recommend,
         }
     }
 
@@ -179,6 +185,7 @@ impl Tab {
             Tab::Notes => &manifests.notes,
             Tab::Clipboard => &manifests.clipboard,
             Tab::Desktop => &manifests.desktop,
+            Tab::Recommend => &manifests.recommend,
         }
     }
 }
@@ -283,6 +290,7 @@ pub struct Omall {
     pub notes: NotesState,
     pub clipboard: crate::views::clipboard::ClipboardState,
     pub desktop: crate::views::desktop::DesktopState,
+    pub recommend: crate::views::recommend::RecommendState,
     pub(crate) download_prompt: Option<crate::views::download_prompt::DownloadPromptState>,
     pub(crate) download_prompt_focus: FocusHandle,
     pub more_menu_open: bool,
@@ -314,7 +322,7 @@ pub struct Omall {
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
-    feature_enabled: [bool; 13],
+    feature_enabled: [bool; 14],
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -374,6 +382,8 @@ fn command_icon(id: &str) -> Icon {
         "files.delete" => Icon::Trash,
         "clean.scan" => Icon::Refresh,
         "clean.clean" => Icon::Trash,
+        "recommend.open_ibisoffice" | "recommend.open_argus" | "recommend.open_lightc"
+        | "recommend.open_arke" => Icon::Download,
         "ai.new" => Icon::Plus,
         "ai.settings" => Icon::Settings,
         _ => Icon::Open,
@@ -434,6 +444,7 @@ impl Omall {
         let notes = NotesState::new(window, cx);
         let clipboard = crate::views::clipboard::ClipboardState::new(window, cx);
         let desktop = crate::views::desktop::DesktopState::new(window, cx);
+        let recommend = crate::views::recommend::RecommendState::new();
         let download_prompt_focus = cx.focus_handle();
         let taskbar_monitor = TaskbarMonitor::new();
         let self_monitor = crate::self_monitor::SelfMonitor::new();
@@ -803,6 +814,7 @@ impl Omall {
             notes,
             clipboard,
             desktop,
+            recommend,
             download_prompt: None,
             download_prompt_focus,
             more_menu_open: false,
@@ -987,7 +999,7 @@ impl Omall {
                 Tab::Archive => self.archive.open(path.clone()),
                 Tab::Media => self.media.open(path.clone(), window),
                 Tab::Download => self.download.open_torrent(&path),
-                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop => {}
+                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop | Tab::Recommend => {}
             }
         }
         crate::startup::mark_detail("route.opened", kind);
@@ -1012,7 +1024,7 @@ impl Omall {
             t.kind == kind
                 && (matches!(
                     kind,
-                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop
+                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop | Tab::Recommend
                 ) || t.path == path)
         }) {
             return tab.id;
@@ -1087,7 +1099,7 @@ impl Omall {
                     self.media.open(path.to_path_buf(), window);
                 }
             }
-            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop => {}
+            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop | Tab::Recommend => {}
         }
     }
 
@@ -1197,6 +1209,9 @@ impl Omall {
                 self.desktop.activate();
                 self.active = Tab::Desktop;
             }
+            Tab::Recommend => {
+                self.active = Tab::Recommend;
+            }
             _ => {
                 let Some(path) = tab.path.clone() else {
                     return;
@@ -1253,6 +1268,7 @@ impl Omall {
             Tab::Notes => self.notes.shutdown(),
             Tab::Clipboard => self.clipboard.shutdown(),
             Tab::Desktop => self.desktop.shutdown(),
+            Tab::Recommend => self.recommend.shutdown(),
         }
     }
 
@@ -1393,6 +1409,11 @@ impl Omall {
         self.activate_app_tab(id, window, cx);
     }
 
+    pub(crate) fn show_recommend_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Recommend, None, "软件推荐".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
     fn drain_file_nav_events(&mut self) {
         let events = self.files.take_nav_events();
         for ev in events {
@@ -1521,6 +1542,7 @@ impl Omall {
             Tab::Notes => self.notes.file_name.clone(),
             Tab::Clipboard => self.clipboard.file_name.clone(),
             Tab::Desktop => self.desktop.file_name.clone(),
+            Tab::Recommend => self.recommend.file_name.clone(),
         }
     }
 
@@ -2295,6 +2317,7 @@ impl Omall {
                         "download" => this.show_download_tab(window, cx),
                         "clipboard" => this.show_clipboard_tab(window, cx),
                         "desktop" => this.show_desktop_tab(window, cx),
+                        "recommend" => this.show_recommend_tab(window, cx),
                         _ => {}
                     }
                     cx.notify();
@@ -2363,6 +2386,14 @@ impl Omall {
                             theme::hex(0x6366f1),
                             "桌面",
                             "desktop",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-recommend",
+                            Icon::Recommend,
+                            theme::hex(0xf59e0b),
+                            "软件推荐",
+                            "recommend",
                             cx,
                         ))
                         .child(tile(
@@ -2885,6 +2916,10 @@ impl Omall {
             "files.new_folder" => self.files.new_folder(),
             "files.rename" => self.files.begin_rename(window, cx),
             "files.delete" => self.files.begin_delete(),
+            "recommend.open_ibisoffice" => self.open_recommend_target("ibisoffice"),
+            "recommend.open_argus" => self.open_recommend_target("argus"),
+            "recommend.open_lightc" => self.open_recommend_target("lightc"),
+            "recommend.open_arke" => self.open_recommend_target("arke"),
             _ => {}
         }
         cx.notify();
@@ -3511,6 +3546,7 @@ impl Omall {
             PanelId::Notes => (self.manifests.notes.name.clone(), Icon::Markdown),
             PanelId::Clipboard => (self.manifests.clipboard.name.clone(), Icon::Clipboard),
             PanelId::Desktop => (self.manifests.desktop.name.clone(), Icon::Desktop),
+            PanelId::Recommend => (self.manifests.recommend.name.clone(), Icon::Recommend),
             PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
@@ -3601,6 +3637,7 @@ impl Omall {
             PanelId::Notes => self.render_notes(window, cx),
             PanelId::Clipboard => self.render_clipboard(window, cx),
             PanelId::Desktop => self.render_desktop(window, cx),
+            PanelId::Recommend => self.render_recommend(window, cx),
             PanelId::Taskbar => div().into_any_element(),
         };
         div()
@@ -3734,6 +3771,7 @@ impl Render for Omall {
                 Tab::Notes => self.render_notes(window, cx),
                 Tab::Clipboard => self.render_clipboard(window, cx),
                 Tab::Desktop => self.render_desktop(window, cx),
+                Tab::Recommend => self.render_recommend(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

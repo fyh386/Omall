@@ -27,6 +27,7 @@ mod manifest;
 mod media;
 mod office;
 mod prefs;
+mod recommend;
 mod samples;
 mod search;
 mod self_monitor;

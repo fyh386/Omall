@@ -295,6 +295,7 @@ pub enum PanelId {
     Taskbar,
     Clipboard,
     Desktop,
+    Recommend,
 }
 
 impl PanelId {
@@ -315,6 +316,7 @@ impl PanelId {
             PanelId::Taskbar => "taskbar",
             PanelId::Clipboard => "clipboard",
             PanelId::Desktop => "desktop",
+            PanelId::Recommend => "recommend",
         }
     }
 }
@@ -361,6 +363,8 @@ pub struct LayoutPrefs {
     pub clipboard: PanelLayout,
     #[serde(default = "default_desktop_panel")]
     pub desktop: PanelLayout,
+    #[serde(default = "default_recommend_panel")]
+    pub recommend: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -381,6 +385,7 @@ impl Default for LayoutPrefs {
             taskbar: default_taskbar(),
             clipboard: default_clipboard_panel(),
             desktop: default_desktop_panel(),
+            recommend: default_recommend_panel(),
         }
     }
 }
@@ -495,6 +500,14 @@ fn default_desktop_panel() -> PanelLayout {
     }
 }
 
+fn default_recommend_panel() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
+
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
         match id {
@@ -513,6 +526,7 @@ impl LayoutPrefs {
             PanelId::Taskbar => self.taskbar,
             PanelId::Clipboard => self.clipboard,
             PanelId::Desktop => self.desktop,
+            PanelId::Recommend => self.recommend,
         }
     }
 
@@ -533,6 +547,7 @@ impl LayoutPrefs {
             PanelId::Taskbar => &mut self.taskbar,
             PanelId::Clipboard => &mut self.clipboard,
             PanelId::Desktop => &mut self.desktop,
+            PanelId::Recommend => &mut self.recommend,
         }
     }
 }
