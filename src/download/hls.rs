@@ -204,6 +204,7 @@ pub(super) async fn fetch_bytes_once(
     limiter: &SpeedLimiter,
     url: &str,
     max_bytes: Option<usize>,
+    progress: Option<&Arc<Progress>>,
 ) -> Result<Vec<u8>, String> {
     let mut resp = client
         .get(url)
@@ -214,6 +215,7 @@ pub(super) async fn fetch_bytes_once(
     if !status.is_success() {
         return Err(format!("HTTP {}", status.as_u16()));
     }
+    let _conn = progress.map(ConnGuard::new);
     let mut out = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| format!("读取数据失败：{e}"))? {
         limiter.acquire(chunk.len() as u64).await;
@@ -232,10 +234,11 @@ pub(super) async fn fetch_bytes_with_retry(
     limiter: &SpeedLimiter,
     url: &str,
     max_bytes: Option<usize>,
+    progress: Option<&Arc<Progress>>,
 ) -> Result<Vec<u8>, String> {
     let mut last = String::new();
     for attempt in 0..=RETRIES {
-        match fetch_bytes_once(client, limiter, url, max_bytes).await {
+        match fetch_bytes_once(client, limiter, url, max_bytes, progress).await {
             Ok(b) => return Ok(b),
             Err(e) => {
                 last = e;
@@ -252,10 +255,18 @@ pub(super) async fn fetch_hls_playlist(
     client: &Client,
     limiter: &SpeedLimiter,
     url: &str,
+    progress: &Arc<Progress>,
 ) -> Result<(HlsPlaylist, String), String> {
     let mut cur = url.to_string();
     for _ in 0..4 {
-        let bytes = fetch_bytes_with_retry(client, limiter, &cur, Some(MAX_PLAYLIST_BYTES)).await?;
+        let bytes = fetch_bytes_with_retry(
+            client,
+            limiter,
+            &cur,
+            Some(MAX_PLAYLIST_BYTES),
+            Some(progress),
+        )
+        .await?;
         let text = String::from_utf8_lossy(&bytes).to_string();
         if text.contains("#EXT-X-STREAM-INF") {
             let base = Url::parse(&cur).map_err(|e| format!("播放列表地址无效：{e}"))?;
@@ -311,7 +322,9 @@ pub(super) async fn hls_key(ctx: &HlsCtx, key: &HlsKey) -> Result<Arc<Vec<u8>>, 
     if let Some(k) = lock(&ctx.keys).get(&key.uri).cloned() {
         return Ok(k);
     }
-    let bytes = fetch_bytes_with_retry(&ctx.client, &ctx.limiter, &key.uri, Some(1024)).await?;
+    let bytes =
+        fetch_bytes_with_retry(&ctx.client, &ctx.limiter, &key.uri, Some(1024), Some(&ctx.progress))
+            .await?;
     if bytes.len() != 16 {
         return Err(format!("AES-128 密钥长度异常（{} 字节）", bytes.len()));
     }
@@ -330,7 +343,15 @@ pub(super) async fn hls_worker(ctx: Arc<HlsCtx>) -> Result<(), String> {
         let mut last_err = String::new();
         let mut data_opt = None;
         for attempt in 0..=RETRIES {
-            match fetch_bytes_once(&ctx.client, &ctx.limiter, &seg.url, None).await {
+            match fetch_bytes_once(
+                &ctx.client,
+                &ctx.limiter,
+                &seg.url,
+                None,
+                Some(&ctx.progress),
+            )
+            .await
+            {
                 Ok(data) => {
                     let decrypted = if let Some(key) = &seg.key {
                         let key_bytes = hls_key(&ctx, key).await.map_err(|e| e)?;
@@ -428,10 +449,11 @@ pub(super) async fn run_hls_task(
     save_dir: String,
     existing_output: String,
     progress: Arc<Progress>,
+    connections: usize,
 ) {
     let result = async {
         let (playlist, _final_url) =
-            fetch_hls_playlist(&client, &limiter, &source).await?;
+            fetch_hls_playlist(&client, &limiter, &source, &progress).await?;
         let save_dir_path = PathBuf::from(&save_dir);
         tokio::fs::create_dir_all(&save_dir_path)
             .await
@@ -525,7 +547,8 @@ pub(super) async fn run_hls_task(
             let init_path = temp_dir.join("init.bin");
             if !init_path.exists() {
                 let bytes =
-                    fetch_bytes_with_retry(&client, &limiter, init_url, None).await?;
+                    fetch_bytes_with_retry(&client, &limiter, init_url, None, Some(&progress))
+                        .await?;
                 let part = temp_dir.join("init.part");
                 tokio::fs::write(&part, &bytes)
                     .await
@@ -563,7 +586,7 @@ pub(super) async fn run_hls_task(
                 temp_dir: temp_dir.clone(),
                 progress: progress.clone(),
             });
-            let workers = HLS_CONNECTIONS.min(ctx.pending.len()).max(1);
+            let workers = connections.max(1).min(ctx.pending.len()).max(1);
             let mut set = JoinSet::new();
             for _ in 0..workers {
                 let ctx = ctx.clone();

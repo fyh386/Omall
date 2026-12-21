@@ -1078,6 +1078,153 @@ impl SettingsView {
                 ))
                 .into_any_element(),
         );
+        // ---- 下载引擎设置：并发连接 / 同时任务数 / BT Tracker / 端口 / 对端上限 ----
+        let trackers_state = self.download_trackers.clone();
+        let connections_state = self.download_connections.clone();
+        let bt_port_state = self.download_bt_port.clone();
+        let peer_limit_state = self.download_peer_limit.clone();
+        let max_concurrent_state = self.download_max_concurrent.clone();
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink())
+                        .child(crate::i18n::t("下载引擎设置")),
+                )
+                .child(labeled_input(
+                    "并发连接数（HTTP / HLS，1-32）",
+                    &connections_state,
+                ))
+                .child(labeled_input(
+                    "同时下载任务数（0 = 不限制）",
+                    &max_concurrent_state,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(theme::ink2())
+                                .child(crate::i18n::t(
+                                    "BT Tracker 列表（每行一个 http / https / udp 地址）",
+                                )),
+                        )
+                        .child(
+                            Textarea::new(&trackers_state)
+                                .appearance(false)
+                                .bordered(true)
+                                .w_full()
+                                .min_h(px(54.))
+                                .max_h(px(120.))
+                                .px(px(9.))
+                                .py(px(6.))
+                                .text_size(px(12.)),
+                        ),
+                )
+                .child(labeled_input("BT 监听端口（重启后生效）", &bt_port_state))
+                .child(labeled_input(
+                    "BT 对端连接上限（重启后生效）",
+                    &peer_limit_state,
+                ))
+                .into_any_element(),
+        );
+        let engine_save =
+            action_btn("layout-download-engine-save".into(), "保存引擎设置").on_click(
+                cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    let raw_connections =
+                        this.download_connections.read(cx).value().trim().to_string();
+                    let Ok(connections) = raw_connections.parse::<u16>() else {
+                        this.message = Some(crate::i18n::t("并发连接数需为 1-32 的整数").into());
+                        cx.notify();
+                        return;
+                    };
+                    let min_c = crate::download::MIN_CONNECTIONS as u16;
+                    let max_c = crate::download::MAX_CONNECTIONS as u16;
+                    if !(min_c..=max_c).contains(&connections) {
+                        this.message = Some(crate::i18n::t("并发连接数需为 1-32 的整数").into());
+                        cx.notify();
+                        return;
+                    }
+                    let raw_max = this
+                        .download_max_concurrent
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .to_string();
+                    let Ok(max_concurrent) = raw_max.parse::<u16>() else {
+                        this.message =
+                            Some(crate::i18n::t("同时下载任务数需为 0-99 的整数").into());
+                        cx.notify();
+                        return;
+                    };
+                    if max_concurrent > 99 {
+                        this.message =
+                            Some(crate::i18n::t("同时下载任务数需为 0-99 的整数").into());
+                        cx.notify();
+                        return;
+                    }
+                    let raw_port = this.download_bt_port.read(cx).value().trim().to_string();
+                    let bt_port = if raw_port.is_empty() {
+                        None
+                    } else {
+                        match raw_port.parse::<u16>() {
+                            Ok(0) => None,
+                            Ok(p) => Some(p),
+                            Err(_) => {
+                                this.message =
+                                    Some(crate::i18n::t("BT 监听端口需为 0-65535 的整数").into());
+                                cx.notify();
+                                return;
+                            }
+                        }
+                    };
+                    let raw_peer = this.download_peer_limit.read(cx).value().trim().to_string();
+                    let peer_limit = if raw_peer.is_empty() {
+                        None
+                    } else {
+                        match raw_peer.parse::<usize>() {
+                            Ok(n) if (1..=10_000).contains(&n) => Some(n),
+                            _ => {
+                                this.message = Some(
+                                    crate::i18n::t("BT 对端连接上限需为 1-10000 的整数").into(),
+                                );
+                                cx.notify();
+                                return;
+                            }
+                        }
+                    };
+                    let raw_trackers = this.download_trackers.read(cx).value().to_string();
+                    let lines: Vec<String> = raw_trackers.lines().map(str::to_string).collect();
+                    let trackers = match crate::download::parse_trackers(&lines) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            this.message = Some(e);
+                            cx.notify();
+                            return;
+                        }
+                    };
+                    this.apply_prefs_change(cx, |p| {
+                        p.download_connections = connections;
+                        p.download_max_concurrent = max_concurrent;
+                        p.download_trackers = trackers;
+                        p.download_bt_port = bt_port;
+                        p.download_bt_peer_limit = peer_limit;
+                    });
+                    this.message = Some(crate::i18n::t(
+                        "下载引擎设置已保存（并发连接数、同时任务数立即生效；Tracker 对新任务生效；BT 端口/对端上限重启后生效）",
+                    ).into());
+                    cx.notify();
+                }),
+            );
+        out.push(engine_save.into_any_element());
         out
     }
 

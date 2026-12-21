@@ -38,10 +38,11 @@ use http::*;
 use persist::*;
 use torrent::*;
 
-const HTTP_CONNECTIONS: usize = 8;
+pub const DEFAULT_CONNECTIONS: usize = 8;
+pub const MIN_CONNECTIONS: usize = 1;
+pub const MAX_CONNECTIONS: usize = 32;
 const HTTP_CHUNK_MIN: u64 = 256 * 1024;
 const HTTP_CHUNK_MAX: u64 = 8 * 1024 * 1024;
-const HLS_CONNECTIONS: usize = 8;
 const RETRIES: usize = 5;
 const RETRY_BASE_MS: u64 = 500;
 const MAX_PLAYLIST_BYTES: usize = 16 * 1024 * 1024;
@@ -129,6 +130,8 @@ pub struct TaskInfo {
     pub total: u64,
     pub done_units: u64,
     pub total_units: u64,
+    /// 当前有效连接数：HTTP/HLS 为活跃传输连接数，BT 为已连接对端数。
+    pub connections: u32,
     /// 元数据已就绪、等待用户勾选要下载的文件。
     pub selecting: bool,
     pub torrent_files: Vec<TorrentFileInfo>,
@@ -140,6 +143,7 @@ pub struct Progress {
     total: AtomicU64,
     done_units: AtomicU64,
     total_units: AtomicU64,
+    connections: AtomicU64,
 }
 
 impl Progress {
@@ -154,6 +158,22 @@ impl Progress {
     }
     pub fn total_units(&self) -> u64 {
         self.total_units.load(Ordering::Relaxed)
+    }
+    pub fn connections(&self) -> u64 {
+        self.connections.load(Ordering::Relaxed)
+    }
+    fn set_connections(&self, v: u64) {
+        self.connections.store(v, Ordering::Relaxed);
+    }
+    fn add_connection(&self) {
+        self.connections.fetch_add(1, Ordering::Relaxed);
+    }
+    fn sub_connection(&self) {
+        let _ = self
+            .connections
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+                Some(cur.saturating_sub(1))
+            });
     }
     fn set_done(&self, v: u64) {
         self.done.store(v, Ordering::Relaxed);
@@ -178,6 +198,63 @@ impl Progress {
     fn add_unit(&self) {
         self.done_units.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// 活跃连接计数守卫：离开作用域自动减一，暂停/中止/重试失败时计数也能归零。
+pub(super) struct ConnGuard(Arc<Progress>);
+
+impl ConnGuard {
+    pub(super) fn new(progress: &Arc<Progress>) -> Self {
+        progress.add_connection();
+        Self(progress.clone())
+    }
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.sub_connection();
+    }
+}
+
+pub fn clamp_connections(value: usize) -> usize {
+    value.clamp(MIN_CONNECTIONS, MAX_CONNECTIONS)
+}
+
+/// 解析 Tracker 列表：逐行校验 http/https/udp 地址，去重并保持原有顺序。
+pub fn parse_trackers(lines: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in lines {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let url = Url::parse(line).map_err(|_| format!("Tracker 地址无效：{line}"))?;
+        if !matches!(url.scheme(), "http" | "https" | "udp") || url.host_str().is_none() {
+            return Err(format!("Tracker 仅支持 http / https / udp 地址：{line}"));
+        }
+        if !out.iter().any(|t| t == line) {
+            out.push(line.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// 将自定义 Tracker 追加到磁力链接的 tr 参数中（已包含的不重复追加）。
+fn append_magnet_trackers(source: &str, trackers: &[String]) -> String {
+    if trackers.is_empty() || !source.starts_with("magnet:") {
+        return source.to_string();
+    }
+    let mut out = source.to_string();
+    for tracker in trackers {
+        let encoded: String = url::form_urlencoded::byte_serialize(tracker.as_bytes()).collect();
+        if out.contains(&format!("tr={encoded}")) {
+            continue;
+        }
+        out.push('&');
+        out.push_str("tr=");
+        out.push_str(&encoded);
+    }
+    out
 }
 
 struct SpeedLimiter {
@@ -270,6 +347,7 @@ impl TaskRec {
             total: self.progress.total(),
             done_units: self.progress.done_units(),
             total_units: self.progress.total_units(),
+            connections: self.progress.connections().min(u32::MAX as u64) as u32,
             selecting: self.selecting,
             torrent_files: self.torrent_files.clone(),
         }
@@ -288,6 +366,11 @@ struct Shared {
     client: Option<Client>,
     network_proxy: Option<String>,
     network_headers: Vec<String>,
+    http_connections: usize,
+    max_concurrent: usize,
+    bt_trackers: Vec<String>,
+    bt_listen_port: Option<u16>,
+    bt_peer_limit: Option<usize>,
     loaded: bool,
 }
 
@@ -368,7 +451,7 @@ fn build_client(proxy: Option<&str>, headers: &[String]) -> Client {
         .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(HTTP_CONNECT_TIMEOUT_SECS))
         .read_timeout(Duration::from_secs(HTTP_READ_TIMEOUT_SECS))
-        .pool_max_idle_per_host(HTTP_CONNECTIONS + 2)
+        .pool_max_idle_per_host(MAX_CONNECTIONS + 2)
         .redirect(reqwest::redirect::Policy::limited(HTTP_REDIRECT_LIMIT));
     if let Some(proxy) = proxy.map(str::trim).filter(|p| !p.is_empty())
         && let Ok(proxy) = reqwest::Proxy::all(proxy)
@@ -668,6 +751,11 @@ impl DownloadManager {
             client: None,
             network_proxy: None,
             network_headers: Vec::new(),
+            http_connections: DEFAULT_CONNECTIONS,
+            max_concurrent: 0,
+            bt_trackers: Vec::new(),
+            bt_listen_port: None,
+            bt_peer_limit: None,
             loaded: false,
         }));
         Self {
@@ -754,6 +842,26 @@ impl DownloadManager {
         s.client = None;
     }
 
+    /// 更新下载引擎设置：HTTP/HLS 并发连接数与同时下载任务数上限（0 表示不限制）。
+    pub fn configure_engine(&self, connections: usize, max_concurrent: usize) {
+        let mut s = lock(&self.shared);
+        s.http_connections = clamp_connections(connections);
+        s.max_concurrent = max_concurrent;
+    }
+
+    /// 更新 BT 设置：自定义 Tracker（对新添加任务生效）、监听端口与对端上限（BT 引擎首次启动时生效）。
+    pub fn configure_bt(
+        &self,
+        trackers: Vec<String>,
+        listen_port: Option<u16>,
+        peer_limit: Option<usize>,
+    ) {
+        let mut s = lock(&self.shared);
+        s.bt_trackers = trackers;
+        s.bt_listen_port = listen_port.filter(|p| *p > 0);
+        s.bt_peer_limit = peer_limit.filter(|n| *n > 0);
+    }
+
     pub fn snapshot(&self) -> Vec<TaskInfo> {
         let s = lock(&self.shared);
         s.tasks.iter().rev().map(TaskRec::info).collect()
@@ -838,9 +946,40 @@ impl DownloadManager {
         self.last_persist_version = version;
     }
 
-    /// UI 定时调用：按需把任务状态写入 downloads.json。
+    /// UI 定时调用：按需把任务状态写入 downloads.json，并调度排队中的任务。
     pub fn poll(&mut self) {
         self.maybe_persist();
+        self.pump_queue();
+    }
+
+    /// 同时下载任务数达到上限时，后续任务保持“等待中”，空出槽位后按添加顺序自动开始。
+    fn pump_queue(&self) {
+        loop {
+            let next = {
+                let s = lock(&self.shared);
+                if s.max_concurrent == 0 {
+                    return;
+                }
+                let downloading = s
+                    .tasks
+                    .iter()
+                    .filter(|t| matches!(t.status, TaskStatus::Downloading))
+                    .count();
+                if downloading >= s.max_concurrent {
+                    return;
+                }
+                let Some(t) = s
+                    .tasks
+                    .iter()
+                    .filter(|t| t.status == TaskStatus::Queued && !t.selecting)
+                    .min_by_key(|t| t.id)
+                else {
+                    return;
+                };
+                t.id
+            };
+            self.resume(next);
+        }
     }
 
     pub fn add(&mut self, raw_source: &str, save_dir: &Path) -> Result<u64, String> {
@@ -913,8 +1052,20 @@ impl DownloadManager {
     pub fn resume(&self, id: u64) {
         self.ensure_loaded();
         enum Start {
-            Http { source: String, save_dir: String, output: String, progress: Arc<Progress> },
-            Hls { source: String, save_dir: String, output: String, progress: Arc<Progress> },
+            Http {
+                source: String,
+                save_dir: String,
+                output: String,
+                progress: Arc<Progress>,
+                connections: usize,
+            },
+            Hls {
+                source: String,
+                save_dir: String,
+                output: String,
+                progress: Arc<Progress>,
+                connections: usize,
+            },
             Torrent(Option<Arc<ManagedTorrent>>),
         }
         let start = {
@@ -930,6 +1081,20 @@ impl DownloadManager {
             {
                 return;
             }
+            let limit = s.max_concurrent;
+            let downloading = s
+                .tasks
+                .iter()
+                .filter(|t| t.id != id && matches!(t.status, TaskStatus::Downloading))
+                .count();
+            if limit > 0 && downloading >= limit {
+                if s.tasks[pos].status != TaskStatus::Queued {
+                    s.tasks[pos].status = TaskStatus::Queued;
+                    s.tasks[pos].error = None;
+                    s.persist_version += 1;
+                }
+                return;
+            }
             let kind = s.tasks[pos].kind;
             if matches!(kind, TaskKind::Http | TaskKind::M3u8)
                 && let Some(Control::Abort(h)) = s.controls.remove(&id)
@@ -943,18 +1108,21 @@ impl DownloadManager {
             let save_dir = s.tasks[pos].save_dir.clone();
             let output = s.tasks[pos].output_path.clone();
             let progress = s.tasks[pos].progress.clone();
+            let connections = s.http_connections;
             match kind {
                 TaskKind::Http => Start::Http {
                     source,
                     save_dir,
                     output,
                     progress,
+                    connections,
                 },
                 TaskKind::M3u8 => Start::Hls {
                     source,
                     save_dir,
                     output,
                     progress,
+                    connections,
                 },
                 TaskKind::Torrent | TaskKind::Magnet => {
                     let existing = match s.controls.get(&id) {
@@ -966,13 +1134,21 @@ impl DownloadManager {
             }
         };
         match start {
-            Start::Http { source, save_dir, output, progress } => {
+            Start::Http { source, save_dir, output, progress, connections } => {
                 let shared = self.shared.clone();
                 let limiter = self.limiter.clone();
                 let client = self.client();
                 let Some(join) = self.with_runtime(move |rt| {
                     rt.spawn(run_http_task(
-                        shared.clone(), limiter, client, id, source, save_dir, output, progress,
+                        shared.clone(),
+                        limiter,
+                        client,
+                        id,
+                        source,
+                        save_dir,
+                        output,
+                        progress,
+                        connections,
                     ))
                 }) else {
                     self.set_failed(id, "下载运行时不可用".into());
@@ -986,13 +1162,21 @@ impl DownloadManager {
                     abort.abort();
                 }
             }
-            Start::Hls { source, save_dir, output, progress } => {
+            Start::Hls { source, save_dir, output, progress, connections } => {
                 let shared = self.shared.clone();
                 let limiter = self.limiter.clone();
                 let client = self.client();
                 let Some(join) = self.with_runtime(move |rt| {
                     rt.spawn(run_hls_task(
-                        shared.clone(), limiter, client, id, source, save_dir, output, progress,
+                        shared.clone(),
+                        limiter,
+                        client,
+                        id,
+                        source,
+                        save_dir,
+                        output,
+                        progress,
+                        connections,
                     ))
                 }) else {
                     self.set_failed(id, "下载运行时不可用".into());
@@ -1146,6 +1330,7 @@ impl DownloadManager {
                 return;
             }
             t.status = status;
+            t.progress.set_connections(0);
             s.persist_version += 1;
             let ctl = s.controls.get(&id).cloned();
             if matches!(ctl, Some(Control::Abort(_))) {
@@ -1350,10 +1535,12 @@ fn finish_download(shared: &Arc<Mutex<Shared>>, id: u64, result: Result<(), Stri
                 t.progress.set_total(t.progress.total().max(done));
             }
             t.progress.set_done(t.progress.total());
+            t.progress.set_connections(0);
             t.status = TaskStatus::Completed;
             t.error = None;
         }
         Err(e) => {
+            t.progress.set_connections(0);
             t.status = TaskStatus::Failed;
             t.error = Some(e);
         }
@@ -1391,6 +1578,39 @@ mod tests {
         );
         let iv = default_iv(258);
         assert_eq!(&iv[14..16], &[1, 2]);
+    }
+
+    #[test]
+    fn tracker_and_magnet_helpers() {
+        let lines = vec![
+            " udp://tracker.example.com:80/announce ".to_string(),
+            "".into(),
+            "https://tracker.example.org/announce".into(),
+            "udp://tracker.example.com:80/announce".into(),
+        ];
+        let parsed = parse_trackers(&lines).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0], "udp://tracker.example.com:80/announce");
+        assert!(parse_trackers(&["ftp://x/y".into()]).is_err());
+        assert!(parse_trackers(&["not a url".into()]).is_err());
+        assert_eq!(clamp_connections(0), MIN_CONNECTIONS);
+        assert_eq!(clamp_connections(99), MAX_CONNECTIONS);
+        assert_eq!(clamp_connections(8), 8);
+        let src = "magnet:?xt=urn:btih:ABC&dn=Demo";
+        let out = append_magnet_trackers(src, &parsed);
+        assert!(
+            out.contains("tr=udp%3A%2F%2Ftracker.example.com%3A80%2Fannounce"),
+            "{out}"
+        );
+        assert!(
+            out.contains("tr=https%3A%2F%2Ftracker.example.org%2Fannounce"),
+            "{out}"
+        );
+        assert_eq!(append_magnet_trackers(&out, &parsed), out);
+        assert_eq!(
+            append_magnet_trackers("https://example.com/a.torrent", &parsed),
+            "https://example.com/a.torrent"
+        );
     }
 
     #[test]
@@ -1531,6 +1751,136 @@ mod tests {
     fn isolated_manager(dir: &Path) -> DownloadManager {
         let file = dir.join("downloads.json");
         DownloadManager::new_at(Some(file.clone()), file)
+    }
+
+    /// 可控闸门 HTTP 服务：探针请求（Range: bytes=0-0）立即返回；
+    /// 分片请求先发 206 响应头再等待闸门打开，用于验证有效连接数与排队调度。
+    fn spawn_gated_server(
+        data: Vec<u8>,
+    ) -> (String, Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
+        use std::sync::atomic::AtomicBool;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let data = Arc::new(data);
+        let gate = Arc::new(AtomicBool::new(false));
+        let gate_srv = gate.clone();
+        let handle = std::thread::spawn(move || {
+            for stream in listener.incoming().take(128) {
+                let Ok(mut s) = stream else { continue };
+                let data = data.clone();
+                let gate = gate_srv.clone();
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    let n = std::io::Read::read(&mut s, &mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let mut range_start = 0usize;
+                    let mut range_end = data.len().saturating_sub(1);
+                    let mut probe = true;
+                    for line in req.lines() {
+                        let low = line.to_ascii_lowercase();
+                        if let Some(v) = low.strip_prefix("range: bytes=") {
+                            let v = v.trim();
+                            let mut parts = v.split('-');
+                            if let Some(s0) = parts.next().and_then(|x| x.parse::<usize>().ok())
+                            {
+                                range_start = s0.min(data.len().saturating_sub(1));
+                                if let Some(s1) =
+                                    parts.next().and_then(|x| x.parse::<usize>().ok())
+                                {
+                                    range_end = s1.min(data.len().saturating_sub(1));
+                                }
+                                probe = range_start == 0 && range_end == 0;
+                            }
+                        }
+                    }
+                    let body = &data[range_start..=range_end.min(data.len().saturating_sub(1))];
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nContent-Disposition: attachment; filename=\"gated.bin\"\r\nContent-Range: bytes {range_start}-{range_end}/{}\r\nConnection: close\r\n\r\n",
+                        body.len(),
+                        data.len()
+                    );
+                    let _ = std::io::Write::write_all(&mut s, header.as_bytes());
+                    if !probe {
+                        let deadline = Instant::now() + Duration::from_secs(10);
+                        while !gate.load(Ordering::Relaxed) && Instant::now() < deadline {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    }
+                    let _ = std::io::Write::write_all(&mut s, body);
+                });
+            }
+        });
+        (format!("http://{addr}/gated"), gate, handle)
+    }
+
+    #[test]
+    fn queue_and_active_connections_with_gated_server() {
+        let dir = std::env::temp_dir().join(format!("omall_dl_queue_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let data: Vec<u8> = (0..1024 * 1024 + 123).map(|i| (i % 251) as u8).collect();
+        let (url, gate, srv) = spawn_gated_server(data.clone());
+        let mut manager = isolated_manager(&dir);
+        manager.configure_engine(4, 1);
+        let out_dir = dir.join("out");
+        let first = manager.add(&url, &out_dir).unwrap();
+        let wait_start = Instant::now();
+        loop {
+            let snap = manager.snapshot();
+            let t = snap.iter().find(|t| t.id == first).unwrap();
+            if t.connections > 0 && t.connections <= 4 {
+                break;
+            }
+            if wait_start.elapsed() > Duration::from_secs(10) {
+                panic!("first task did not establish connections: {t:?}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let second = manager.add(&url, &out_dir).unwrap();
+        manager.poll();
+        let snap = manager.snapshot();
+        assert_eq!(
+            snap.iter().find(|t| t.id == second).unwrap().status,
+            TaskStatus::Queued
+        );
+        assert_eq!(
+            snap.iter().find(|t| t.id == first).unwrap().status,
+            TaskStatus::Downloading
+        );
+        manager.pause(first);
+        gate.store(true, Ordering::Relaxed);
+        let wait_start = Instant::now();
+        loop {
+            manager.poll();
+            let snap = manager.snapshot();
+            let t = snap.iter().find(|t| t.id == second).unwrap();
+            match t.status {
+                TaskStatus::Completed => break,
+                TaskStatus::Failed => panic!("second task failed: {:?}", t.error),
+                _ => {}
+            }
+            if wait_start.elapsed() > Duration::from_secs(20) {
+                panic!("second task not completed: {:?}", t.status);
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        let done = manager
+            .snapshot()
+            .into_iter()
+            .find(|t| t.id == second)
+            .unwrap();
+        assert_eq!(fs::read(&done.output_path).unwrap(), data);
+        assert_eq!(done.connections, 0);
+        let paused = manager
+            .snapshot()
+            .into_iter()
+            .find(|t| t.id == first)
+            .unwrap();
+        assert_eq!(paused.status, TaskStatus::Paused);
+        assert_eq!(paused.connections, 0);
+        drop(manager);
+        drop(srv);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn wait_task(manager: &mut DownloadManager, id: u64, timeout: Duration) -> TaskInfo {

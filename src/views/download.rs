@@ -44,6 +44,11 @@ pub struct DownloadState {
     last_version: u64,
     network_proxy: Option<String>,
     network_headers: Vec<String>,
+    engine_connections: u16,
+    engine_max_concurrent: u16,
+    engine_trackers: Vec<String>,
+    engine_bt_port: Option<u16>,
+    engine_peer_limit: Option<usize>,
 }
 
 fn default_download_dir() -> PathBuf {
@@ -109,6 +114,9 @@ fn task_meta_text(info: &TaskInfo, speed: f64) -> String {
             }
         }
     }
+    if info.status == TaskStatus::Downloading && info.connections > 0 {
+        parts.push(crate::i18n::connections(info.connections as usize));
+    }
     parts.join(" · ")
 }
 
@@ -130,6 +138,15 @@ impl DownloadState {
         let network_headers = prefs.download_headers.clone();
         let manager = DownloadManager::new();
         manager.configure_network(network_proxy.clone(), network_headers.clone());
+        manager.configure_engine(
+            prefs.download_connections as usize,
+            prefs.download_max_concurrent as usize,
+        );
+        manager.configure_bt(
+            prefs.download_trackers.clone(),
+            prefs.download_bt_port,
+            prefs.download_bt_peer_limit,
+        );
         let last_version = manager.version();
         Self {
             manager,
@@ -143,6 +160,11 @@ impl DownloadState {
             last_version,
             network_proxy,
             network_headers,
+            engine_connections: prefs.download_connections,
+            engine_max_concurrent: prefs.download_max_concurrent,
+            engine_trackers: prefs.download_trackers.clone(),
+            engine_bt_port: prefs.download_bt_port,
+            engine_peer_limit: prefs.download_bt_peer_limit,
         }
     }
 
@@ -269,6 +291,33 @@ impl DownloadState {
             self.manager
                 .configure_network(self.network_proxy.clone(), self.network_headers.clone());
             self.notice = Some("下载代理 / 请求头配置已更新（对新任务与继续任务生效）".into());
+            changed = true;
+        }
+        if self.engine_connections != prefs.download_connections
+            || self.engine_max_concurrent != prefs.download_max_concurrent
+        {
+            self.engine_connections = prefs.download_connections;
+            self.engine_max_concurrent = prefs.download_max_concurrent;
+            self.manager.configure_engine(
+                self.engine_connections as usize,
+                self.engine_max_concurrent as usize,
+            );
+            self.notice = Some("下载并发连接数 / 同时任务数已更新".into());
+            changed = true;
+        }
+        if self.engine_trackers != prefs.download_trackers
+            || self.engine_bt_port != prefs.download_bt_port
+            || self.engine_peer_limit != prefs.download_bt_peer_limit
+        {
+            self.engine_trackers = prefs.download_trackers.clone();
+            self.engine_bt_port = prefs.download_bt_port;
+            self.engine_peer_limit = prefs.download_bt_peer_limit;
+            self.manager.configure_bt(
+                self.engine_trackers.clone(),
+                self.engine_bt_port,
+                self.engine_peer_limit,
+            );
+            self.notice = Some("BT Tracker / 端口 / 对端上限设置已更新".into());
             changed = true;
         }
         let Some(dir) = prefs
@@ -1011,6 +1060,13 @@ impl Omall {
                 "tasks" => Some(crate::i18n::task_count(tasks.len())),
                 "active" => Some(crate::i18n::active_tasks(active_count)),
                 "speed" => Some(crate::i18n::total_speed(&format_speed(total_speed))),
+                "connections" => Some(crate::i18n::connections(
+                    tasks
+                        .iter()
+                        .filter(|t| t.info.status == TaskStatus::Downloading)
+                        .map(|t| t.info.connections as usize)
+                        .sum(),
+                )),
                 "limit" => Some(crate::i18n::speed_limit(&limit_text)),
                 _ => None,
             }
@@ -1088,6 +1144,7 @@ mod tests {
             total: 1,
             done_units: 0,
             total_units: 0,
+            connections: 0,
             selecting: false,
             torrent_files: Vec::new(),
         };

@@ -7,8 +7,8 @@ pub(super) struct HttpSidecar {
     done: Vec<u64>,
 }
 
-pub(super) fn adaptive_chunk_size(total: u64) -> u64 {
-    let target = total / (HTTP_CONNECTIONS as u64 * 4).max(1);
+pub(super) fn adaptive_chunk_size(total: u64, connections: usize) -> u64 {
+    let target = total / (connections as u64 * 4).max(1);
     target.clamp(HTTP_CHUNK_MIN, HTTP_CHUNK_MAX)
 }
 
@@ -149,6 +149,7 @@ pub(super) async fn fetch_chunk_once(
     if status == StatusCode::OK && len != ctx.total {
         return Err(("服务器不支持 Range 分块下载".to_string(), 0));
     }
+    let _conn = ConnGuard::new(&ctx.progress);
     let mut resp = resp;
     let mut written = 0u64;
     loop {
@@ -244,8 +245,10 @@ pub(super) async fn run_chunked_http(
     output: &Path,
     total: u64,
     progress: Arc<Progress>,
+    connections: usize,
 ) -> Result<(), String> {
-    let chunk_size = adaptive_chunk_size(total);
+    let connections = connections.max(1);
+    let chunk_size = adaptive_chunk_size(total, connections);
     let n_chunks = total.div_ceil(chunk_size) as usize;
     let sidecar = sidecar_path(output);
     let trust_existing = tokio::fs::metadata(output)
@@ -294,7 +297,7 @@ pub(super) async fn run_chunked_http(
         sidecar: sidecar.clone(),
         progress: progress.clone(),
     });
-    let workers = HTTP_CONNECTIONS.min(n_chunks).max(1);
+    let workers = connections.min(n_chunks).max(1);
     let mut set = JoinSet::new();
     for _ in 0..workers {
         let ctx = ctx.clone();
@@ -385,6 +388,7 @@ pub(super) async fn run_single_http(
         };
         progress.set_total(total);
         progress.set_done(file_start);
+        let _conn = ConnGuard::new(&progress);
         let mut resp = resp;
         let mut failed: Option<String> = None;
         loop {
@@ -434,6 +438,7 @@ pub(super) async fn run_http_task(
     save_dir: String,
     existing_output: String,
     progress: Arc<Progress>,
+    connections: usize,
 ) {
     let result = async {
         let (total, accept_ranges, header_name) = probe_http(&client, &source).await?;
@@ -469,7 +474,16 @@ pub(super) async fn run_http_task(
             }
         }
         if accept_ranges && total > 0 {
-            run_chunked_http(&client, &limiter, &source, &output, total, progress.clone()).await
+            run_chunked_http(
+                &client,
+                &limiter,
+                &source,
+                &output,
+                total,
+                progress.clone(),
+                connections,
+            )
+            .await
         } else {
             run_single_http(&client, &limiter, &source, &output, total, progress.clone()).await
         }

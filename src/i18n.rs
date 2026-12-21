@@ -146,6 +146,7 @@ pub fn downloaded(size: &str) -> String { tf("已下载 {size}", &[("size", size
 pub fn chunk_progress(done: u64, total: u64, size: &str) -> String { tf("分片 {progress} · 已下载 {size}", &[("progress", &format!("{done}/{total}")), ("size", size)]) }
 
 pub fn remaining(eta: &str) -> String { tf("剩余 {eta}", &[("eta", eta)]) }
+pub fn connections(count: usize) -> String { tf("连接 {n}", &[("n", &count.to_string())]) }
 pub fn task_count(count: usize) -> String { tf("共 {n} 个任务", &[("n", &count.to_string())]) }
 pub fn active_tasks(count: usize) -> String { tf("进行中 {n}", &[("n", &count.to_string())]) }
 pub fn total_speed(speed: &str) -> String { tf("总速度 {speed}", &[("speed", speed)]) }
@@ -1068,4 +1069,20 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("请至少选择一个文件", "Select at least one file"),
     ("已从剪贴板添加下载任务", "Added download from clipboard"),
     ("添加下载失败", "Failed to add download"),
+    ("连接 {n}", "Connections {n}"),
+    ("下载引擎设置", "Download engine"),
+    ("并发连接数（HTTP / HLS，1-32）", "Concurrent connections (HTTP / HLS, 1-32)"),
+    ("同时下载任务数（0 = 不限制）", "Max simultaneous downloads (0 = unlimited)"),
+    ("BT Tracker 列表（每行一个 http / https / udp 地址）", "BT tracker list (one http / https / udp address per line)"),
+    ("每行一个，如 udp://tracker.example.com:80/announce", "One per line, e.g. udp://tracker.example.com:80/announce"),
+    ("BT 监听端口（重启后生效）", "BT listen port (takes effect after restart)"),
+    ("留空或 0 为随机端口", "Leave empty or 0 for a random port"),
+    ("BT 对端连接上限（重启后生效）", "BT peer limit (takes effect after restart)"),
+    ("留空使用默认", "Leave empty for default"),
+    ("保存引擎设置", "Save engine settings"),
+    ("并发连接数需为 1-32 的整数", "Concurrent connections must be an integer from 1 to 32"),
+    ("同时下载任务数需为 0-99 的整数", "Max simultaneous downloads must be an integer from 0 to 99"),
+    ("BT 监听端口需为 0-65535 的整数", "BT listen port must be an integer from 0 to 65535"),
+    ("BT 对端连接上限需为 1-10000 的整数", "BT peer limit must be an integer from 1 to 10000"),
+    ("下载引擎设置已保存（并发连接数、同时任务数立即生效；Tracker 对新任务生效；BT 端口/对端上限重启后生效）", "Download engine settings saved (connections and max simultaneous downloads apply immediately; trackers apply to new tasks; BT port and peer limit take effect after restart)"),
 ];

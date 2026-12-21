@@ -707,6 +707,16 @@ pub struct Prefs {
     pub download_headers: Vec<String>,
     #[serde(default)]
     pub download_watch_clipboard: bool,
+    #[serde(default)]
+    pub download_trackers: Vec<String>,
+    #[serde(default)]
+    pub download_bt_port: Option<u16>,
+    #[serde(default)]
+    pub download_bt_peer_limit: Option<usize>,
+    #[serde(default = "default_download_connections")]
+    pub download_connections: u16,
+    #[serde(default)]
+    pub download_max_concurrent: u16,
     #[serde(default = "default_clipboard_limit")]
     pub clipboard_history_limit: usize,
     #[serde(default = "default_true")]
@@ -792,6 +802,10 @@ fn default_office_scale() -> u16 {
 
 fn default_media_volume() -> f64 {
     100.0
+}
+
+fn default_download_connections() -> u16 {
+    crate::download::DEFAULT_CONNECTIONS as u16
 }
 
 impl Global for Prefs {}
@@ -1077,6 +1091,11 @@ impl Default for Prefs {
             download_proxy: None,
             download_headers: Vec::new(),
             download_watch_clipboard: false,
+            download_trackers: Vec::new(),
+            download_bt_port: None,
+            download_bt_peer_limit: None,
+            download_connections: default_download_connections(),
+            download_max_concurrent: 0,
             clipboard_history_limit: default_clipboard_limit(),
             clipboard_capture_images: true,
             clipboard_capture_files: true,

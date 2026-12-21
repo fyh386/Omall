@@ -11,17 +11,26 @@ pub(super) async fn ensure_session(
     if let Some(s) = lock(shared).session.clone() {
         return Ok(s);
     }
-    let speed_limit = lock(shared).speed_limit;
+    let (speed_limit, listen_port, peer_limit) = {
+        let s = lock(shared);
+        (s.speed_limit, s.bt_listen_port, s.bt_peer_limit)
+    };
     let default_dir = Prefs::dir().join("downloads");
     let _ = fs::create_dir_all(&default_dir);
     let bps = speed_limit.and_then(|v| NonZeroU32::new(v.min(u32::MAX as u64) as u32));
+    let listen_addr: std::net::SocketAddr =
+        (std::net::Ipv6Addr::UNSPECIFIED, listen_port.unwrap_or(0)).into();
     let opts = SessionOptions {
-        listen: Some(ListenerOptions::default()),
+        listen: Some(ListenerOptions {
+            listen_addr,
+            ..Default::default()
+        }),
         ratelimits: LimitsConfig {
             upload_bps: None,
             download_bps: bps,
         },
         client_name_and_version: Some(USER_AGENT.to_string()),
+        peer_limit,
         ..Default::default()
     };
     let session = Session::new_with_opts(default_dir, opts)
@@ -73,12 +82,16 @@ pub(super) async fn run_torrent_add(
     id: u64,
 ) {
     let result: Result<(), String> = async {
-        let (source, save_dir) = {
+        let (source, save_dir, trackers) = {
             let s = lock(&shared);
             let Some(t) = s.tasks.iter().find(|t| t.id == id) else {
                 return Ok(());
             };
-            (t.source.clone(), t.save_dir.clone())
+            (
+                t.source.clone(),
+                t.save_dir.clone(),
+                s.bt_trackers.clone(),
+            )
         };
         let session = ensure_session(&shared, &session_lock).await?;
         let add = if Path::new(&source).is_file() {
@@ -86,6 +99,9 @@ pub(super) async fn run_torrent_add(
                 .await
                 .map_err(|e| format!("读取种子文件失败：{e}"))?;
             AddTorrent::from_bytes(bytes)
+        } else if source.starts_with("magnet:") {
+            // 自定义 Tracker 需并入磁力链接（librqbit 添加磁力时不读取 opts.trackers）。
+            AddTorrent::from_url(append_magnet_trackers(&source, &trackers))
         } else {
             AddTorrent::from_url(source.clone())
         };
@@ -93,6 +109,11 @@ pub(super) async fn run_torrent_add(
             paused: true,
             overwrite: true,
             output_folder: Some(save_dir),
+            trackers: if trackers.is_empty() {
+                None
+            } else {
+                Some(trackers.clone())
+            },
             ..Default::default()
         };
         let resp = session
@@ -254,6 +275,16 @@ pub(super) async fn watch_torrent(
             } else {
                 t.progress.set_done(stats.progress_bytes);
             }
+            let live_peers = stats
+                .live
+                .as_ref()
+                .map(|l| l.snapshot.peer_stats.live as u64)
+                .unwrap_or(0);
+            t.progress.set_connections(if t.status == TaskStatus::Downloading {
+                live_peers
+            } else {
+                0
+            });
             t.progress.set_units(0, 0);
             match t.status {
                 TaskStatus::Paused | TaskStatus::Stopped | TaskStatus::Completed => {}
@@ -263,6 +294,7 @@ pub(super) async fn watch_torrent(
                         if t.status != TaskStatus::Failed || t.error.as_deref() != Some(err.as_str())
                         {
                             t.status = TaskStatus::Failed;
+                            t.progress.set_connections(0);
                             t.error = Some(err);
                             changed = true;
                         }
@@ -270,6 +302,7 @@ pub(super) async fn watch_torrent(
                     _ if stats.finished => {
                         t.status = TaskStatus::Completed;
                         t.error = None;
+                        t.progress.set_connections(0);
                         if stats.total_bytes > 0 {
                             t.progress.set_total(stats.total_bytes);
                             t.progress.set_done(stats.total_bytes);

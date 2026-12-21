@@ -64,6 +64,11 @@ pub struct SettingsView {
     ai_inputs: AiInputs,
     download_proxy: Entity<InputState>,
     download_headers: Entity<TextareaState>,
+    download_trackers: Entity<TextareaState>,
+    download_connections: Entity<InputState>,
+    download_bt_port: Entity<InputState>,
+    download_peer_limit: Entity<InputState>,
+    download_max_concurrent: Entity<InputState>,
     pub(super) feature_detail: Option<PanelId>,
     pub(super) style_editor: Entity<TextareaState>,
     pub(super) theme_editor: Entity<TextareaState>,
@@ -142,6 +147,43 @@ impl SettingsView {
 ");
         dl_headers.update(cx, |state, cx| {
             state.set_value(&headers_text, window, cx);
+        });
+        let dl_trackers = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(2, 6)
+                .placeholder(crate::i18n::t("每行一个，如 udp://tracker.example.com:80/announce"))
+        });
+        let trackers_text = prefs.download_trackers.join("\n");
+        dl_trackers.update(cx, |state, cx| {
+            state.set_value(&trackers_text, window, cx);
+        });
+        let dl_connections = cx.new(|cx| InputState::new(window, cx).placeholder("1-32"));
+        dl_connections.update(cx, |state, cx| {
+            state.set_value(prefs.download_connections.to_string(), window, cx);
+        });
+        let dl_bt_port = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("留空或 0 为随机端口"))
+        });
+        let bt_port_text = prefs
+            .download_bt_port
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        dl_bt_port.update(cx, |state, cx| {
+            state.set_value(&bt_port_text, window, cx);
+        });
+        let dl_peer_limit = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("留空使用默认"))
+        });
+        let peer_limit_text = prefs
+            .download_bt_peer_limit
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        dl_peer_limit.update(cx, |state, cx| {
+            state.set_value(&peer_limit_text, window, cx);
+        });
+        let dl_max_concurrent = cx.new(|cx| InputState::new(window, cx).placeholder("0"));
+        dl_max_concurrent.update(cx, |state, cx| {
+            state.set_value(prefs.download_max_concurrent.to_string(), window, cx);
         });
         let style_editor = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -296,6 +338,11 @@ impl SettingsView {
             },
             download_proxy: dl_proxy,
             download_headers: dl_headers,
+            download_trackers: dl_trackers,
+            download_connections: dl_connections,
+            download_bt_port: dl_bt_port,
+            download_peer_limit: dl_peer_limit,
+            download_max_concurrent: dl_max_concurrent,
             feature_detail: None,
             style_editor,
             theme_editor,

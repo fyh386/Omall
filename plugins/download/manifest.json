@@ -34,7 +34,7 @@
         "children": [
           { "type": "toolbar" },
           { "type": "download_manager", "props": { "show_speed_limit": true } },
-          { "type": "status_bar", "fields": ["tasks", "active", "speed", "limit"] }
+          { "type": "status_bar", "fields": ["tasks", "active", "speed", "connections", "limit"] }
         ]
       }
     }
