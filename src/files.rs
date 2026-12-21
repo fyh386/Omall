@@ -7,20 +7,21 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use windows_sys::Win32::Foundation::SIZE;
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
     DeleteObject, GetDIBits, GetObjectW, HBITMAP,
 };
 use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, GetDiskFreeSpaceExW, GetDriveTypeW,
-    GetLogicalDrives, GetVolumeInformationW,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_REPARSE_POINT, FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic,
+    FindExSearchNameMatch, FindFirstFileExW, FindNextFileW, GetDiskFreeSpaceExW, GetDriveTypeW,
+    GetLogicalDrives, GetVolumeInformationW, WIN32_FIND_DATAW,
 };
 use windows_sys::Win32::UI::Shell::{
     SHCreateItemFromParsingName, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_TYPENAME,
@@ -310,6 +311,42 @@ fn wide_to_string(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end])
 }
 
+/// 转为 `\\?\` 长路径前缀的宽字符（不含结尾 NUL），供 FindFirstFileExW / CreateFileW 突破 MAX_PATH。
+pub(crate) fn wide_long_path(path: &Path) -> Vec<u16> {
+    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if raw.starts_with(&[92, 92, 63, 92]) || !path.is_absolute() {
+        return raw;
+    }
+    let mut out: Vec<u16> = "\\\\?\\".encode_utf16().collect();
+    if raw.starts_with(&[92, 92]) {
+        out.extend("UNC\\".encode_utf16());
+        out.extend_from_slice(&raw[2..]);
+    } else {
+        out.extend_from_slice(&raw);
+    }
+    out
+}
+
+pub(crate) fn wide_long_null(path: &Path) -> Vec<u16> {
+    let mut out = wide_long_path(path);
+    out.push(0);
+    out
+}
+
+fn find_pattern(dir: &Path) -> Vec<u16> {
+    let mut out = wide_long_path(dir);
+    if !matches!(out.last(), Some(&c) if c == b'\\' as u16 || c == b'/' as u16) {
+        out.push(b'\\' as u16);
+    }
+    out.push(b'*' as u16);
+    out.push(0);
+    out
+}
+
+fn filetime_ticks(ft: &windows_sys::Win32::Foundation::FILETIME) -> u64 {
+    ((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64
+}
+
 /// 通过 Shell 查询扩展名对应的类型描述（如 "DOCX 文档" / "360压缩 ZIP 文件"）。
 fn shell_type_name(ext: &str) -> Option<String> {
     if ext.is_empty() {
@@ -578,43 +615,100 @@ fn make_entry(
     }
 }
 
+/// FindFirstFileExW（FindExInfoBasic + LARGE_FETCH）一次枚举目录，属性/大小/时间来自同一条目录记录，
+/// 不再对每个条目额外调用 symlink_metadata。仍返回隐藏项与重解析点，由调用方决定过滤与处理。
+#[derive(Clone, Debug)]
+pub struct RawDirEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub is_reparse: bool,
+    pub hidden: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    pub created: Option<SystemTime>,
+}
+
+pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
+    // 先确认目录存在且为目录：空目录的 FindFirstFile 也返回 ERROR_FILE_NOT_FOUND，需区分。
+    match fs::metadata(path) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => return Err("无法读取目录：目录名称无效。".into()),
+        Err(e) => return Err(format!("无法读取目录：{e}")),
+    }
+    let pattern = find_pattern(path);
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    let handle = unsafe {
+        FindFirstFileExW(
+            pattern.as_ptr(),
+            FindExInfoBasic,
+            &mut data as *mut WIN32_FIND_DATAW as *mut std::ffi::c_void,
+            FindExSearchNameMatch,
+            ptr::null(),
+            FIND_FIRST_EX_LARGE_FETCH,
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        let code = unsafe { GetLastError() };
+        // 空目录时 FindFirstFile 返回 ERROR_FILE_NOT_FOUND
+        if code == ERROR_FILE_NOT_FOUND || code == ERROR_NO_MORE_FILES {
+            return Ok(Vec::new());
+        }
+        let err = std::io::Error::from_raw_os_error(code as i32);
+        return Err(format!("无法读取目录：{err}"));
+    }
+    let mut out = Vec::new();
+    loop {
+        let name = wide_to_string(&data.cFileName);
+        if !name.is_empty() && name != "." && name != ".." {
+            let attrs = data.dwFileAttributes;
+            let is_dir = attrs & FILE_ATTRIBUTE_DIRECTORY != 0;
+            let is_reparse = attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+            let hidden = attrs & FILE_ATTRIBUTE_HIDDEN != 0 || name.starts_with('.');
+            let size = ((data.nFileSizeHigh as u64) << 32) | data.nFileSizeLow as u64;
+            out.push(RawDirEntry {
+                path: path.join(&name),
+                name,
+                is_dir,
+                is_reparse,
+                hidden,
+                size: if is_dir { 0 } else { size },
+                modified: filetime_to_system_time(filetime_ticks(&data.ftLastWriteTime)),
+                created: filetime_to_system_time(filetime_ticks(&data.ftCreationTime)),
+            });
+        }
+        let ok = unsafe { FindNextFileW(handle, &mut data) };
+        if ok == 0 {
+            let code = unsafe { GetLastError() };
+            unsafe { FindClose(handle) };
+            if code == ERROR_NO_MORE_FILES {
+                break;
+            }
+            let err = std::io::Error::from_raw_os_error(code as i32);
+            return Err(format!("无法读取目录：{err}"));
+        }
+    }
+    Ok(out)
+}
+
 /// 在后台线程中读取目录（不跟随递归；符号链接目录可进入）。
 pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
-    let read = fs::read_dir(path).map_err(|e| format!("无法读取目录：{e}"))?;
-    let mut out = Vec::new();
+    let raw = scan_dir_raw(path)?;
+    let mut out = Vec::with_capacity(raw.len());
     let mut kind_cache: HashMap<String, String> = HashMap::new();
-    for ent in read.flatten() {
-        let name = ent.file_name().to_string_lossy().to_string();
-        let p = ent.path();
-        let meta = fs::symlink_metadata(&p).ok();
-        let mut is_dir = ent.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        if !is_dir
-            && meta
-                .as_ref()
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-        {
-            is_dir = fs::metadata(&p).map(|m| m.is_dir()).unwrap_or(false);
-        }
-        let hidden = name.starts_with('.')
-            || meta
-                .as_ref()
-                .map(|m| (m.file_attributes() & FILE_ATTRIBUTE_HIDDEN) != 0)
-                .unwrap_or(false);
-        if hidden && !show_hidden {
+    for ent in raw {
+        if ent.hidden && !show_hidden {
             continue;
         }
-        let size = if is_dir {
-            0
-        } else {
-            meta.as_ref().map(|m| m.len()).unwrap_or(0)
-        };
-        let modified = meta.as_ref().and_then(|m| m.modified().ok());
-        let created = meta.as_ref().and_then(|m| m.created().ok());
+        let mut is_dir = ent.is_dir;
+        if !is_dir && ent.is_reparse {
+            is_dir = fs::metadata(&ent.path).map(|m| m.is_dir()).unwrap_or(false);
+        }
         let ext = if is_dir {
             String::new()
         } else {
-            p.extension()
+            ent.path
+                .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase()
@@ -629,7 +723,15 @@ pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String
             k
         };
         out.push(make_entry(
-            name, p, is_dir, false, size, modified, created, hidden, kind,
+            ent.name,
+            ent.path,
+            is_dir,
+            false,
+            if is_dir { 0 } else { ent.size },
+            ent.modified,
+            ent.created,
+            ent.hidden,
+            kind,
         ));
     }
     Ok(out)
@@ -905,21 +1007,8 @@ fn unique_target(dir: &Path, name: &str, is_dir: bool) -> Result<PathBuf, String
 }
 
 fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
-    if meta.is_dir() {
-        fs::create_dir_all(dst).map_err(|e| format!("创建目录 {} 失败：{e}", dst.display()))?;
-        for ent in fs::read_dir(src).map_err(|e| format!("读取目录 {} 失败：{e}", src.display()))? {
-            let ent = ent.map_err(|e| format!("读取目录项失败：{e}"))?;
-            copy_recursive(&ent.path(), &dst.join(ent.file_name()))?;
-        }
-        Ok(())
-    } else {
-        if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
-        }
-        fs::copy(src, dst).map_err(|e| format!("复制 {} 失败：{e}", src.display()))?;
-        Ok(())
-    }
+    let opts = crate::file_copy::CopyOptions::from_prefs();
+    crate::file_copy::copy_path(src, dst, &opts)
 }
 
 #[cfg(test)]

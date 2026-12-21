@@ -895,18 +895,36 @@ impl SettingsView {
                 &[(220.0f32, "窄 220"), (260.0, "标准 260"), (320.0, "宽 320")],
                 |p, v| p.history_panel_width = v,
             )],
-            PanelId::Files => vec![Self::choice_row(
-                cx,
-                "预览栏宽度",
-                "layout-files-preview-width",
-                prefs.files_preview_width(),
-                &[
-                    (320.0f32, "窄 320"),
-                    (420.0, "标准 420"),
-                    (520.0, "宽 520"),
-                ],
-                |p, v| p.files_preview_width = v,
-            )],
+            PanelId::Files => vec![
+                Self::choice_row(
+                    cx,
+                    "预览栏宽度",
+                    "layout-files-preview-width",
+                    prefs.files_preview_width(),
+                    &[
+                        (320.0f32, "窄 320"),
+                        (420.0, "标准 420"),
+                        (520.0, "宽 520"),
+                    ],
+                    |p, v| p.files_preview_width = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "复制日志（崩溃后续传）",
+                    "layout-files-copy-journal",
+                    prefs.copy_journal,
+                    &[(false, "关闭"), (true, "开启")],
+                    |p, v| p.copy_journal = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "复制后校验（大小与修改时间）",
+                    "layout-files-copy-verify",
+                    prefs.copy_verify_after,
+                    &[(false, "关闭"), (true, "开启")],
+                    |p, v| p.copy_verify_after = v,
+                ),
+            ],
             _ => Vec::new(),
         }
     }

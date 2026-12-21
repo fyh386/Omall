@@ -1128,5 +1128,7 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("下行", "Down"),
     ("上行", "Up"),
     ("仅展示最近 60 条，较早记录已保存到记录文件。", "Showing the latest 60 samples; older records stay in the log file."),
+    ("复制日志（崩溃后续传）", "Copy journal (resume after crash)"),
+    ("复制后校验（大小与修改时间）", "Verify copies (size and modified time)"),
     ("最近 {n} 条（约 {minutes} 分钟）：平均 CPU {avg}% · 最高 CPU {max}% · 峰值内存 {mem} · 峰值私有 {private} · 下行累计 {rx} · 上行累计 {tx}", "Last {n} samples (~{minutes} min): avg CPU {avg}% · max CPU {max}% · peak memory {mem} · peak private {private} · received {rx} · sent {tx}"),
 ];

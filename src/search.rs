@@ -3,10 +3,12 @@
 //! 通配符、folder\name 路径限定、content: 文件内容；当前文件夹模糊匹配，子文件夹/整机按原文匹配并收集相似项。
 //! 本地存在 Everything SDK DLL 时优先使用 Everything 索引，查询不可用时回退下方文件系统遍历。
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_RESULTS: usize = 2000;
@@ -618,19 +620,6 @@ fn name_match(parsed: &ParsedQuery, name_lower: &str, path_lower: &str, scope: S
     }
 }
 
-fn hidden_attrs(meta: &fs::Metadata, name: &str) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        name.starts_with('.') || (meta.file_attributes() & 0x2) != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = meta;
-        name.starts_with('.')
-    }
-}
-
 fn drive_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     #[cfg(windows)]
@@ -676,104 +665,259 @@ pub fn search(
         },
         SearchScope::Computer => drive_roots(),
     };
-    let mut primary: Vec<SearchHit> = Vec::new();
-    let mut similar: Vec<SearchHit> = Vec::new();
-    let recursive = scope != SearchScope::Current;
-    let mut stack: Vec<(PathBuf, usize)> = roots.into_iter().map(|r| (r, 0)).collect();
-
-    while let Some((dir_path, depth)) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        let Ok(rd) = fs::read_dir(&dir_path) else {
-            continue;
+    if scope == SearchScope::Current {
+        let mut primary: Vec<SearchHit> = Vec::new();
+        let mut similar: Vec<SearchHit> = Vec::new();
+        let Ok(mut entries) = crate::files::scan_dir_raw(&roots[0]) else {
+            return Vec::new();
         };
-        let mut entries: Vec<fs::DirEntry> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
         for ent in entries {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let path = ent.path();
-            let name = ent.file_name().to_string_lossy().to_string();
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                continue;
-            };
-            let is_link = meta.file_type().is_symlink();
-            #[cfg(windows)]
-            let is_reparse = {
-                use std::os::windows::fs::MetadataExt;
-                meta.file_attributes() & 0x400 != 0
-            };
-            #[cfg(not(windows))]
-            let is_reparse = false;
-            if is_link || is_reparse {
+            if should_skip_raw(&ent, show_hidden) {
                 continue;
             }
-            if !show_hidden && hidden_attrs(&meta, &name) {
-                continue;
-            }
-            let is_dir = meta.is_dir();
-            if is_dir {
-                // 跳过回收站/系统卷信息与隐藏重建目录
-                let lower = name.to_ascii_lowercase();
-                if lower == "$recycle.bin" || lower == "system volume information" {
-                    continue;
-                }
-            }
-            let name_lower = name.to_lowercase();
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.to_ascii_lowercase())
-                .unwrap_or_default();
-            let modified_secs = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64);
-            let path_lower = path.to_string_lossy().to_lowercase();
-            let size = if is_dir { 0 } else { meta.len() };
-            if entry_filters_pass(
-                &parsed,
-                &name_lower,
-                &ext,
-                is_dir,
-                size,
-                modified_secs,
-                &path,
-            ) && let Some(sim) = name_match(&parsed, &name_lower, &path_lower, scope)
-            {
-                let hit = SearchHit {
-                    path: path.clone(),
-                    name: name.clone(),
-                    parent: dir_path.clone(),
-                    is_dir,
-                    size,
-                    modified: meta.modified().ok(),
-                    similar: sim,
-                };
-                if sim {
+            if let Some(hit) = consider_raw(&parsed, scope, &roots[0], &ent) {
+                if hit.similar {
                     similar.push(hit);
                 } else {
                     primary.push(hit);
                 }
                 if primary.len() + similar.len() >= MAX_RESULTS {
-                    // 截断后停止
-                    stack.clear();
                     break;
                 }
             }
-            if recursive && is_dir && depth < 32 {
-                stack.push((path, depth + 1));
-            }
         }
-        if !recursive {
-            break;
+        return finish_search(&parsed, scope, primary, similar);
+    }
+    let walk = Walk::new(roots, cancel);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(2, 8);
+    std::thread::scope(|s| {
+        for _ in 1..workers {
+            let walk = &walk;
+            let parsed = &parsed;
+            s.spawn(move || {
+                lower_thread_priority();
+                walk.run(parsed, scope, show_hidden);
+            });
+        }
+        lower_thread_priority();
+        walk.run(&parsed, scope, show_hidden);
+    });
+    let (primary, similar) = walk.into_results();
+    finish_search(&parsed, scope, primary, similar)
+}
+
+fn lower_thread_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+struct CancelPtr(*const AtomicBool);
+// 取消标志由调用方在 search() 返回前一直持有，工作线程只做原子读取。
+unsafe impl Send for CancelPtr {}
+unsafe impl Sync for CancelPtr {}
+
+impl CancelPtr {
+    fn cancelled(&self) -> bool {
+        unsafe { (*self.0).load(Ordering::Relaxed) }
+    }
+}
+
+struct WalkInner {
+    queue: VecDeque<(PathBuf, usize)>,
+    active: usize,
+    closed: bool,
+}
+
+struct Walk {
+    inner: Mutex<WalkInner>,
+    cond: Condvar,
+    cancel: CancelPtr,
+    push_lock: Mutex<()>,
+    primary: Mutex<Vec<SearchHit>>,
+    similar: Mutex<Vec<SearchHit>>,
+    count: AtomicUsize,
+    stop: AtomicBool,
+}
+
+impl Walk {
+    fn new(roots: Vec<PathBuf>, cancel: &AtomicBool) -> Self {
+        let queue: VecDeque<(PathBuf, usize)> = roots.into_iter().map(|r| (r, 0)).collect();
+        Self {
+            inner: Mutex::new(WalkInner {
+                queue,
+                active: 0,
+                closed: false,
+            }),
+            cond: Condvar::new(),
+            cancel: CancelPtr(cancel as *const AtomicBool),
+            push_lock: Mutex::new(()),
+            primary: Mutex::new(Vec::new()),
+            similar: Mutex::new(Vec::new()),
+            count: AtomicUsize::new(0),
+            stop: AtomicBool::new(false),
         }
     }
 
-    finish_search(&parsed, scope, primary, similar)
+    fn cancelled(&self) -> bool {
+        self.cancel.cancelled() || self.stop.load(Ordering::Relaxed)
+    }
+
+    fn push(&self, hit: SearchHit) {
+        let _serial = self.push_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if self.count.load(Ordering::Relaxed) >= MAX_RESULTS {
+            self.stop.store(true, Ordering::Relaxed);
+            return;
+        }
+        let slot = if hit.similar { &self.similar } else { &self.primary };
+        slot.lock().unwrap_or_else(|e| e.into_inner()).push(hit);
+        if self.count.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_RESULTS {
+            self.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn run(&self, parsed: &ParsedQuery, scope: SearchScope, show_hidden: bool) {
+        loop {
+            if self.cancelled() {
+                return;
+            }
+            let job = {
+                let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if self.cancelled() {
+                        return;
+                    }
+                    if let Some(job) = inner.queue.pop_front() {
+                        inner.active += 1;
+                        break Some(job);
+                    }
+                    if inner.active == 0 {
+                        inner.closed = true;
+                        self.cond.notify_all();
+                        return;
+                    }
+                    inner = self
+                        .cond
+                        .wait(inner)
+                        .unwrap_or_else(|e| e.into_inner());
+                }
+            };
+            let Some((dir_path, depth)) = job else {
+                return;
+            };
+            if let Ok(entries) = crate::files::scan_dir_raw(&dir_path) {
+                for ent in entries {
+                    if self.cancelled() {
+                        break;
+                    }
+                    if should_skip_raw(&ent, show_hidden) {
+                        continue;
+                    }
+                    if let Some(hit) = consider_raw(parsed, scope, &dir_path, &ent) {
+                        self.push(hit);
+                    }
+                    if ent.is_dir && depth < 32 {
+                        let child = ent.path.clone();
+                        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        if !inner.closed && !self.cancelled() {
+                            inner.queue.push_back((child, depth + 1));
+                            self.cond.notify_one();
+                        }
+                    }
+                }
+            }
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.active -= 1;
+            if inner.queue.is_empty() && inner.active == 0 {
+                inner.closed = true;
+                self.cond.notify_all();
+            } else {
+                self.cond.notify_all();
+            }
+        }
+    }
+
+    fn into_results(self) -> (Vec<SearchHit>, Vec<SearchHit>) {
+        let primary = self
+            .primary
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner());
+        let similar = self
+            .similar
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner());
+        (primary, similar)
+    }
+}
+
+fn should_skip_raw(ent: &crate::files::RawDirEntry, show_hidden: bool) -> bool {
+    if ent.is_reparse {
+        return true;
+    }
+    if !show_hidden && ent.hidden {
+        return true;
+    }
+    if ent.is_dir {
+        let lower = ent.name.to_ascii_lowercase();
+        if lower == "$recycle.bin" || lower == "system volume information" {
+            return true;
+        }
+    }
+    false
+}
+
+fn consider_raw(
+    parsed: &ParsedQuery,
+    scope: SearchScope,
+    parent: &Path,
+    ent: &crate::files::RawDirEntry,
+) -> Option<SearchHit> {
+    let is_dir = ent.is_dir;
+    let name_lower = ent.name.to_lowercase();
+    let ext = ent
+        .path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let modified_secs = ent
+        .modified
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
+    let path_lower = ent.path.to_string_lossy().to_lowercase();
+    let size = if is_dir { 0 } else { ent.size };
+    if !entry_filters_pass(
+        parsed,
+        &name_lower,
+        &ext,
+        is_dir,
+        size,
+        modified_secs,
+        &ent.path,
+    ) {
+        return None;
+    }
+    let sim = name_match(parsed, &name_lower, &path_lower, scope)?;
+    Some(SearchHit {
+        path: ent.path.clone(),
+        name: ent.name.clone(),
+        parent: parent.to_path_buf(),
+        is_dir,
+        size,
+        modified: ent.modified,
+        similar: sim,
+    })
 }
 
 fn finish_search(

@@ -360,6 +360,8 @@ pub struct FilesState {
     pending: Option<Receiver<LoadMsg>>,
     auto_pending: Option<Receiver<AutoDirMsg>>,
     last_auto_refresh: Instant,
+    dir_watch: crate::dir_watch::DirWatcher,
+    watch_dirty: bool,
     op_pending: Option<Receiver<Result<String, String>>>,
     op_password_error: Option<String>,
     pending_blocked: Option<String>,
@@ -619,6 +621,8 @@ impl FilesState {
             pending: None,
             auto_pending: None,
             last_auto_refresh: Instant::now(),
+            dir_watch: crate::dir_watch::DirWatcher::new(),
+            watch_dirty: false,
             op_pending: None,
             op_password_error: None,
             pending_blocked: None,
@@ -779,6 +783,10 @@ impl FilesState {
         self.ensure_drives_loaded();
         if !self.started {
             self.started = true;
+            if self.notice.is_none() {
+                let journal = Prefs::dir().join(crate::file_copy::JOURNAL_FILE);
+                self.notice = crate::file_copy::interrupted_notice(&journal);
+            }
             self.load_active_pane(true);
         }
     }
@@ -797,9 +805,42 @@ impl FilesState {
         }
     }
 
-    /// 当前目录停留时按固定间隔后台检查变化；内容不变时不触发重绘。
+    /// 当前目录变化监听（ReadDirectoryChangesW）；事件触发后台刷新，监听不可用时回退固定间隔轮询。
     pub fn auto_refresh_if_due(&mut self, active: bool) {
-        if !active || !self.started || self.auto_pending.is_some() || self.pending.is_some() {
+        if !self.started {
+            return;
+        }
+        let current_dir = if active {
+            match &self.active_pane().location {
+                Location::Dir(p) => Some(p.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if self.dir_watch.set_path(current_dir.as_deref()) {
+            self.watch_dirty = false;
+        }
+        if !active {
+            return;
+        }
+        if self.dir_watch.poll() {
+            self.watch_dirty = true;
+        }
+        if self.watch_dirty
+            && self.auto_pending.is_none()
+            && self.pending.is_none()
+            && self.op_pending.is_none()
+        {
+            self.watch_dirty = false;
+            self.trigger_auto_refresh();
+            return;
+        }
+        if self.dir_watch.is_active() {
+            return;
+        }
+        // 监听不可用（网络盘 / 权限 / 线程失败）回退固定间隔轮询
+        if self.auto_pending.is_some() || self.pending.is_some() {
             return;
         }
         if self.last_auto_refresh.elapsed() < AUTO_REFRESH_INTERVAL {

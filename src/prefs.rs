@@ -719,6 +719,10 @@ pub struct Prefs {
     pub download_max_concurrent: u16,
     #[serde(default)]
     pub self_monitor_enabled: bool,
+    #[serde(default = "default_true")]
+    pub copy_journal: bool,
+    #[serde(default)]
+    pub copy_verify_after: bool,
     #[serde(default = "default_clipboard_limit")]
     pub clipboard_history_limit: usize,
     #[serde(default = "default_true")]
@@ -1099,6 +1103,8 @@ impl Default for Prefs {
             download_connections: default_download_connections(),
             download_max_concurrent: 0,
             self_monitor_enabled: false,
+            copy_journal: true,
+            copy_verify_after: false,
             clipboard_history_limit: default_clipboard_limit(),
             clipboard_capture_images: true,
             clipboard_capture_files: true,
