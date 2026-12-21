@@ -761,13 +761,23 @@ impl Omall {
                                 && let Some(selection) = outcome.selection
                             {
                                 let shortcuts = cx.global::<Prefs>().shortcuts.clone();
-                                if let Err(err) = crate::record::start(
+                                match crate::record::start(
                                     selection,
                                     shortcuts.record_fps(),
                                     shortcuts.record_bitrate_kbps(),
                                     shortcuts.save_dir_path(),
                                 ) {
-                                    crate::logging::info(format!("启动录屏失败：{err}"));
+                                    Ok(()) => crate::views::record_bar::open_record_bar(
+                                        selection, None, cx,
+                                    ),
+                                    Err(err) => {
+                                        crate::logging::info(format!("启动录屏失败：{err}"));
+                                        crate::views::record_bar::open_record_bar(
+                                            selection,
+                                            Some(err),
+                                            cx,
+                                        );
+                                    }
                                 }
                             }
                             changed = true;

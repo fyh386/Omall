@@ -16,12 +16,31 @@ pub enum HotkeyEvent {
     Recording,
 }
 
+/// 配置快捷键被占用时的候选备选，尽量避开常见软件占用的组合。
+const FALLBACK_SCREENSHOT: &[&str] = &["ctrl+alt+x", "ctrl+shift+x", "alt+shift+a", "ctrl+alt+f9"];
+const FALLBACK_RECORDING: &[&str] = &["ctrl+alt+f10", "ctrl+alt+c", "alt+shift+r", "ctrl+shift+f10"];
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct HotkeyConfig {
-    screenshot: Option<(u32, u32)>,
-    recording: Option<(u32, u32)>,
+    screenshot: Vec<(u32, u32, String)>,
+    recording: Vec<(u32, u32, String)>,
     screenshot_label: String,
     recording_label: String,
+}
+
+fn candidate_list(enabled: bool, primary: &str, fallbacks: &[&str]) -> Vec<(u32, u32, String)> {
+    if !enabled {
+        return Vec::new();
+    }
+    let mut out: Vec<(u32, u32, String)> = Vec::new();
+    for raw in std::iter::once(primary).chain(fallbacks.iter().copied()) {
+        if let Some((mods, vk)) = parse_shortcut(raw)
+            && !out.iter().any(|(m, v, _)| *m == mods && *v == vk)
+        {
+            out.push((mods, vk, display_shortcut(raw)));
+        }
+    }
+    out
 }
 
 fn events_queue() -> &'static Mutex<Vec<HotkeyEvent>> {
@@ -67,16 +86,16 @@ impl HotkeyService {
     /// 与当前生效配置比较；变化时重新注册，返回是否发生了变更。
     pub fn sync(&mut self, prefs: &ShortcutPrefs) -> bool {
         let config = HotkeyConfig {
-            screenshot: if prefs.screenshot_enabled {
-                parse_shortcut(&prefs.screenshot_hotkey)
-            } else {
-                None
-            },
-            recording: if prefs.recording_enabled {
-                parse_shortcut(&prefs.recording_hotkey)
-            } else {
-                None
-            },
+            screenshot: candidate_list(
+                prefs.screenshot_enabled,
+                &prefs.screenshot_hotkey,
+                FALLBACK_SCREENSHOT,
+            ),
+            recording: candidate_list(
+                prefs.recording_enabled,
+                &prefs.recording_hotkey,
+                FALLBACK_RECORDING,
+            ),
             screenshot_label: display_shortcut(&prefs.screenshot_hotkey),
             recording_label: display_shortcut(&prefs.recording_hotkey),
         };
@@ -159,47 +178,62 @@ fn run_hotkey_thread(
         }
         let mut registered: Vec<i32> = Vec::new();
         let mut parts: Vec<String> = Vec::new();
-        if let Some((mods, vk)) = config.screenshot {
-            let ok = unsafe {
-                RegisterHotKey(
-                    std::ptr::null_mut(),
-                    HOTKEY_ID_SCREENSHOT,
-                    mods | MOD_NOREPEAT,
-                    vk,
-                )
-            } != 0;
-            if ok {
+        let register_action = |id: i32, candidates: &[(u32, u32, String)]| -> Option<String> {
+            for (mods, vk, label) in candidates {
+                let ok = unsafe {
+                    RegisterHotKey(std::ptr::null_mut(), id, mods | MOD_NOREPEAT, *vk)
+                } != 0;
+                if ok {
+                    return Some(label.clone());
+                }
+            }
+            None
+        };
+        match register_action(HOTKEY_ID_SCREENSHOT, &config.screenshot) {
+            Some(label) => {
                 registered.push(HOTKEY_ID_SCREENSHOT);
-                parts.push(format!("截图 {}", config.screenshot_label));
-            } else {
-                parts.push(format!(
-                    "截图 {} 注册失败（可能被占用）",
-                    config.screenshot_label
-                ));
+                if label.eq_ignore_ascii_case(&config.screenshot_label) {
+                    parts.push(format!("截图 {label}"));
+                } else {
+                    parts.push(format!(
+                        "截图 {} 被占用，改用 {label}",
+                        config.screenshot_label
+                    ));
+                }
             }
-        } else {
-            parts.push("截图快捷键未启用".into());
+            None => {
+                if config.screenshot.is_empty() {
+                    parts.push("截图快捷键未启用".into());
+                } else {
+                    parts.push(format!(
+                        "截图 {} 注册失败（快捷键均被占用）",
+                        config.screenshot_label
+                    ));
+                }
+            }
         }
-        if let Some((mods, vk)) = config.recording {
-            let ok = unsafe {
-                RegisterHotKey(
-                    std::ptr::null_mut(),
-                    HOTKEY_ID_RECORDING,
-                    mods | MOD_NOREPEAT,
-                    vk,
-                )
-            } != 0;
-            if ok {
+        match register_action(HOTKEY_ID_RECORDING, &config.recording) {
+            Some(label) => {
                 registered.push(HOTKEY_ID_RECORDING);
-                parts.push(format!("录屏 {}", config.recording_label));
-            } else {
-                parts.push(format!(
-                    "录屏 {} 注册失败（可能被占用）",
-                    config.recording_label
-                ));
+                if label.eq_ignore_ascii_case(&config.recording_label) {
+                    parts.push(format!("录屏 {label}"));
+                } else {
+                    parts.push(format!(
+                        "录屏 {} 被占用，改用 {label}",
+                        config.recording_label
+                    ));
+                }
             }
-        } else {
-            parts.push("录屏快捷键未启用".into());
+            None => {
+                if config.recording.is_empty() {
+                    parts.push("录屏快捷键未启用".into());
+                } else {
+                    parts.push(format!(
+                        "录屏 {} 注册失败（快捷键均被占用）",
+                        config.recording_label
+                    ));
+                }
+            }
         }
         let message = format!("全局快捷键：{}", parts.join("；"));
         crate::logging::info(message.clone());

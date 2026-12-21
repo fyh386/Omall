@@ -29,6 +29,7 @@ enum Tool {
     Arrow,
     Text,
     Mosaic,
+    Redact,
 }
 
 struct Session {
@@ -513,7 +514,15 @@ impl OverlayView {
                                 rx.round() as i32,
                                 ry.round() as i32,
                             ),
-                            block: 16,
+                            block: 8,
+                        }),
+                        Tool::Redact => Some(Annotation::Redact {
+                            rect: PRect::from_points(
+                                ax.round() as i32,
+                                ay.round() as i32,
+                                rx.round() as i32,
+                                ry.round() as i32,
+                            ),
                         }),
                         Tool::Text => None,
                     };
@@ -590,7 +599,7 @@ impl OverlayView {
                 let rx = (lx + self.screen_rect.x as f32 - sel.x as f32).clamp(0.0, sel.w as f32);
                 let ry = (ly + self.screen_rect.y as f32 - sel.y as f32).clamp(0.0, sel.h as f32);
                 let finished = match sess.tool {
-                    Tool::Rect | Tool::Mosaic => {
+                    Tool::Rect | Tool::Mosaic | Tool::Redact => {
                         let rect = PRect::from_points(
                             ax.round() as i32,
                             ay.round() as i32,
@@ -598,10 +607,10 @@ impl OverlayView {
                             ry.round() as i32,
                         );
                         if rect.w >= 3 && rect.h >= 3 {
-                            Some(if sess.tool == Tool::Mosaic {
-                                Annotation::Mosaic { rect, block: 16 }
-                            } else {
-                                Annotation::Rect { rect }
+                            Some(match sess.tool {
+                                Tool::Mosaic => Annotation::Mosaic { rect, block: 8 },
+                                Tool::Redact => Annotation::Redact { rect },
+                                _ => Annotation::Rect { rect },
                             })
                         } else {
                             None
@@ -800,6 +809,11 @@ impl Render for OverlayView {
                 });
             }
         }
+        let window_bounds = window.bounds();
+        let win_w = window_bounds.size.width.as_f32().max(1.0);
+        let win_h = window_bounds.size.height.as_f32().max(1.0);
+        // 以当前渲染尺寸为准同步物理/逻辑比例，避免窗口创建后尺寸变化导致标注框缩放偏移。
+        self.scale = (self.screen_rect.w as f32 / win_w).max(0.1);
         let bg_render = self
             .bg_image
             .clone()
@@ -907,7 +921,9 @@ impl Render for OverlayView {
                                 loc(sel.x as f32 + rx, sel.y as f32 + ry)
                             };
                             match draft {
-                                Annotation::Rect { rect } | Annotation::Mosaic { rect, .. } => {
+                                Annotation::Rect { rect }
+                                | Annotation::Mosaic { rect, .. }
+                                | Annotation::Redact { rect } => {
                                     let (ax0, ay0) = to_log(rect.x as f32, rect.y as f32);
                                     let (ax1, ay1) =
                                         to_log((rect.x + rect.w) as f32, (rect.y + rect.h) as f32);
@@ -915,11 +931,20 @@ impl Render for OverlayView {
                                     let ax1 = ax1.clamp(x0, x1);
                                     let ay0 = ay0.clamp(y0, y1);
                                     let ay1 = ay1.clamp(y0, y1);
-                                    if matches!(draft, Annotation::Mosaic { .. }) {
-                                        window.paint_quad(fill(
-                                            quad_bounds(ax0, ay0, ax1, ay1),
-                                            accent.opacity(0.25),
-                                        ));
+                                    match draft {
+                                        Annotation::Mosaic { .. } => {
+                                            window.paint_quad(fill(
+                                                quad_bounds(ax0, ay0, ax1, ay1),
+                                                accent.opacity(0.25),
+                                            ));
+                                        }
+                                        Annotation::Redact { .. } => {
+                                            window.paint_quad(fill(
+                                                quad_bounds(ax0, ay0, ax1, ay1),
+                                                theme::black(0.9),
+                                            ));
+                                        }
+                                        _ => {}
                                     }
                                     let t = 1.5;
                                     window.paint_quad(fill(
@@ -987,9 +1012,6 @@ impl Render for OverlayView {
         )
         .size_full();
 
-        let window_bounds = window.bounds();
-        let win_w = window_bounds.size.width.as_f32().max(1.0);
-        let win_h = window_bounds.size.height.as_f32().max(1.0);
         let mut root = div()
             .id(SharedString::from(format!("capture-overlay-{}", index)))
             .size_full()
@@ -1078,7 +1100,7 @@ impl Render for OverlayView {
                             ),
                     );
                 }
-                let bar_w = 384.0;
+                let bar_w = 452.0;
                 let bar_h = 38.0;
                 let bx = (sel_lx + sel_lw - bar_w).clamp(8.0, (win_w - bar_w - 8.0).max(8.0));
                 let by = if sel_ly + sel_lh + bar_h + 8.0 <= win_h {
@@ -1127,6 +1149,12 @@ impl Render for OverlayView {
                             Self::toolbar_button("cap-tool-mosaic", "打码", tool == Tool::Mosaic)
                                 .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                                     view.select_tool(Tool::Mosaic, window, cx);
+                                })),
+                        )
+                        .child(
+                            Self::toolbar_button("cap-tool-redact", "涂黑", tool == Tool::Redact)
+                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                                    view.select_tool(Tool::Redact, window, cx);
                                 })),
                         )
                         .child(Self::toolbar_button("cap-undo", "撤销", false).on_click(

@@ -3,11 +3,22 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use crate::screenshot::PRect;
 
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+fn result_slot() -> &'static Mutex<Option<String>> {
+    static RESULT: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    RESULT.get_or_init(|| Mutex::new(None))
+}
+
+/// 最近一次录制结束结果（用于录制浮条在停止后展示）。
+pub fn last_result() -> Option<String> {
+    result_slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 pub fn is_recording() -> bool {
     RECORDING.load(Ordering::SeqCst)
@@ -31,6 +42,7 @@ pub fn start(rect: PRect, fps: u32, bitrate_kbps: u32, save_dir: PathBuf) -> Res
     let path = crate::screenshot::unique_file_path(&save_dir, "recording", "mp4");
     RECORDING.store(true, Ordering::SeqCst);
     STOP_REQUESTED.store(false, Ordering::SeqCst);
+    *result_slot().lock().unwrap_or_else(|e| e.into_inner()) = None;
     let thread_path = path.clone();
     let spawned = std::thread::Builder::new()
         .name("omall-record".into())
@@ -41,9 +53,17 @@ pub fn start(rect: PRect, fps: u32, bitrate_kbps: u32, save_dir: PathBuf) -> Res
             match result {
                 Ok(()) => {
                     crate::logging::info(format!("录屏已保存：{}", thread_path.display()));
+                    let name = thread_path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| thread_path.display().to_string());
+                    *result_slot().lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(format!("{} {name}", crate::i18n::t("已保存")));
                 }
                 Err(err) => {
                     crate::logging::info(format!("录屏失败：{err}"));
+                    *result_slot().lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(format!("{}：{err}", crate::i18n::t("录制失败")));
                 }
             }
         });
@@ -248,3 +268,4 @@ fn run_recording(
 ) -> Result<(), String> {
     Err("仅支持 Windows".into())
 }
+

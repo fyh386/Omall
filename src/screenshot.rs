@@ -47,6 +47,9 @@ pub enum Annotation {
         rect: PRect,
         block: u32,
     },
+    Redact {
+        rect: PRect,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -207,8 +210,13 @@ pub fn render_selection(
                 apply_mosaic(
                     &mut out,
                     *rect,
-                    (*block as f32 * scale).round().max(8.0) as i32,
+                    (*block as f32 * scale).round().max(6.0) as i32,
                 );
+            }
+            Annotation::Redact { rect } => {
+                if let Some((x0, y0, x1, y1)) = clip_rect(&out, *rect) {
+                    fill_span(&mut out, x0, y0, x1, y1, Rgba([0, 0, 0, 255]));
+                }
             }
             Annotation::Text { pos, text, size } => draw_text_gdi(&mut out, *pos, text, *size),
         }
@@ -520,4 +528,49 @@ pub fn save_png_bytes(dir: &Path, png: &[u8]) -> Result<PathBuf, String> {
     let path = unique_file_path(dir, "screenshot", "png");
     std::fs::write(&path, png).map_err(|e| format!("保存截图失败：{e}"))?;
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_annotations_render_into_pixels() {
+        let mut full = RgbaImage::from_pixel(300, 200, Rgba([240, 240, 240, 255]));
+        for y in 40..80 {
+            for x in 40..120 {
+                full.put_pixel(x, y, Rgba([(x % 2 * 200) as u8, (y % 2 * 150) as u8, 40, 255]));
+            }
+        }
+        let selection = PRect { x: 20, y: 20, w: 200, h: 120 };
+        let anns = vec![
+            Annotation::Mosaic { rect: PRect { x: 20, y: 20, w: 100, h: 44 }, block: 8 },
+            Annotation::Redact { rect: PRect { x: 130, y: 10, w: 40, h: 20 } },
+            Annotation::Rect { rect: PRect { x: 5, y: 5, w: 30, h: 20 } },
+            Annotation::Arrow { from: (10.0, 80.0), to: (80.0, 80.0) },
+            Annotation::Text { pos: (10.0, 90.0), text: "测试 Text".into(), size: 18.0 },
+        ];
+        let out = render_selection(&full, (0, 0), selection, &anns, 1.0);
+        assert_eq!(out.dimensions(), (200, 120));
+        // redact区域为纯黑
+        assert_eq!(out.get_pixel(150, 20).0, [0, 0, 0, 255]);
+        // 文本区域出现红色像素
+        let text_pixels = (90..120)
+            .flat_map(|y| (10..120).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = out.get_pixel(x, y).0;
+                p[0] as i32 > p[1] as i32 + 20 && p[0] > 120
+            })
+            .count();
+        assert!(text_pixels > 5, "text annotation did not draw: {text_pixels}");
+        // 马赛克区域出现方块平均色变化
+        let mosaic_pixels = (20..64)
+            .flat_map(|y| (20..120).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = out.get_pixel(x, y).0;
+                p != [240, 240, 240, 255]
+            })
+            .count();
+        assert!(mosaic_pixels > 0);
+    }
 }

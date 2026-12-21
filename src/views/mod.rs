@@ -25,6 +25,7 @@ pub mod office;
 pub mod overlay;
 pub mod print;
 pub mod recommend;
+pub mod record_bar;
 pub mod text;
 
 /// 图片预览长边上限：统一在解码边界缩放，避免大图占满内存。
