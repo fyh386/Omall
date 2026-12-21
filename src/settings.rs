@@ -1069,6 +1069,7 @@ pub(crate) fn commit_prefs(cx: &mut gpui_kit::App, prefs: &Prefs) {
     crate::media::set_configured_path(prefs.media_mpv_path());
     crate::theme::configure(prefs.theme, &prefs.theme_override);
     crate::style_fonts::apply(cx, prefs);
+    crate::clipboard::apply_prefs(prefs);
     cx.set_global(prefs.clone());
     cx.refresh_windows();
 }

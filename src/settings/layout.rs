@@ -118,6 +118,7 @@ impl SettingsView {
             PanelId::Clean => "系统清理",
             PanelId::Notes => "记事本",
             PanelId::Taskbar => "任务栏监控",
+            PanelId::Clipboard => "剪贴板",
         }
     }
 
@@ -136,6 +137,7 @@ impl SettingsView {
             PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
             PanelId::Notes => "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存",
             PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
+            PanelId::Clipboard => "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式",
         }
     }
 
@@ -243,6 +245,7 @@ impl SettingsView {
             PanelId::Clean,
             PanelId::Notes,
             PanelId::Taskbar,
+            PanelId::Clipboard,
         ] {
             cards.push(self.feature_card(
                 cx,
@@ -710,6 +713,40 @@ impl SettingsView {
                 |p, v| p.notes_show_outline = v,
             )],
             PanelId::Clean => Vec::new(),
+            PanelId::Clipboard => vec![
+                Self::choice_row(
+                    cx,
+                    "最大保留条数",
+                    "layout-clipboard-limit",
+                    prefs.clipboard_history_limit,
+                    &[(50usize, "50 条"), (100, "100 条"), (200, "200 条"), (500, "500 条")],
+                    |p, v| p.clipboard_history_limit = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "记录图片",
+                    "layout-clipboard-images",
+                    prefs.clipboard_capture_images,
+                    &[(true, "开启"), (false, "关闭")],
+                    |p, v| p.clipboard_capture_images = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "记录文件列表",
+                    "layout-clipboard-files",
+                    prefs.clipboard_capture_files,
+                    &[(true, "开启"), (false, "关闭")],
+                    |p, v| p.clipboard_capture_files = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "过滤敏感文本",
+                    "layout-clipboard-secrets",
+                    prefs.clipboard_filter_secrets,
+                    &[(true, "开启"), (false, "关闭")],
+                    |p, v| p.clipboard_filter_secrets = v,
+                ),
+            ],
             PanelId::Taskbar => {
                 let mut rows = vec![
                     Self::choice_row(
@@ -1023,6 +1060,24 @@ impl SettingsView {
             }),
         );
         out.push(save_btn.into_any_element());
+        out.push(Self::choice_row(
+            cx,
+            "监听剪贴板下载",
+            "layout-download-watch-clipboard",
+            prefs.download_watch_clipboard,
+            &[(false, "关闭"), (true, "开启")],
+            |p, v| p.download_watch_clipboard = v,
+        ));
+        out.push(
+            div()
+                .text_size(px(11.5))
+                .line_height(relative(1.65))
+                .text_color(theme::ink2())
+                .child(crate::i18n::t(
+                    "开启后监听复制的下载链接（HTTP / m3u8 / magnet）与 .torrent 文件，命中时弹窗确认下载内容与保存目录",
+                ))
+                .into_any_element(),
+        );
         out
     }
 

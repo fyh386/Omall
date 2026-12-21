@@ -279,6 +279,7 @@ impl TaskRec {
 
 struct Shared {
     tasks: Vec<TaskRec>,
+    pending_selection: HashMap<u64, Vec<usize>>,
     next_id: u64,
     speed_limit: Option<u64>,
     persist_version: u64,
@@ -316,7 +317,7 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn classify_source(src: &str) -> Result<(TaskKind, String, Option<Vec<u8>>), String> {
+pub(crate) fn classify_source(src: &str) -> Result<(TaskKind, String, Option<Vec<u8>>), String> {
     if src.starts_with("magnet:") {
         return Ok((
             TaskKind::Magnet,
@@ -658,6 +659,7 @@ impl DownloadManager {
     fn new_at(persist_sibling: Option<PathBuf>, persist_fallback: PathBuf) -> Self {
         let shared = Arc::new(Mutex::new(Shared {
             tasks: Vec::new(),
+            pending_selection: HashMap::new(),
             next_id: 1,
             speed_limit: None,
             persist_version: 0,
@@ -842,6 +844,16 @@ impl DownloadManager {
     }
 
     pub fn add(&mut self, raw_source: &str, save_dir: &Path) -> Result<u64, String> {
+        self.add_with_selection(raw_source, save_dir, None)
+    }
+
+    /// 添加下载任务；`selection` 为种子任务的预选文件索引（来自剪贴板确认弹窗）。
+    pub fn add_with_selection(
+        &mut self,
+        raw_source: &str,
+        save_dir: &Path,
+        selection: Option<&[usize]>,
+    ) -> Result<u64, String> {
         self.ensure_loaded();
         let src = raw_source.trim();
         if src.is_empty() {
@@ -885,6 +897,9 @@ impl DownloadManager {
                 torrent_files: Vec::new(),
                 progress,
             });
+            if let Some(sel) = selection {
+                s.pending_selection.insert(id, sel.to_vec());
+            }
             s.persist_version += 1;
         }
         self.resume(id);

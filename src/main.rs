@@ -14,6 +14,7 @@ mod files;
 mod fullscreen;
 mod assets;
 mod clean;
+mod clipboard;
 mod history;
 mod i18n;
 mod instance;

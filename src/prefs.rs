@@ -293,6 +293,7 @@ pub enum PanelId {
     Clean,
     Notes,
     Taskbar,
+    Clipboard,
 }
 
 impl PanelId {
@@ -311,6 +312,7 @@ impl PanelId {
             PanelId::Clean => "clean",
             PanelId::Notes => "notes",
             PanelId::Taskbar => "taskbar",
+            PanelId::Clipboard => "clipboard",
         }
     }
 }
@@ -353,6 +355,8 @@ pub struct LayoutPrefs {
     pub notes: PanelLayout,
     #[serde(default = "default_taskbar")]
     pub taskbar: PanelLayout,
+    #[serde(default = "default_clipboard_panel")]
+    pub clipboard: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -371,6 +375,7 @@ impl Default for LayoutPrefs {
             clean: default_clean(),
             notes: default_notes(),
             taskbar: default_taskbar(),
+            clipboard: default_clipboard_panel(),
         }
     }
 }
@@ -468,6 +473,14 @@ fn default_taskbar() -> PanelLayout {
     }
 }
 
+fn default_clipboard_panel() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
+
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
         match id {
@@ -484,6 +497,7 @@ impl LayoutPrefs {
             PanelId::Clean => self.clean,
             PanelId::Notes => self.notes,
             PanelId::Taskbar => self.taskbar,
+            PanelId::Clipboard => self.clipboard,
         }
     }
 
@@ -502,6 +516,7 @@ impl LayoutPrefs {
             PanelId::Clean => &mut self.clean,
             PanelId::Notes => &mut self.notes,
             PanelId::Taskbar => &mut self.taskbar,
+            PanelId::Clipboard => &mut self.clipboard,
         }
     }
 }
@@ -691,6 +706,16 @@ pub struct Prefs {
     #[serde(default)]
     pub download_headers: Vec<String>,
     #[serde(default)]
+    pub download_watch_clipboard: bool,
+    #[serde(default = "default_clipboard_limit")]
+    pub clipboard_history_limit: usize,
+    #[serde(default = "default_true")]
+    pub clipboard_capture_images: bool,
+    #[serde(default = "default_true")]
+    pub clipboard_capture_files: bool,
+    #[serde(default = "default_true")]
+    pub clipboard_filter_secrets: bool,
+    #[serde(default)]
     pub files_tabs: Vec<String>,
     #[serde(default)]
     pub files_active_tab: usize,
@@ -743,6 +768,10 @@ pub const HISTORY_SCOPE_KEYS: [&str; 7] = [
 
 fn default_history_scope() -> Vec<String> {
     HISTORY_SCOPE_KEYS.iter().map(|key| (*key).to_string()).collect()
+}
+
+fn default_clipboard_limit() -> usize {
+    200
 }
 
 fn default_files_preview_width() -> f32 {
@@ -1047,6 +1076,11 @@ impl Default for Prefs {
             media_libmpv_path: None,
             download_proxy: None,
             download_headers: Vec::new(),
+            download_watch_clipboard: false,
+            clipboard_history_limit: default_clipboard_limit(),
+            clipboard_capture_images: true,
+            clipboard_capture_files: true,
+            clipboard_filter_secrets: true,
             files_tabs: Vec::new(),
             files_active_tab: 0,
             files_view_modes: HashMap::new(),
@@ -1068,6 +1102,7 @@ impl Default for Prefs {
 pub fn init(cx: &mut App) {
     let prefs = Prefs::load();
     crate::media::set_configured_path(prefs.media_mpv_path());
+    crate::clipboard::apply_prefs(&prefs);
     crate::i18n::set_language(prefs.language);
     crate::theme::configure(prefs.theme, &prefs.theme_override);
     crate::style_fonts::apply(cx, &prefs);

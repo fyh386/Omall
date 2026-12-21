@@ -51,6 +51,7 @@ pub enum Tab {
     Ai,
     Clean,
     Notes,
+    Clipboard,
 }
 
 impl Tab {
@@ -65,7 +66,7 @@ impl Tab {
         Tab::Download,
     ];
     /// 插件市场的展示顺序。
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 12] = [
         Tab::Image,
         Tab::Text,
         Tab::Markdown,
@@ -77,6 +78,7 @@ impl Tab {
         Tab::Clean,
         Tab::Files,
         Tab::Notes,
+        Tab::Clipboard,
     ];
 
     pub fn key(self) -> &'static str {
@@ -92,6 +94,7 @@ impl Tab {
             Tab::Ai => "ai",
             Tab::Clean => "clean",
             Tab::Notes => "notes",
+            Tab::Clipboard => "clipboard",
         }
     }
 
@@ -108,6 +111,7 @@ impl Tab {
             "ai" => Some(Tab::Ai),
             "clean" => Some(Tab::Clean),
             "notes" => Some(Tab::Notes),
+            "clipboard" => Some(Tab::Clipboard),
             _ => None,
         }
     }
@@ -129,6 +133,7 @@ impl Tab {
             Tab::Ai => Icon::Ai,
             Tab::Clean => Icon::Clean,
             Tab::Notes => Icon::Markdown,
+            Tab::Clipboard => Icon::Clipboard,
         }
     }
 
@@ -145,6 +150,7 @@ impl Tab {
             Tab::Ai => PanelId::Ai,
             Tab::Clean => PanelId::Clean,
             Tab::Notes => PanelId::Notes,
+            Tab::Clipboard => PanelId::Clipboard,
         }
     }
 
@@ -165,6 +171,7 @@ impl Tab {
             Tab::Ai => &manifests.ai,
             Tab::Clean => &manifests.clean,
             Tab::Notes => &manifests.notes,
+            Tab::Clipboard => &manifests.clipboard,
         }
     }
 }
@@ -267,9 +274,12 @@ pub struct Omall {
     pub ai: AiState,
     pub clean: CleanState,
     pub notes: NotesState,
+    pub clipboard: crate::views::clipboard::ClipboardState,
+    pub(crate) download_prompt: Option<crate::views::download_prompt::DownloadPromptState>,
+    pub(crate) download_prompt_focus: FocusHandle,
     pub more_menu_open: bool,
     pub find_input: Entity<InputState>,
-    app_tab_menu: Option<(u64, f32, f32)>,
+    pub(crate) app_tab_menu: Option<(u64, f32, f32)>,
     pub view_context_menu: Option<(f32, f32)>,
     pub taskbar_monitor: TaskbarMonitor,
     /// 上一次同步给任务栏监控的配置，用于避免每轮 tick 重建。
@@ -295,7 +305,7 @@ pub struct Omall {
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
-    feature_enabled: [bool; 11],
+    feature_enabled: [bool; 12],
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -413,6 +423,8 @@ impl Omall {
         let ai = AiState::new(window, cx);
         let clean = CleanState::new();
         let notes = NotesState::new(window, cx);
+        let clipboard = crate::views::clipboard::ClipboardState::new(window, cx);
+        let download_prompt_focus = cx.focus_handle();
         let taskbar_monitor = TaskbarMonitor::new();
         crate::startup::mark("omall.views_rest");
         let arg_path = cli.path.clone();
@@ -663,6 +675,24 @@ impl Omall {
                     if layout.notes.enabled && this.notes.poll() {
                         changed = true;
                     }
+                    if this.clipboard.poll() {
+                        changed = true;
+                    }
+                    if this.poll_download_prompt() {
+                        changed = true;
+                    }
+                    for ev in crate::clipboard::take_events() {
+                        if let crate::clipboard::ClipboardEvent::DownloadCandidate(candidate) = ev {
+                            let prefs = cx.global::<Prefs>();
+                            if prefs.layout.download.enabled
+                                && prefs.download_watch_clipboard
+                                && this.download_prompt.is_none()
+                            {
+                                this.open_download_prompt(candidate, cx);
+                                changed = true;
+                            }
+                        }
+                    }
                     for ev in this.tray.poll() {
                         match ev {
                             TrayEvent::Restore => {
@@ -755,6 +785,9 @@ impl Omall {
             ai,
             clean,
             notes,
+            clipboard,
+            download_prompt: None,
+            download_prompt_focus,
             more_menu_open: false,
             find_input,
             app_tab_menu: None,
@@ -936,7 +969,7 @@ impl Omall {
                 Tab::Archive => self.archive.open(path.clone()),
                 Tab::Media => self.media.open(path.clone(), window),
                 Tab::Download => self.download.open_torrent(&path),
-                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes => {}
+                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard => {}
             }
         }
         crate::startup::mark_detail("route.opened", kind);
@@ -961,7 +994,7 @@ impl Omall {
             t.kind == kind
                 && (matches!(
                     kind,
-                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes
+                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard
                 ) || t.path == path)
         }) {
             return tab.id;
@@ -1036,7 +1069,7 @@ impl Omall {
                     self.media.open(path.to_path_buf(), window);
                 }
             }
-            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes => {}
+            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard => {}
         }
     }
 
@@ -1137,6 +1170,11 @@ impl Omall {
                 self.notes.ensure_started(window, cx);
                 self.active = Tab::Notes;
             }
+            Tab::Clipboard => {
+                self.clipboard.ensure_loaded();
+                self.clipboard.refresh();
+                self.active = Tab::Clipboard;
+            }
             _ => {
                 let Some(path) = tab.path.clone() else {
                     return;
@@ -1191,6 +1229,7 @@ impl Omall {
             Tab::Ai => self.ai.cancel_stream(),
             Tab::Clean => self.clean.cancel(),
             Tab::Notes => self.notes.shutdown(),
+            Tab::Clipboard => self.clipboard.shutdown(),
         }
     }
 
@@ -1321,6 +1360,11 @@ impl Omall {
         self.activate_app_tab(id, window, cx);
     }
 
+    pub(crate) fn show_clipboard_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Clipboard, None, "剪贴板".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
     fn drain_file_nav_events(&mut self) {
         let events = self.files.take_nav_events();
         for ev in events {
@@ -1447,6 +1491,7 @@ impl Omall {
             Tab::Ai => self.ai.file_name.clone(),
             Tab::Clean => self.clean.file_name.clone(),
             Tab::Notes => self.notes.file_name.clone(),
+            Tab::Clipboard => self.clipboard.file_name.clone(),
         }
     }
 
@@ -2219,6 +2264,7 @@ impl Omall {
                         "ai" => this.show_ai_tab(window, cx),
                         "clean" => this.show_clean_tab(window, cx),
                         "download" => this.show_download_tab(window, cx),
+                        "clipboard" => this.show_clipboard_tab(window, cx),
                         _ => {}
                     }
                     cx.notify();
@@ -2263,14 +2309,22 @@ impl Omall {
                     div()
                         .w_full()
                         .grid()
-                        .grid_cols(4)
-                        .gap(px(18.))
+                        .grid_cols(5)
+                        .gap(px(14.))
                         .child(tile(
                             "more-download",
                             Icon::Download,
                             theme::hex(0x0ea5e9),
                             "下载",
                             "download",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-clipboard",
+                            Icon::Clipboard,
+                            theme::hex(0x0d9488),
+                            "剪贴板",
+                            "clipboard",
                             cx,
                         ))
                         .child(tile(
@@ -2353,7 +2407,23 @@ impl Omall {
                 .child(self.render_more_menu(cx))
                 .into_any_element();
         }
+        if self.download_prompt.is_some() {
+            base = div()
+                .size_full()
+                .relative()
+                .child(base)
+                .child(self.render_download_prompt_modal(cx))
+                .into_any_element();
+        }
         base
+    }
+
+    /// 模态弹窗打开时拦截底层视图快捷键（含下载确认、密码、关闭确认、更多功能）。
+    pub(crate) fn modal_blocks_pane_keys(&self) -> bool {
+        self.download_prompt.is_some()
+            || self.password_prompt.is_some()
+            || self.close_prompt
+            || self.more_menu_open
     }
 
     pub(crate) fn extract_archive_dialog(
@@ -2422,6 +2492,9 @@ impl Omall {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.modal_blocks_pane_keys() {
+            return false;
+        }
         if self.active == Tab::Files {
             return false;
         }
@@ -3398,6 +3471,7 @@ impl Omall {
             PanelId::Ai => (self.manifests.ai.name.clone(), Icon::Ai),
             PanelId::Clean => (self.manifests.clean.name.clone(), Icon::Clean),
             PanelId::Notes => (self.manifests.notes.name.clone(), Icon::Markdown),
+            PanelId::Clipboard => (self.manifests.clipboard.name.clone(), Icon::Clipboard),
             PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
@@ -3486,6 +3560,7 @@ impl Omall {
             PanelId::Ai => self.render_ai(window, cx),
             PanelId::Clean => self.render_clean(window, cx),
             PanelId::Notes => self.render_notes(window, cx),
+            PanelId::Clipboard => self.render_clipboard(window, cx),
             PanelId::Taskbar => div().into_any_element(),
         };
         div()
@@ -3582,6 +3657,11 @@ impl Render for Omall {
             crate::startup::mark("render.first");
             window.on_next_frame(|_, _| crate::startup::mark("render.first_frame_painted"));
         }
+        if self.download_prompt.is_some()
+            && !self.download_prompt_focus.is_focused(window)
+        {
+            self.download_prompt_focus.focus(window, cx);
+        }
         let native_title = format!("omall | {}", crate::i18n::s(&self.current_file_name()));
         if self.native_title != native_title {
             self.native_title = native_title;
@@ -3612,6 +3692,7 @@ impl Render for Omall {
                 Tab::Ai => self.render_ai(window, cx),
                 Tab::Clean => self.render_clean(window, cx),
                 Tab::Notes => self.render_notes(window, cx),
+                Tab::Clipboard => self.render_clipboard(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

@@ -242,6 +242,9 @@ impl Omall {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.modal_blocks_pane_keys() {
+            return true;
+        }
         if self.files.conflict_dialog.is_some() {
             let handled = self.files.handle_conflict_key(ev);
             cx.notify();

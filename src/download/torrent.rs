@@ -105,7 +105,32 @@ pub(super) async fn run_torrent_add(
             _ => return Err("无法解析种子内容".into()),
         };
         let (name, files) = torrent_meta(&handle);
-        let file_infos = torrent_file_infos(&handle);
+        let mut file_infos = torrent_file_infos(&handle);
+        let pre_selected = lock(&shared).pending_selection.remove(&id);
+        let mut applied_selection = None;
+        if let Some(mut sel) = pre_selected {
+            sel.retain(|idx| file_infos.iter().any(|f| f.index == *idx));
+            if sel.is_empty() {
+                let mut s = lock(&shared);
+                if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
+                    t.status = TaskStatus::Failed;
+                    t.error = Some("请至少选择一个文件".into());
+                    s.persist_version += 1;
+                }
+                return Err("请至少选择一个文件".into());
+            }
+            let chosen: HashSet<usize> = sel.iter().copied().collect();
+            if chosen.len() < file_infos.len() {
+                session
+                    .update_only_files(&handle, &chosen)
+                    .await
+                    .map_err(|e| format!("设置下载文件失败：{e}"))?;
+            }
+            for f in &mut file_infos {
+                f.selected = chosen.contains(&f.index);
+            }
+            applied_selection = Some(());
+        }
         let (still_exists, needs_start) = {
             let mut s = lock(&shared);
             if let Some(pos) = s.tasks.iter().position(|t| t.id == id) {
@@ -135,7 +160,7 @@ pub(super) async fn run_torrent_add(
                 if !files.is_empty() {
                     t.files = files;
                 }
-                t.selecting = file_infos.len() > 1;
+                t.selecting = applied_selection.is_none() && file_infos.len() > 1;
                 t.torrent_files = file_infos;
                 let selecting = t.selecting;
                 t.status = if selecting {

@@ -517,7 +517,7 @@ fn favorite_place(path: PathBuf) -> PlaceItem {
 }
 
 /// 相对时间：今天 / 昨天 HH:MM、当年 M月D日、跨年 YYYY/M/D。
-pub(super) fn format_relative_time(t: Option<SystemTime>) -> String {
+pub(crate) fn format_relative_time(t: Option<SystemTime>) -> String {
     let Some(t) = t else {
         return "—".into();
     };

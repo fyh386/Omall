@@ -2012,6 +2012,7 @@ pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
         }
         CloseClipboard();
     }
+    crate::clipboard::note_self_write();
     Ok(())
 }
 
@@ -2220,6 +2221,73 @@ pub fn set_clipboard_text(text: &str) -> Result<(), String> {
         }
         CloseClipboard();
     }
+    crate::clipboard::note_self_write();
+    Ok(())
+}
+
+/// 把 PNG 图片写入系统剪贴板（转 CF_DIB 32 位 BGRA），供其他程序粘贴。
+pub fn set_clipboard_image_png(png: &[u8]) -> Result<(), String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    let img = image::load_from_memory(png).map_err(|e| format!("图片解码失败：{e}"))?;
+    let rgba = img.to_rgba8();
+    let (w, h) = (rgba.width(), rgba.height());
+    if w == 0 || h == 0 || w > 32767 || h > 32767 {
+        return Err("图片尺寸无效".into());
+    }
+    let size_image = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| "图片过大".to_string())?;
+    if size_image > 512 * 1024 * 1024 {
+        return Err("图片过大，无法写入剪贴板".into());
+    }
+    let mut dib = Vec::with_capacity(40 + size_image);
+    dib.extend_from_slice(&40u32.to_le_bytes());
+    dib.extend_from_slice(&(w as i32).to_le_bytes());
+    dib.extend_from_slice(&(h as i32).to_le_bytes());
+    dib.extend_from_slice(&1u16.to_le_bytes());
+    dib.extend_from_slice(&32u16.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    dib.extend_from_slice(&(size_image as u32).to_le_bytes());
+    dib.extend_from_slice(&0i32.to_le_bytes());
+    dib.extend_from_slice(&0i32.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    for y in (0..h).rev() {
+        for x in 0..w {
+            let p = rgba.get_pixel(x, y).0;
+            dib.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+        }
+    }
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("无法打开系统剪贴板".into());
+        }
+        let _ = EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, dib.len());
+        if hmem.is_null() {
+            CloseClipboard();
+            return Err("剪贴板内存分配失败".into());
+        }
+        let dst = GlobalLock(hmem) as *mut u8;
+        if dst.is_null() {
+            let _ = windows_sys::Win32::Foundation::GlobalFree(hmem);
+            CloseClipboard();
+            return Err("剪贴板内存锁定失败".into());
+        }
+        ptr::copy_nonoverlapping(dib.as_ptr(), dst, dib.len());
+        let _ = GlobalUnlock(hmem);
+        if SetClipboardData(CF_DIB, hmem).is_null() {
+            let _ = windows_sys::Win32::Foundation::GlobalFree(hmem);
+            CloseClipboard();
+            return Err("写入图片剪贴板失败".into());
+        }
+        CloseClipboard();
+    }
+    crate::clipboard::note_self_write();
     Ok(())
 }
 

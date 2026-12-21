@@ -96,6 +96,7 @@ icons![
     SplitPane => "split",
     Tabs => "tabs",
     Calendar => "calendar",
+    Clipboard => "clipboard",
 ];
 
 pub struct Assets;

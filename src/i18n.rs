@@ -203,6 +203,39 @@ pub fn confirm_delete_many(count: usize, permanent: bool) -> String {
     tf(key, &[("n", &n)])
 }
 
+/// 剪贴板历史条数文案。
+pub fn clipboard_total(n: usize) -> String {
+    tf("共 {n} 条记录", &[("n", &n.to_string())])
+}
+
+/// 剪贴板下载弹窗：已选文件数量与总大小。
+pub fn prompt_selected_summary(selected: usize, total: usize, size: &str) -> String {
+    tf(
+        "已选 {selected}/{total} · {size}",
+        &[
+            ("selected", &selected.to_string()),
+            ("total", &total.to_string()),
+            ("size", size),
+        ],
+    )
+}
+
+/// 剪贴板下载弹窗：多文件列表超长提示。
+pub fn prompt_file_limit(total: usize, shown: usize) -> String {
+    tf(
+        "共 {total} 个文件，仅显示前 {shown} 个",
+        &[("total", &total.to_string()), ("shown", &shown.to_string())],
+    )
+}
+
+/// 剪贴板搜索命中统计文案。
+pub fn clipboard_matched(shown: usize, total: usize) -> String {
+    tf(
+        "匹配 {shown}/{total} 条",
+        &[("shown", &shown.to_string()), ("total", &total.to_string())],
+    )
+}
+
 fn en_map() -> &'static HashMap<&'static str, &'static str> {
     static MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     MAP.get_or_init(|| EN_ENTRIES.iter().copied().collect())
@@ -973,4 +1006,66 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("确定将「{name}」移入回收站？", "Move “{name}” to the Recycle Bin?"),
     ("确定永久删除所选的 {n} 项？此操作不可恢复", "Permanently delete the selected {n} items? This cannot be undone."),
     ("确定将所选的 {n} 项移入回收站？", "Move the selected {n} items to the Recycle Bin?"),
+    // 剪贴板
+    ("剪贴板", "Clipboard"),
+    ("搜索剪贴板…", "Search clipboard…"),
+    ("暂停监听", "Pause"),
+    ("继续监听", "Resume"),
+    ("清空全部", "Clear all"),
+    ("确认清空", "Confirm clear"),
+    ("再次点击确认清空全部剪贴板历史", "Click again to clear all clipboard history"),
+    ("已暂停监听剪贴板", "Clipboard monitoring paused"),
+    ("已恢复监听剪贴板", "Clipboard monitoring resumed"),
+    ("已清空剪贴板历史", "Clipboard history cleared"),
+    ("已复制到剪贴板", "Copied to clipboard"),
+    ("复制失败", "Copy failed"),
+    ("已取消置顶", "Unpinned"),
+    ("已置顶", "Pinned"),
+    ("已删除", "Deleted"),
+    ("监听已暂停；点击「继续监听」恢复自动记录", "Monitoring paused; click Resume to continue recording"),
+    ("自动记录复制的文本、链接、图片与文件列表；点击条目即可复制回剪贴板", "Automatically records copied text, links, images and file lists; click an item to copy it back"),
+    ("共 {n} 条记录", "{n} items"),
+    ("匹配 {shown}/{total} 条", "{shown} of {total} items"),
+    ("暂无剪贴板记录", "No clipboard history yet"),
+    ("没有匹配的记录", "No matching items"),
+    ("试试调整搜索关键词", "Try a different search keyword"),
+    ("复制文本、图片或文件后会自动保存在本机；历史文件位于 %APPDATA%\\omall\\clipboard", "Copied text, images and files are saved locally; history is stored under %APPDATA%\\omall\\clipboard"),
+    ("文本", "Text"),
+    ("链接", "Link"),
+    ("图片", "Image"),
+    ("文件", "Files"),
+    ("最大保留条数", "History limit"),
+    ("50 条", "50 items"),
+    ("100 条", "100 items"),
+    ("200 条", "200 items"),
+    ("500 条", "500 items"),
+    ("记录图片", "Record images"),
+    ("记录文件列表", "Record file lists"),
+    ("过滤敏感文本", "Filter sensitive text"),
+    ("开启", "On"),
+    ("关闭", "Off"),
+    ("剪贴板历史", "Clipboard history"),
+    ("本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式。", "Local clipboard history: records text, links, images and file lists with search, pin, delete and one-click copy; respects Windows privacy exclusion formats."),
+    ("/ 项", "/ items"),
+    // 下载剪贴板监听与确认弹窗
+    ("监听剪贴板下载", "Watch clipboard for downloads"),
+    ("开启后监听复制的下载链接（HTTP / m3u8 / magnet）与 .torrent 文件，命中时弹窗确认下载内容与保存目录", "When enabled, watches copied download links (HTTP / m3u8 / magnet) and .torrent files and asks for confirmation with the save folder"),
+    ("新建下载任务", "New download task"),
+    ("全选", "Select all"),
+    ("已选 {selected}/{total} · {size}", "{selected}/{total} selected · {size}"),
+    ("共 {total} 个文件，仅显示前 {shown} 个", "{total} files, showing the first {shown}"),
+    ("取消勾选的文件不会下载", "Unchecked files will not be downloaded"),
+    ("磁力链接 · 获取元数据后可选择文件", "Magnet link · file selection is available after metadata is fetched"),
+    ("m3u8 视频链接", "m3u8 video link"),
+    ("大小未知", "Size unknown"),
+    ("大小检测中…", "Checking size…"),
+    ("种子文件", "Torrent file"),
+    ("更改目录", "Change folder"),
+    ("下载到", "Save to"),
+    ("选择下载保存目录", "Choose download folder"),
+    ("稍后查看", "Later"),
+    ("立即下载", "Download now"),
+    ("请至少选择一个文件", "Select at least one file"),
+    ("已从剪贴板添加下载任务", "Added download from clipboard"),
+    ("添加下载失败", "Failed to add download"),
 ];
