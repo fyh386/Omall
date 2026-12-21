@@ -4,7 +4,7 @@
   <h1>omall</h1>
   <p><strong>Windows 装机必备的极简全家桶</strong><br />
   一个入口，装下所有小工具。</p>
-  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 记事本 · 系统清理 · AI 对话</p>
+  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 桌面整理 · 记事本 · 系统清理 · AI 对话</p>
   <p><strong>作者：<a href="https://github.com/fangyihang">@fangyihang</a></strong> · 全程使用 deepseek-flash 制作</p>
 
   <p>
@@ -15,7 +15,7 @@
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.31.0"><img src="https://img.shields.io/badge/version-0.31.0-2ea44f" alt="v0.31.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.32.0"><img src="https://img.shields.io/badge/version-0.32.0-2ea44f" alt="v0.32.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
@@ -43,7 +43,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 | | |
 | --- | --- |
 | **一个入口** | 文件管理、图像 / PDF、文本、Markdown、Office、压缩包、媒体与下载共享同一套窗口、标签与主题，按文件类型自动路由。 |
-| **原生轻量** | Rust + GPUI，自绘界面，不打包 Chromium / Electron / WebView2；主程序约 23 MB，媒体能力按需加载 `libmpv-2.dll`。 |
+| **原生轻量** | Rust + GPUI，自绘界面，不打包 Chromium / Electron / WebView2；主程序约 26 MB，媒体能力按需加载 `libmpv-2.dll`。 |
 | **本地优先** | 文件默认留在本机；主题、关联、历史与下载断点保存在本地，不采集遥测。 |
 | **声明式插件** | 每个功能的文件绑定、工具栏命令、状态栏字段与界面布局都在 `plugins/*/manifest.json` 中声明，宿主统一渲染。 |
 | **Everything 加速** | 本地存在 `Everything64.dll` / `Everything32.dll` 时，文件管理搜索自动调用 Everything SDK；缺失或不可用时回退内置遍历。 |
@@ -110,7 +110,8 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 ### 获取与系统集成
 
 - **下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。入口位于文件管理左下角「更多功能」弹窗。
-- **更多功能**：文件管理侧栏「设置」上方提供「更多功能」入口，以固定网格弹窗集中展示下载、记事本、AI 对话、系统清理等工具。
+- **更多功能**：文件管理侧栏「设置」上方提供「更多功能」入口，以固定网格弹窗集中展示下载、桌面整理、记事本、AI 对话、系统清理等工具。
+- **桌面整理（插件）**：原生复刻 PecoFence 功能域的透明玻璃栅栏，将 Windows 桌面图标收纳进栅栏管理；支持虚拟栅栏、文件夹门户、智能栅栏、自动整理规则、多选 / 右键 / 重命名 / 撤销、图标与详情视图、栏间拖拽、独立栅栏与标签页合并（标签拖拽排序、拖出拆分为独立栅栏）、布局快照与每日备份、导入导出；显示栅栏期间自动隐藏 Windows 桌面图标，退出或关闭功能时恢复。
 - **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）；文本 / Markdown / Office / 压缩包 / 媒体 / 下载使用带格式小标的内嵌图标，图片不写默认图标，交由系统缩略图预览。
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留；关闭最后一个标签会自动回到文件管理。
 - **AI 对话（插件）**：支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；服务地址、模型与 API Key 在 设置 → AI 对话 配置，支持「测试连接」；Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
@@ -360,7 +361,7 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
   <p>
     <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#build-from-source"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.31.0"><img src="https://img.shields.io/badge/version-0.31.0-2ea44f" alt="v0.31.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.32.0"><img src="https://img.shields.io/badge/version-0.32.0-2ea44f" alt="v0.32.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
