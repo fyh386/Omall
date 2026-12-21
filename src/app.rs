@@ -52,6 +52,7 @@ pub enum Tab {
     Clean,
     Notes,
     Clipboard,
+    Desktop,
 }
 
 impl Tab {
@@ -66,7 +67,7 @@ impl Tab {
         Tab::Download,
     ];
     /// 插件市场的展示顺序。
-    pub const ALL: [Tab; 12] = [
+    pub const ALL: [Tab; 13] = [
         Tab::Image,
         Tab::Text,
         Tab::Markdown,
@@ -79,6 +80,7 @@ impl Tab {
         Tab::Files,
         Tab::Notes,
         Tab::Clipboard,
+        Tab::Desktop,
     ];
 
     pub fn key(self) -> &'static str {
@@ -95,6 +97,7 @@ impl Tab {
             Tab::Clean => "clean",
             Tab::Notes => "notes",
             Tab::Clipboard => "clipboard",
+            Tab::Desktop => "desktop",
         }
     }
 
@@ -112,6 +115,7 @@ impl Tab {
             "clean" => Some(Tab::Clean),
             "notes" => Some(Tab::Notes),
             "clipboard" => Some(Tab::Clipboard),
+            "desktop" => Some(Tab::Desktop),
             _ => None,
         }
     }
@@ -134,6 +138,7 @@ impl Tab {
             Tab::Clean => Icon::Clean,
             Tab::Notes => Icon::Markdown,
             Tab::Clipboard => Icon::Clipboard,
+            Tab::Desktop => Icon::Desktop,
         }
     }
 
@@ -151,6 +156,7 @@ impl Tab {
             Tab::Clean => PanelId::Clean,
             Tab::Notes => PanelId::Notes,
             Tab::Clipboard => PanelId::Clipboard,
+            Tab::Desktop => PanelId::Desktop,
         }
     }
 
@@ -172,6 +178,7 @@ impl Tab {
             Tab::Clean => &manifests.clean,
             Tab::Notes => &manifests.notes,
             Tab::Clipboard => &manifests.clipboard,
+            Tab::Desktop => &manifests.desktop,
         }
     }
 }
@@ -275,6 +282,7 @@ pub struct Omall {
     pub clean: CleanState,
     pub notes: NotesState,
     pub clipboard: crate::views::clipboard::ClipboardState,
+    pub desktop: crate::views::desktop::DesktopState,
     pub(crate) download_prompt: Option<crate::views::download_prompt::DownloadPromptState>,
     pub(crate) download_prompt_focus: FocusHandle,
     pub more_menu_open: bool,
@@ -306,7 +314,7 @@ pub struct Omall {
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
-    feature_enabled: [bool; 12],
+    feature_enabled: [bool; 13],
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -425,6 +433,7 @@ impl Omall {
         let clean = CleanState::new();
         let notes = NotesState::new(window, cx);
         let clipboard = crate::views::clipboard::ClipboardState::new(window, cx);
+        let desktop = crate::views::desktop::DesktopState::new(window, cx);
         let download_prompt_focus = cx.focus_handle();
         let taskbar_monitor = TaskbarMonitor::new();
         let self_monitor = crate::self_monitor::SelfMonitor::new();
@@ -680,6 +689,9 @@ impl Omall {
                     if this.clipboard.poll() {
                         changed = true;
                     }
+                    if layout.desktop.enabled && this.desktop.poll(cx) {
+                        changed = true;
+                    }
                     if this.poll_download_prompt() {
                         changed = true;
                     }
@@ -790,6 +802,7 @@ impl Omall {
             clean,
             notes,
             clipboard,
+            desktop,
             download_prompt: None,
             download_prompt_focus,
             more_menu_open: false,
@@ -974,7 +987,7 @@ impl Omall {
                 Tab::Archive => self.archive.open(path.clone()),
                 Tab::Media => self.media.open(path.clone(), window),
                 Tab::Download => self.download.open_torrent(&path),
-                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard => {}
+                Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop => {}
             }
         }
         crate::startup::mark_detail("route.opened", kind);
@@ -999,7 +1012,7 @@ impl Omall {
             t.kind == kind
                 && (matches!(
                     kind,
-                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard
+                    Tab::Files | Tab::Download | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop
                 ) || t.path == path)
         }) {
             return tab.id;
@@ -1074,7 +1087,7 @@ impl Omall {
                     self.media.open(path.to_path_buf(), window);
                 }
             }
-            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard => {}
+            Tab::Download | Tab::Files | Tab::Ai | Tab::Clean | Tab::Notes | Tab::Clipboard | Tab::Desktop => {}
         }
     }
 
@@ -1180,6 +1193,10 @@ impl Omall {
                 self.clipboard.refresh();
                 self.active = Tab::Clipboard;
             }
+            Tab::Desktop => {
+                self.desktop.activate();
+                self.active = Tab::Desktop;
+            }
             _ => {
                 let Some(path) = tab.path.clone() else {
                     return;
@@ -1235,6 +1252,7 @@ impl Omall {
             Tab::Clean => self.clean.cancel(),
             Tab::Notes => self.notes.shutdown(),
             Tab::Clipboard => self.clipboard.shutdown(),
+            Tab::Desktop => self.desktop.shutdown(),
         }
     }
 
@@ -1370,6 +1388,11 @@ impl Omall {
         self.activate_app_tab(id, window, cx);
     }
 
+    pub(crate) fn show_desktop_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Desktop, None, "桌面".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
     fn drain_file_nav_events(&mut self) {
         let events = self.files.take_nav_events();
         for ev in events {
@@ -1497,6 +1520,7 @@ impl Omall {
             Tab::Clean => self.clean.file_name.clone(),
             Tab::Notes => self.notes.file_name.clone(),
             Tab::Clipboard => self.clipboard.file_name.clone(),
+            Tab::Desktop => self.desktop.file_name.clone(),
         }
     }
 
@@ -2270,6 +2294,7 @@ impl Omall {
                         "clean" => this.show_clean_tab(window, cx),
                         "download" => this.show_download_tab(window, cx),
                         "clipboard" => this.show_clipboard_tab(window, cx),
+                        "desktop" => this.show_desktop_tab(window, cx),
                         _ => {}
                     }
                     cx.notify();
@@ -2330,6 +2355,14 @@ impl Omall {
                             theme::hex(0x0d9488),
                             "剪贴板",
                             "clipboard",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-desktop",
+                            Icon::Desktop,
+                            theme::hex(0x6366f1),
+                            "桌面",
+                            "desktop",
                             cx,
                         ))
                         .child(tile(
@@ -3477,6 +3510,7 @@ impl Omall {
             PanelId::Clean => (self.manifests.clean.name.clone(), Icon::Clean),
             PanelId::Notes => (self.manifests.notes.name.clone(), Icon::Markdown),
             PanelId::Clipboard => (self.manifests.clipboard.name.clone(), Icon::Clipboard),
+            PanelId::Desktop => (self.manifests.desktop.name.clone(), Icon::Desktop),
             PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
@@ -3566,6 +3600,7 @@ impl Omall {
             PanelId::Clean => self.render_clean(window, cx),
             PanelId::Notes => self.render_notes(window, cx),
             PanelId::Clipboard => self.render_clipboard(window, cx),
+            PanelId::Desktop => self.render_desktop(window, cx),
             PanelId::Taskbar => div().into_any_element(),
         };
         div()
@@ -3698,6 +3733,7 @@ impl Render for Omall {
                 Tab::Clean => self.render_clean(window, cx),
                 Tab::Notes => self.render_notes(window, cx),
                 Tab::Clipboard => self.render_clipboard(window, cx),
+                Tab::Desktop => self.render_desktop(window, cx),
             }
         } else {
             self.render_disabled_feature(cx)

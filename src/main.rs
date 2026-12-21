@@ -17,6 +17,7 @@ mod fullscreen;
 mod assets;
 mod clean;
 mod clipboard;
+mod desktop;
 mod history;
 mod i18n;
 mod instance;
@@ -42,6 +43,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 fn main() {
+    // 桌面管理看护子进程：父进程异常退出时恢复 Windows 桌面图标，不进入 GUI。
+    if crate::desktop::win::run_watchdog_from_args() {
+        return;
+    }
     if startup::enabled() {
         startup::mark_detail("process.enter", &format!("pid={}", std::process::id()));
     }

@@ -1,0 +1,416 @@
+//! Windows 桌面集成：已知文件夹、显示器/工作区、桌面图标隐藏/恢复与崩溃看护、
+//! 栅栏窗口样式与 Shell 打开操作。全部使用标准用户权限。
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::model::Rect;
+use super::store;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Monitor {
+    pub id: String,
+    pub primary: bool,
+    pub work: Rect,
+    pub bounds: Rect,
+}
+
+#[cfg(windows)]
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(windows)]
+fn wide_os(s: &std::ffi::OsStr) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    s.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+/// 桌面文件夹（优先 KnownFolder，失败回退 `%USERPROFILE%\Desktop`）。
+pub fn desktop_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::System::Com::CoTaskMemFree;
+        use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath};
+        let mut ptr: *mut u16 = std::ptr::null_mut();
+        let hr = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut ptr) };
+        if hr >= 0 && !ptr.is_null() {
+            let len = unsafe {
+                let mut n = 0usize;
+                while *ptr.add(n) != 0 {
+                    n += 1;
+                }
+                n
+            };
+            let path = std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(ptr, len) });
+            unsafe { CoTaskMemFree(ptr as *const std::ffi::c_void) };
+            let p = PathBuf::from(path);
+            if p.is_dir() {
+                return p;
+            }
+        }
+    }
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .map(|p| p.join("Desktop"))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// 枚举显示器与各自工作区（去除任务栏后的可用区域）。
+pub fn monitors() -> Vec<Monitor> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{LPARAM, RECT};
+        use windows_sys::Win32::Graphics::Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
+
+        unsafe extern "system" fn enum_proc(
+            hmon: HMONITOR,
+            _hdc: HDC,
+            _rect: *mut RECT,
+            lparam: LPARAM,
+        ) -> i32 {
+            let list = unsafe { &mut *(lparam as *mut Vec<Monitor>) };
+            let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if unsafe { GetMonitorInfoW(hmon, &mut info) } == 0 {
+                return 1;
+            }
+            let idx = list.len() + 1;
+            let to_rect = |r: RECT| {
+                Rect::new(
+                    r.left as f32,
+                    r.top as f32,
+                    (r.right - r.left) as f32,
+                    (r.bottom - r.top) as f32,
+                )
+            };
+            list.push(Monitor {
+                id: format!("display{idx}"),
+                primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+                work: to_rect(info.rcWork),
+                bounds: to_rect(info.rcMonitor),
+            });
+            1
+        }
+
+        let mut list: Vec<Monitor> = Vec::new();
+        unsafe {
+            EnumDisplayMonitors(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                Some(enum_proc),
+                &mut list as *mut Vec<Monitor> as LPARAM,
+            );
+        }
+        list.sort_by(|a, b| b.primary.cmp(&a.primary).then_with(|| a.id.cmp(&b.id)));
+        return list;
+    }
+    #[cfg(not(windows))]
+    {
+        vec![Monitor {
+            id: "display1".into(),
+            primary: true,
+            work: Rect::new(0.0, 0.0, 1280.0, 720.0),
+            bounds: Rect::new(0.0, 0.0, 1280.0, 720.0),
+        }]
+    }
+}
+
+/// 主显示器工作区（新栅栏默认落点与布局基准）。
+pub fn primary_work_area() -> Rect {
+    let list = monitors();
+    list.iter()
+        .find(|m| m.primary)
+        .or_else(|| list.first())
+        .map(|m| m.work)
+        .unwrap_or_else(|| Rect::new(0.0, 0.0, 1280.0, 720.0))
+}
+
+#[cfg(windows)]
+fn find_desktop_listview() -> Option<isize> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW};
+    let progman = wide("Progman");
+    let defview = wide("SHELLDLL_DefView");
+    let listview = wide("SysListView32");
+    let workerw = wide("WorkerW");
+    unsafe {
+        let mut shell = FindWindowW(progman.as_ptr(), std::ptr::null());
+        if shell.is_null() {
+            // 某些桌面环境只有 WorkerW/TopLevel 宿主
+            shell = std::ptr::null_mut();
+        }
+        let mut def = FindWindowExW(shell, std::ptr::null_mut(), defview.as_ptr(), std::ptr::null());
+        if def.is_null() {
+            // 枚举顶层 WorkerW，寻找挂载 SHELLDLL_DefView 的那个
+            let mut worker = std::ptr::null_mut();
+            loop {
+                worker = FindWindowExW(
+                    std::ptr::null_mut(),
+                    worker,
+                    workerw.as_ptr(),
+                    std::ptr::null(),
+                );
+                if worker.is_null() {
+                    break;
+                }
+                def = FindWindowExW(
+                    worker,
+                    std::ptr::null_mut(),
+                    defview.as_ptr(),
+                    std::ptr::null(),
+                );
+                if !def.is_null() {
+                    break;
+                }
+            }
+        }
+        if def.is_null() {
+            return None;
+        }
+        let lv = FindWindowExW(def, std::ptr::null_mut(), listview.as_ptr(), std::ptr::null());
+        if lv.is_null() {
+            None
+        } else {
+            Some(lv as isize)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+struct IconsState {
+    parent_pid: u32,
+    hidden: bool,
+    updated: u64,
+}
+
+fn icons_state_path() -> PathBuf {
+    store::dir().join("icons_state.json")
+}
+
+fn read_icons_state() -> Option<IconsState> {
+    let text = std::fs::read_to_string(icons_state_path()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn write_icons_state(state: &IconsState) {
+    let dir = store::dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(text) = serde_json::to_string(state) {
+        let _ = std::fs::write(icons_state_path(), text);
+    }
+}
+
+/// 当前是否由本应用隐藏了 Windows 桌面图标。
+pub fn icons_hidden_by_us() -> bool {
+    read_icons_state().is_some_and(|s| s.hidden)
+}
+
+/// 隐藏 Windows 桌面图标并写入恢复状态；首次隐藏时拉起崩溃看护子进程。
+pub fn hide_desktop_icons(parent_pid: u32) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        let lv = find_desktop_listview().ok_or_else(|| "未找到 Windows 桌面图标窗口".to_string())?;
+        let already = read_icons_state().is_some_and(|s| s.hidden);
+        unsafe {
+            ShowWindow(lv as *mut std::ffi::c_void, SW_HIDE);
+        }
+        write_icons_state(&IconsState {
+            parent_pid,
+            hidden: true,
+            updated: store::now_secs(),
+        });
+        if !already {
+            spawn_watchdog();
+        }
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = parent_pid;
+        Err("仅支持 Windows".into())
+    }
+}
+
+/// 恢复 Windows 桌面图标（仅当状态记录显示由本应用隐藏过时执行）。
+pub fn restore_desktop_icons() {
+    let Some(state) = read_icons_state() else {
+        return;
+    };
+    if state.hidden {
+        force_show_desktop_icons();
+    } else {
+        let _ = std::fs::remove_file(icons_state_path());
+    }
+}
+
+/// 强制显示 Windows 桌面图标（设置页「修复桌面图标」与恢复流程共用）。
+pub fn force_show_desktop_icons() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOW};
+        if let Some(lv) = find_desktop_listview() {
+            unsafe {
+                ShowWindow(lv as *mut std::ffi::c_void, SW_SHOW);
+            }
+        }
+    }
+    let _ = std::fs::remove_file(icons_state_path());
+}
+
+/// Windows 桌面图标窗口当前是否可见（无法定位时返回 None）。
+pub fn desktop_icons_visible() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        let lv = find_desktop_listview()?;
+        Some(unsafe { IsWindowVisible(lv as *mut std::ffi::c_void) } != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    if pid == 0 {
+        return false;
+    }
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let state = WaitForSingleObject(handle, 0);
+        CloseHandle(handle);
+        state == WAIT_TIMEOUT
+    }
+}
+
+fn spawn_watchdog() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let _ = Command::new(exe)
+        .arg("--desktop-watchdog")
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
+/// 命令行入口：`omall.exe --desktop-watchdog` 时进入崩溃看护循环，返回 true 表示本进程已接管。
+/// 父进程退出而桌面图标仍处于隐藏状态时自动恢复，随后退出。
+pub fn run_watchdog_from_args() -> bool {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if !args.iter().skip(1).any(|a| a == "--desktop-watchdog") {
+        return false;
+    }
+    loop {
+        let Some(state) = read_icons_state() else {
+            return true;
+        };
+        if !state.hidden {
+            return true;
+        }
+        if !process_alive(state.parent_pid) {
+            force_show_desktop_icons();
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// 桌面栅栏窗口样式：`WS_EX_TOOLWINDOW`（不占任务栏/Alt+Tab）、去掉置顶并压到普通窗口下方，
+/// 让栅栏贴在桌面上而不是遮挡其他应用（GPUI PopUp 窗口默认带 TOPMOST）。
+pub fn apply_fence_window_style(hwnd: isize) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            WS_EX_TOPMOST,
+        };
+        if hwnd == 0 {
+            return;
+        }
+        let h = hwnd as *mut std::ffi::c_void;
+        unsafe {
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let ex = (ex | WS_EX_TOOLWINDOW as isize)
+                & !(WS_EX_APPWINDOW as isize)
+                & !(WS_EX_TOPMOST as isize);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+            SetWindowPos(
+                h,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+    }
+}
+
+/// 用系统默认程序打开文件/文件夹。
+pub fn open_path(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let file = wide_os(path.as_os_str());
+        let verb = wide("open");
+        let ret = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (ret as isize) > 32 {
+            Ok(())
+        } else {
+            Err(format!("无法打开：{}", path.display()))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("仅支持 Windows".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_dir_and_monitors_are_detected() {
+        let dir = desktop_dir();
+        assert!(!dir.as_os_str().is_empty());
+        let monitors = monitors();
+        assert!(!monitors.is_empty());
+        assert!(monitors.iter().any(|m| m.primary));
+        assert!(monitors.iter().all(|m| m.bounds.w > 0.0 && m.bounds.h > 0.0));
+        let work = primary_work_area();
+        assert!(work.w > 0.0 && work.h > 0.0);
+    }
+}

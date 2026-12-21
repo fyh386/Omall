@@ -1,0 +1,27 @@
+{
+  "name": "桌面",
+  "version": "1.0.0",
+  "description": "桌面管理：玻璃栅栏收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、标签页、布局快照与备份，以及桌面图标隐藏与异常恢复（原生复刻 PecoFence 功能域）。",
+  "file_bindings": [],
+  "commands": [],
+  "menus": [],
+  "views": {
+    "main": {
+      "style": {
+        "surface": "paper",
+        "paper": "#faf7f0",
+        "toolbar": "#f3eee3",
+        "ink": "#26231d",
+        "muted": "#8c8475",
+        "accent": "#b45309",
+        "line": "#e6dfd1"
+      },
+      "layout": {
+        "type": "stack",
+        "children": [
+          { "type": "desktop_panel", "props": {} }
+        ]
+      }
+    }
+  }
+}

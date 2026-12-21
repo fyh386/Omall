@@ -294,6 +294,7 @@ pub enum PanelId {
     Notes,
     Taskbar,
     Clipboard,
+    Desktop,
 }
 
 impl PanelId {
@@ -313,6 +314,7 @@ impl PanelId {
             PanelId::Notes => "notes",
             PanelId::Taskbar => "taskbar",
             PanelId::Clipboard => "clipboard",
+            PanelId::Desktop => "desktop",
         }
     }
 }
@@ -357,6 +359,8 @@ pub struct LayoutPrefs {
     pub taskbar: PanelLayout,
     #[serde(default = "default_clipboard_panel")]
     pub clipboard: PanelLayout,
+    #[serde(default = "default_desktop_panel")]
+    pub desktop: PanelLayout,
 }
 
 impl Default for LayoutPrefs {
@@ -376,6 +380,7 @@ impl Default for LayoutPrefs {
             notes: default_notes(),
             taskbar: default_taskbar(),
             clipboard: default_clipboard_panel(),
+            desktop: default_desktop_panel(),
         }
     }
 }
@@ -481,6 +486,15 @@ fn default_clipboard_panel() -> PanelLayout {
     }
 }
 
+/// 桌面管理默认关闭：开启后会接管 Windows 桌面图标并显示桌面上方栅栏窗口。
+fn default_desktop_panel() -> PanelLayout {
+    PanelLayout {
+        enabled: false,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
+
 impl LayoutPrefs {
     pub fn panel(&self, id: PanelId) -> PanelLayout {
         match id {
@@ -498,6 +512,7 @@ impl LayoutPrefs {
             PanelId::Notes => self.notes,
             PanelId::Taskbar => self.taskbar,
             PanelId::Clipboard => self.clipboard,
+            PanelId::Desktop => self.desktop,
         }
     }
 
@@ -517,6 +532,7 @@ impl LayoutPrefs {
             PanelId::Notes => &mut self.notes,
             PanelId::Taskbar => &mut self.taskbar,
             PanelId::Clipboard => &mut self.clipboard,
+            PanelId::Desktop => &mut self.desktop,
         }
     }
 }

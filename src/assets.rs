@@ -97,6 +97,7 @@ icons![
     Tabs => "tabs",
     Calendar => "calendar",
     Clipboard => "clipboard",
+    Desktop => "desktop",
 ];
 
 pub struct Assets;

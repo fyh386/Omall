@@ -13,6 +13,7 @@ pub mod ai;
 pub mod archive;
 pub mod clean;
 pub mod clipboard;
+pub mod desktop;
 pub mod download;
 pub mod download_prompt;
 pub mod files;
