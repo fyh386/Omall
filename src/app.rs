@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use crate::assets::{self, Icon};
 use crate::history::History;
+use crate::hotkey::{HotkeyEvent, HotkeyService};
 use crate::instance::CliRequest;
 use crate::manifest::{self, BuiltinManifests};
 use crate::prefs::{CloseAction, DockSide, PanelId, PanelMode, Prefs};
@@ -302,6 +303,8 @@ pub struct Omall {
     taskbar_config: Option<MonitorConfig>,
     pub self_monitor: crate::self_monitor::SelfMonitor,
     tray: Tray,
+    hotkey: HotkeyService,
+    hotkey_status: String,
     close_prompt: bool,
     close_remember: bool,
     pub history: History,
@@ -730,10 +733,44 @@ impl Omall {
                             }
                             TrayEvent::Quit => {
                                 this.tray.stop();
+                                this.hotkey.stop();
+                                crate::record::shutdown();
                                 this.desktop.shutdown();
                                 cx.quit();
                                 changed = true;
                             }
+                        }
+                    }
+                    {
+                        let shortcuts = cx.global::<Prefs>().shortcuts.clone();
+                        if this.hotkey.sync(&shortcuts) {
+                            changed = true;
+                        }
+                        let status = crate::hotkey::status();
+                        if status != this.hotkey_status {
+                            this.hotkey_status = status;
+                            cx.refresh_windows();
+                            changed = true;
+                        }
+                        for ev in this.hotkey.poll() {
+                            this.handle_hotkey_event(ev, cx);
+                            changed = true;
+                        }
+                        if let Some(outcome) = crate::screenshot::take_outcome() {
+                            if outcome.mode == crate::screenshot::OverlayMode::RecordRegion
+                                && let Some(selection) = outcome.selection
+                            {
+                                let shortcuts = cx.global::<Prefs>().shortcuts.clone();
+                                if let Err(err) = crate::record::start(
+                                    selection,
+                                    shortcuts.record_fps(),
+                                    shortcuts.record_bitrate_kbps(),
+                                    shortcuts.save_dir_path(),
+                                ) {
+                                    crate::logging::info(format!("启动录屏失败：{err}"));
+                                }
+                            }
+                            changed = true;
                         }
                     }
                     if this.taskbar_monitor.take_close_request() {
@@ -830,6 +867,8 @@ impl Omall {
             taskbar_config: None,
             self_monitor,
             tray: Tray::new(),
+            hotkey: HotkeyService::new(),
+            hotkey_status: String::new(),
             close_prompt: false,
             close_remember: false,
             history: History::load(),
@@ -1935,6 +1974,8 @@ impl Omall {
         match action {
             CloseAction::Exit => {
                 self.tray.stop();
+                self.hotkey.stop();
+                crate::record::shutdown();
                 self.desktop.shutdown();
                 true
             }
@@ -1988,6 +2029,8 @@ impl Omall {
             CloseAction::MinimizeToTray => self.minimize_to_tray(window, cx),
             CloseAction::Exit => {
                 self.tray.stop();
+                self.hotkey.stop();
+                crate::record::shutdown();
                 self.desktop.shutdown();
                 cx.quit();
             }
@@ -2562,6 +2605,38 @@ impl Omall {
             && m.shift == shift
             && m.alt == alt
             && ev.keystroke.key.eq_ignore_ascii_case(&key)
+    }
+
+    /// 全局快捷键事件：截图打开选区覆盖层，录屏在录制中切换停止。
+    fn handle_hotkey_event(&mut self, ev: HotkeyEvent, cx: &mut Context<Self>) {
+        match ev {
+            HotkeyEvent::Screenshot => {
+                if crate::screenshot::overlay_active() {
+                    return;
+                }
+                let save_dir = cx.global::<Prefs>().shortcuts.save_dir_path();
+                crate::views::overlay::open_overlay(
+                    crate::screenshot::OverlayMode::Screenshot,
+                    save_dir,
+                    cx,
+                );
+            }
+            HotkeyEvent::Recording => {
+                if crate::record::is_recording() {
+                    crate::record::stop();
+                    return;
+                }
+                if crate::screenshot::overlay_active() {
+                    return;
+                }
+                let save_dir = cx.global::<Prefs>().shortcuts.save_dir_path();
+                crate::views::overlay::open_overlay(
+                    crate::screenshot::OverlayMode::RecordRegion,
+                    save_dir,
+                    cx,
+                );
+            }
+        }
     }
 
     /// 根节点统一承接 manifest 中声明的快捷键（文件管理已有自己的键盘处理）。

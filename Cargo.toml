@@ -38,6 +38,7 @@ raw-window-handle = "0.6"
 percent-encoding = "2"
 aes = "0.8"
 cbc = "0.1"
+windows-capture = "=1.5.0"
 
 [build-dependencies]
 embed-resource = "3.0"

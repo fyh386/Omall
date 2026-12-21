@@ -618,6 +618,89 @@ impl Default for TaskbarPrefs {
     }
 }
 
+/// 全局快捷键（截图 / 录屏）与截图、录制参数；保存目录留空时使用图片目录下的 omall 子目录。
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct ShortcutPrefs {
+    #[serde(default = "default_true")]
+    pub screenshot_enabled: bool,
+    #[serde(default = "default_true")]
+    pub recording_enabled: bool,
+    #[serde(default = "default_screenshot_hotkey")]
+    pub screenshot_hotkey: String,
+    #[serde(default = "default_recording_hotkey")]
+    pub recording_hotkey: String,
+    #[serde(default)]
+    pub save_dir: Option<String>,
+    #[serde(default = "default_record_fps")]
+    pub record_fps: u32,
+    #[serde(default = "default_record_bitrate_kbps")]
+    pub record_bitrate_kbps: u32,
+}
+
+fn default_screenshot_hotkey() -> String {
+    "ctrl+alt+a".into()
+}
+
+fn default_recording_hotkey() -> String {
+    "ctrl+alt+r".into()
+}
+
+fn default_record_fps() -> u32 {
+    30
+}
+
+fn default_record_bitrate_kbps() -> u32 {
+    8000
+}
+
+impl Default for ShortcutPrefs {
+    fn default() -> Self {
+        Self {
+            screenshot_enabled: true,
+            recording_enabled: true,
+            screenshot_hotkey: default_screenshot_hotkey(),
+            recording_hotkey: default_recording_hotkey(),
+            save_dir: None,
+            record_fps: default_record_fps(),
+            record_bitrate_kbps: default_record_bitrate_kbps(),
+        }
+    }
+}
+
+impl ShortcutPrefs {
+    /// 生效的保存目录：优先用户填写，其次 `图片\omall`，再退回配置目录下的 captures。
+    pub fn save_dir_path(&self) -> PathBuf {
+        if let Some(raw) = self
+            .save_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return PathBuf::from(raw);
+        }
+        std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .map(|dir| dir.join("Pictures").join("omall"))
+            .unwrap_or_else(|| Prefs::dir().join("captures"))
+    }
+
+    pub fn record_fps(&self) -> u32 {
+        if self.record_fps == 0 {
+            default_record_fps()
+        } else {
+            self.record_fps.clamp(5, 60)
+        }
+    }
+
+    pub fn record_bitrate_kbps(&self) -> u32 {
+        if self.record_bitrate_kbps == 0 {
+            default_record_bitrate_kbps()
+        } else {
+            self.record_bitrate_kbps.clamp(500, 100_000)
+        }
+    }
+}
+
 pub const STYLE_FONT_SIZE_MIN: f32 = 10.0;
 pub const STYLE_FONT_SIZE_MAX: f32 = 28.0;
 
@@ -790,6 +873,8 @@ pub struct Prefs {
     pub last_update_check_unix: i64,
     #[serde(default)]
     pub context_menu_hidden: Vec<String>,
+    #[serde(default)]
+    pub shortcuts: ShortcutPrefs,
 }
 
 fn default_history_width() -> f32 {
@@ -1154,6 +1239,7 @@ impl Default for Prefs {
             ignored_update_version: None,
             last_update_check_unix: 0,
             context_menu_hidden: Vec::new(),
+            shortcuts: ShortcutPrefs::default(),
         }
     }
 }

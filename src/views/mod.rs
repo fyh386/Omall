@@ -22,6 +22,7 @@ pub mod markdown;
 pub mod media;
 pub mod notes;
 pub mod office;
+pub mod overlay;
 pub mod print;
 pub mod recommend;
 pub mod text;

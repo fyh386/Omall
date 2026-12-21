@@ -23,7 +23,7 @@ fn format_monitor_time(ms: u64) -> String {
 }
 
 impl SettingsView {
-    fn general_action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
+    pub(super) fn general_action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
         div()
             .id(id)
             .h(px(30.))

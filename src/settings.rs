@@ -19,6 +19,7 @@ mod general_page;
 mod layout;
 mod language_page;
 mod market;
+mod shortcut_page;
 mod style_page;
 mod theme_page;
 
@@ -30,8 +31,24 @@ pub enum SettingsTab {
     Associations,
     Ai,
     Language,
+    Shortcuts,
     Market,
     About,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShortcutCaptureTarget {
+    Screenshot,
+    Recording,
+}
+
+impl ShortcutCaptureTarget {
+    fn key(self) -> &'static str {
+        match self {
+            ShortcutCaptureTarget::Screenshot => "screenshot",
+            ShortcutCaptureTarget::Recording => "recording",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -91,6 +108,9 @@ pub struct SettingsView {
     _font_search_sub: Subscription,
     pub(super) accent_input: Entity<InputState>,
     pub(super) media_mpv_path: Entity<InputState>,
+    pub(super) shortcut_capture: Option<ShortcutCaptureTarget>,
+    pub(super) shortcut_focus: FocusHandle,
+    pub(super) shortcut_save_dir: Entity<InputState>,
     pub(super) update_state: UpdateUiState,
     pub(super) ai_testing: bool,
     pub(super) ai_test_result: Option<Result<String, String>>,
@@ -301,6 +321,14 @@ impl SettingsView {
         media_mpv_path.update(cx, |state, cx| {
             state.set_value(&media_path_initial, window, cx);
         });
+        let shortcut_focus = cx.focus_handle();
+        let shortcut_save_dir = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("留空使用 图片\\omall"))
+        });
+        let shortcut_dir_text = prefs.shortcuts.save_dir.clone().unwrap_or_default();
+        shortcut_save_dir.update(cx, |state, cx| {
+            state.set_value(&shortcut_dir_text, window, cx);
+        });
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("搜索设置…"))
         });
@@ -367,6 +395,9 @@ impl SettingsView {
             _font_search_sub: font_search_sub,
             accent_input,
             media_mpv_path,
+            shortcut_capture: None,
+            shortcut_focus,
+            shortcut_save_dir,
             update_state: UpdateUiState::Idle,
             ai_testing: false,
             ai_test_result: None,
@@ -467,6 +498,12 @@ impl SettingsView {
                 Icon::Info,
                 "language locale english chinese traditional system 语言 简体 繁体 英文 跟随系统",
             ),
+            SettingsTab::Shortcuts => (
+                "快捷键",
+                "配置全局截图 / 录屏快捷键、保存目录与录制参数；快捷键修改后立即生效。",
+                Icon::Cut,
+                "shortcut hotkey key screenshot record capture 快捷键 截图 录屏 录制 保存目录 马赛克",
+            ),
             SettingsTab::Layout => (
                 "功能开关",
                 "每个功能均可独立开启或关闭；进入功能设置可调整布局、右键菜单与样式。",
@@ -555,6 +592,7 @@ impl SettingsView {
                     this.tab = display;
                     this.feature_detail = None;
                     this.message = None;
+                    this.shortcut_capture = None;
                     cx.notify();
                 }))
                 .into_any_element()
@@ -567,6 +605,7 @@ impl SettingsView {
                     SettingsTab::General,
                     SettingsTab::Appearance,
                     SettingsTab::Language,
+                    SettingsTab::Shortcuts,
                 ],
             ),
             (
@@ -897,6 +936,10 @@ impl SettingsView {
         };
         self.theme_editor
             .update(cx, |st, cx| st.set_value(&theme_text, window, cx));
+        let shortcut_dir_text = prefs.shortcuts.save_dir.clone().unwrap_or_default();
+        self.shortcut_save_dir
+            .update(cx, |st, cx| st.set_value(&shortcut_dir_text, window, cx));
+        self.shortcut_capture = None;
         self.prefs = prefs;
         self.message = Some(message.to_string());
         app::apply_component_theme(window, cx);
@@ -947,6 +990,12 @@ impl SettingsView {
                 prefs.language = crate::i18n::LanguagePref::default();
                 message = "已恢复默认语言";
             }
+            SettingsTab::Shortcuts => {
+                prefs.shortcuts = crate::prefs::ShortcutPrefs::default();
+                self.shortcut_capture = None;
+                self.shortcut_save_dir
+                    .update(cx, |st, cx| st.set_value("", window, cx));
+            }
             SettingsTab::Layout => {
                 prefs.layout = crate::prefs::LayoutPrefs::default();
                 prefs.history_pinned = false;
@@ -996,6 +1045,7 @@ impl Render for SettingsView {
             SettingsTab::Associations => self.render_associations(cx),
             SettingsTab::Ai => self.render_ai(cx),
             SettingsTab::Language => self.render_language(cx),
+            SettingsTab::Shortcuts => self.render_shortcuts(cx),
             SettingsTab::Market => self.render_market(cx),
             SettingsTab::About => self.render_about(cx),
         };
@@ -1073,6 +1123,7 @@ impl Render for SettingsView {
                 .child(crate::i18n::s(&msg))
         });
         div()
+            .id("settings-root")
             .size_full()
             .flex()
             .flex_col()
@@ -1080,6 +1131,74 @@ impl Render for SettingsView {
             .font_family(theme::ui_font_family())
             .text_size(px(theme::ui_font_size()))
             .text_color(theme::ink())
+            .track_focus(&self.shortcut_focus)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
+                let Some(target) = this.shortcut_capture else {
+                    return;
+                };
+                let key = ev.keystroke.key.to_ascii_lowercase();
+                if key == "escape" {
+                    this.shortcut_capture = None;
+                    this.message =
+                        Some(crate::i18n::t("已取消快捷键设置").to_string());
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if matches!(
+                    key.as_str(),
+                    "control"
+                        | "ctrl"
+                        | "alt"
+                        | "shift"
+                        | "platform"
+                        | "super"
+                        | "meta"
+                        | "win"
+                        | "function"
+                        | "fn"
+                ) {
+                    cx.stop_propagation();
+                    return;
+                }
+                let modifiers = &ev.keystroke.modifiers;
+                match crate::hotkey::shortcut_from_parts(
+                    modifiers.control,
+                    modifiers.alt,
+                    modifiers.shift,
+                    modifiers.platform,
+                    &key,
+                ) {
+                    Some(combo) => {
+                        let display = crate::hotkey::display_shortcut(&combo);
+                        this.apply_prefs_change(cx, move |p| match target {
+                            ShortcutCaptureTarget::Screenshot => {
+                                p.shortcuts.screenshot_hotkey = combo.clone()
+                            }
+                            ShortcutCaptureTarget::Recording => {
+                                p.shortcuts.recording_hotkey = combo.clone()
+                            }
+                        });
+                        this.shortcut_capture = None;
+                        this.message = Some(format!(
+                            "{}：{}",
+                            crate::i18n::t(match target {
+                                ShortcutCaptureTarget::Screenshot => "截图快捷键已更新",
+                                ShortcutCaptureTarget::Recording => "录屏快捷键已更新",
+                            }),
+                            display
+                        ));
+                    }
+                    None => {
+                        this.message = Some(
+                            crate::i18n::t("快捷键至少需要 Ctrl / Alt / Shift / Win 之一")
+                                .to_string(),
+                        );
+                    }
+                }
+                cx.notify();
+                cx.stop_propagation();
+            }))
             .child(title_bar)
             .child(
                 div()
@@ -1133,6 +1252,7 @@ fn tab_label_id(tab: SettingsTab) -> &'static str {
         SettingsTab::Associations => "associations",
         SettingsTab::Ai => "ai",
         SettingsTab::Language => "language",
+        SettingsTab::Shortcuts => "shortcuts",
         SettingsTab::Market => "market",
         SettingsTab::About => "about",
     }
