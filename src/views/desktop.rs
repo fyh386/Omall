@@ -140,6 +140,7 @@ pub struct DesktopState {
     pub new_title: Entity<InputState>,
     pending_items: Option<std::sync::mpsc::Receiver<Option<Vec<DesktopItem>>>>,
     last_refresh: Instant,
+    last_icon_check: Instant,
     snapshots: Vec<store::SnapshotInfo>,
     backups: Vec<store::BackupInfo>,
 }
@@ -157,6 +158,7 @@ impl DesktopState {
             new_title,
             pending_items: None,
             last_refresh: Instant::now() - Duration::from_secs(5),
+            last_icon_check: Instant::now() - Duration::from_secs(5),
             snapshots: Vec::new(),
             backups: Vec::new(),
         }
@@ -252,6 +254,15 @@ impl DesktopState {
             win::restore_desktop_icons();
             lock(&self.runtime).icons_hidden = false;
             changed = true;
+        } else if want_hidden
+            && icons_hidden
+            && self.last_icon_check.elapsed() >= Duration::from_millis(1500)
+        {
+            self.last_icon_check = Instant::now();
+            win::rehide_desktop_icons();
+        }
+        if !want_hidden {
+            self.last_icon_check = Instant::now();
         }
 
         // 2. 后台扫描桌面项并应用自动整理规则
@@ -358,6 +369,12 @@ impl DesktopState {
     }
 }
 
+impl Drop for DesktopState {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 /// 列出目录的桌面项（供桌面扫描）；目录无法读取时返回 None。
 pub fn list_desktop_items(dir: &Path) -> Option<Vec<DesktopItem>> {
     let entries = crate::files::list_dir(dir, false).ok()?;
@@ -420,6 +437,23 @@ fn fence_items(fence: &Fence, runtime: &DesktopRuntime) -> Vec<DesktopItem> {
         }
     };
     sorted_items(fence, items)
+}
+
+fn resize_fence_window(window: &mut Window, hwnd: isize, w: f32, h: f32) {
+    if hwnd != 0
+        && let Some((left, top, _, _)) = win::window_rect(hwnd)
+    {
+        let s = window.scale_factor();
+        win::set_window_rect(
+            hwnd,
+            left,
+            top,
+            (w * s).round() as i32,
+            (h * s).round() as i32,
+        );
+    } else {
+        window.resize(size(px(w), px(h)));
+    }
 }
 
 fn window_hwnd(window: &Window) -> Option<isize> {
@@ -513,6 +547,7 @@ impl Render for DesktopDragGhost {
 struct ContextMenuState {
     path: Option<PathBuf>,
     is_dir: bool,
+    fence_menu: bool,
     x: f32,
     y: f32,
 }
@@ -725,7 +760,11 @@ impl FenceView {
                 };
                 delay_ms = if outcome.fast_poll { 16 } else { 80 };
                 if let Some((w, h)) = outcome.resize {
-                    let _ = cx.update(|window, _| window.resize(size(px(w), px(h))));
+                    let hwnd = this
+                        .read_with(cx, |view, _| view.hwnd)
+                        .ok()
+                        .unwrap_or(0);
+                    let _ = cx.update(|window, _| resize_fence_window(window, hwnd, w, h));
                 }
                 if outcome.close {
                     let _ = cx.update(|window, _| window.remove_window());
@@ -833,7 +872,7 @@ impl FenceView {
             (w, h)
         };
         self.last_rolled = Some(rolled);
-        window.resize(size(px(w), px(h)));
+        resize_fence_window(window, self.hwnd, w, h);
         cx.notify();
     }
 
@@ -1457,6 +1496,22 @@ impl FenceView {
                     ..outcome
                 };
             }
+            // 合并为标签页后只保留组内最小 id 的窗口，其余成员窗口自行关闭，避免同组重复窗口。
+            if let Some(g) = rt.config.fence(self.window_key).and_then(|f| f.tab_group) {
+                let leader = rt
+                    .config
+                    .fences
+                    .iter()
+                    .filter(|f| f.tab_group == Some(g))
+                    .map(|f| f.id)
+                    .min();
+                if leader != Some(self.window_key) {
+                    return TickOutcome {
+                        close: true,
+                        ..outcome
+                    };
+                }
+            }
             let Some(active_id) = active_fence_id(&rt, self.window_key) else {
                 return TickOutcome {
                     close: true,
@@ -1797,6 +1852,25 @@ impl Render for FenceView {
             )
             .into_any_element(),
         );
+        let menu_w = fence.w;
+        buttons.push(
+            header_button(
+                format!("dfence-tabs-{}", self.id),
+                Icon::Tabs,
+                cx,
+                move |view, _window, cx| {
+                    view.context_menu = Some(ContextMenuState {
+                        path: None,
+                        is_dir: false,
+                        fence_menu: true,
+                        x: (menu_w - 228.0).max(4.0),
+                        y: 36.0,
+                    });
+                    cx.notify();
+                },
+            )
+            .into_any_element(),
+        );
         buttons.push(
             header_button(
                 format!("dfence-hide-{}", self.id),
@@ -1841,6 +1915,20 @@ impl Render for FenceView {
                             });
                         }
                     }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|view, ev: &MouseDownEvent, _window, cx| {
+                    view.context_menu = Some(ContextMenuState {
+                        path: None,
+                        is_dir: false,
+                        fence_menu: true,
+                        x: ev.position.x.as_f32(),
+                        y: ev.position.y.as_f32(),
+                    });
+                    cx.stop_propagation();
                     cx.notify();
                 }),
             )
@@ -2035,6 +2123,7 @@ impl Render for FenceView {
                                 view.context_menu = Some(ContextMenuState {
                                     path: Some(path),
                                     is_dir: is_dir_item,
+                                    fence_menu: false,
                                     x: ev.position.x.as_f32(),
                                     y: ev.position.y.as_f32(),
                                 });
@@ -2177,6 +2266,7 @@ impl Render for FenceView {
                                 view.context_menu = Some(ContextMenuState {
                                     path: Some(path),
                                     is_dir: is_dir_item,
+                                    fence_menu: false,
                                     x: ev.position.x.as_f32(),
                                     y: ev.position.y.as_f32(),
                                 });
@@ -2253,12 +2343,73 @@ impl Render for FenceView {
 
         // ---- 右键菜单 ----
         let menu_overlay: Option<AnyElement> = self.context_menu.clone().map(|menu| {
-            let mw = 172.0;
-            let menu_h = if menu.path.is_some() { 210.0 } else { 108.0 };
-            let win_h = if rolled { Fence::TITLE_HEIGHT } else { fence.h };
-            let mx = menu.x.clamp(4.0, (fence.w - mw - 4.0).max(4.0));
-            let my = menu.y.clamp(4.0, (win_h - menu_h - 4.0).max(4.0));
+            let mw = if menu.fence_menu { 224.0 } else { 172.0 };
             let mut rows: Vec<AnyElement> = Vec::new();
+            if menu.fence_menu {
+                let (in_group, others) = {
+                    let rt = lock(&self.runtime);
+                    let in_group = rt.config.fence(self.id).and_then(|f| f.tab_group).is_some();
+                    let others: Vec<(u64, String)> = rt
+                        .config
+                        .fences
+                        .iter()
+                        .filter(|f| f.id != self.id)
+                        .map(|f| (f.id, f.title.clone()))
+                        .collect();
+                    (in_group, others)
+                };
+                if in_group {
+                    rows.push(
+                        menu_button(
+                            format!("dfence-menu-detach-{}", self.id),
+                            crate::i18n::t("拆出为独立栅栏"),
+                            cx,
+                            move |view, _w, cx| {
+                                {
+                                    let mut rt = lock(&view.runtime);
+                                    if rt.config.detach_tab(view.id) {
+                                        let _ = store::save(&rt.config);
+                                        rt.version += 1;
+                                    }
+                                }
+                                view.context_menu = None;
+                                view.set_notice("已拆出为独立栅栏".into());
+                                cx.notify();
+                            },
+                        )
+                        .into_any_element(),
+                    );
+                }
+                for (oid, title) in others {
+                    let short: String = title.chars().take(10).collect();
+                    let label = format!("{}「{}」", crate::i18n::t("合并为标签页：与"), short);
+                    rows.push(
+                        menu_button(
+                            format!("dfence-menu-merge-{}-{oid}", self.id),
+                            &label,
+                            cx,
+                            move |view, _w, cx| {
+                                {
+                                    let mut rt = lock(&view.runtime);
+                                    if rt.config.merge_tabs(view.id, oid) {
+                                        if let Some(g) =
+                                            rt.config.fence(view.id).and_then(|f| f.tab_group)
+                                        {
+                                            rt.active_tabs.insert(g, view.id);
+                                        }
+                                        let _ = store::save(&rt.config);
+                                        rt.version += 1;
+                                    }
+                                }
+                                view.context_menu = None;
+                                view.set_notice("已合并为标签页，可在顶部标签切换".into());
+                                cx.notify();
+                            },
+                        )
+                        .into_any_element(),
+                    );
+                }
+            } else {
             match menu.path.clone() {
                 Some(path) => {
                     let selected_count = self.selected.len().max(1);
@@ -2411,6 +2562,17 @@ impl Render for FenceView {
                     );
                 }
             }
+            }
+            let menu_h = if menu.fence_menu {
+                rows.len() as f32 * 27.0 + 10.0
+            } else if menu.path.is_some() {
+                210.0
+            } else {
+                108.0
+            };
+            let win_h = if rolled { Fence::TITLE_HEIGHT } else { fence.h };
+            let mx = menu.x.clamp(4.0, (fence.w - mw - 4.0).max(4.0));
+            let my = menu.y.clamp(4.0, (win_h - menu_h - 4.0).max(4.0));
             div()
                 .id(SharedString::from(format!("dfence-menu-backdrop-{}", self.id)))
                 .absolute()
@@ -2586,8 +2748,6 @@ impl Render for FenceView {
             .flex_col()
             .rounded(px(14.))
             .bg(theme::black(bg_alpha))
-            .border_1()
-            .border_color(theme::white(0.22))
             .overflow_hidden()
             .text_color(theme::white(0.92))
             .track_focus(&self.focus)
@@ -2612,6 +2772,7 @@ impl Render for FenceView {
                         view.context_menu = Some(ContextMenuState {
                             path: None,
                             is_dir: false,
+                            fence_menu: false,
                             x: ev.position.x.as_f32(),
                             y: ev.position.y.as_f32(),
                         });

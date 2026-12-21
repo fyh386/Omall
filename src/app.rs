@@ -726,6 +726,7 @@ impl Omall {
                             }
                             TrayEvent::Quit => {
                                 this.tray.stop();
+                                this.desktop.shutdown();
                                 cx.quit();
                                 changed = true;
                             }
@@ -1927,6 +1928,7 @@ impl Omall {
         match action {
             CloseAction::Exit => {
                 self.tray.stop();
+                self.desktop.shutdown();
                 true
             }
             CloseAction::MinimizeToTray => {
@@ -1979,6 +1981,7 @@ impl Omall {
             CloseAction::MinimizeToTray => self.minimize_to_tray(window, cx),
             CloseAction::Exit => {
                 self.tray.stop();
+                self.desktop.shutdown();
                 cx.quit();
             }
             CloseAction::Ask => {}

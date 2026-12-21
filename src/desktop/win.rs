@@ -181,11 +181,110 @@ fn find_desktop_listview() -> Option<isize> {
     }
 }
 
+/// 系统桌面图标层之外、同样负责绘制桌面图标的第三方桌面整理覆盖窗口类名（如 360 桌面整理）。
+const DESKTOP_OVERLAY_CLASSES: &[&str] = &["360DirectUICls"];
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
 struct IconsState {
     parent_pid: u32,
     hidden: bool,
     updated: u64,
+    /// 隐藏前 Explorer 桌面图标层是否可见；退出时仅恢复本应用隐藏过的层。
+    #[serde(default = "default_true")]
+    restore_explorer: bool,
+    /// 隐藏前第三方桌面覆盖层是否可见。
+    #[serde(default = "default_true")]
+    restore_overlays: bool,
+}
+
+#[cfg(windows)]
+fn find_overlay_windows() -> Vec<isize> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW};
+    let mut out = Vec::new();
+    unsafe {
+        let progman = FindWindowW(wide("Progman").as_ptr(), std::ptr::null());
+        let workerw_cls = wide("WorkerW");
+        for cls in DESKTOP_OVERLAY_CLASSES {
+            let cls_w = wide(cls);
+            let mut top = std::ptr::null_mut();
+            loop {
+                top = FindWindowExW(std::ptr::null_mut(), top, cls_w.as_ptr(), std::ptr::null());
+                if top.is_null() {
+                    break;
+                }
+                if !out.contains(&(top as isize)) {
+                    out.push(top as isize);
+                }
+            }
+            let mut hosts = Vec::new();
+            if !progman.is_null() {
+                hosts.push(progman);
+            }
+            let mut worker = std::ptr::null_mut();
+            loop {
+                worker = FindWindowExW(
+                    std::ptr::null_mut(),
+                    worker,
+                    workerw_cls.as_ptr(),
+                    std::ptr::null(),
+                );
+                if worker.is_null() {
+                    break;
+                }
+                hosts.push(worker);
+            }
+            for host in hosts {
+                let mut child = std::ptr::null_mut();
+                loop {
+                    child = FindWindowExW(host, child, cls_w.as_ptr(), std::ptr::null());
+                    if child.is_null() {
+                        break;
+                    }
+                    if !out.contains(&(child as isize)) {
+                        out.push(child as isize);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+fn is_window_visible(hwnd: isize) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    hwnd != 0 && unsafe { IsWindowVisible(hwnd as *mut std::ffi::c_void) } != 0
+}
+
+#[cfg(windows)]
+fn show_icon_window(hwnd: isize, show: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOW};
+    if hwnd != 0 {
+        unsafe {
+            ShowWindow(
+                hwnd as *mut std::ffi::c_void,
+                if show { SW_SHOW } else { SW_HIDE },
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+fn apply_restore_state(state: &IconsState) {
+    if state.restore_explorer
+        && let Some(lv) = find_desktop_listview()
+    {
+        show_icon_window(lv, true);
+    }
+    if state.restore_overlays {
+        for h in find_overlay_windows() {
+            show_icon_window(h, true);
+        }
+    }
 }
 
 fn icons_state_path() -> PathBuf {
@@ -205,25 +304,47 @@ fn write_icons_state(state: &IconsState) {
     }
 }
 
-/// 当前是否由本应用隐藏了 Windows 桌面图标。
+/// 当前是否由本应用（当前进程）隐藏了 Windows 桌面图标；
+/// 若发现上一个进程遗留的隐藏状态，先按原状态恢复，避免孤儿状态导致退出时无法还原。
 pub fn icons_hidden_by_us() -> bool {
-    read_icons_state().is_some_and(|s| s.hidden)
+    let Some(state) = read_icons_state() else {
+        return false;
+    };
+    if !state.hidden {
+        return false;
+    }
+    if state.parent_pid == std::process::id() {
+        return true;
+    }
+    restore_desktop_icons();
+    false
 }
 
-/// 隐藏 Windows 桌面图标并写入恢复状态；首次隐藏时拉起崩溃看护子进程。
+/// 隐藏 Windows 桌面图标层（Explorer 桌面列表 + 360 桌面整理等覆盖层）并写入恢复状态；
+/// 首次隐藏时拉起崩溃看护子进程。只隐藏打开栅栏功能期间仍可见的层。
 pub fn hide_desktop_icons(parent_pid: u32) -> Result<(), String> {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-        let lv = find_desktop_listview().ok_or_else(|| "未找到 Windows 桌面图标窗口".to_string())?;
+        let lv = find_desktop_listview();
+        let overlays = find_overlay_windows();
+        if lv.is_none() && overlays.is_empty() {
+            return Err("未找到 Windows 桌面图标窗口".into());
+        }
         let already = read_icons_state().is_some_and(|s| s.hidden);
-        unsafe {
-            ShowWindow(lv as *mut std::ffi::c_void, SW_HIDE);
+        let restore_explorer = lv.is_some_and(is_window_visible);
+        let restore_overlays = overlays.iter().any(|h| is_window_visible(*h));
+        if let Some(lv) = lv {
+            show_icon_window(lv, false);
+        }
+        for h in overlays {
+            show_icon_window(h, false);
         }
         write_icons_state(&IconsState {
             parent_pid,
             hidden: true,
             updated: store::now_secs(),
+            restore_explorer,
+            restore_overlays,
         });
         if !already {
             spawn_watchdog();
@@ -237,27 +358,45 @@ pub fn hide_desktop_icons(parent_pid: u32) -> Result<(), String> {
     }
 }
 
+/// 运行中兜底：桌面图标层被 Explorer/360 重新显示时再次隐藏。
+pub fn rehide_desktop_icons() {
+    #[cfg(windows)]
+    {
+        if let Some(lv) = find_desktop_listview()
+            && is_window_visible(lv)
+        {
+            show_icon_window(lv, false);
+        }
+        for h in find_overlay_windows() {
+            if is_window_visible(h) {
+                show_icon_window(h, false);
+            }
+        }
+    }
+}
+
 /// 恢复 Windows 桌面图标（仅当状态记录显示由本应用隐藏过时执行）。
 pub fn restore_desktop_icons() {
     let Some(state) = read_icons_state() else {
         return;
     };
+    #[cfg(windows)]
     if state.hidden {
-        force_show_desktop_icons();
-    } else {
-        let _ = std::fs::remove_file(icons_state_path());
+        apply_restore_state(&state);
     }
+    let _ = state;
+    let _ = std::fs::remove_file(icons_state_path());
 }
 
 /// 强制显示 Windows 桌面图标（设置页「修复桌面图标」与恢复流程共用）。
 pub fn force_show_desktop_icons() {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOW};
         if let Some(lv) = find_desktop_listview() {
-            unsafe {
-                ShowWindow(lv as *mut std::ffi::c_void, SW_SHOW);
-            }
+            show_icon_window(lv, true);
+        }
+        for h in find_overlay_windows() {
+            show_icon_window(h, true);
         }
     }
     let _ = std::fs::remove_file(icons_state_path());
@@ -267,9 +406,8 @@ pub fn force_show_desktop_icons() {
 pub fn desktop_icons_visible() -> Option<bool> {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
         let lv = find_desktop_listview()?;
-        Some(unsafe { IsWindowVisible(lv as *mut std::ffi::c_void) } != 0)
+        Some(is_window_visible(lv))
     }
     #[cfg(not(windows))]
     {
@@ -323,7 +461,7 @@ pub fn run_watchdog_from_args() -> bool {
             return true;
         }
         if !process_alive(state.parent_pid) {
-            force_show_desktop_icons();
+            restore_desktop_icons();
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -336,29 +474,79 @@ pub fn apply_fence_window_style(hwnd: isize) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-            WS_EX_TOPMOST,
+            GetWindowLongPtrW, HWND_BOTTOM, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
+            WS_BORDER, WS_CAPTION, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_APPWINDOW,
+            WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
+            WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
         };
         if hwnd == 0 {
             return;
         }
         let h = hwnd as *mut std::ffi::c_void;
         unsafe {
+            // 记录去掉系统边框前的客户区屏幕矩形，去边框后把窗口收紧回该矩形，保持视觉尺寸不变。
+            let mut wr = windows_sys::Win32::Foundation::RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let mut cr = windows_sys::Win32::Foundation::RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let mut origin = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+            let mut client_screen: Option<(i32, i32, i32, i32)> = None;
+            if windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(h, &mut wr) != 0
+                && windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(h, &mut cr) != 0
+                && cr.right > 0
+                && cr.bottom > 0
+                && windows_sys::Win32::Graphics::Gdi::ClientToScreen(h, &mut origin) != 0
+            {
+                client_screen = Some((origin.x, origin.y, cr.right, cr.bottom));
+            }
+            // 去掉 GPUI PopUp 默认带上的 WS_CAPTION/WS_EX_WINDOWEDGE 等系统边框，只保留无边框弹层。
+            let style = GetWindowLongPtrW(h, GWL_STYLE);
+            let drop = (WS_CAPTION
+                | WS_THICKFRAME
+                | WS_SYSMENU
+                | WS_MINIMIZEBOX
+                | WS_MAXIMIZEBOX
+                | WS_BORDER
+                | WS_DLGFRAME) as isize;
+            let style = (style & !drop) | WS_POPUP as isize | WS_CLIPSIBLINGS as isize;
+            SetWindowLongPtrW(h, GWL_STYLE, style);
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
             let ex = (ex | WS_EX_TOOLWINDOW as isize)
                 & !(WS_EX_APPWINDOW as isize)
-                & !(WS_EX_TOPMOST as isize);
+                & !(WS_EX_TOPMOST as isize)
+                & !(WS_EX_WINDOWEDGE as isize)
+                & !(WS_EX_DLGMODALFRAME as isize);
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-            SetWindowPos(
-                h,
-                HWND_BOTTOM,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
+            if let Some((x, y, w, hh)) = client_screen {
+                SetWindowPos(
+                    h,
+                    HWND_BOTTOM,
+                    x,
+                    y,
+                    w,
+                    hh,
+                    SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            } else {
+                SetWindowPos(
+                    h,
+                    HWND_BOTTOM,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
         }
     }
     #[cfg(not(windows))]
