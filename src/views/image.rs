@@ -1585,6 +1585,7 @@ impl Omall {
                 let delta_y = match ev.delta {
                     ScrollDelta::Lines(p) => p.y,
                     ScrollDelta::Pixels(p) => p.y.as_f32() / 48.0,
+                    ScrollDelta::Pages(p) => p.y * 20.0,
                 };
                 this.image.wheel_accum += delta_y;
                 if this.image.wheel_accum.abs() < 1.0 {

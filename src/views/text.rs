@@ -874,6 +874,7 @@ impl Omall {
                 let delta_lines_down = match ev.delta {
                     ScrollDelta::Lines(p) => -p.y,
                     ScrollDelta::Pixels(p) => -p.y.as_f32() / this.text.row_height.max(8.0),
+                    ScrollDelta::Pages(p) => -p.y * 20.0,
                 };
                 this.text.scroll_large_lines_f(delta_lines_down);
                 cx.notify();

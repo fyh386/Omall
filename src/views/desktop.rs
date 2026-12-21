@@ -349,12 +349,10 @@ impl DesktopState {
             let display_id = fence.id;
             // 不走 gpui_kit::open_window / base::Root（其 WindowState 插件会铺不透明主题底色）；
             // 直接把 FenceView 作为窗口根视图，透明清屏与亚克力模糊才生效。
-            let opened = cx.open_window(options, move |window, cx| {
+            cx.open_window(options, move |window, cx| {
                 cx.new(|cx| FenceView::new(window, cx, runtime, window_key, display_id))
-            });
-            if opened.is_err() {
-                self.notice = Some("打开桌面栅栏窗口失败".into());
-            }
+            })
+            .detach_and_log_err(cx);
         }
         changed
     }

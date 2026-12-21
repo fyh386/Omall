@@ -961,6 +961,7 @@ impl Omall {
                     let delta = match ev.delta {
                         ScrollDelta::Lines(p) => p.y,
                         ScrollDelta::Pixels(p) => p.y.as_f32() / 48.0,
+                        ScrollDelta::Pages(p) => p.y * 20.0,
                     };
                     if this.files.adjust_ui_scale(delta) {
                         this.files.notice = Some(format!(
@@ -974,6 +975,7 @@ impl Omall {
                 let lines = match ev.delta {
                     ScrollDelta::Lines(p) => -p.y,
                     ScrollDelta::Pixels(p) => -p.y.as_f32() / 28.0,
+                    ScrollDelta::Pages(p) => -p.y * 20.0,
                 };
                 scrolled(this, lines);
                 cx.notify();

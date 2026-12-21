@@ -3316,9 +3316,10 @@ impl Omall {
             window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
-        let _ = gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| SettingsView::new(window, cx, tab))
-        });
+        })
+        .detach_and_log_err(cx);
     }
 
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {

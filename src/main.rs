@@ -96,7 +96,7 @@ fn main() {
                 startup::mark("ui.root_built");
                 root
             })
-            .expect("failed to open omall window");
+            .detach_and_log_err(cx);
             startup::mark("ui.open_window_returned");
         });
 }
