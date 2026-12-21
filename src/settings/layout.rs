@@ -119,7 +119,7 @@ impl SettingsView {
             PanelId::Notes => "记事本",
             PanelId::Taskbar => "任务栏监控",
             PanelId::Clipboard => "剪贴板",
-            PanelId::Desktop => "桌面",
+            PanelId::Desktop => "桌面整理",
             PanelId::Recommend => "软件推荐",
         }
     }
@@ -140,7 +140,7 @@ impl SettingsView {
             PanelId::Notes => "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存",
             PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
             PanelId::Clipboard => "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式",
-            PanelId::Desktop => "原生复刻 PecoFence 的桌面管理：栅栏浮窗收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、布局快照与备份；开启后隐藏 Windows 桌面图标，关闭或异常退出时恢复",
+            PanelId::Desktop => "原生复刻 PecoFence 的桌面整理：栅栏浮窗收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、标签页与布局快照备份；显示栅栏期间自动隐藏 Windows 桌面图标，退出或关闭功能时恢复",
             PanelId::Recommend => "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包",
         }
     }
@@ -421,55 +421,6 @@ impl SettingsView {
                 let (settings, active, item_count, hidden_all) = handle.snapshot();
                 let mut rows: Vec<AnyElement> = Vec::new();
                 rows.push(Self::setting_row(
-                    "桌面图标与显示",
-                    vec![
-                        Self::seg_btn(
-                            "layout-desktop-hide-icons-on".into(),
-                            "隐藏 Windows 桌面图标",
-                            settings.hide_windows_icons,
-                        )
-                        .on_click({
-                            let handle = handle.clone();
-                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                handle.update_settings(|s| s.hide_windows_icons = true);
-                                this.message = Some("已隐藏 Windows 桌面图标".into());
-                                cx.refresh_windows();
-                                cx.notify();
-                            })
-                        })
-                        .into_any_element(),
-                        Self::seg_btn(
-                            "layout-desktop-hide-icons-off".into(),
-                            "显示 Windows 桌面图标",
-                            !settings.hide_windows_icons,
-                        )
-                        .on_click({
-                            let handle = handle.clone();
-                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                handle.update_settings(|s| s.hide_windows_icons = false);
-                                this.message = Some("已显示 Windows 桌面图标".into());
-                                cx.refresh_windows();
-                                cx.notify();
-                            })
-                        })
-                        .into_any_element(),
-                        action_btn(
-                            "layout-desktop-repair-icons".into(),
-                            "修复桌面图标",
-                        )
-                        .on_click({
-                            let handle = handle.clone();
-                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                handle.repair_icons();
-                                this.message = Some("已恢复显示 Windows 桌面图标".into());
-                                cx.refresh_windows();
-                                cx.notify();
-                            })
-                        })
-                        .into_any_element(),
-                    ],
-                ));
-                rows.push(Self::setting_row(
                     "桌面栅栏",
                     vec![
                         Self::seg_btn(
@@ -479,10 +430,11 @@ impl SettingsView {
                         )
                         .on_click({
                             let handle = handle.clone();
-                            cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                 handle.update_settings(|s| s.show_fence_windows = true);
                                 cx.refresh_windows();
                                 cx.notify();
+                                let _ = this;
                             })
                         })
                         .into_any_element(),
@@ -558,7 +510,7 @@ impl SettingsView {
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child(crate::i18n::s(&format!(
-                            "当前状态：{} · 桌面项 {} · 栅栏、规则、智能栅栏、快照与备份请在主窗口「桌面」页管理。",
+                            "当前状态：{} · 桌面项 {} · 显示栅栏期间自动隐藏 Windows 桌面图标，退出、关闭功能或隐藏全部栅栏时恢复；栅栏、规则、智能栅栏、快照与备份请在主窗口「桌面整理」页管理。",
                             if active { "运行中" } else { "未激活" },
                             item_count
                         )))

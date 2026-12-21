@@ -1413,7 +1413,7 @@ impl Omall {
     }
 
     pub(crate) fn show_desktop_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.ensure_app_tab(Tab::Desktop, None, "桌面".into());
+        let id = self.ensure_app_tab(Tab::Desktop, None, "桌面整理".into());
         self.activate_app_tab(id, window, cx);
     }
 
@@ -2394,7 +2394,7 @@ impl Omall {
                             "more-desktop",
                             Icon::Desktop,
                             theme::hex(0x6366f1),
-                            "桌面",
+                            "桌面整理",
                             "desktop",
                             cx,
                         ))

@@ -388,20 +388,6 @@ pub fn restore_desktop_icons() {
     let _ = std::fs::remove_file(icons_state_path());
 }
 
-/// 强制显示 Windows 桌面图标（设置页「修复桌面图标」与恢复流程共用）。
-pub fn force_show_desktop_icons() {
-    #[cfg(windows)]
-    {
-        if let Some(lv) = find_desktop_listview() {
-            show_icon_window(lv, true);
-        }
-        for h in find_overlay_windows() {
-            show_icon_window(h, true);
-        }
-    }
-    let _ = std::fs::remove_file(icons_state_path());
-}
-
 /// Windows 桌面图标窗口当前是否可见（无法定位时返回 None）。
 pub fn desktop_icons_visible() -> Option<bool> {
     #[cfg(windows)]

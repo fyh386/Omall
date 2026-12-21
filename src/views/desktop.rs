@@ -19,6 +19,7 @@ use crate::desktop::{ops, rules, smart, store, win};
 use crate::theme;
 
 const ICON_SIZE_PRESETS: &[u32] = &[32, 48, 64, 80];
+const TABS_BAR_HEIGHT: f32 = 28.0;
 const OPACITY_PRESETS: &[f32] = &[0.6, 0.82, 1.0];
 const DESKTOP_REFRESH_MS: u64 = 1200;
 
@@ -68,6 +69,10 @@ pub struct DesktopRuntime {
     pub undo: Vec<UndoEntry>,
     /// 临时隐藏全部桌面栅栏（可从控制页恢复）。
     pub hidden_all: bool,
+    /// 正在拖拽的标签页（拖到另一标签上排序，拖出标签栏拆为独立栅栏）。
+    pub tab_drag: Option<TabDragPayload>,
+    /// 拖入/移动文件后请求立即重扫桌面目录。
+    pub rescan: bool,
 }
 
 impl DesktopRuntime {
@@ -86,6 +91,8 @@ impl DesktopRuntime {
             active_tabs: HashMap::new(),
             undo: Vec::new(),
             hidden_all: false,
+            tab_drag: None,
+            rescan: false,
         }
     }
 
@@ -142,14 +149,6 @@ impl DesktopHandle {
         rt.version += 1;
     }
 
-    pub fn repair_icons(&self) {
-        win::force_show_desktop_icons();
-        let mut rt = lock(&self.runtime);
-        rt.icons_hidden = false;
-        rt.config.settings.hide_windows_icons = false;
-        let _ = store::save(&rt.config);
-        rt.version += 1;
-    }
 }
 
 /// 根据窗口主键求当前应显示的栅栏（同组标签页取 active_tabs，否则取组内最小 id）。
@@ -200,7 +199,7 @@ impl DesktopState {
         Self {
             runtime,
             notice: None,
-            file_name: "桌面".into(),
+            file_name: "桌面整理".into(),
             selected_fence: None,
             new_title,
             pending_items: None,
@@ -279,11 +278,10 @@ impl DesktopState {
         }
         let (want_hidden, icons_hidden) = {
             let rt = lock(&self.runtime);
-            let any_visible_fence = rt.config.fences.iter().any(|f| f.visible);
+            // 桌面整理运行且显示栅栏期间始终隐藏 Windows 桌面图标，退出/关闭功能/隐藏全部栅栏时恢复。
+            let any_visible_fence = !rt.hidden_all && rt.config.fences.iter().any(|f| f.visible);
             (
-                rt.config.settings.hide_windows_icons
-                    && rt.config.settings.show_fence_windows
-                    && any_visible_fence,
+                rt.config.settings.show_fence_windows && any_visible_fence,
                 rt.icons_hidden,
             )
         };
@@ -303,7 +301,7 @@ impl DesktopState {
             changed = true;
         } else if want_hidden
             && icons_hidden
-            && self.last_icon_check.elapsed() >= Duration::from_millis(1500)
+            && self.last_icon_check.elapsed() >= Duration::from_millis(500)
         {
             self.last_icon_check = Instant::now();
             win::rehide_desktop_icons();
@@ -313,7 +311,16 @@ impl DesktopState {
         }
 
         // 2. 后台扫描桌面项并应用自动整理规则
-        if self.pending_items.is_none() && self.last_refresh.elapsed() >= Duration::from_millis(DESKTOP_REFRESH_MS) {
+        let need_rescan = {
+            let mut rt = lock(&self.runtime);
+            let forced = rt.rescan;
+            rt.rescan = false;
+            forced
+        };
+        if self.pending_items.is_none()
+            && (self.last_refresh.elapsed() >= Duration::from_millis(DESKTOP_REFRESH_MS)
+                || need_rescan)
+        {
             self.last_refresh = Instant::now();
             let (tx, rx) = std::sync::mpsc::channel();
             self.pending_items = Some(rx);
@@ -462,7 +469,10 @@ fn fence_items(fence: &Fence, runtime: &DesktopRuntime) -> Vec<DesktopItem> {
         FenceKind::Desktop => runtime
             .items
             .iter()
-            .filter(|item| !runtime.config.assignments.contains_key(&item.key()))
+            .filter(|item| match runtime.config.assignments.get(&item.key()) {
+                None => true,
+                Some(id) => *id == fence.id,
+            })
             .cloned()
             .collect(),
         FenceKind::Folder => fence
@@ -557,11 +567,23 @@ pub struct DesktopDrag {
     pub source_fence: u64,
 }
 
+/// 标签页拖拽负载：用于标签排序与拖出拆分为独立栅栏。
+#[derive(Clone)]
+pub struct TabDragPayload {
+    pub fence_id: u64,
+    pub source_window: u64,
+    pub title: String,
+}
+
 struct DesktopDragGhost {
     label: String,
 }
 
 impl DesktopDragGhost {
+    fn from_label(label: String) -> Self {
+        Self { label }
+    }
+
     fn new(drag: &DesktopDrag) -> Self {
         let label = match drag.paths.as_slice() {
             [] => "拖拽项".into(),
@@ -809,6 +831,7 @@ struct FenceView {
     /// 当前显示/操作的栅栏 id（标签页切换后变化）。
     id: u64,
     hwnd: isize,
+    scale: f32,
     items: Vec<DesktopItem>,
     icons: HashMap<PathBuf, Option<Arc<Image>>>,
     icon_tx: Option<std::sync::mpsc::Sender<(PathBuf, bool, String)>>,
@@ -893,6 +916,7 @@ impl FenceView {
             window_key,
             id,
             hwnd,
+            scale: 1.0,
             items,
             icons: HashMap::new(),
             icon_tx: None,
@@ -1040,13 +1064,33 @@ impl FenceView {
     fn move_back_to_desktop(&mut self, path: &Path) {
         let mut rt = lock(&self.runtime);
         let key = path_key(path);
-        let prev = rt.config.assignments.remove(&key);
-        if let Some(prev_id) = prev {
-            rt.record_undo("移回桌面", vec![(key, Some(prev_id))], Vec::new());
-            let _ = store::save(&rt.config);
-            rt.version += 1;
-            drop(rt);
-            self.set_notice("已移回桌面".into());
+        let desktop_fence = rt
+            .config
+            .fences
+            .iter()
+            .find(|f| f.kind == FenceKind::Desktop)
+            .map(|f| f.id);
+        let prev = rt.config.assignments.get(&key).copied();
+        match desktop_fence {
+            Some(did) => {
+                if prev != Some(did) {
+                    rt.record_undo("移回桌面", vec![(key.clone(), prev)], Vec::new());
+                    rt.config.assignments.insert(key, did);
+                    let _ = store::save(&rt.config);
+                    rt.version += 1;
+                    drop(rt);
+                    self.set_notice("已移回桌面".into());
+                }
+            }
+            None => {
+                if let Some(prev_id) = rt.config.assignments.remove(&key) {
+                    rt.record_undo("移回桌面", vec![(key, Some(prev_id))], Vec::new());
+                    let _ = store::save(&rt.config);
+                    rt.version += 1;
+                    drop(rt);
+                    self.set_notice("已移回桌面".into());
+                }
+            }
         }
     }
 
@@ -1356,6 +1400,45 @@ impl FenceView {
         cx.notify();
     }
 
+    fn reorder_tab(&mut self, dragged: u64, target: u64) {
+        let mut rt = lock(&self.runtime);
+        rt.tab_drag = None;
+        if rt.config.move_tab_to(dragged, target) {
+            let _ = store::save(&rt.config);
+            rt.version += 1;
+        }
+        drop(rt);
+        self.context_menu = None;
+        self.edit = None;
+    }
+
+    /// 把标签拖出标签栏/窗口：拆为独立栅栏并落到光标位置。
+    fn detach_tab_to(&mut self, fence_id: u64, cursor: Option<(i32, i32)>) -> bool {
+        let detached = {
+            let mut rt = lock(&self.runtime);
+            if !rt.config.detach_tab(fence_id) {
+                false
+            } else {
+                if let Some((cx_now, cy_now)) = cursor
+                    && let Some(f) = rt.config.fence_mut(fence_id)
+                {
+                    f.x = (cx_now as f32 / self.scale - 24.0).max(0.0);
+                    f.y = (cy_now as f32 / self.scale - 12.0).max(0.0);
+                    f.visible = true;
+                }
+                let _ = store::save(&rt.config);
+                rt.version += 1;
+                true
+            }
+        };
+        if detached {
+            self.context_menu = None;
+            self.edit = None;
+            self.set_notice("已拆出为独立栅栏".into());
+        }
+        detached
+    }
+
     fn drop_into_folder(&mut self, drag: &DesktopDrag, folder: &Path) {
         let mut rt = lock(&self.runtime);
         rt.drag = None;
@@ -1440,6 +1523,7 @@ impl FenceView {
                             if prev != Some(fence.id) {
                                 undo_assign.push((key.clone(), prev));
                                 rt.config.assignments.insert(key, fence.id);
+                                rt.rescan = true;
                                 changed = true;
                             }
                         }
@@ -1448,18 +1532,21 @@ impl FenceView {
                 }
             }
             FenceKind::Desktop => {
+                let desktop_id = fence.id;
                 for p in paths {
                     match ops::move_into_dir(p, &desktop_dir) {
                         Ok(newp) => {
                             if newp != *p {
                                 undo_moves.push((p.clone(), newp.clone()));
+                                rt.rescan = true;
                             }
                             let key = path_key(&newp);
-                            if rt.config.assignments.contains_key(&key) {
-                                let prev = rt.config.assignments.remove(&key);
-                                undo_assign.push((key, prev));
+                            let prev = rt.config.assignments.get(&key).copied();
+                            if prev != Some(desktop_id) {
+                                undo_assign.push((key.clone(), prev));
+                                rt.config.assignments.insert(key, desktop_id);
+                                changed = true;
                             }
-                            changed = true;
                         }
                         Err(e) => notice = Some(e),
                     }
@@ -1473,8 +1560,13 @@ impl FenceView {
             rt.record_undo("拖入文件", undo_assign, undo_moves);
             let _ = store::save(&rt.config);
             rt.version += 1;
+            rt.rescan = true;
         }
         drop(rt);
+        if changed {
+            // 拖入后恢复“全部”分类，避免当前按后缀筛选导致看不到新增项。
+            self.filter = FenceCategory::All;
+        }
         if let Some(n) = notice {
             self.set_notice(n);
         } else if changed {
@@ -1511,6 +1603,7 @@ impl FenceView {
                                 Ok(newp) => {
                                     if newp != *path {
                                         undo_moves.push((path.clone(), newp.clone()));
+                                        rt.rescan = true;
                                     }
                                     let new_key = path_key(&newp);
                                     let prev = rt.config.assignments.insert(new_key.clone(), tf.id);
@@ -1533,16 +1626,26 @@ impl FenceView {
                             match ops::move_into_dir(path, &desktop_dir) {
                                 Ok(newp) => {
                                     if newp != *path {
-                                        undo_moves.push((path.clone(), newp));
+                                        undo_moves.push((path.clone(), newp.clone()));
+                                        rt.rescan = true;
                                     }
-                                    changed = true;
+                                    let new_key = path_key(&newp);
+                                    let prev = rt.config.assignments.get(&new_key).copied();
+                                    if prev != Some(tf.id) {
+                                        undo_assign.push((new_key.clone(), prev));
+                                        rt.config.assignments.insert(new_key, tf.id);
+                                        changed = true;
+                                    }
                                 }
                                 Err(e) => notice = Some(e),
                             }
-                        } else if let Some(prev) = rt.config.assignments.get(&key).copied() {
-                            undo_assign.push((key.clone(), Some(prev)));
-                            rt.config.assignments.remove(&key);
-                            changed = true;
+                        } else {
+                            let prev = rt.config.assignments.get(&key).copied();
+                            if prev != Some(tf.id) {
+                                undo_assign.push((key.clone(), prev));
+                                rt.config.assignments.insert(key, tf.id);
+                                changed = true;
+                            }
                         }
                     }
                     FenceKind::Folder => {
@@ -1729,6 +1832,14 @@ impl FenceView {
                 fence_items(&fence, &rt)
             };
             if fresh_items != self.items {
+                let added = fresh_items
+                    .iter()
+                    .filter(|item| !self.items.iter().any(|old| old.path == item.path));
+                if self.filter != FenceCategory::All
+                    && added.clone().any(|item| category_of(item) != self.filter)
+                {
+                    self.filter = FenceCategory::All;
+                }
                 self.items = fresh_items;
                 outcome.changed = true;
             }
@@ -1742,6 +1853,36 @@ impl FenceView {
         for (path, is_dir, ext) in missing_icons {
             self.request_icon(&path, is_dir, ext);
             outcome.changed = true;
+        }
+
+        // 标签页拖拽：拖到其他标签上由 on_drop 排序；拖出标签栏/窗口后松开则拆为独立栅栏。
+        let active_tab_drag = lock(&self.runtime).tab_drag.clone();
+        if let Some(td) = active_tab_drag {
+            if td.source_window == self.window_key {
+                outcome.fast_poll = true;
+                if !win::left_button_down() {
+                    lock(&self.runtime).tab_drag = None;
+                    let cursor = win::cursor_pos();
+                    let outside_bar = match (cursor, win::window_rect(self.hwnd)) {
+                        (Some((x, y)), Some((l, t, r, b))) => {
+                            let bar_bottom = t
+                                + ((Fence::TITLE_HEIGHT + TABS_BAR_HEIGHT) * self.scale).round()
+                                    as i32;
+                            x < l || x >= r || y < t || y >= b || y > bar_bottom
+                        }
+                        _ => true,
+                    };
+                    if outside_bar {
+                        if self.detach_tab_to(td.fence_id, cursor) {
+                            if td.fence_id == self.window_key {
+                                outcome.close = true;
+                            }
+                            outcome.changed = true;
+                        }
+                    }
+                    cx.notify();
+                }
+            }
         }
 
         // 跨栅栏窗口拖拽：GPUI 内部拖拽只在源窗口内分发，释放时用光标命中的顶层窗口解析目标栅栏。
@@ -1845,6 +1986,7 @@ impl Drop for FenceView {
 
 impl Render for FenceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.scale = window.scale_factor();
         if !self.styled
             && let Some(hwnd) = window_hwnd(window)
         {
@@ -1860,14 +2002,13 @@ impl Render for FenceView {
                 .as_ref()
                 .and_then(|f| f.tab_group)
                 .map(|g| {
-                    let mut v: Vec<(u64, String)> = rt
+                    let v: Vec<(u64, String)> = rt
                         .config
                         .fences
                         .iter()
                         .filter(|x| x.tab_group == Some(g))
                         .map(|x| (x.id, x.title.clone()))
                         .collect();
-                    v.sort_by_key(|(id, _)| *id);
                     v
                 })
                 .unwrap_or_default();
@@ -2731,7 +2872,7 @@ impl Render for FenceView {
         let fence_tab_group = fence.tab_group;
         let fence_tabs_bar: Option<AnyElement> = if group_tabs.len() > 1 {
             let mut row = div()
-                .h(px(28.))
+                .h(px(TABS_BAR_HEIGHT))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -2741,6 +2882,12 @@ impl Render for FenceView {
                 .border_color(line);
             for (tid, title) in group_tabs {
                 let active = tid == self.id;
+                let drag_payload = TabDragPayload {
+                    fence_id: tid,
+                    source_window: self.window_key,
+                    title: title.clone(),
+                };
+                let drag_runtime = self.runtime.clone();
                 row = row.child(
                     div()
                         .id(SharedString::from(format!(
@@ -2775,7 +2922,22 @@ impl Render for FenceView {
                             if let Some(g) = fence_tab_group {
                                 view.switch_tab(g, tid, cx);
                             }
-                        })),
+                        }))
+                        .on_drag(drag_payload, move |payload, _, _, cx| {
+                            if let Ok(mut rt) = drag_runtime.lock() {
+                                rt.tab_drag = Some(payload.clone());
+                            }
+                            cx.new(|_| DesktopDragGhost::from_label(payload.title.clone()))
+                        })
+                        .on_drop(cx.listener(
+                            move |view, payload: &TabDragPayload, _window, cx| {
+                                if payload.source_window == view.window_key {
+                                    view.reorder_tab(payload.fence_id, tid);
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            },
+                        )),
                 );
             }
             Some(row.into_any_element())
@@ -3315,37 +3477,6 @@ impl Omall {
             item_count,
             open_count
         );
-        let fix_icons = action_btn("desktop-fix-icons".into(), "修复桌面图标", false).on_click(
-            cx.listener(|this, _: &ClickEvent, _window, cx| {
-                win::force_show_desktop_icons();
-                {
-                    let mut rt = lock(&this.desktop.runtime);
-                    rt.icons_hidden = false;
-                    rt.config.settings.hide_windows_icons = false;
-                    let _ = store::save(&rt.config);
-                    rt.version += 1;
-                }
-                this.desktop.notice = Some("已恢复显示 Windows 桌面图标".into());
-                cx.notify();
-            }),
-        );
-        let hide_toggle = action_btn(
-            "desktop-toggle-hide-icons".into(),
-            if config.settings.hide_windows_icons {
-                "显示 Windows 桌面图标"
-            } else {
-                "隐藏 Windows 桌面图标"
-            },
-            false,
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-            let mut rt = lock(&this.desktop.runtime);
-            rt.config.settings.hide_windows_icons = !rt.config.settings.hide_windows_icons;
-            let _ = store::save(&rt.config);
-            rt.version += 1;
-            drop(rt);
-            cx.notify();
-        }));
         let show_toggle = action_btn(
             "desktop-toggle-show-fences".into(),
             if config.settings.show_fence_windows {
@@ -3393,7 +3524,7 @@ impl Omall {
             cx.notify();
         }));
         let status_card = card(
-            "桌面管理状态",
+            "桌面整理状态",
             vec![
                 div()
                     .flex()
@@ -3410,8 +3541,6 @@ impl Omall {
                 row(
                     "桌面图标与显示",
                     vec![
-                        hide_toggle.into_any_element(),
-                        fix_icons.into_any_element(),
                         show_toggle.into_any_element(),
                         hide_all_btn.into_any_element(),
                         auto_rules.into_any_element(),

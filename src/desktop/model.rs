@@ -398,12 +398,58 @@ impl DesktopConfig {
         true
     }
 
-    /// 把栅栏从标签页组拆出。
+    /// 把栅栏从标签页组拆出；组内只剩一个成员时自动解散该组。
     pub fn detach_tab(&mut self, id: u64) -> bool {
-        if let Some(f) = self.fence_mut(id) {
-            return f.tab_group.take().is_some();
+        let Some(g) = self.fence_mut(id).and_then(|f| f.tab_group.take()) else {
+            return false;
+        };
+        let remaining: Vec<u64> = self
+            .fences
+            .iter()
+            .filter(|f| f.tab_group == Some(g))
+            .map(|f| f.id)
+            .collect();
+        if remaining.len() < 2 {
+            for f in &mut self.fences {
+                if f.tab_group == Some(g) {
+                    f.tab_group = None;
+                }
+            }
         }
-        false
+        true
+    }
+
+    /// 同一标签组内把 `dragged` 拖到 `target` 位置（插入到 target 之前）。
+    pub fn move_tab_to(&mut self, dragged: u64, target: u64) -> bool {
+        if dragged == target {
+            return false;
+        }
+        let (Some(gd), Some(gt)) = (
+            self.fence(dragged).and_then(|f| f.tab_group),
+            self.fence(target).and_then(|f| f.tab_group),
+        ) else {
+            return false;
+        };
+        if gd != gt {
+            return false;
+        }
+        let Some(di) = self.fences.iter().position(|f| f.id == dragged) else {
+            return false;
+        };
+        let Some(ti) = self.fences.iter().position(|f| f.id == target) else {
+            return false;
+        };
+        if di == ti {
+            return false;
+        }
+        let fence = self.fences.remove(di);
+        let insert_at = self
+            .fences
+            .iter()
+            .position(|f| f.id == target)
+            .unwrap_or(self.fences.len());
+        self.fences.insert(insert_at, fence);
+        true
     }
 
     /// 首次启用时生成默认栅栏与预设规则（对应 PecoFence 首次运行的四类栅栏）。
@@ -557,5 +603,19 @@ mod tests {
         assert_eq!(cfg.fence(a).unwrap().tab_group, None);
         assert!(!cfg.merge_tabs(a, 9999));
         assert!(!cfg.merge_tabs(a, a));
+    }
+
+    #[test]
+    fn reorder_tabs_in_group() {
+        let mut cfg = DesktopConfig::default();
+        let a = cfg.add_fence(Fence { title: "A".into(), ..Default::default() });
+        let b = cfg.add_fence(Fence { title: "B".into(), ..Default::default() });
+        let c = cfg.add_fence(Fence { title: "C".into(), ..Default::default() });
+        assert!(cfg.merge_tabs(a, b));
+        assert!(cfg.merge_tabs(b, c));
+        assert!(cfg.move_tab_to(c, a));
+        let order: Vec<u64> = cfg.fences.iter().map(|f| f.id).collect();
+        assert_eq!(order, vec![c, a, b]);
+        assert!(!cfg.move_tab_to(c, 9999));
     }
 }
