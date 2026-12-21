@@ -323,6 +323,10 @@ pub struct Omall {
     cli_extract_delay: u8,
     /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
     feature_enabled: [bool; 14],
+    /// 单实例设置窗口句柄与视图，保证设置窗口始终只有一个。
+    settings_window: Option<(AnyWindowHandle, Entity<SettingsView>)>,
+    settings_opening: bool,
+    settings_pending_tab: Option<SettingsTab>,
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -853,6 +857,9 @@ impl Omall {
             pending_cli_extract: None,
             cli_extract_delay: 0,
             feature_enabled: Tab::ALL.map(|t| t.enabled_in(cx.global::<Prefs>())),
+            settings_window: None,
+            settings_opening: false,
+            settings_pending_tab: None,
             _subs: subs,
             _media_tick: media_tick,
             _ipc_task: None,
@@ -3308,6 +3315,30 @@ impl Omall {
         cx: &mut Context<Self>,
         tab: SettingsTab,
     ) {
+        if let Some((handle, view)) = self.settings_window.clone() {
+            if cx
+                .update_window(handle, |_root, window, _cx| {
+                    window.activate_window();
+                })
+                .is_ok()
+            {
+                let _ = view.update(cx, |view, cx| {
+                    if view.tab != tab {
+                        view.tab = tab;
+                        view.feature_detail = None;
+                        view.message = None;
+                        cx.notify();
+                    }
+                });
+                return;
+            }
+            self.settings_window = None;
+        }
+        if self.settings_opening {
+            self.settings_pending_tab = Some(tab);
+            return;
+        }
+        self.settings_opening = true;
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1120.), px(760.)), cx)),
             titlebar: Some(TitlebarOptions {
@@ -3319,10 +3350,31 @@ impl Omall {
             window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, move |window, cx| {
+        let task = gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| SettingsView::new(window, cx, tab))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this: &mut Omall, cx| {
+                this.settings_opening = false;
+                if let Ok((handle, view)) = result {
+                    let pending_view = view.clone();
+                    this.settings_window = Some((handle, view));
+                    if let Some(tab) = this.settings_pending_tab.take() {
+                        let _ = pending_view.update(cx, |view, cx| {
+                            view.tab = tab;
+                            view.feature_detail = None;
+                            view.message = None;
+                            cx.notify();
+                        });
+                    }
+                    cx.notify();
+                } else {
+                    this.settings_pending_tab = None;
+                }
+            });
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {

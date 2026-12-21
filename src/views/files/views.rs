@@ -39,7 +39,7 @@ fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
     }
 }
 
-pub(super) fn file_icon(entry: &FileEntry, size: f32) -> AnyElement {
+pub(crate) fn file_icon(entry: &FileEntry, size: f32) -> AnyElement {
     let (icon, color) = icon_and_color(entry);
     div()
         .w(px(size + 4.))
@@ -51,7 +51,7 @@ pub(super) fn file_icon(entry: &FileEntry, size: f32) -> AnyElement {
         .into_any_element()
 }
 
-pub(super) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
+pub(crate) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
     let (icon, color) = icon_and_color(entry);
     div()
         .w(px(size + 14.))

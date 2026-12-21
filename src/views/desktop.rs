@@ -109,6 +109,49 @@ impl DesktopRuntime {
     }
 }
 
+/// 设置窗口与主窗口共享的桌面运行时句柄（通过 GPUI Global 暴露）。
+#[derive(Clone)]
+pub struct DesktopHandle {
+    pub runtime: Arc<Mutex<DesktopRuntime>>,
+}
+
+impl Global for DesktopHandle {}
+
+impl DesktopHandle {
+    /// 返回 (设置, 是否运行中, 桌面项数, 是否隐藏全部栅栏)。
+    pub fn snapshot(&self) -> (crate::desktop::model::DesktopSettings, bool, usize, bool) {
+        let rt = lock(&self.runtime);
+        (
+            rt.config.settings.clone(),
+            rt.active,
+            rt.items.len(),
+            rt.hidden_all,
+        )
+    }
+
+    pub fn update_settings(&self, change: impl FnOnce(&mut crate::desktop::model::DesktopSettings)) {
+        let mut rt = lock(&self.runtime);
+        change(&mut rt.config.settings);
+        let _ = store::save(&rt.config);
+        rt.version += 1;
+    }
+
+    pub fn toggle_hidden_all(&self) {
+        let mut rt = lock(&self.runtime);
+        rt.hidden_all = !rt.hidden_all;
+        rt.version += 1;
+    }
+
+    pub fn repair_icons(&self) {
+        win::force_show_desktop_icons();
+        let mut rt = lock(&self.runtime);
+        rt.icons_hidden = false;
+        rt.config.settings.hide_windows_icons = false;
+        let _ = store::save(&rt.config);
+        rt.version += 1;
+    }
+}
+
 /// 根据窗口主键求当前应显示的栅栏（同组标签页取 active_tabs，否则取组内最小 id）。
 pub fn active_fence_id(rt: &DesktopRuntime, window_key: u64) -> Option<u64> {
     let f = rt.config.fence(window_key)?;
@@ -150,8 +193,12 @@ impl DesktopState {
         let new_title = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("新栅栏名称（留空自动命名）"))
         });
+        let runtime = Arc::new(Mutex::new(DesktopRuntime::new()));
+        cx.set_global(DesktopHandle {
+            runtime: runtime.clone(),
+        });
         Self {
-            runtime: Arc::new(Mutex::new(DesktopRuntime::new())),
+            runtime,
             notice: None,
             file_name: "桌面".into(),
             selected_fence: None,
@@ -660,30 +707,99 @@ fn fence_accent(fence: &Fence) -> Hsla {
         .unwrap_or_else(|| theme::hex(0x4ade80))
 }
 
+fn desktop_item_needs_icon_load(item: &DesktopItem) -> bool {
+    if item.is_dir {
+        return false;
+    }
+    let ext = item.ext.to_ascii_lowercase();
+    crate::views::is_image_ext(&ext)
+        || crate::views::is_video_ext(&ext)
+        || crate::files::has_embedded_icon(&ext)
+}
+
+/// 与文件管理一致的图标加载顺序：图片缩略图 → 视频 Shell 缩略图 → 带内嵌图标的 Shell 图标。
+fn load_desktop_icon_png(path: &Path, is_dir: bool, ext: &str) -> Option<Vec<u8>> {
+    if is_dir {
+        return None;
+    }
+    if crate::views::is_image_ext(ext) {
+        return crate::views::image::make_thumbnail(path);
+    }
+    if crate::views::is_video_ext(ext) {
+        return crate::files::shell_thumbnail_png(path);
+    }
+    if crate::files::has_embedded_icon(ext) {
+        return crate::files::shell_icon_png(path);
+    }
+    None
+}
+
+fn desktop_file_entry(item: &DesktopItem) -> crate::files::FileEntry {
+    crate::files::FileEntry {
+        name: item.name.clone(),
+        path: item.path.clone(),
+        is_dir: item.is_dir,
+        is_drive: false,
+        size: item.size,
+        modified: item.modified,
+        created: None,
+        ext: item.ext.to_ascii_lowercase(),
+        hidden: false,
+        kind: String::new(),
+    }
+}
+
 fn item_icon_el(
     icons: &HashMap<PathBuf, Option<Arc<Image>>>,
     item: &DesktopItem,
     size: f32,
+    large: bool,
 ) -> AnyElement {
-    if let Some(Some(handle)) = icons.get(&item.path) {
-        return img(handle.clone())
-            .w(px(size))
-            .h(px(size))
-            .object_fit(ObjectFit::Contain)
+    let ext = item.ext.to_ascii_lowercase();
+    let is_media_thumb = !item.is_dir
+        && (crate::views::is_image_ext(&ext) || crate::views::is_video_ext(&ext));
+    let is_embedded = !item.is_dir && crate::files::has_embedded_icon(&ext);
+    if (is_media_thumb || is_embedded)
+        && let Some(Some(handle)) = icons.get(&item.path)
+    {
+        let extra = if large { 14. } else { 5. };
+        let box_size = size + extra;
+        if is_media_thumb {
+            return div()
+                .w(px(box_size))
+                .h(px(box_size))
+                .flex_shrink_0()
+                .rounded(px(if large { box_size * 0.24 } else { 3. }))
+                .overflow_hidden()
+                .bg(theme::panel_bg())
+                .child(img(handle.clone()).size_full().object_fit(ObjectFit::Cover))
+                .into_any_element();
+        }
+        let mut box_el = div()
+            .w(px(box_size))
+            .h(px(box_size))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center();
+        if large {
+            box_el = box_el.rounded(px(box_size * 0.24));
+        }
+        return box_el
+            .child(
+                img(handle.clone())
+                    .w(px(size))
+                    .h(px(size))
+                    .object_fit(ObjectFit::Contain),
+            )
             .into_any_element();
     }
-    div()
-        .w(px(size))
-        .h(px(size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(assets::icon(
-            if item.is_dir { Icon::Files } else { Icon::File },
-            size * 0.78,
-            theme::white(0.72),
-        ))
-        .into_any_element()
+    let entry = desktop_file_entry(item);
+    if large {
+        crate::views::files::views::large_file_icon(&entry, size)
+    } else {
+        crate::views::files::views::file_icon(&entry, size)
+    }
 }
 
 struct FenceView {
@@ -695,7 +811,7 @@ struct FenceView {
     hwnd: isize,
     items: Vec<DesktopItem>,
     icons: HashMap<PathBuf, Option<Arc<Image>>>,
-    icon_tx: Option<std::sync::mpsc::Sender<PathBuf>>,
+    icon_tx: Option<std::sync::mpsc::Sender<(PathBuf, bool, String)>>,
     icon_rx: Option<std::sync::mpsc::Receiver<(PathBuf, Option<Vec<u8>>)>>,
     selected: HashSet<PathBuf>,
     context_menu: Option<ContextMenuState>,
@@ -806,7 +922,7 @@ impl FenceView {
         if self.icon_tx.is_some() {
             return;
         }
-        let (ptx, prx) = std::sync::mpsc::channel::<PathBuf>();
+        let (ptx, prx) = std::sync::mpsc::channel::<(PathBuf, bool, String)>();
         let (mtx, mrx) = std::sync::mpsc::channel::<(PathBuf, Option<Vec<u8>>)>();
         self.icon_tx = Some(ptx);
         self.icon_rx = Some(mrx);
@@ -822,23 +938,27 @@ impl FenceView {
                             as u32,
                     );
                 }
-                while let Ok(path) = prx.recv() {
-                    let png = crate::files::shell_icon_png(&path);
+                while let Ok((path, is_dir, ext)) = prx.recv() {
+                    let png = load_desktop_icon_png(&path, is_dir, &ext);
                     if mtx.send((path, png)).is_err() {
                         break;
                     }
                 }
+                #[cfg(windows)]
+                unsafe {
+                    windows_sys::Win32::System::Com::CoUninitialize();
+                }
             });
     }
 
-    fn request_icon(&mut self, path: &Path) {
+    fn request_icon(&mut self, path: &Path, is_dir: bool, ext: String) {
         if self.icons.contains_key(path) {
             return;
         }
         self.ensure_icon_worker();
         self.icons.insert(path.to_path_buf(), None);
         if let Some(tx) = &self.icon_tx {
-            let _ = tx.send(path.to_path_buf());
+            let _ = tx.send((path.to_path_buf(), is_dir, ext));
         }
     }
 
@@ -1613,14 +1733,14 @@ impl FenceView {
                 outcome.changed = true;
             }
         }
-        let missing_icons: Vec<PathBuf> = self
+        let missing_icons: Vec<(PathBuf, bool, String)> = self
             .items
             .iter()
-            .filter(|item| !self.icons.contains_key(&item.path))
-            .map(|item| item.path.clone())
+            .filter(|item| desktop_item_needs_icon_load(item) && !self.icons.contains_key(&item.path))
+            .map(|item| (item.path.clone(), item.is_dir, item.ext.to_ascii_lowercase()))
             .collect();
-        for path in missing_icons {
-            self.request_icon(&path);
+        for (path, is_dir, ext) in missing_icons {
+            self.request_icon(&path, is_dir, ext);
             outcome.changed = true;
         }
 
@@ -2061,7 +2181,7 @@ impl Render for FenceView {
                     let path = item.path.clone();
                     let is_dir_item = item.is_dir;
                     let selected = self.selected.contains(&item.path);
-                    let icon_el = item_icon_el(&self.icons, item, 18.);
+                    let icon_el = item_icon_el(&self.icons, item, 18., false);
                     let drag_paths: Vec<PathBuf> = if selected && self.selected.len() > 1 {
                         self.selected.iter().cloned().collect()
                     } else {
@@ -2203,7 +2323,7 @@ impl Render for FenceView {
                     let path = item.path.clone();
                     let is_dir_item = item.is_dir;
                     let selected = self.selected.contains(&item.path);
-                    let icon_el = item_icon_el(&self.icons, item, icon_size);
+                    let icon_el = item_icon_el(&self.icons, item, icon_size, true);
                     let drag_paths: Vec<PathBuf> = if selected && self.selected.len() > 1 {
                         self.selected.iter().cloned().collect()
                     } else {

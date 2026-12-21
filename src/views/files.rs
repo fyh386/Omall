@@ -28,7 +28,7 @@ mod sidebar;
 mod status;
 mod thumbs;
 mod topbar;
-mod views;
+pub(crate) mod views;
 
 const SIDEBAR_W: f32 = 224.0;
 const ROW_HEIGHT: f32 = 32.0;

@@ -416,7 +416,156 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match pid {
-            PanelId::Desktop => Vec::new(),
+            PanelId::Desktop => {
+                let handle = cx.global::<crate::views::desktop::DesktopHandle>().clone();
+                let (settings, active, item_count, hidden_all) = handle.snapshot();
+                let mut rows: Vec<AnyElement> = Vec::new();
+                rows.push(Self::setting_row(
+                    "桌面图标与显示",
+                    vec![
+                        Self::seg_btn(
+                            "layout-desktop-hide-icons-on".into(),
+                            "隐藏 Windows 桌面图标",
+                            settings.hide_windows_icons,
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                handle.update_settings(|s| s.hide_windows_icons = true);
+                                this.message = Some("已隐藏 Windows 桌面图标".into());
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                        Self::seg_btn(
+                            "layout-desktop-hide-icons-off".into(),
+                            "显示 Windows 桌面图标",
+                            !settings.hide_windows_icons,
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                handle.update_settings(|s| s.hide_windows_icons = false);
+                                this.message = Some("已显示 Windows 桌面图标".into());
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                        action_btn(
+                            "layout-desktop-repair-icons".into(),
+                            "修复桌面图标",
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                handle.repair_icons();
+                                this.message = Some("已恢复显示 Windows 桌面图标".into());
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                    ],
+                ));
+                rows.push(Self::setting_row(
+                    "桌面栅栏",
+                    vec![
+                        Self::seg_btn(
+                            "layout-desktop-show-fences-on".into(),
+                            "显示桌面栅栏",
+                            settings.show_fence_windows,
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                                handle.update_settings(|s| s.show_fence_windows = true);
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                        Self::seg_btn(
+                            "layout-desktop-show-fences-off".into(),
+                            "暂停显示桌面栅栏",
+                            !settings.show_fence_windows,
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                                handle.update_settings(|s| s.show_fence_windows = false);
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                        action_btn(
+                            "layout-desktop-hide-all".into(),
+                            if hidden_all {
+                                "显示全部栅栏"
+                            } else {
+                                "隐藏全部栅栏"
+                            },
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                                handle.toggle_hidden_all();
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                    ],
+                ));
+                rows.push(Self::setting_row(
+                    "自动整理规则",
+                    vec![
+                        Self::seg_btn(
+                            "layout-desktop-auto-rules-on".into(),
+                            "开启",
+                            settings.auto_apply_rules,
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                                handle.update_settings(|s| s.auto_apply_rules = true);
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                        Self::seg_btn(
+                            "layout-desktop-auto-rules-off".into(),
+                            "关闭",
+                            !settings.auto_apply_rules,
+                        )
+                        .on_click({
+                            let handle = handle.clone();
+                            cx.listener(move |_this, _: &ClickEvent, _window, cx| {
+                                handle.update_settings(|s| s.auto_apply_rules = false);
+                                cx.refresh_windows();
+                                cx.notify();
+                            })
+                        })
+                        .into_any_element(),
+                    ],
+                ));
+                rows.push(
+                    div()
+                        .text_size(px(11.5))
+                        .line_height(relative(1.65))
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::s(&format!(
+                            "当前状态：{} · 桌面项 {} · 栅栏、规则、智能栅栏、快照与备份请在主窗口「桌面」页管理。",
+                            if active { "运行中" } else { "未激活" },
+                            item_count
+                        )))
+                        .into_any_element(),
+                );
+                rows
+            }
             PanelId::Recommend => Vec::new(),
             PanelId::History => {
                 let mut rows = vec![
