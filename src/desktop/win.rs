@@ -427,6 +427,87 @@ pub fn recycle(paths: &[PathBuf]) -> Result<(), String> {
     crate::files::move_many_to_recycle_bin(paths)
 }
 
+/// 无边框窗口拖动：发送标题栏拖动消息让系统接管移动循环（GPUI Windows 未实现 start_window_move）。
+pub fn begin_window_drag(hwnd: isize) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SendMessageW, HTCAPTION, WM_NCLBUTTONDOWN,
+        };
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            ReleaseCapture();
+            SendMessageW(
+                hwnd as *mut std::ffi::c_void,
+                WM_NCLBUTTONDOWN,
+                HTCAPTION as usize,
+                0,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+    }
+}
+
+/// 无边框窗口缩放：发送右下角缩放消息让系统接管缩放循环。
+pub fn begin_window_resize(hwnd: isize) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SendMessageW, HTBOTTOMRIGHT, WM_NCLBUTTONDOWN,
+        };
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            ReleaseCapture();
+            SendMessageW(
+                hwnd as *mut std::ffi::c_void,
+                WM_NCLBUTTONDOWN,
+                HTBOTTOMRIGHT as usize,
+                0,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+    }
+}
+
+/// 窗口屏幕矩形（物理像素）：left, top, right, bottom。
+pub fn window_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        if hwnd == 0 {
+            return None;
+        }
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if unsafe { GetWindowRect(hwnd as *mut std::ffi::c_void, &mut r) } == 0 {
+            return None;
+        }
+        Some((r.left, r.top, r.right, r.bottom))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        None
+    }
+}
+
 /// 鼠标左键当前是否按下（跨窗口拖拽结束时判断释放用）。
 pub fn left_button_down() -> bool {
     #[cfg(windows)]
@@ -455,33 +536,6 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     #[cfg(not(windows))]
     {
         None
-    }
-}
-
-/// 屏幕坐标处顶层窗口句柄（用于跨栅栏窗口拖放命中）。
-pub fn window_at_point(x: i32, y: i32) -> isize {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::POINT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
-        let pt = POINT { x, y };
-        unsafe {
-            let hwnd = WindowFromPoint(pt);
-            if hwnd.is_null() {
-                return 0;
-            }
-            let root = GetAncestor(hwnd, GA_ROOT);
-            if root.is_null() {
-                hwnd as isize
-            } else {
-                root as isize
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (x, y);
-        0
     }
 }
 

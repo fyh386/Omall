@@ -343,11 +343,13 @@ impl DesktopState {
                 is_resizable: true,
                 is_minimizable: false,
                 window_min_size: Some(size(px(220.), px(Fence::TITLE_HEIGHT))),
-                window_background: WindowBackgroundAppearance::Transparent,
+                window_background: WindowBackgroundAppearance::Blurred,
                 ..Default::default()
             };
             let display_id = fence.id;
-            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+            // 不走 gpui_kit::open_window / base::Root（其 WindowState 插件会铺不透明主题底色）；
+            // 直接把 FenceView 作为窗口根视图，透明清屏与亚克力模糊才生效。
+            let opened = cx.open_window(options, move |window, cx| {
                 cx.new(|cx| FenceView::new(window, cx, runtime, window_key, display_id))
             });
             if opened.is_err() {
@@ -1504,8 +1506,15 @@ impl FenceView {
             let released = !cx.has_active_drag() || !win::left_button_down();
             if released {
                 let target = win::cursor_pos().and_then(|(x, y)| {
-                    let h = win::window_at_point(x, y);
-                    lock(&self.runtime).fence_hwnds.get(&h).copied()
+                    let rt = lock(&self.runtime);
+                    rt.fence_hwnds.iter().find_map(|(hwnd, key)| {
+                        let (l, t, r, b) = win::window_rect(*hwnd)?;
+                        if x >= l && x < r && y >= t && y < b {
+                            active_fence_id(&rt, *key)
+                        } else {
+                            None
+                        }
+                    })
                 });
                 if self.resolve_drag_drop(&drag, target) {
                     outcome.changed = true;
@@ -1626,7 +1635,7 @@ impl Render for FenceView {
         let accent = fence_accent(&fence);
         let muted = theme::white(0.55);
         let line = theme::white(0.13);
-        let bg_alpha = (fence.opacity * 0.56).clamp(0.28, 0.72);
+        let bg_alpha = (fence.opacity * 0.48).clamp(0.24, 0.68);
         let rolled = fence.rolled;
         let locked = fence.locked;
         let view_mode = fence.view;
@@ -1745,7 +1754,12 @@ impl Render for FenceView {
                     if ev.click_count >= 2 {
                         view.set_rolled(!rolled, window, cx);
                     } else if !locked {
-                        window.start_window_move();
+                        let hwnd = if view.hwnd != 0 {
+                            view.hwnd
+                        } else {
+                            window_hwnd(window).unwrap_or(0)
+                        };
+                        win::begin_window_drag(hwnd);
                     }
                     cx.notify();
                 }),
@@ -2540,6 +2554,27 @@ impl Render for FenceView {
             .child(body)
             .when_some(edit_overlay, |d, e| d.child(e))
             .when_some(menu_overlay, |d, m| d.child(m))
+            .child(
+                div()
+                    .id(SharedString::from(format!(
+                        "dfence-resize-{}",
+                        self.window_key
+                    )))
+                    .absolute()
+                    .right(px(2.))
+                    .bottom(px(2.))
+                    .w(px(14.))
+                    .h(px(14.))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, _: &MouseDownEvent, _window, cx| {
+                            win::begin_window_resize(view.hwnd);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ),
+            )
             .into_any_element()
     }
 }
