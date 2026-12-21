@@ -40,6 +40,14 @@ fn app_work_area(cx: &App) -> Rect {
     win::primary_work_area()
 }
 
+/// 可撤销的一步操作：桌面项归属变更与文件移动（撤销时反向执行）。
+#[derive(Clone)]
+pub struct UndoEntry {
+    pub label: String,
+    pub assignments: Vec<(String, Option<u64>)>,
+    pub moves: Vec<(PathBuf, PathBuf)>,
+}
+
 /// 共享给所有桌面栅栏窗口与控制页的运行时状态。
 pub struct DesktopRuntime {
     pub config: DesktopConfig,
@@ -52,8 +60,14 @@ pub struct DesktopRuntime {
     pub loaded: bool,
     /// 正在跨窗口拖拽的桌面项与来源栅栏。
     pub drag: Option<DesktopDrag>,
-    /// 栅栏窗口句柄 -> 栅栏 id（跨窗口拖放命中目标）。
+    /// 栅栏窗口句柄 -> 窗口主键（跨窗口拖放命中目标）。
     pub fence_hwnds: HashMap<isize, u64>,
+    /// 标签页栅栏：分组 id -> 当前显示的栅栏 id。
+    pub active_tabs: HashMap<u64, u64>,
+    /// 最近的桌面操作（Ctrl+Z 撤销）。
+    pub undo: Vec<UndoEntry>,
+    /// 临时隐藏全部桌面栅栏（可从控制页恢复）。
+    pub hidden_all: bool,
 }
 
 impl DesktopRuntime {
@@ -69,8 +83,53 @@ impl DesktopRuntime {
             loaded: false,
             drag: None,
             fence_hwnds: HashMap::new(),
+            active_tabs: HashMap::new(),
+            undo: Vec::new(),
+            hidden_all: false,
         }
     }
+
+    pub fn record_undo(
+        &mut self,
+        label: &str,
+        assignments: Vec<(String, Option<u64>)>,
+        moves: Vec<(PathBuf, PathBuf)>,
+    ) {
+        if assignments.is_empty() && moves.is_empty() {
+            return;
+        }
+        self.undo.push(UndoEntry {
+            label: label.into(),
+            assignments,
+            moves,
+        });
+        if self.undo.len() > 20 {
+            self.undo.remove(0);
+        }
+    }
+}
+
+/// 根据窗口主键求当前应显示的栅栏（同组标签页取 active_tabs，否则取组内最小 id）。
+pub fn active_fence_id(rt: &DesktopRuntime, window_key: u64) -> Option<u64> {
+    let f = rt.config.fence(window_key)?;
+    if let Some(g) = f.tab_group {
+        let members: Vec<u64> = rt
+            .config
+            .fences
+            .iter()
+            .filter(|x| x.tab_group == Some(g))
+            .map(|x| x.id)
+            .collect();
+        if members.len() > 1 {
+            if let Some(a) = rt.active_tabs.get(&g).copied()
+                && members.contains(&a)
+            {
+                return Some(a);
+            }
+            return members.into_iter().min();
+        }
+    }
+    Some(window_key)
 }
 
 pub struct DesktopState {
@@ -234,21 +293,41 @@ impl DesktopState {
             }
         }
 
-        // 3. 按配置打开未显示的桌面栅栏窗口
-        let to_open: Vec<Fence> = {
+        // 3. 按配置打开未显示的桌面栅栏窗口（同组标签页只开一个窗口）
+        let to_open: Vec<(u64, Fence)> = {
             let rt = lock(&self.runtime);
-            if !rt.config.settings.show_fence_windows {
-                Vec::new()
-            } else {
-                rt.config
-                    .fences
-                    .iter()
-                    .filter(|f| f.visible && !rt.open_fences.contains(&f.id))
-                    .cloned()
-                    .collect()
+            let mut out = Vec::new();
+            if rt.config.settings.show_fence_windows && !rt.hidden_all {
+                for f in &rt.config.fences {
+                    let leader = if let Some(g) = f.tab_group {
+                        rt.config
+                            .fences
+                            .iter()
+                            .filter(|x| x.tab_group == Some(g))
+                            .map(|x| x.id)
+                            .min()
+                            .unwrap_or(f.id)
+                    } else {
+                        f.id
+                    };
+                    if f.id != leader || rt.open_fences.contains(&leader) {
+                        continue;
+                    }
+                    let Some(display) = active_fence_id(&rt, leader) else {
+                        continue;
+                    };
+                    let Some(df) = rt.config.fence(display) else {
+                        continue;
+                    };
+                    if !df.visible {
+                        continue;
+                    }
+                    out.push((leader, df.clone()));
+                }
             }
+            out
         };
-        for fence in to_open {
+        for (window_key, fence) in to_open {
             let runtime = self.runtime.clone();
             let height = if fence.rolled { Fence::TITLE_HEIGHT } else { fence.h };
             let options = WindowOptions {
@@ -267,9 +346,9 @@ impl DesktopState {
                 window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
             };
-            let fence_id = fence.id;
+            let display_id = fence.id;
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| FenceView::new(window, cx, runtime, fence_id))
+                cx.new(|cx| FenceView::new(window, cx, runtime, window_key, display_id))
             });
             if opened.is_err() {
                 self.notice = Some("打开桌面栅栏窗口失败".into());
@@ -413,10 +492,22 @@ impl Render for DesktopDragGhost {
 
 #[derive(Clone)]
 struct ContextMenuState {
-    path: PathBuf,
+    path: Option<PathBuf>,
     is_dir: bool,
     x: f32,
     y: f32,
+}
+
+#[derive(Clone)]
+enum EditKind {
+    Rename(PathBuf),
+    NewFolder,
+}
+
+#[derive(Clone)]
+struct EditState {
+    kind: EditKind,
+    error: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -543,14 +634,20 @@ fn item_icon_el(
 
 struct FenceView {
     runtime: Arc<Mutex<DesktopRuntime>>,
+    /// 窗口主键（标签组为组内最小栅栏 id）。
+    window_key: u64,
+    /// 当前显示/操作的栅栏 id（标签页切换后变化）。
     id: u64,
     hwnd: isize,
     items: Vec<DesktopItem>,
     icons: HashMap<PathBuf, Option<Arc<Image>>>,
     icon_tx: Option<std::sync::mpsc::Sender<PathBuf>>,
     icon_rx: Option<std::sync::mpsc::Receiver<(PathBuf, Option<Vec<u8>>)>>,
-    selected: Option<PathBuf>,
+    selected: HashSet<PathBuf>,
     context_menu: Option<ContextMenuState>,
+    edit: Option<EditState>,
+    edit_input: Entity<InputState>,
+    focus: FocusHandle,
     filter: FenceCategory,
     notice: Option<(String, Instant)>,
     styled: bool,
@@ -566,14 +663,17 @@ impl FenceView {
         window: &mut Window,
         cx: &mut Context<Self>,
         runtime: Arc<Mutex<DesktopRuntime>>,
+        window_key: u64,
         id: u64,
     ) -> Self {
         let hwnd = window_hwnd(window).unwrap_or(0);
+        let focus = cx.focus_handle();
+        let edit_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("输入名称")));
         let (items, rolled, fence_size) = {
             let mut rt = lock(&runtime);
-            rt.open_fences.insert(id);
+            rt.open_fences.insert(window_key);
             if hwnd != 0 {
-                rt.fence_hwnds.insert(hwnd, id);
+                rt.fence_hwnds.insert(hwnd, window_key);
             }
             let fence = rt.config.fence(id).cloned();
             let items = match &fence {
@@ -613,14 +713,18 @@ impl FenceView {
         });
         Self {
             runtime,
+            window_key,
             id,
             hwnd,
             items,
             icons: HashMap::new(),
             icon_tx: None,
             icon_rx: None,
-            selected: None,
+            selected: HashSet::new(),
             context_menu: None,
+            edit: None,
+            edit_input,
+            focus,
             filter: FenceCategory::All,
             notice: None,
             styled: false,
@@ -754,30 +858,320 @@ impl FenceView {
     fn move_back_to_desktop(&mut self, path: &Path) {
         let mut rt = lock(&self.runtime);
         let key = path_key(path);
-        let changed = rt.config.assignments.remove(&key).is_some();
-        if changed {
+        let prev = rt.config.assignments.remove(&key);
+        if let Some(prev_id) = prev {
+            rt.record_undo("移回桌面", vec![(key, Some(prev_id))], Vec::new());
             let _ = store::save(&rt.config);
             rt.version += 1;
-        }
-        drop(rt);
-        if changed {
+            drop(rt);
             self.set_notice("已移回桌面".into());
         }
     }
 
-    fn remove_to_recycle(&mut self, path: &Path) {
-        match win::recycle(&[path.to_path_buf()]) {
+    fn delete_paths(&mut self, paths: &[PathBuf]) {
+        let targets: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
+        if targets.is_empty() {
+            return;
+        }
+        match win::recycle(&targets) {
             Ok(()) => {
                 {
                     let mut rt = lock(&self.runtime);
-                    rt.config.assignments.remove(&path_key(path));
+                    for p in &targets {
+                        rt.config.assignments.remove(&path_key(p));
+                    }
                     let _ = store::save(&rt.config);
                     rt.version += 1;
                 }
-                self.set_notice("已移到回收站".into());
+                self.selected.clear();
+                self.set_notice(format!("已删除 {} 项到回收站", targets.len()));
             }
             Err(e) => self.set_notice(format!("删除失败：{e}")),
         }
+    }
+
+    fn delete_selected(&mut self) {
+        let paths: Vec<PathBuf> = self.selected.iter().cloned().collect();
+        self.delete_paths(&paths);
+    }
+
+    fn select_all(&mut self) {
+        let cats = available_categories(&self.items);
+        let active_cat = if cats.contains(&self.filter) {
+            self.filter
+        } else {
+            FenceCategory::All
+        };
+        self.selected = self
+            .items
+            .iter()
+            .filter(|item| active_cat == FenceCategory::All || category_of(item) == active_cat)
+            .map(|item| item.path.clone())
+            .collect();
+        self.context_menu = None;
+    }
+
+    fn begin_rename(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        self.context_menu = None;
+        self.edit = Some(EditState {
+            kind: EditKind::Rename(path),
+            error: None,
+        });
+        self.edit_input.update(cx, |st, cx| {
+            st.set_value(name, window, cx);
+            st.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn begin_new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.context_menu = None;
+        self.edit = Some(EditState {
+            kind: EditKind::NewFolder,
+            error: None,
+        });
+        self.edit_input.update(cx, |st, cx| {
+            st.set_value("新建文件夹", window, cx);
+            st.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit = None;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn edit_error(&mut self, msg: String, cx: &mut Context<Self>) {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.error = Some(msg);
+        }
+        cx.notify();
+    }
+
+    fn confirm_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.edit.clone() else {
+            return;
+        };
+        let raw = self.edit_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            self.edit_error("名称不能为空".into(), cx);
+            return;
+        }
+        if raw.contains(['/', '\\', '*', '?', '"', '<', '>', '|']) || raw == "." || raw == ".." {
+            self.edit_error("名称包含非法字符".into(), cx);
+            return;
+        }
+        match edit.kind {
+            EditKind::Rename(old) => {
+                let Some(parent) = old.parent().map(Path::to_path_buf) else {
+                    self.edit_error("无法重命名该位置".into(), cx);
+                    return;
+                };
+                let new_path = parent.join(&raw);
+                if new_path == old {
+                    self.edit = None;
+                    self.focus.focus(window, cx);
+                    cx.notify();
+                    return;
+                }
+                if new_path.exists() {
+                    self.edit_error("目标位置已存在同名项目".into(), cx);
+                    return;
+                }
+                match std::fs::rename(&old, &new_path) {
+                    Ok(()) => {
+                        {
+                            let mut rt = lock(&self.runtime);
+                            let old_key = path_key(&old);
+                            let new_key = path_key(&new_path);
+                            if let Some(fid) = rt.config.assignments.remove(&old_key) {
+                                rt.config.assignments.insert(new_key, fid);
+                            }
+                            let _ = store::save(&rt.config);
+                            rt.version += 1;
+                        }
+                        self.edit = None;
+                        self.selected.clear();
+                        self.selected.insert(new_path);
+                        self.last_scan = Instant::now() - Duration::from_secs(2);
+                        self.set_notice("已重命名".into());
+                        self.focus.focus(window, cx);
+                    }
+                    Err(e) => self.edit_error(format!("重命名失败：{e}"), cx),
+                }
+            }
+            EditKind::NewFolder => {
+                let fence = {
+                    let rt = lock(&self.runtime);
+                    rt.config.fence(self.id).cloned()
+                };
+                let Some(fence) = fence else {
+                    self.edit = None;
+                    return;
+                };
+                let (dir, _) = {
+                    let rt = lock(&self.runtime);
+                    let dir = if fence.kind == FenceKind::Folder {
+                        fence
+                            .folder
+                            .as_deref()
+                            .map(PathBuf::from)
+                            .unwrap_or_else(|| rt.desktop_dir.clone())
+                    } else {
+                        rt.desktop_dir.clone()
+                    };
+                    (dir, fence.id)
+                };
+                let target = dir.join(&raw);
+                if target.exists() {
+                    self.edit_error("目标位置已存在同名项目".into(), cx);
+                    return;
+                }
+                match std::fs::create_dir(&target) {
+                    Ok(()) => {
+                        {
+                            let mut rt = lock(&self.runtime);
+                            if fence.kind == FenceKind::Virtual {
+                                rt.config.assignments.insert(path_key(&target), fence.id);
+                            }
+                            let _ = store::save(&rt.config);
+                            rt.version += 1;
+                        }
+                        self.edit = None;
+                        self.selected.clear();
+                        self.selected.insert(target);
+                        self.last_scan = Instant::now() - Duration::from_secs(2);
+                        self.set_notice("已新建文件夹".into());
+                        self.focus.focus(window, cx);
+                    }
+                    Err(e) => self.edit_error(format!("新建文件夹失败：{e}"), cx),
+                }
+            }
+        }
+    }
+
+    fn handle_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = ev.keystroke.key.as_str();
+        let mods = ev.keystroke.modifiers;
+        if self.edit.is_some() {
+            if key.eq_ignore_ascii_case("escape") {
+                self.cancel_edit(window, cx);
+                cx.stop_propagation();
+                return true;
+            }
+            if key.eq_ignore_ascii_case("enter") {
+                self.confirm_edit(window, cx);
+                cx.stop_propagation();
+                return true;
+            }
+            return false;
+        }
+        if key.eq_ignore_ascii_case("escape") {
+            if self.context_menu.is_some() {
+                self.context_menu = None;
+                return true;
+            }
+            return false;
+        }
+        if key.eq_ignore_ascii_case("delete") {
+            self.delete_selected();
+            return true;
+        }
+        if key.eq_ignore_ascii_case("f2") {
+            if let Some(p) = self.selected.iter().next().cloned() {
+                self.begin_rename(p, window, cx);
+                return true;
+            }
+            return false;
+        }
+        if mods.control && key.eq_ignore_ascii_case("a") {
+            self.select_all();
+            return true;
+        }
+        if mods.control && key.eq_ignore_ascii_case("z") {
+            self.undo_last();
+            return true;
+        }
+        if mods.control && key.eq_ignore_ascii_case("n") {
+            self.begin_new_folder(window, cx);
+            return true;
+        }
+        if key.eq_ignore_ascii_case("enter") && self.selected.len() == 1 {
+            let Some(path) = self.selected.iter().next().cloned() else {
+                return false;
+            };
+            let folder_nav = {
+                let rt = lock(&self.runtime);
+                rt.config
+                    .fence(self.id)
+                    .map(|f| f.kind == FenceKind::Folder)
+                    .unwrap_or(false)
+            };
+            if folder_nav && path.is_dir() {
+                self.navigate_folder(&path);
+            } else {
+                let _ = win::open_path(&path);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn undo_last(&mut self) {
+        let entry = {
+            let mut rt = lock(&self.runtime);
+            let Some(entry) = rt.undo.pop() else {
+                drop(rt);
+                self.set_notice("没有可撤销的操作".into());
+                return;
+            };
+            for (from, to) in entry.moves.iter().rev() {
+                if to.exists() {
+                    let parent = from
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_else(|| rt.desktop_dir.clone());
+                    let _ = ops::move_into_dir(to, &parent);
+                }
+            }
+            for (key, prev) in entry.assignments.iter().rev() {
+                if let Some(id) = prev {
+                    rt.config.assignments.insert(key.clone(), *id);
+                } else {
+                    rt.config.assignments.remove(key);
+                }
+            }
+            let _ = store::save(&rt.config);
+            rt.version += 1;
+            entry
+        };
+        self.selected.clear();
+        self.last_scan = Instant::now() - Duration::from_secs(2);
+        self.set_notice(format!("已撤销：{}", entry.label));
+    }
+
+    fn switch_tab(&mut self, group: u64, target_id: u64, cx: &mut Context<Self>) {
+        {
+            let mut rt = lock(&self.runtime);
+            if rt.config.fence(target_id).is_some() {
+                rt.active_tabs.insert(group, target_id);
+                rt.version += 1;
+            }
+        }
+        self.context_menu = None;
+        self.edit = None;
+        cx.notify();
     }
 
     fn drop_into_folder(&mut self, drag: &DesktopDrag, folder: &Path) {
@@ -785,17 +1179,28 @@ impl FenceView {
         rt.drag = None;
         let mut notice = None;
         let mut changed = false;
+        let mut undo_assign = Vec::new();
+        let mut undo_moves = Vec::new();
         for path in &drag.paths {
+            let key = path_key(path);
+            let prev = rt.config.assignments.get(&key).copied();
             match ops::move_into_dir(path, folder) {
                 Ok(newp) => {
-                    rt.config.assignments.remove(&path_key(path));
+                    if prev.is_some() {
+                        undo_assign.push((key.clone(), prev));
+                    }
+                    rt.config.assignments.remove(&key);
                     rt.config.assignments.remove(&path_key(&newp));
+                    if newp != *path {
+                        undo_moves.push((path.clone(), newp));
+                    }
                     changed = true;
                 }
                 Err(e) => notice = Some(e),
             }
         }
         if changed {
+            rt.record_undo("移入文件夹", undo_assign, undo_moves);
             let _ = store::save(&rt.config);
             rt.version += 1;
         }
@@ -816,12 +1221,24 @@ impl FenceView {
         let desktop_dir = rt.desktop_dir.clone();
         let mut notice = None;
         let mut changed = false;
+        let mut undo_assign = Vec::new();
+        let mut undo_moves = Vec::new();
         match fence.kind {
             FenceKind::Folder => {
                 if let Some(folder) = fence.folder.as_deref() {
                     for p in paths {
                         match ops::move_into_dir(p, Path::new(folder)) {
-                            Ok(_) => changed = true,
+                            Ok(newp) => {
+                                if newp != *p {
+                                    undo_moves.push((p.clone(), newp));
+                                }
+                                let key = path_key(p);
+                                if rt.config.assignments.contains_key(&key) {
+                                    let prev = rt.config.assignments.remove(&key);
+                                    undo_assign.push((key, prev));
+                                }
+                                changed = true;
+                            }
                             Err(e) => notice = Some(e),
                         }
                     }
@@ -833,8 +1250,16 @@ impl FenceView {
                 for p in paths {
                     match ops::move_into_dir(p, &desktop_dir) {
                         Ok(newp) => {
-                            rt.config.assignments.insert(path_key(&newp), fence.id);
-                            changed = true;
+                            if newp != *p {
+                                undo_moves.push((p.clone(), newp.clone()));
+                            }
+                            let key = path_key(&newp);
+                            let prev = rt.config.assignments.get(&key).copied();
+                            if prev != Some(fence.id) {
+                                undo_assign.push((key.clone(), prev));
+                                rt.config.assignments.insert(key, fence.id);
+                                changed = true;
+                            }
                         }
                         Err(e) => notice = Some(e),
                     }
@@ -844,7 +1269,14 @@ impl FenceView {
                 for p in paths {
                     match ops::move_into_dir(p, &desktop_dir) {
                         Ok(newp) => {
-                            rt.config.assignments.remove(&path_key(&newp));
+                            if newp != *p {
+                                undo_moves.push((p.clone(), newp.clone()));
+                            }
+                            let key = path_key(&newp);
+                            if rt.config.assignments.contains_key(&key) {
+                                let prev = rt.config.assignments.remove(&key);
+                                undo_assign.push((key, prev));
+                            }
                             changed = true;
                         }
                         Err(e) => notice = Some(e),
@@ -856,6 +1288,7 @@ impl FenceView {
             }
         }
         if changed {
+            rt.record_undo("拖入文件", undo_assign, undo_moves);
             let _ = store::save(&rt.config);
             rt.version += 1;
         }
@@ -884,44 +1317,65 @@ impl FenceView {
             .unwrap_or(FenceKind::Virtual);
         let mut notice = None;
         let mut changed = false;
+        let mut undo_assign: Vec<(String, Option<u64>)> = Vec::new();
+        let mut undo_moves: Vec<(PathBuf, PathBuf)> = Vec::new();
         for path in &drag.paths {
+            let key = path_key(path);
             match target_fence.as_ref() {
                 Some(tf) => match tf.kind {
                     FenceKind::Virtual => {
                         if matches!(src_kind, FenceKind::Folder | FenceKind::Smart) {
                             match ops::move_into_dir(path, &desktop_dir) {
                                 Ok(newp) => {
-                                    rt.config.assignments.insert(path_key(&newp), tf.id);
+                                    if newp != *path {
+                                        undo_moves.push((path.clone(), newp.clone()));
+                                    }
+                                    let new_key = path_key(&newp);
+                                    let prev = rt.config.assignments.insert(new_key.clone(), tf.id);
+                                    undo_assign.push((new_key, prev));
                                     changed = true;
                                 }
                                 Err(e) => notice = Some(e),
                             }
-                        } else if rt
-                            .config
-                            .assignments
-                            .insert(path_key(path), tf.id)
-                            .as_ref()
-                            != Some(&tf.id)
-                        {
-                            changed = true;
+                        } else {
+                            let prev = rt.config.assignments.get(&key).copied();
+                            if prev != Some(tf.id) {
+                                undo_assign.push((key.clone(), prev));
+                                rt.config.assignments.insert(key, tf.id);
+                                changed = true;
+                            }
                         }
                     }
                     FenceKind::Desktop => {
                         if src_kind == FenceKind::Folder {
                             match ops::move_into_dir(path, &desktop_dir) {
-                                Ok(_) => changed = true,
+                                Ok(newp) => {
+                                    if newp != *path {
+                                        undo_moves.push((path.clone(), newp));
+                                    }
+                                    changed = true;
+                                }
                                 Err(e) => notice = Some(e),
                             }
-                        } else if rt.config.assignments.remove(&path_key(path)).is_some() {
+                        } else if let Some(prev) = rt.config.assignments.get(&key).copied() {
+                            undo_assign.push((key.clone(), Some(prev)));
+                            rt.config.assignments.remove(&key);
                             changed = true;
                         }
                     }
                     FenceKind::Folder => {
                         if let Some(folder) = tf.folder.as_deref() {
+                            let prev = rt.config.assignments.get(&key).copied();
                             match ops::move_into_dir(path, Path::new(folder)) {
                                 Ok(newp) => {
-                                    rt.config.assignments.remove(&path_key(path));
+                                    if prev.is_some() {
+                                        undo_assign.push((key.clone(), prev));
+                                    }
+                                    rt.config.assignments.remove(&key);
                                     rt.config.assignments.remove(&path_key(&newp));
+                                    if newp != *path {
+                                        undo_moves.push((path.clone(), newp));
+                                    }
                                     changed = true;
                                 }
                                 Err(e) => notice = Some(e),
@@ -934,13 +1388,17 @@ impl FenceView {
                 },
                 None => {
                     if src_kind == FenceKind::Virtual {
-                        if rt.config.assignments.remove(&path_key(path)).is_some() {
+                        if let Some(prev) = rt.config.assignments.get(&key).copied() {
+                            undo_assign.push((key.clone(), Some(prev)));
+                            rt.config.assignments.remove(&key);
                             changed = true;
                         }
                     } else if src_kind == FenceKind::Folder {
                         match ops::move_into_dir(path, &desktop_dir) {
                             Ok(newp) => {
-                                rt.config.assignments.remove(&path_key(&newp));
+                                if newp != *path {
+                                    undo_moves.push((path.clone(), newp));
+                                }
                                 changed = true;
                             }
                             Err(e) => notice = Some(e),
@@ -950,6 +1408,7 @@ impl FenceView {
             }
         }
         if changed {
+            rt.record_undo("移动项目", undo_assign, undo_moves);
             let _ = store::save(&rt.config);
             rt.version += 1;
         }
@@ -967,15 +1426,21 @@ impl FenceView {
             changed: self.drain_icons(),
             ..Default::default()
         };
-        let (fence, scan_due) = {
+        let (active_id, fence, scan_due) = {
             let rt = lock(&self.runtime);
-            if !rt.active || !rt.config.settings.show_fence_windows {
+            if !rt.active || !rt.config.settings.show_fence_windows || rt.hidden_all {
                 return TickOutcome {
                     close: true,
                     ..outcome
                 };
             }
-            let Some(fence) = rt.config.fence(self.id).cloned() else {
+            let Some(active_id) = active_fence_id(&rt, self.window_key) else {
+                return TickOutcome {
+                    close: true,
+                    ..outcome
+                };
+            };
+            let Some(fence) = rt.config.fence(active_id).cloned() else {
                 return TickOutcome {
                     close: true,
                     ..outcome
@@ -989,8 +1454,27 @@ impl FenceView {
             }
             let scan_due = self.last_scan.elapsed() >= Duration::from_millis(1500)
                 && matches!(fence.kind, FenceKind::Folder | FenceKind::Smart);
-            (fence, scan_due)
+            (active_id, fence, scan_due)
         };
+        if active_id != self.id {
+            self.id = active_id;
+            self.selected.clear();
+            self.context_menu = None;
+            self.edit = None;
+            self.filter = FenceCategory::All;
+            self.last_size = (fence.w, fence.h);
+            self.last_rolled = Some(fence.rolled);
+            self.last_scan = Instant::now() - Duration::from_secs(2);
+            outcome.resize = Some((
+                fence.w,
+                if fence.rolled {
+                    Fence::TITLE_HEIGHT
+                } else {
+                    fence.h
+                },
+            ));
+            outcome.changed = true;
+        }
 
         if scan_due {
             self.last_scan = Instant::now();
@@ -1098,8 +1582,8 @@ impl FenceView {
 impl Drop for FenceView {
     fn drop(&mut self) {
         if let Ok(mut rt) = self.runtime.lock() {
-            rt.open_fences.remove(&self.id);
-            if self.hwnd != 0 && rt.fence_hwnds.get(&self.hwnd) == Some(&self.id) {
+            rt.open_fences.remove(&self.window_key);
+            if self.hwnd != 0 && rt.fence_hwnds.get(&self.hwnd) == Some(&self.window_key) {
                 rt.fence_hwnds.remove(&self.hwnd);
             }
         }
@@ -1116,9 +1600,25 @@ impl Render for FenceView {
             self.hwnd = hwnd;
             lock(&self.runtime).fence_hwnds.insert(hwnd, self.id);
         }
-        let fence = {
+        let (fence, group_tabs) = {
             let rt = lock(&self.runtime);
-            rt.config.fence(self.id).cloned()
+            let fence = rt.config.fence(self.id).cloned();
+            let tabs = fence
+                .as_ref()
+                .and_then(|f| f.tab_group)
+                .map(|g| {
+                    let mut v: Vec<(u64, String)> = rt
+                        .config
+                        .fences
+                        .iter()
+                        .filter(|x| x.tab_group == Some(g))
+                        .map(|x| (x.id, x.title.clone()))
+                        .collect();
+                    v.sort_by_key(|(id, _)| *id);
+                    v
+                })
+                .unwrap_or_default();
+            (fence, tabs)
         };
         let Some(fence) = fence else {
             return div().size_full().into_any_element();
@@ -1378,10 +1878,15 @@ impl Render for FenceView {
                 for (idx, item) in visible.iter().enumerate() {
                     let path = item.path.clone();
                     let is_dir_item = item.is_dir;
-                    let selected = self.selected.as_deref() == Some(item.path.as_path());
+                    let selected = self.selected.contains(&item.path);
                     let icon_el = item_icon_el(&self.icons, item, 18.);
+                    let drag_paths: Vec<PathBuf> = if selected && self.selected.len() > 1 {
+                        self.selected.iter().cloned().collect()
+                    } else {
+                        vec![path.clone()]
+                    };
                     let drag = DesktopDrag {
-                        paths: vec![path.clone()],
+                        paths: drag_paths,
                         source_fence: self.id,
                     };
                     let drag_runtime = self.runtime.clone();
@@ -1400,16 +1905,27 @@ impl Render for FenceView {
                         .hover(|s| s.bg(theme::white(0.10)))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |view, ev: &MouseDownEvent, _window, cx| {
+                            cx.listener(move |view, ev: &MouseDownEvent, window, cx| {
                                 let path = path_left.clone();
                                 view.context_menu = None;
-                                view.selected = Some(path.clone());
+                                if view.edit.is_none() {
+                                    view.focus.focus(window, cx);
+                                }
                                 if ev.click_count >= 2 {
+                                    view.selected.clear();
+                                    view.selected.insert(path.clone());
                                     if folder_nav && is_dir_item {
                                         view.navigate_folder(&path);
                                     } else {
                                         let _ = win::open_path(&path);
                                     }
+                                } else if ev.modifiers.control || ev.modifiers.shift {
+                                    if !view.selected.remove(&path) {
+                                        view.selected.insert(path);
+                                    }
+                                } else {
+                                    view.selected.clear();
+                                    view.selected.insert(path);
                                 }
                                 cx.notify();
                             }),
@@ -1418,13 +1934,17 @@ impl Render for FenceView {
                             MouseButton::Right,
                             cx.listener(move |view, ev: &MouseDownEvent, _window, cx| {
                                 let path = path_right.clone();
-                                view.selected = Some(path.clone());
+                                if !view.selected.contains(&path) {
+                                    view.selected.clear();
+                                    view.selected.insert(path.clone());
+                                }
                                 view.context_menu = Some(ContextMenuState {
-                                    path: path.clone(),
+                                    path: Some(path),
                                     is_dir: is_dir_item,
                                     x: ev.position.x.as_f32(),
                                     y: ev.position.y.as_f32(),
                                 });
+                                cx.stop_propagation();
                                 cx.notify();
                             }),
                         )
@@ -1499,10 +2019,15 @@ impl Render for FenceView {
                 for (idx, item) in visible.iter().enumerate() {
                     let path = item.path.clone();
                     let is_dir_item = item.is_dir;
-                    let selected = self.selected.as_deref() == Some(item.path.as_path());
+                    let selected = self.selected.contains(&item.path);
                     let icon_el = item_icon_el(&self.icons, item, icon_size);
+                    let drag_paths: Vec<PathBuf> = if selected && self.selected.len() > 1 {
+                        self.selected.iter().cloned().collect()
+                    } else {
+                        vec![path.clone()]
+                    };
                     let drag = DesktopDrag {
-                        paths: vec![path.clone()],
+                        paths: drag_paths,
                         source_fence: self.id,
                     };
                     let drag_runtime = self.runtime.clone();
@@ -1522,16 +2047,27 @@ impl Render for FenceView {
                         .hover(|s| s.bg(theme::white(0.10)))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |view, ev: &MouseDownEvent, _window, cx| {
+                            cx.listener(move |view, ev: &MouseDownEvent, window, cx| {
                                 let path = path_left.clone();
                                 view.context_menu = None;
-                                view.selected = Some(path.clone());
+                                if view.edit.is_none() {
+                                    view.focus.focus(window, cx);
+                                }
                                 if ev.click_count >= 2 {
+                                    view.selected.clear();
+                                    view.selected.insert(path.clone());
                                     if folder_nav && is_dir_item {
                                         view.navigate_folder(&path);
                                     } else {
                                         let _ = win::open_path(&path);
                                     }
+                                } else if ev.modifiers.control || ev.modifiers.shift {
+                                    if !view.selected.remove(&path) {
+                                        view.selected.insert(path);
+                                    }
+                                } else {
+                                    view.selected.clear();
+                                    view.selected.insert(path);
                                 }
                                 cx.notify();
                             }),
@@ -1540,13 +2076,17 @@ impl Render for FenceView {
                             MouseButton::Right,
                             cx.listener(move |view, ev: &MouseDownEvent, _window, cx| {
                                 let path = path_right.clone();
-                                view.selected = Some(path.clone());
+                                if !view.selected.contains(&path) {
+                                    view.selected.clear();
+                                    view.selected.insert(path.clone());
+                                }
                                 view.context_menu = Some(ContextMenuState {
-                                    path: path.clone(),
+                                    path: Some(path),
                                     is_dir: is_dir_item,
                                     x: ev.position.x.as_f32(),
                                     y: ev.position.y.as_f32(),
                                 });
+                                cx.stop_propagation();
                                 cx.notify();
                             }),
                         )
@@ -1619,86 +2159,164 @@ impl Render for FenceView {
 
         // ---- 右键菜单 ----
         let menu_overlay: Option<AnyElement> = self.context_menu.clone().map(|menu| {
-            let mw = 152.0;
-            let menu_h = 128.0;
+            let mw = 172.0;
+            let menu_h = if menu.path.is_some() { 210.0 } else { 108.0 };
             let win_h = if rolled { Fence::TITLE_HEIGHT } else { fence.h };
             let mx = menu.x.clamp(4.0, (fence.w - mw - 4.0).max(4.0));
             let my = menu.y.clamp(4.0, (win_h - menu_h - 4.0).max(4.0));
             let mut rows: Vec<AnyElement> = Vec::new();
-            let open_path = menu.path.clone();
-            rows.push(
-                menu_button(
-                    format!("dfence-menu-open-{}", self.id),
-                    "打开",
-                    cx,
-                    move |view, _w, cx| {
-                        view.context_menu = None;
-                        let _ = win::open_path(&open_path);
-                        cx.notify();
-                    },
-                )
-                .into_any_element(),
-            );
-            if menu.is_dir && fence.kind == FenceKind::Folder {
-                let enter_path = menu.path.clone();
-                rows.push(
-                    menu_button(
-                        format!("dfence-menu-enter-{}", self.id),
-                        "进入文件夹",
-                        cx,
-                        move |view, _w, cx| {
-                            view.context_menu = None;
-                            view.navigate_folder(&enter_path);
-                            cx.notify();
-                        },
-                    )
-                    .into_any_element(),
-                );
+            match menu.path.clone() {
+                Some(path) => {
+                    let selected_count = self.selected.len().max(1);
+                    if selected_count <= 1 {
+                        let open_path = path.clone();
+                        rows.push(
+                            menu_button(
+                                format!("dfence-menu-open-{}", self.id),
+                                crate::i18n::t("打开"),
+                                cx,
+                                move |view, _w, cx| {
+                                    view.context_menu = None;
+                                    let _ = win::open_path(&open_path);
+                                    cx.notify();
+                                },
+                            )
+                            .into_any_element(),
+                        );
+                        if menu.is_dir && fence.kind == FenceKind::Folder {
+                            let enter_path = path.clone();
+                            rows.push(
+                                menu_button(
+                                    format!("dfence-menu-enter-{}", self.id),
+                                    crate::i18n::t("进入文件夹"),
+                                    cx,
+                                    move |view, _w, cx| {
+                                        view.context_menu = None;
+                                        view.navigate_folder(&enter_path);
+                                        cx.notify();
+                                    },
+                                )
+                                .into_any_element(),
+                            );
+                        }
+                        let rename_path = path.clone();
+                        rows.push(
+                            menu_button(
+                                format!("dfence-menu-rename-{}", self.id),
+                                crate::i18n::t("重命名"),
+                                cx,
+                                move |view, window, cx| {
+                                    view.context_menu = None;
+                                    view.begin_rename(rename_path.clone(), window, cx);
+                                },
+                            )
+                            .into_any_element(),
+                        );
+                    }
+                    if selected_count <= 1 {
+                        let reveal_path = path.clone();
+                        rows.push(
+                            menu_button(
+                                format!("dfence-menu-reveal-{}", self.id),
+                                crate::i18n::t("在资源管理器中显示"),
+                                cx,
+                                move |view, _w, cx| {
+                                    view.context_menu = None;
+                                    let _ = win::reveal_in_explorer(&reveal_path);
+                                    cx.notify();
+                                },
+                            )
+                            .into_any_element(),
+                        );
+                    }
+                    if matches!(fence.kind, FenceKind::Virtual | FenceKind::Desktop) {
+                        let back_paths: Vec<PathBuf> = self.selected.iter().cloned().collect();
+                        let label = if selected_count > 1 {
+                            format!("{}（{} 项）", crate::i18n::t("移回桌面"), selected_count)
+                        } else {
+                            crate::i18n::t("移回桌面").to_string()
+                        };
+                        rows.push(
+                            menu_button(
+                                format!("dfence-menu-back-{}", self.id),
+                                &label,
+                                cx,
+                                move |view, _w, cx| {
+                                    view.context_menu = None;
+                                    for p in &back_paths {
+                                        view.move_back_to_desktop(p);
+                                    }
+                                    cx.notify();
+                                },
+                            )
+                            .into_any_element(),
+                        );
+                    }
+                    let label = if selected_count > 1 {
+                        format!(
+                            "{}（{} 项）",
+                            crate::i18n::t("删除到回收站"),
+                            selected_count
+                        )
+                    } else {
+                        crate::i18n::t("删除到回收站").to_string()
+                    };
+                    rows.push(
+                        menu_button(
+                            format!("dfence-menu-delete-{}", self.id),
+                            &label,
+                            cx,
+                            move |view, _w, cx| {
+                                view.context_menu = None;
+                                view.delete_selected();
+                                cx.notify();
+                            },
+                        )
+                        .into_any_element(),
+                    );
+                }
+                None => {
+                    rows.push(
+                        menu_button(
+                            format!("dfence-menu-newfolder-{}", self.id),
+                            crate::i18n::t("新建文件夹"),
+                            cx,
+                            move |view, window, cx| {
+                                view.context_menu = None;
+                                view.begin_new_folder(window, cx);
+                            },
+                        )
+                        .into_any_element(),
+                    );
+                    rows.push(
+                        menu_button(
+                            format!("dfence-menu-refresh-{}", self.id),
+                            crate::i18n::t("刷新"),
+                            cx,
+                            move |view, _w, cx| {
+                                view.context_menu = None;
+                                view.last_scan = Instant::now() - Duration::from_secs(2);
+                                view.items.clear();
+                                cx.notify();
+                            },
+                        )
+                        .into_any_element(),
+                    );
+                    rows.push(
+                        menu_button(
+                            format!("dfence-menu-undo-{}", self.id),
+                            crate::i18n::t("撤销上一步"),
+                            cx,
+                            move |view, _w, cx| {
+                                view.context_menu = None;
+                                view.undo_last();
+                                cx.notify();
+                            },
+                        )
+                        .into_any_element(),
+                    );
+                }
             }
-            let reveal_path = menu.path.clone();
-            rows.push(
-                menu_button(
-                    format!("dfence-menu-reveal-{}", self.id),
-                    "在资源管理器中显示",
-                    cx,
-                    move |view, _w, cx| {
-                        view.context_menu = None;
-                        let _ = win::reveal_in_explorer(&reveal_path);
-                        cx.notify();
-                    },
-                )
-                .into_any_element(),
-            );
-            if matches!(fence.kind, FenceKind::Virtual | FenceKind::Desktop) {
-                let back_path = menu.path.clone();
-                rows.push(
-                    menu_button(
-                        format!("dfence-menu-back-{}", self.id),
-                        "移回桌面",
-                        cx,
-                        move |view, _w, cx| {
-                            view.context_menu = None;
-                            view.move_back_to_desktop(&back_path);
-                            cx.notify();
-                        },
-                    )
-                    .into_any_element(),
-                );
-            }
-            let delete_path = menu.path.clone();
-            rows.push(
-                menu_button(
-                    format!("dfence-menu-delete-{}", self.id),
-                    "删除到回收站",
-                    cx,
-                    move |view, _w, cx| {
-                        view.context_menu = None;
-                        view.remove_to_recycle(&delete_path);
-                        cx.notify();
-                    },
-                )
-                .into_any_element(),
-            );
             div()
                 .id(SharedString::from(format!("dfence-menu-backdrop-{}", self.id)))
                 .absolute()
@@ -1734,8 +2352,140 @@ impl Render for FenceView {
                 .into_any_element()
         });
 
+        let fence_tab_group = fence.tab_group;
+        let fence_tabs_bar: Option<AnyElement> = if group_tabs.len() > 1 {
+            let mut row = div()
+                .h(px(28.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .px(px(12.))
+                .border_b_1()
+                .border_color(line);
+            for (tid, title) in group_tabs {
+                let active = tid == self.id;
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "dfence-ftab-{}-{tid}",
+                            self.window_key
+                        )))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .px(px(2.))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .font_weight(if active {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if active {
+                            theme::white(0.95)
+                        } else {
+                            muted
+                        })
+                        .border_b_1()
+                        .border_color(if active {
+                            accent
+                        } else {
+                            theme::white(0.0)
+                        })
+                        .hover(|s| s.text_color(theme::white(0.9)))
+                        .child(title)
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _window, cx| {
+                            if let Some(g) = fence_tab_group {
+                                view.switch_tab(g, tid, cx);
+                            }
+                        })),
+                );
+            }
+            Some(row.into_any_element())
+        } else {
+            None
+        };
+
+        let edit_overlay: Option<AnyElement> = self.edit.as_ref().map(|edit| {
+            let title = match &edit.kind {
+                EditKind::Rename(_) => crate::i18n::t("重命名"),
+                EditKind::NewFolder => crate::i18n::t("新建文件夹"),
+            };
+            let error_el = edit.error.clone().map(|e| {
+                div()
+                    .text_size(px(10.5))
+                    .text_color(theme::hex(0xff8080))
+                    .child(e)
+                    .into_any_element()
+            });
+            div()
+                .id(SharedString::from(format!(
+                    "dfence-edit-backdrop-{}",
+                    self.window_key
+                )))
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .w(px(250.))
+                        .p(px(12.))
+                        .rounded(px(10.))
+                        .bg(theme::black(0.92))
+                        .border_1()
+                        .border_color(theme::white(0.22))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::white(0.95))
+                                .child(title),
+                        )
+                        .child(
+                            Input::new(&self.edit_input)
+                                .appearance(false)
+                                .bordered(true)
+                                .w_full()
+                                .h(px(30.))
+                                .px(px(8.))
+                                .text_size(px(12.)),
+                        )
+                        .children(error_el)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(div().flex_1())
+                                .child(menu_button(
+                                    format!("dfence-edit-cancel-{}", self.window_key),
+                                    crate::i18n::t("取消"),
+                                    cx,
+                                    |view, window, cx| view.cancel_edit(window, cx),
+                                ))
+                                .child(menu_button(
+                                    format!("dfence-edit-ok-{}", self.window_key),
+                                    crate::i18n::t("确定"),
+                                    cx,
+                                    |view, window, cx| view.confirm_edit(window, cx),
+                                )),
+                        ),
+                )
+                .into_any_element()
+        });
+
         div()
-            .id(SharedString::from(format!("dfence-root-{}", self.id)))
+            .id(SharedString::from(format!("dfence-root-{}", self.window_key)))
             .relative()
             .size_full()
             .flex()
@@ -1746,6 +2496,36 @@ impl Render for FenceView {
             .border_color(theme::white(0.16))
             .overflow_hidden()
             .text_color(theme::white(0.92))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, ev: &KeyDownEvent, window, cx| {
+                if view.handle_key(ev, window, cx) {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _: &MouseDownEvent, window, cx| {
+                    if view.edit.is_none() {
+                        view.focus.focus(window, cx);
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|view, ev: &MouseDownEvent, _window, cx| {
+                    if view.edit.is_none() {
+                        view.selected.clear();
+                        view.context_menu = Some(ContextMenuState {
+                            path: None,
+                            is_dir: false,
+                            x: ev.position.x.as_f32(),
+                            y: ev.position.y.as_f32(),
+                        });
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
             .on_drop(cx.listener(
                 move |view, paths: &ExternalPaths, _window, cx| {
                     let list: Vec<PathBuf> = paths.paths().to_vec();
@@ -1754,9 +2534,11 @@ impl Render for FenceView {
                 },
             ))
             .child(title_bar)
+            .when_some(fence_tabs_bar, |d, t| d.child(t))
             .when_some(tab_bar, |d, t| d.child(t))
             .when_some(notice_el, |d, n| d.child(n))
             .child(body)
+            .when_some(edit_overlay, |d, e| d.child(e))
             .when_some(menu_overlay, |d, m| d.child(m))
             .into_any_element()
     }
@@ -1787,7 +2569,7 @@ fn header_button(
 
 fn menu_button(
     id: String,
-    label: &'static str,
+    label: &str,
     cx: &mut Context<FenceView>,
     on_click: impl Fn(&mut FenceView, &mut Window, &mut Context<FenceView>) + 'static,
 ) -> Stateful<Div> {
@@ -1802,7 +2584,7 @@ fn menu_button(
         .text_size(px(11.5))
         .text_color(theme::white(0.9))
         .hover(|s| s.bg(theme::white(0.14)))
-        .child(crate::i18n::t(label))
+        .child(label.to_string())
         .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
             on_click(view, window, cx);
         }))
@@ -1879,7 +2661,7 @@ fn row(label: &'static str, controls: Vec<AnyElement>) -> AnyElement {
 impl Omall {
     pub fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.desktop.activate();
-        let (config, item_count, active, icons_hidden, open_count, desktop_dir) = {
+        let (config, item_count, active, icons_hidden, open_count, desktop_dir, hidden_all) = {
             let rt = lock(&self.desktop.runtime);
             (
                 rt.config.clone(),
@@ -1888,6 +2670,7 @@ impl Omall {
                 rt.icons_hidden,
                 rt.open_fences.len(),
                 rt.desktop_dir.clone(),
+                rt.hidden_all,
             )
         };
         let notice = self.desktop.notice.clone();
@@ -2173,6 +2956,18 @@ impl Omall {
             drop(rt);
             cx.notify();
         }));
+        let hide_all_btn = action_btn(
+            "desktop-toggle-hide-all".into(),
+            if hidden_all { "显示全部栅栏" } else { "隐藏全部栅栏" },
+            false,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+            let mut rt = lock(&this.desktop.runtime);
+            rt.hidden_all = !rt.hidden_all;
+            rt.version += 1;
+            drop(rt);
+            cx.notify();
+        }));
         let auto_rules = action_btn(
             "desktop-toggle-auto-rules".into(),
             if config.settings.auto_apply_rules {
@@ -2211,6 +3006,7 @@ impl Omall {
                         hide_toggle.into_any_element(),
                         fix_icons.into_any_element(),
                         show_toggle.into_any_element(),
+                        hide_all_btn.into_any_element(),
                         auto_rules.into_any_element(),
                     ],
                 ),
@@ -2496,6 +3292,52 @@ impl Omall {
                     );
                 }
                 opts.push(row("尺寸", size_preset_btns));
+                let mut tab_btns: Vec<AnyElement> = Vec::new();
+                if fence.tab_group.is_some() {
+                    tab_btns.push(
+                        action_btn(format!("desktop-opt-detach-{id}"), "拆出标签页", true)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                let mut rt = lock(&this.desktop.runtime);
+                                if rt.config.detach_tab(id) {
+                                    let _ = store::save(&rt.config);
+                                    rt.version += 1;
+                                }
+                                drop(rt);
+                                this.desktop.notice = Some("已拆出标签页".into());
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                for other in config.fences.iter().filter(|f| f.id != id) {
+                    let other_id = other.id;
+                    let short: String = other.title.chars().take(8).collect();
+                    let active_tab = fence.tab_group.is_some() && fence.tab_group == other.tab_group;
+                    tab_btns.push(
+                        action_btn(
+                            format!("desktop-opt-merge-{id}-{other_id}"),
+                            &format!("与「{short}」合并"),
+                            active_tab,
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            let mut rt = lock(&this.desktop.runtime);
+                            if rt.config.merge_tabs(id, other_id) {
+                                if let Some(g) = rt.config.fence(id).and_then(|f| f.tab_group) {
+                                    rt.active_tabs.insert(g, id);
+                                }
+                                let _ = store::save(&rt.config);
+                                rt.version += 1;
+                            }
+                            drop(rt);
+                            this.desktop.notice = Some("已合并为标签页".into());
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                    );
+                }
+                if !tab_btns.is_empty() {
+                    opts.push(row("标签页", tab_btns));
+                }
                 opts.push(row("排序", sort_btns));
                 fence_rows.push(
                     div()

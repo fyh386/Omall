@@ -179,6 +179,8 @@ pub struct Fence {
     /// 可选自定义底色 "#rrggbb"。
     pub color: Option<String>,
     pub monitor: Option<String>,
+    /// 标签页栅栏分组 id（同组栅栏合并在一个窗口以标签页切换）。
+    pub tab_group: Option<u64>,
 }
 
 impl Default for Fence {
@@ -203,6 +205,7 @@ impl Default for Fence {
             opacity: 0.82,
             color: None,
             monitor: None,
+            tab_group: None,
         }
     }
 }
@@ -368,6 +371,41 @@ impl DesktopConfig {
         self.rules.len() != before
     }
 
+    /// 把两个栅栏（及各自已属标签组）合并为同一标签页组，组 id 取最小已有组 id 或两者较小 id。
+    pub fn merge_tabs(&mut self, a: u64, b: u64) -> bool {
+        if a == b || self.fence(a).is_none() || self.fence(b).is_none() {
+            return false;
+        }
+        let ga = self.fence(a).and_then(|f| f.tab_group);
+        let gb = self.fence(b).and_then(|f| f.tab_group);
+        let group = match (ga, gb) {
+            (Some(x), Some(y)) => x.min(y),
+            (Some(x), None) => x,
+            (None, Some(y)) => y,
+            (None, None) => a.min(b),
+        };
+        let mut members: Vec<u64> = vec![a, b];
+        for f in &self.fences {
+            if f.tab_group == ga && ga.is_some() || f.tab_group == gb && gb.is_some() || f.tab_group == Some(group) {
+                members.push(f.id);
+            }
+        }
+        for f in &mut self.fences {
+            if members.contains(&f.id) {
+                f.tab_group = Some(group);
+            }
+        }
+        true
+    }
+
+    /// 把栅栏从标签页组拆出。
+    pub fn detach_tab(&mut self, id: u64) -> bool {
+        if let Some(f) = self.fence_mut(id) {
+            return f.tab_group.take().is_some();
+        }
+        false
+    }
+
     /// 首次启用时生成默认栅栏与预设规则（对应 PecoFence 首次运行的四类栅栏）。
     pub fn seed_defaults(&mut self, area: Rect) {
         if self.seeded {
@@ -455,6 +493,20 @@ impl DesktopConfig {
                 self.fences[i].id = max_id;
             }
         }
+        // 少于两个成员的标签组自动解散
+        let mut group_counts = std::collections::HashMap::new();
+        for f in &self.fences {
+            if let Some(g) = f.tab_group {
+                *group_counts.entry(g).or_insert(0usize) += 1;
+            }
+        }
+        for f in &mut self.fences {
+            if let Some(g) = f.tab_group
+                && group_counts.get(&g).copied().unwrap_or(0) < 2
+            {
+                f.tab_group = None;
+            }
+        }
         let fence_ids: std::collections::HashSet<u64> = self.fences.iter().map(|f| f.id).collect();
         for r in &mut self.rules {
             if r.id == 0 {
@@ -479,5 +531,31 @@ impl DesktopConfig {
         self.rules.retain(|r| r.target_fence == 0 || fence_ids.contains(&r.target_fence));
         self.assignments.retain(|_, target| fence_ids.contains(target));
         self.next_id = max_id + 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_and_detach_tabs() {
+        let mut cfg = DesktopConfig::default();
+        let a = cfg.add_fence(Fence { title: "A".into(), ..Default::default() });
+        let b = cfg.add_fence(Fence { title: "B".into(), ..Default::default() });
+        let c = cfg.add_fence(Fence { title: "C".into(), ..Default::default() });
+        assert!(cfg.merge_tabs(a, b));
+        let g = a.min(b);
+        assert_eq!(cfg.fence(a).unwrap().tab_group, Some(g));
+        assert_eq!(cfg.fence(b).unwrap().tab_group, Some(g));
+        assert!(cfg.merge_tabs(b, c));
+        assert_eq!(cfg.fence(c).unwrap().tab_group, Some(g));
+        assert!(cfg.detach_tab(b));
+        assert!(cfg.fence(b).unwrap().tab_group.is_none());
+        assert!(cfg.detach_tab(c));
+        cfg.normalize();
+        assert_eq!(cfg.fence(a).unwrap().tab_group, None);
+        assert!(!cfg.merge_tabs(a, 9999));
+        assert!(!cfg.merge_tabs(a, a));
     }
 }
