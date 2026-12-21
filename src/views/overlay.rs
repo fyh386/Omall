@@ -161,11 +161,11 @@ pub(crate) fn open_overlay(mode: OverlayMode, save_dir: PathBuf, cx: &mut Contex
 #[cfg(windows)]
 fn style_overlay_window(hwnd: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        WS_BORDER, WS_CAPTION, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME,
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, SW_SHOW, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, WS_BORDER, WS_CAPTION, WS_CLIPSIBLINGS, WS_DLGFRAME,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
     if hwnd == 0 {
         return;
@@ -1022,7 +1022,6 @@ impl Render for OverlayView {
                 if r.w > 0 && r.h > 0 {
                     let lx = (r.x - screen_rect.x) as f32 / self.scale;
                     let ly = (r.y - screen_rect.y) as f32 / self.scale;
-                    let lw = r.w as f32 / self.scale;
                     let lh = r.h as f32 / self.scale;
                     let label_x = (lx + 4.0).clamp(4.0, (win_w - 96.0).max(4.0));
                     let label_y = if ly > 24.0 {

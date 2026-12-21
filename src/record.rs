@@ -125,7 +125,7 @@ fn run_recording(
     unsafe {
         windows_sys::Win32::System::Com::CoInitializeEx(
             ptr::null(),
-            windows_sys::Win32::System::Com::COINIT_MULTITHREADED,
+            windows_sys::Win32::System::Com::COINIT_MULTITHREADED as u32,
         );
     }
     let result = (|| -> Result<(), String> {

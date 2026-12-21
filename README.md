@@ -4,7 +4,7 @@
   <h1>omall</h1>
   <p><strong>Windows 装机必备的极简全家桶</strong><br />
   一个入口，装下所有小工具。</p>
-  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 桌面整理 · 记事本 · 系统清理 · AI 对话</p>
+  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 桌面整理 · 记事本 · 系统清理 · AI 对话 · 截图 / 录屏</p>
   <p><strong>作者：<a href="https://github.com/fangyihang">@fangyihang</a></strong> · 全程使用 deepseek-flash 制作</p>
 
   <p>
@@ -117,7 +117,8 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 - **AI 对话（插件）**：支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；服务地址、模型与 API Key 在 设置 → AI 对话 配置，支持「测试连接」；Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
 - **系统清理（插件）**：无需管理员权限的当前用户级清理，涵盖用户临时文件、崩溃转储、GPU 着色器缓存、浏览器缓存、AI 工具缓存（Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao 等）与社交软件缓存（微信 / QQ / 钉钉 / 飞书等）；仅按白名单目录名或临时目录内容扫描，二次确认后清理并报告失败项，分类规则外置在 `plugins/clean/rules.json`。
 - **任务栏监控**：在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数，支持独立开关、刷新间隔、字体与各项颜色配置；无需管理员权限，背景透明且鼠标穿透，右键监控区域可关闭，关闭后停止后台采样。
-- **设置中心**：双栏分组导航 + 搜索框 + 卡片式设置行 + 页级重置。常规页包含关闭行为、开机自启（写入当前用户 `Run` 项）、配置目录 / 文件历史 / 缩略图缓存清理、设置导出导入与全部恢复默认；外观页整合主题缩略预览（含跟随系统深浅）、强调色预设 / 自定义、系统字体搜索 / 字体文件 / 字号与预览、界面缩放 80%–125%、列表密度与文件管理背景图；主题支持全局自定义样式注入（JSON 覆盖全局样式 token）；功能开关页保留各功能独立开关、布局宽度、文件历史应用范围、右键菜单勾选与按功能样式注入。
+- **截图与录屏**：系统级全局快捷键，默认 `Ctrl+Alt+A` 截图、`Ctrl+Alt+R` 录屏，可在 设置 → 快捷键 修改热键、开关、保存目录、录制帧率与码率并查看注册状态。截图框选区域后支持矩形、箭头、文字与打码标注（马赛克直接改写像素，原始细节不保留），回车或「完成」保存 PNG 并复制到剪贴板，`Esc` 取消、`Ctrl+Z` 撤销；录屏框选区域后 GDI 逐帧抓取，经 `windows-capture` 内置 Media Foundation 编码为 H.264 MP4（不依赖外部 FFmpeg），再次按热键停止。文件默认保存到 `图片\omall`。
+- **设置中心**：双栏分组导航 + 搜索框 + 卡片式设置行 + 页级重置。常规页包含关闭行为、开机自启（写入当前用户 `Run` 项）、配置目录 / 文件历史 / 缩略图缓存清理、设置导出导入与全部恢复默认；外观页整合主题缩略预览（含跟随系统深浅）、强调色预设 / 自定义、系统字体搜索 / 字体文件 / 字号与预览、界面缩放 80%–125%、列表密度与文件管理背景图；快捷键页配置全局截图 / 录屏热键、保存目录与录制参数；主题支持全局自定义样式注入（JSON 覆盖全局样式 token）；功能开关页保留各功能独立开关、布局宽度、文件历史应用范围、右键菜单勾选与按功能样式注入。
 - **界面语言**：支持简体中文、繁體中文、English 与「跟随系统」，切换后即时应用到所有窗口；繁体通过 Windows `LCMapStringEx` 转换，未收录的底层运行时错误保留原文兜底。
 - **检查更新**：关于与更新页通过 GitHub Releases API 检查新版本，支持立即检查、自动检查开关、6 / 24 / 72 小时频率、忽略版本、更新日志与打开发布页；不会静默替换程序。
 
@@ -146,7 +147,7 @@ omall.exe D:\downloads\demo.torrent     :: 下载
 >
 > **其他环境变量**：`OMALL_MPV_DLL` 指定 `libmpv-2.dll`；`OMALL_MPV_DRIVER_URL` 覆盖媒体驱动下载地址；`OMALL_UPDATE_API_URL` 覆盖更新检查接口（默认 GitHub Releases API）。
 >
-> **数据位置**：设置保存在 `%APPDATA%\omall\settings.json`，记事本保存在 `%APPDATA%\omall\notes`，AI Key 加密保存在 `%APPDATA%\omall\ai_key.dat`；文件历史默认在程序同级 `history.json`（不可写时回退 `%APPDATA%\omall`）；下载任务记录保存在程序同级 `downloads.json`（回退 `%APPDATA%\omall`）。
+> **数据位置**：设置保存在 `%APPDATA%\omall\settings.json`，记事本保存在 `%APPDATA%\omall\notes`，AI Key 加密保存在 `%APPDATA%\omall\ai_key.dat`，截图与录屏默认保存在 `%USERPROFILE%\Pictures\omall`（可在 设置 → 快捷键 修改）；文件历史默认在程序同级 `history.json`（不可写时回退 `%APPDATA%\omall`）；下载任务记录保存在程序同级 `downloads.json`（回退 `%APPDATA%\omall`）。
 
 ### 从源码构建
 
@@ -165,11 +166,13 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 
 | 场景 | 快捷键 |
 | --- | --- |
+| 全局截图 / 全局录屏（默认，可在设置修改） | `Ctrl+Alt+A` / `Ctrl+Alt+R` |
 | 新建 / 关闭 / 切换标签 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` |
 | 当前目录搜索 | `Ctrl+F` |
 | 显示隐藏文件 | `Ctrl+H` |
 | 全选 / 重命名 | `Ctrl+A` / `F2` |
 | 图片上一张 / 下一张 | `←` / `→` |
+| 截图标注：撤销 / 完成 / 取消 | `Ctrl+Z` / `Enter` / `Esc` |
 
 ## 插件模型
 
@@ -227,6 +230,7 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 | 更新 / 启动 | GitHub Releases API（`reqwest`）、当前用户 `HKCU\...\Run` 开机自启 |
 | 系统清理 | 用户级目录扫描、白名单缓存目录匹配、二次确认清理（无需管理员权限） |
 | 系统集成 | `windows-sys`、`winreg`、Windows Shell / 文件关联 / 命名管道单实例 / Win32 真全屏 / 任务栏监控 |
+| 截图 / 录屏 | GDI 虚拟屏幕抓取、`RegisterHotKey` 全局热键、`windows-capture` Media Foundation H.264 MP4 编码 |
 
 ## 项目结构
 
@@ -245,7 +249,7 @@ omall/
 ├─ src/
 │  ├─ app.rs                # 标题栏、标签、工具菜单、更多功能弹窗与命令分发
 │  ├─ settings.rs           # 设置中心壳层（分组导航 / 搜索 / 页头 / 重置）
-│  ├─ settings/             # 常规、外观、语言、功能开关、关联、AI、插件市场、关于与更新
+│  ├─ settings/             # 常规、外观、语言、快捷键、功能开关、关联、AI、插件市场、关于与更新
 │  ├─ i18n.rs               # 简中 / 繁中 / English 与跟随系统
 │  ├─ theme.rs              # 主题预设、跟随系统深浅、样式与缩放状态
 │  ├─ style_fonts.rs        # 系统字体 / 字体文件加载与全局字体注册
@@ -260,13 +264,16 @@ omall/
 │  ├─ archive.rs            # 压缩包后端
 │  ├─ media.rs              # libmpv 播放引擎与驱动下载
 │  ├─ taskbar_monitor.rs    # 任务栏 CPU / 内存 / 网络监控
+│  ├─ hotkey.rs             # 全局快捷键（RegisterHotKey + 消息线程）
+│  ├─ screenshot.rs         # 屏幕抓取、标注合成（矩形 / 箭头 / 文字 / 不可逆马赛克）与 PNG 保存
+│  ├─ record.rs             # 选区录制 → Media Foundation H.264 MP4（windows-capture）
 │  ├─ tray.rs               # 系统托盘图标与菜单
 │  ├─ instance.rs           # 单实例命名管道转发
 │  ├─ fullscreen.rs         # Win32 真全屏
 │  ├─ large_text.rs         # 大文本内存映射与稀疏索引
 │  ├─ download.rs / download/ # HTTP / HLS / BT 下载引擎
 │  ├─ office.rs / docx.rs   # 纯 Rust 版 MarkItDown：Office → Markdown 预览引擎（含内嵌图片）
-│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes
+│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes / overlay（截图选区覆盖层）
 ├─ _docs/                   # 设计思路与实现说明
 └─ _outPut/                 # 本地发布包（不纳入 Git）
 ```
@@ -286,6 +293,7 @@ omall/
 - **下载**：HTTP / HLS 支持代理、Cookie 与自定义请求头（BT 不经过该代理）；BT 依赖 DHT / Tracker / 公网 Peer，冷门资源不保证速度；HLS 不支持 DRM 与 SAMPLE-AES；限速为全局预设档位，暂不支持队列并发数与单任务限速。
 - **系统清理**：仅扫描当前用户可写目录，不包含需要管理员权限的系统级清理（Windows 更新缓存、Windows.old、Prefs、驱动、注册表与系统 Temp）；不清理聊天记录、登录状态与个人文件；被占用的文件可能清理失败并保留。
 - **AI 对话**：对话仅保存在当前会话内（不落盘）；当前以内置插件方式接入，第三方插件包的运行时安装 / 卸载尚未开放。
+- **截图与录屏**：选区在单个显示器内完成，跨显示器拖拽松手可能无法结束框选；马赛克标注会计入预览与最终图片像素，但撤销后按原图重新合成；录屏仅采集画面，不含麦克风 / 系统声音，无悬浮录制条，需再次按录屏快捷键停止；H.264 编码依赖系统 Media Foundation 编码器，缺失时会在运行日志中报错。
 - **设置与更新**：导出设置不包含 DPAPI 加密的 API Key；检查更新仅比较 GitHub Releases 最新版本并打开发布页，不自动下载或替换 exe；自动检查在打开设置窗口且到达检查间隔时触发。
 - **界面语言**：简体中文、繁體中文与 English 覆盖主要界面与内置文案；未收录的底层运行时错误信息会保留原文兜底。
 - **插件市场**：当前为展示页，第三方插件包的安装 / 卸载尚未开放。
@@ -304,6 +312,7 @@ omall 建立在许多优秀开源项目之上：
 - [Chunyu33/light-c](https://github.com/Chunyu33/light-c) —— 系统清理功能的清理分类与白名单设计参考（按其无管理员权限清理场景独立实现，未复制源码）
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) —— 媒体内核与 Windows 构建
 - [librqbit](https://github.com/ikatson/rqbit) —— 纯 Rust BitTorrent 内核
+- [windows-capture](https://github.com/NiiightmareXD/windows-capture) —— 录制使用的 Media Foundation 视频编码器（MIT）
 - [hayro](https://crates.io/crates/hayro) —— PDF 页面渲染
 - [rar-rs](https://github.com/yjdyamv/rar-rs) —— 纯 Rust RAR 读写与加密（RAR4 / RAR5 / RAR7，BSD-2-Clause）
 - `image`、`zip`、`sevenz-rust2`、`rar-rs`、`chardetng` / `encoding_rs`、`pulldown-cmark` 等 Rust 生态库
@@ -350,7 +359,7 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
   <h1>omall</h1>
   <p><strong>The minimalist all-in-one toolkit for a fresh Windows install</strong><br />
   One entry point for all your small utilities.</p>
-  <p>File manager · Images / PDF · Text / Markdown · Office · Archives · Audio / Video · Downloads · Notes · System cleanup · AI chat</p>
+  <p>File manager · Images / PDF · Text / Markdown · Office · Archives · Audio / Video · Downloads · Notes · System cleanup · AI chat · Screenshot / Recording</p>
   <p><strong>Author: <a href="https://github.com/fangyihang">@fangyihang</a></strong> · Built entirely with deepseek-flash</p>
 
   <p>
@@ -462,7 +471,8 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 - **AI chat (plugin)**: Supports OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini, with streaming output. Configure the endpoint, model and API key in Settings → AI Chat and use Test connection to verify them. The key is encrypted with Windows DPAPI and stored locally, never written to settings.json.
 - **System cleanup (plugin)**: Current-user cleanup without administrator rights, covering user temp files, crash dumps, GPU shader caches, browser caches, AI tool caches (Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao, etc.) and social app caches (WeChat / QQ / DingTalk / Feishu, etc.). Only whitelisted directory names or the contents of temp directories are scanned; cleanup runs after a second confirmation and reports failures. Classification rules live outside the code in `plugins/clean/rules.json`.
 - **Taskbar monitor**: Shows live CPU / memory / network readings next to the notification area, with independent toggles, refresh interval, font and per-metric colors. No administrator rights are required; the background is transparent and mouse click-through, right-clicking the monitor closes it, and turning it off stops background sampling.
-- **Settings center**: Two-column grouped navigation with a search box, card-style rows and a page-level reset button. General covers close behavior, auto-start (current-user `Run` entry), config folder / file history / thumbnail cache cleanup, settings export / import and full reset. Appearance combines theme previews (including Follow System), accent presets and custom color, system font search / font files / size and preview, UI scale 80%–125%, list density and file-manager background. Global custom style JSON overrides are supported; the Feature toggles page keeps per-feature switches, layout widths, file-history scope, context-menu toggles and per-feature style injection.
+- **Screenshot and screen recording**: System-wide global hotkeys, default `Ctrl+Alt+A` for screenshots and `Ctrl+Alt+R` for recording; change hotkeys, toggles, save folder, frame rate, bitrate and registration status in Settings → Shortcuts. Screenshots let you drag-select a region and annotate with rectangles, arrows, text and mosaic (mosaic rewrites pixels directly and discards the original detail); Enter or Done saves a PNG and copies it to the clipboard, Esc cancels and Ctrl+Z undoes. Recording captures the selected region frame by frame with GDI and encodes H.264 MP4 through the Media Foundation encoder bundled in `windows-capture` (no external FFmpeg); press the hotkey again to stop. Files are saved to `Pictures\omall` by default.
+- **Settings center**: Two-column grouped navigation with a search box, card-style rows and a page-level reset button. General covers close behavior, auto-start (current-user `Run` entry), config folder / file history / thumbnail cache cleanup, settings export / import and full reset. Appearance combines theme previews (including Follow System), accent presets and custom color, system font search / font files / size and preview, UI scale 80%–125%, list density and file-manager background. The Shortcuts page configures global screenshot / recording hotkeys, save folder and recording options. Global custom style JSON overrides are supported; the Feature toggles page keeps per-feature switches, layout widths, file-history scope, context-menu toggles and per-feature style injection.
 - **Interface language**: Simplified Chinese, Traditional Chinese, English and Follow System, applied to all windows immediately. Traditional Chinese is converted through Windows `LCMapStringEx`; uncatalogued low-level runtime error strings fall back to the source text.
 - **Update check**: The About & Updates page checks GitHub Releases, with Check now, automatic checking, 6 / 24 / 72 hour intervals, ignore this version, changelog and an Open release page action. It never silently replaces the executable.
 
@@ -491,7 +501,7 @@ omall.exe D:\downloads\demo.torrent     :: downloads
 >
 > **Other environment variables**: `OMALL_MPV_DLL` selects `libmpv-2.dll`; `OMALL_MPV_DRIVER_URL` overrides the media driver download URL; `OMALL_UPDATE_API_URL` overrides the update-check endpoint (GitHub Releases API by default).
 >
-> **Data locations**: Settings live in `%APPDATA%\omall\settings.json`, notes in `%APPDATA%\omall\notes`, and the encrypted AI key in `%APPDATA%\omall\ai_key.dat`. File history defaults to `history.json` beside the executable (falling back to `%APPDATA%\omall`), and download task records live in `downloads.json` beside the executable with the same fallback.
+> **Data locations**: Settings live in `%APPDATA%\omall\settings.json`, notes in `%APPDATA%\omall\notes`, and the encrypted AI key in `%APPDATA%\omall\ai_key.dat`. Screenshots and recordings default to `%USERPROFILE%\Pictures\omall` (changeable in Settings → Shortcuts). File history defaults to `history.json` beside the executable (falling back to `%APPDATA%\omall`), and download task records live in `downloads.json` beside the executable with the same fallback.
 
 ### Build from source
 
@@ -510,11 +520,13 @@ Release packages ship `libmpv-2.dll` separately; it is not embedded in the exe, 
 
 | Context | Shortcut |
 | --- | --- |
+| Global screenshot / recording (defaults, configurable) | `Ctrl+Alt+A` / `Ctrl+Alt+R` |
 | New / close / switch tab | `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` |
 | Search the current folder | `Ctrl+F` |
 | Show hidden files | `Ctrl+H` |
 | Select all / rename | `Ctrl+A` / `F2` |
 | Previous / next image | `←` / `→` |
+| Screenshot annotation: undo / finish / cancel | `Ctrl+Z` / `Enter` / `Esc` |
 
 ## Plugin model
 
@@ -572,6 +584,7 @@ A feature only declares a `manifest.json`; the host handles file routing, toolba
 | Updates / startup | GitHub Releases API (`reqwest`), current-user `HKCU\...\Run` auto-start |
 | System cleanup | User-level directory scanning, whitelisted cache directory matching, confirmed cleanup (no administrator rights) |
 | System integration | `windows-sys`, `winreg`, Windows Shell / file associations / named-pipe single instance / Win32 true fullscreen / taskbar monitor |
+| Screenshot / recording | GDI virtual-screen capture, `RegisterHotKey` global hotkeys, `windows-capture` Media Foundation H.264 MP4 encoding |
 
 ## Project structure
 
@@ -590,7 +603,7 @@ omall/
 ├─ src/
 │  ├─ app.rs                # Title bar, tabs, tool menu, More popup and command dispatch
 │  ├─ settings.rs           # Settings center shell (grouped nav / search / header / reset)
-│  ├─ settings/             # General, Appearance, Language, Features, Associations, AI, Market, About & Updates
+│  ├─ settings/             # General, Appearance, Language, Shortcuts, Features, Associations, AI, Market, About & Updates
 │  ├─ i18n.rs               # Simplified / Traditional Chinese / English and Follow System
 │  ├─ theme.rs              # Theme presets, system light/dark, style and scale state
 │  ├─ style_fonts.rs        # System font / font-file loading and global font registration
@@ -605,13 +618,16 @@ omall/
 │  ├─ archive.rs            # Archive backend
 │  ├─ media.rs              # libmpv playback engine and driver download
 │  ├─ taskbar_monitor.rs    # Taskbar CPU / memory / network monitor
+│  ├─ hotkey.rs             # Global hotkeys (RegisterHotKey + message thread)
+│  ├─ screenshot.rs         # Screen capture, annotation compositing (rect / arrow / text / irreversible mosaic) and PNG saving
+│  ├─ record.rs             # Region recording → Media Foundation H.264 MP4 (windows-capture)
 │  ├─ tray.rs               # System tray icon and menu
 │  ├─ instance.rs           # Single-instance named-pipe forwarding
 │  ├─ fullscreen.rs         # Win32 true fullscreen
 │  ├─ large_text.rs         # Large-text memory mapping and sparse index
 │  ├─ download.rs / download/ # HTTP / HLS / BT download engine
 │  ├─ office.rs / docx.rs   # Pure Rust MarkItDown: Office → Markdown preview engine (with embedded images)
-│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes
+│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes / overlay（截图选区覆盖层）
 ├─ _docs/                   # Design and implementation notes
 └─ _outPut/                 # Local release packages (not tracked by Git)
 ```
@@ -631,6 +647,7 @@ omall/
 - **Downloads**: HTTP / HLS support proxies, cookies and custom request headers (BT does not use that proxy). BT relies on DHT / trackers / public peers, so rare resources may be slow. HLS does not support DRM or SAMPLE-AES. Speed limits use global presets; per-queue concurrency and per-task limits are not supported yet.
 - **System cleanup**: Only directories writable by the current user are scanned. Administrator-level system cleanup (Windows Update cache, Windows.old, Prefs, drivers, registry and system Temp) is not included. Chat history, login state and personal files are not cleaned. Files in use may fail to clean and are kept.
 - **AI chat**: Conversations live only in the current session (not persisted). It currently ships as a built-in plugin; runtime installation / removal of third-party plugin packages is not open yet.
+- **Screenshot and recording**: Selection is limited to a single display; releasing a drag on another display may not finish selection. Mosaic annotations are baked into the preview and final pixels, and undo recomposites from the original capture. Recording captures video only (no microphone / system audio), has no floating recording bar, and stops on the recording hotkey again. H.264 encoding relies on the system Media Foundation encoder; failures are reported in the runtime log.
 - **Settings and updates**: Exported settings do not include the DPAPI-encrypted API key. Update checks only compare against the latest GitHub Release and open the release page; the executable is never downloaded or replaced automatically. Automatic checks run when the Settings window is opened and the configured interval has elapsed.
 - **Interface language**: Simplified Chinese, Traditional Chinese and English cover the main UI and built-in text; uncatalogued low-level runtime errors fall back to their source strings.
 - **Plugin market**: Currently a showcase page; installation / removal of third-party plugin packages is not open yet.
@@ -649,6 +666,7 @@ omall builds on many excellent open-source projects:
 - [Chunyu33/light-c](https://github.com/Chunyu33/light-c) — cleanup category and whitelist design reference for system cleanup (independently implemented for the no-admin cleanup scenario, without copying source code)
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) — media core and Windows builds
 - [librqbit](https://github.com/ikatson/rqbit) — pure Rust BitTorrent core
+- [windows-capture](https://github.com/NiiightmareXD/windows-capture) — Media Foundation video encoder used for recording (MIT)
 - [hayro](https://crates.io/crates/hayro) — PDF page rendering
 - [rar-rs](https://github.com/yjdyamv/rar-rs) — pure Rust RAR read/write and encryption (RAR4 / RAR5 / RAR7, BSD-2-Clause)
 - Other Rust ecosystem crates such as `image`, `zip`, `sevenz-rust2`, `rar-rs`, `chardetng` / `encoding_rs` and `pulldown-cmark`
