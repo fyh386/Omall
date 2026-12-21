@@ -578,13 +578,13 @@ impl Omall {
                         .px(px(14.))
                         .flex()
                         .items_center()
-                        .rounded(px(8.))
+                        .rounded(px(6.))
                         .cursor_pointer()
-                        .bg(accent.opacity(0.14))
-                        .text_size(px(12.5))
+                        .bg(theme::hex(0x1f883d))
+                        .text_size(px(11.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(accent)
-                        .hover(|s| s.bg(accent.opacity(0.22)))
+                        .text_color(theme::hex(0xffffff))
+                        .hover(|s| s.bg(theme::hex(0x1a7f37)))
                         .child(crate::i18n::t("打开 Office 文件"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.handle_command("office.open", window, cx);

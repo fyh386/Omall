@@ -648,6 +648,28 @@ fn collect_tree(dir: &Path, depth: usize, expanded: &HashSet<PathBuf>, out: &mut
 }
 
 fn notes_button(id: &'static str, label: &'static str, enabled: bool, primary: bool) -> Stateful<Div> {
+    let (bg, hover_bg, fg, border) = if !enabled {
+        (
+            theme::card(),
+            theme::card(),
+            theme::ink2().opacity(0.45),
+            theme::stroke(),
+        )
+    } else if primary {
+        (
+            theme::hex(0x1f883d),
+            theme::hex(0x1a7f37),
+            theme::hex(0xffffff),
+            theme::hex(0x1f883d),
+        )
+    } else {
+        (
+            theme::panel_bg(),
+            theme::card(),
+            theme::ink(),
+            theme::stroke(),
+        )
+    };
     div()
         .id(id)
         .h(px(26.))
@@ -655,30 +677,14 @@ fn notes_button(id: &'static str, label: &'static str, enabled: bool, primary: b
         .flex()
         .items_center()
         .rounded(px(6.))
+        .border_1()
+        .border_color(border)
         .cursor_pointer()
-        .text_size(px(11.5))
+        .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if !enabled {
-            theme::ink2().opacity(0.45)
-        } else if primary {
-            theme::accent()
-        } else {
-            theme::ink()
-        })
-        .bg(if primary {
-            theme::accent().opacity(0.14)
-        } else {
-            theme::hover_strong()
-        })
-        .when(enabled, |d| {
-            d.hover(move |s| {
-                if primary {
-                    s.bg(theme::accent().opacity(0.22))
-                } else {
-                    s.bg(theme::stroke())
-                }
-            })
-        })
+        .text_color(fg)
+        .bg(bg)
+        .when(enabled, move |d| d.hover(move |s| s.bg(hover_bg)))
         .child(crate::i18n::t(label))
 }
 
@@ -728,7 +734,7 @@ impl Omall {
                 .pr(px(6.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .when(is_sel, |d| d.bg(accent.opacity(0.16)))
+                .when(is_sel, |d| d.bg(accent.opacity(0.08)))
                 .hover(move |s| s.bg(soft))
                 .when(is_dir, |d| {
                     d.child(assets::icon(
@@ -754,8 +760,8 @@ impl Omall {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.5))
-                        .text_color(if is_sel { accent } else { ink })
+                        .text_size(px(12.))
+                        .text_color(ink)
                         .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
                         .overflow_hidden()
                         .text_ellipsis()
@@ -820,7 +826,7 @@ impl Omall {
                     .child(assets::icon(Icon::Markdown, 16., accent))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ink)
                             .child(crate::i18n::t("记事本")),

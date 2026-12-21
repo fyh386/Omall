@@ -53,82 +53,98 @@ impl Omall {
     #[allow(clippy::too_many_arguments)]
     fn recommend_card(
         rec: &'static SoftwareRec,
-        card_bg: Hsla,
+        index: usize,
+        paper: Hsla,
         line: Hsla,
         ink: Hsla,
         muted: Hsla,
         accent: Hsla,
-        soft: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let badge = div()
-            .w(px(42.))
-            .h(px(42.))
+        let mark = div()
+            .w(px(108.))
+            .h(px(108.))
             .flex_shrink_0()
-            .rounded(px(11.))
-            .bg(theme::hex(rec.color))
+            .rounded(px(14.))
+            .border_1()
+            .border_color(line)
+            .bg(paper)
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(15.))
-            .font_weight(FontWeight::BOLD)
-            .text_color(theme::hex(0xffffff))
-            .child(rec.monogram);
-        let heading = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .child(
-                        div()
-                            .text_size(px(14.5))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(ink)
-                            .child(rec.name),
-                    )
-                    .child(
-                        div()
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(accent.opacity(0.14))
-                            .text_size(px(10.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(accent)
-                            .child(rec.version),
-                    )
-                    .child(
-                        div()
-                            .px(px(7.))
-                            .py(px(2.))
-                            .rounded_full()
-                            .bg(soft)
-                            .text_size(px(10.5))
-                            .text_color(muted)
-                            .child(crate::i18n::t(rec.category)),
-                    ),
+                    .font_family(theme::FONT_SERIF)
+                    .text_size(px(42.))
+                    .text_color(ink.opacity(0.82))
+                    .child(rec.monogram),
+            );
+
+        let title_row = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ink)
+                    .child(rec.name),
             )
             .child(
                 div()
+                    .font_family(theme::FONT_MONO)
                     .text_size(px(10.5))
                     .text_color(muted)
-                    .child(format!(
-                        "GitHub ★ {} · {} · {}",
-                        rec.stars,
-                        rec.license,
-                        rec.updated
-                    )),
+                    .child(rec.version),
+            )
+            .child(
+                div()
+                    .px(px(7.))
+                    .py(px(2.))
+                    .rounded_full()
+                    .bg(accent.opacity(0.12))
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(accent)
+                    .child(crate::i18n::t(rec.category)),
             );
-        let top = div()
+
+        let meta = div()
             .flex()
-            .items_start()
-            .gap(px(11.))
-            .child(badge)
-            .child(div().flex_1().min_w_0().child(heading));
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(theme::card())
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(format!("GitHub ★ {}", rec.stars)),
+            )
+            .child(
+                div()
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(theme::card())
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(rec.license),
+            )
+            .child(
+                div()
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(theme::card())
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(rec.updated),
+            );
 
         let mut bullets: Vec<AnyElement> = Vec::new();
         for item in rec.highlights.iter() {
@@ -144,14 +160,14 @@ impl Omall {
                             .h(px(4.))
                             .flex_shrink_0()
                             .rounded_full()
-                            .bg(accent),
+                            .bg(muted.opacity(0.55)),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .text_size(px(11.5))
-                            .line_height(relative(1.55))
+                            .line_height(relative(1.6))
                             .text_color(muted)
                             .child(crate::i18n::s(item)),
                     )
@@ -167,13 +183,15 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(7.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(line)
             .cursor_pointer()
-            .bg(soft)
-            .text_size(px(11.5))
+            .bg(paper)
+            .text_size(px(11.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
-            .hover(|s| s.opacity(0.85))
+            .hover(move |s| s.bg(theme::card()))
             .child(assets::icon(Icon::Link, 12., ink))
             .child(crate::i18n::t("项目主页"))
             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -188,14 +206,14 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(7.))
+            .rounded(px(6.))
             .cursor_pointer()
-            .bg(accent.opacity(0.14))
-            .text_size(px(11.5))
+            .bg(theme::hex(0x1f883d))
+            .text_size(px(11.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(accent)
-            .hover(move |s| s.bg(accent.opacity(0.22)))
-            .child(assets::icon(Icon::Download, 12., accent))
+            .text_color(theme::hex(0xffffff))
+            .hover(|s| s.bg(theme::hex(0x1a7f37)))
+            .child(assets::icon(Icon::Download, 12., theme::hex(0xffffff)))
             .child(crate::i18n::t("下载最新版"))
             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                 this.open_recommend_url(download_url);
@@ -204,31 +222,58 @@ impl Omall {
 
         div()
             .id(SharedString::from(format!("recommend-card-{}", rec.key)))
+            .w_full()
             .flex()
-            .flex_col()
-            .gap(px(9.))
-            .p(px(14.))
-            .rounded(px(12.))
-            .bg(card_bg)
-            .border_1()
+            .items_start()
+            .gap(px(24.))
+            .py(px(22.))
+            .border_b_1()
             .border_color(line)
-            .hover(move |s| s.border_color(accent.opacity(0.35)))
-            .child(top)
             .child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(relative(1.55))
-                    .text_color(ink)
-                    .child(crate::i18n::s(rec.tagline)),
+                    .w(px(42.))
+                    .flex_shrink_0()
+                    .pt(px(4.))
+                    .font_family(theme::FONT_MONO)
+                    .text_size(px(11.))
+                    .text_color(muted.opacity(0.7))
+                    .child(format!("{:02}", index + 1)),
             )
-            .child(div().flex().flex_col().gap(px(4.)).children(bullets))
-            .child(div().flex().items_center().gap(px(8.)).child(repo_btn).child(dl_btn))
             .child(
                 div()
-                    .text_size(px(10.5))
-                    .text_color(muted)
-                    .child(crate::i18n::s(rec.download_label)),
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(title_row)
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .text_size(px(12.5))
+                            .line_height(relative(1.65))
+                            .text_color(ink.opacity(0.78))
+                            .child(crate::i18n::s(rec.tagline)),
+                    )
+                    .child(div().mt(px(9.)).flex().flex_col().gap(px(4.)).children(bullets))
+                    .child(div().mt(px(12.)).child(meta))
+                    .child(
+                        div()
+                            .mt(px(13.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(repo_btn)
+                            .child(dl_btn),
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .text_size(px(10.5))
+                            .text_color(muted)
+                            .child(crate::i18n::s(rec.download_label)),
+                    ),
             )
+            .child(mark)
             .into_any_element()
     }
 
@@ -241,71 +286,91 @@ impl Omall {
         let muted = colors.muted;
         let accent = colors.accent;
         let line = colors.line;
-        let soft = colors.softer;
-        let card_bg = theme::card();
         let notice = self.recommend.notice.clone();
 
         let header = div()
+            .w_full()
             .flex()
-            .items_center()
-            .gap(px(10.))
+            .items_end()
+            .justify_between()
+            .gap(px(20.))
+            .pb(px(18.))
+            .border_b_1()
+            .border_color(line)
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted.opacity(0.8))
+                            .child("SELECTED NATIVE SOFTWARE"),
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .text_size(px(25.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ink)
                             .child(crate::i18n::t("软件推荐")),
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .mt(px(7.))
+                            .max_w(px(560.))
+                            .text_size(px(12.))
+                            .line_height(relative(1.65))
                             .text_color(muted)
                             .child(crate::i18n::t(
-                                "精选近期值得关注的轻量原生 Windows 软件 · 当前最新版",
+                                "精选近期值得关注的轻量原生 Windows 软件，以及它们在 omall 中的关联能力。所有项目均为开源或可公开获取。",
                             )),
                     ),
             )
-            .child(div().flex_1())
             .child(
                 div()
                     .px(px(8.))
                     .py(px(3.))
-                    .rounded_full()
-                    .bg(accent.opacity(0.12))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(line)
+                    .bg(paper)
                     .text_size(px(10.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(accent)
-                    .child(format!("{} {}", crate::i18n::t("版本快照"), recommend::SNAPSHOT_DATE)),
+                    .text_color(muted)
+                    .child(format!(
+                        "{} {} · {}",
+                        recommend::SOFTWARE.len(),
+                        crate::i18n::t("个项目"),
+                        recommend::SNAPSHOT_DATE
+                    )),
             );
 
         let mut cards: Vec<AnyElement> = Vec::with_capacity(recommend::SOFTWARE.len());
-        for rec in recommend::SOFTWARE {
+        for (i, rec) in recommend::SOFTWARE.iter().enumerate() {
             cards.push(Self::recommend_card(
-                rec, card_bg, line, ink, muted, accent, soft, cx,
+                rec, i, paper, line, ink, muted, accent, cx,
             ));
         }
-        let grid = div()
+        let list = div()
             .w_full()
-            .grid()
-            .grid_cols(2)
-            .gap(px(14.))
+            .flex()
+            .flex_col()
             .children(cards);
 
-        let mut children: Vec<AnyElement> = vec![header.into_any_element()];
+        let mut inner: Vec<AnyElement> = vec![header.into_any_element()];
         if let Some(msg) = notice {
-            children.push(
+            inner.push(
                 div()
+                    .mt(px(12.))
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded(px(7.))
-                    .bg(accent.opacity(0.10))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(line)
+                    .bg(theme::card())
                     .text_size(px(11.5))
-                    .text_color(accent)
+                    .text_color(ink)
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
@@ -313,17 +378,10 @@ impl Omall {
                     .into_any_element(),
             );
         }
-        children.push(
+        inner.push(list.into_any_element());
+        inner.push(
             div()
-                .id("recommend-list")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(grid)
-                .into_any_element(),
-        );
-        children.push(
-            div()
+                .py(px(18.))
                 .text_size(px(10.5))
                 .text_color(muted)
                 .child(crate::i18n::t(
@@ -331,6 +389,25 @@ impl Omall {
                 ))
                 .into_any_element(),
         );
+
+        let scroll = div()
+            .id("recommend-list")
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(980.))
+                    .px(px(32.))
+                    .pt(px(26.))
+                    .flex()
+                    .flex_col()
+                    .children(inner),
+            );
 
         div()
             .size_full()
@@ -341,9 +418,7 @@ impl Omall {
             .border_color(line)
             .bg(paper)
             .overflow_hidden()
-            .p(px(16.))
-            .gap(px(12.))
-            .children(children)
+            .child(scroll)
             .into_any_element()
     }
 }

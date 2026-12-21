@@ -1764,7 +1764,7 @@ impl Omall {
                         .px(px(6.))
                         .rounded(px(7.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
+                        .when(is_sel, |d| d.bg(accent.opacity(0.08)))
                         .hover(move |s| s.bg(soft))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                             this.image.activate_gallery(i);

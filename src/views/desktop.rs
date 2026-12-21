@@ -3160,6 +3160,21 @@ fn menu_button(
 }
 
 fn action_btn(id: String, label: &str, primary: bool) -> Stateful<Div> {
+    let (bg, hover_bg, fg, border) = if primary {
+        (
+            theme::hex(0x1f883d),
+            theme::hex(0x1a7f37),
+            theme::hex(0xffffff),
+            theme::hex(0x1f883d),
+        )
+    } else {
+        (
+            theme::panel_bg(),
+            theme::card(),
+            theme::ink(),
+            theme::stroke(),
+        )
+    };
     div()
         .id(SharedString::from(id))
         .h(px(28.))
@@ -3168,23 +3183,15 @@ fn action_btn(id: String, label: &str, primary: bool) -> Stateful<Div> {
         .items_center()
         .gap(px(5.))
         .flex_shrink_0()
-        .rounded(px(7.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(border)
         .cursor_pointer()
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if primary { theme::accent() } else { theme::ink() })
-        .bg(if primary {
-            theme::accent().opacity(0.14)
-        } else {
-            theme::hover_strong()
-        })
-        .hover(move |s| {
-            if primary {
-                s.bg(theme::accent().opacity(0.22))
-            } else {
-                s.bg(theme::stroke())
-            }
-        })
+        .text_color(fg)
+        .bg(bg)
+        .hover(move |s| s.bg(hover_bg))
         .child(label.to_string())
 }
 

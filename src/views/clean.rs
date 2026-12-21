@@ -306,19 +306,21 @@ impl Omall {
 
         let scan_btn = div()
             .id("clean-scan-btn")
-            .h(px(30.))
-            .px(px(14.))
+            .h(px(28.))
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap(px(6.))
-            .rounded(px(8.))
+            .gap(px(5.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme::stroke())
             .cursor_pointer()
-            .bg(accent.opacity(0.14))
-            .text_size(px(12.))
+            .bg(theme::panel_bg())
+            .text_size(px(11.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(accent)
-            .hover(move |s| s.bg(accent.opacity(0.22)))
-            .child(assets::icon(Icon::Refresh, 14., accent))
+            .text_color(theme::ink())
+            .hover(|s| s.bg(theme::card()))
+            .child(assets::icon(Icon::Refresh, 13., theme::ink2()))
             .child(crate::i18n::t(if scanning {
                 "正在扫描…"
             } else if results.is_empty() {
@@ -331,27 +333,35 @@ impl Omall {
                 cx.notify();
             }));
 
+        let (clean_bg, clean_hover, clean_fg, clean_border) = if has_selected {
+            (
+                theme::hex(0x1f883d),
+                theme::hex(0x1a7f37),
+                theme::hex(0xffffff),
+                theme::hex(0x1f883d),
+            )
+        } else {
+            (theme::card(), theme::card(), muted, line)
+        };
         let clean_btn = div()
             .id("clean-clean-btn")
-            .h(px(30.))
-            .px(px(14.))
+            .h(px(28.))
+            .px(px(11.))
             .flex()
             .items_center()
-            .gap(px(6.))
-            .rounded(px(8.))
+            .gap(px(5.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(clean_border)
             .when(has_selected, |d| d.cursor_pointer())
-            .bg(if has_selected {
-                accent.opacity(0.14)
-            } else {
-                softer
-            })
-            .text_size(px(12.))
+            .bg(clean_bg)
+            .text_size(px(11.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if has_selected { accent } else { muted })
+            .text_color(clean_fg)
             .when(has_selected, move |d| {
-                d.hover(move |s| s.bg(accent.opacity(0.22)))
+                d.hover(move |s| s.bg(clean_hover))
             })
-            .child(assets::icon(Icon::Trash, 14., if has_selected { accent } else { muted }))
+            .child(assets::icon(Icon::Trash, 13., clean_fg))
             .child(if cleaning {
                 crate::i18n::cleaning().to_string()
             } else if selected_cats > 0 {
@@ -384,17 +394,7 @@ impl Omall {
             div()
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .size(px(36.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(10.))
-                        .bg(accent.opacity(0.12))
-                        .child(assets::icon(Icon::Clean, 20., accent)),
-                )
+                .gap(px(12.))
                 .child(
                     div()
                         .flex()
@@ -402,8 +402,8 @@ impl Omall {
                         .gap(px(3.))
                         .child(
                             div()
-                                .text_size(px(15.))
-                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(19.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(ink)
                                 .child(crate::i18n::t("系统清理")),
                         )
@@ -463,17 +463,17 @@ impl Omall {
             let is_sel = selected.contains(&key);
             let is_expanded = expanded.contains(&key);
             let risk = risk_label(result.risk);
-            let risk_color = if result.risk <= 1 { theme::hex(0x16a34a) } else { theme::hex(0xd97706) };
+            let risk_color = if result.risk <= 1 { theme::hex(0x1a7f37) } else { theme::hex(0x9a6700) };
 
             let checkbox = div()
                 .id(SharedString::from(format!("clean-check-{key}")))
-                .w(px(18.))
-                .h(px(18.))
+                .w(px(15.))
+                .h(px(15.))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.))
+                .rounded(px(4.))
                 .border_1()
                 .border_color(if is_sel { accent } else { line })
                 .when(is_sel, move |d| d.bg(accent))
@@ -498,12 +498,12 @@ impl Omall {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(9.))
-                .bg(theme::card())
+                .px(px(14.))
+                .py(px(11.))
+                .rounded(px(8.))
+                .bg(theme::panel_bg())
                 .border_1()
-                .border_color(if is_sel { accent.opacity(0.55) } else { line })
+                .border_color(if is_sel { accent } else { line })
                 .cursor_pointer()
                 .hover(move |s| s.bg(softer))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -530,8 +530,8 @@ impl Omall {
                                 .gap(px(7.))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(ink)
                                         .child(crate::i18n::s(&result.name)),
                                 )
@@ -676,9 +676,9 @@ impl Omall {
                     .px(px(12.))
                     .py(px(9.))
                     .rounded(px(8.))
-                    .bg(theme::hex(0xd97706).opacity(0.12))
+                    .bg(theme::hex(0x9a6700).opacity(0.10))
                     .border_1()
-                    .border_color(theme::hex(0xd97706).opacity(0.35))
+                    .border_color(theme::hex(0x9a6700).opacity(0.32))
                     .child(
                         div()
                             .flex_1()

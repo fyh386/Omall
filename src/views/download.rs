@@ -464,20 +464,34 @@ impl Omall {
         let total_speed: f64 = tasks.iter().map(|t| t.speed).sum();
         let active_count = tasks.iter().filter(|t| t.info.status.is_active()).count();
 
-        let make_btn = |id: &'static str, label: &'static str, fg: Hsla, bg: Hsla| {
+        let make_btn = |id: &'static str, label: &'static str, primary: bool| {
+            let (bg, hover_bg, fg, border) = if primary {
+                (
+                    theme::hex(0x1f883d),
+                    theme::hex(0x1a7f37),
+                    theme::hex(0xffffff),
+                    theme::hex(0x1f883d),
+                )
+            } else {
+                (theme::panel_bg(), theme::card(), ink, line)
+            };
             div()
                 .id(id)
-                .h(px(32.))
-                .px(px(12.))
+                .h(px(30.))
+                .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
+                .justify_center()
+                .gap(px(5.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(border)
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg)
                 .bg(bg)
-                .hover(move |s| s.bg(bg.opacity(0.75)))
+                .hover(move |s| s.bg(hover_bg))
                 .child(crate::i18n::t(label))
         };
 
@@ -487,17 +501,17 @@ impl Omall {
                 .appearance(false)
                 .bordered(true)
                 .w_full()
-                .h(px(34.))
-                .px(px(10.))
-                .text_size(px(12.5)),
+                .h(px(32.))
+                .px(px(9.))
+                .text_size(px(11.5)),
         );
-        let add_btn = make_btn("download-add", "下载", accent, accent.opacity(0.16)).on_click(
+        let add_btn = make_btn("download-add", "下载", true).on_click(
             cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.download.add_from_input(window, cx);
                 cx.notify();
             }),
         );
-        let pick_torrent = make_btn("download-pick-torrent", "选择种子", ink, soft).on_click(
+        let pick_torrent = make_btn("download-pick-torrent", "选择种子", false).on_click(
             cx.listener(|_this, _: &ClickEvent, window, cx| {
                 crate::dialog::pick_file(
                     window,
@@ -515,12 +529,12 @@ impl Omall {
             }),
         );
         let new_bar = div()
-            .h(px(48.))
+            .h(px(44.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(14.))
+            .gap(px(6.))
+            .px(px(12.))
             .bg(toolbar_bg)
             .border_b_1()
             .border_color(line)
@@ -528,7 +542,7 @@ impl Omall {
             .child(add_btn)
             .child(pick_torrent);
 
-        let choose_dir_btn = make_btn("download-choose-dir", "更改目录", ink, soft)
+        let choose_dir_btn = make_btn("download-choose-dir", "更改目录", false)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 let start = this.download.save_dir.clone();
                 crate::dialog::pick_folder(
@@ -550,30 +564,30 @@ impl Omall {
         let speed_pill = div()
             .id("download-speed-limit")
             .h(px(28.))
-            .px(px(10.))
+            .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(7.))
+            .rounded(px(6.))
             .cursor_pointer()
             .border_1()
             .border_color(line)
-            .text_size(px(11.5))
+            .text_size(px(11.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(accent)
-            .bg(accent.opacity(0.10))
-            .hover(|s| s.bg(accent.opacity(0.18)))
+            .text_color(ink)
+            .bg(theme::panel_bg())
+            .hover(|s| s.bg(theme::card()))
             .child(crate::i18n::speed_limit(&crate::i18n::s(&limit_label)))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.download.cycle_speed_limit();
                 cx.notify();
             }));
         let dir_bar = div()
-            .h(px(38.))
+            .h(px(36.))
             .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(8.))
-            .px(px(14.))
+            .px(px(12.))
             .bg(toolbar_bg)
             .border_b_1()
             .border_color(line)

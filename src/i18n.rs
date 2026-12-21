@@ -1188,6 +1188,8 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("精选近期值得关注的轻量原生 Windows 软件 · 当前最新版", "Lightweight native Windows apps worth a look · latest versions"),
     ("精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包", "Lightweight native Windows apps worth a look (ibisOffice, Argus, LightC, Arke) with their current latest versions; open the project page or download the latest installer in one click"),
     ("版本快照", "Version snapshot"),
+    ("个项目", "projects"),
+    ("精选近期值得关注的轻量原生 Windows 软件，以及它们在 omall 中的关联能力。所有项目均为开源或可公开获取。", "Lightweight native Windows apps worth a look, and how they relate to omall. Every project is open source or publicly available."),
     ("项目主页", "Project page"),
     ("下载最新版", "Download latest"),
     ("推荐信息与版本号来自各项目 GitHub Releases（2026-12-21 快照）；点击「下载最新版」将打开对应发布文件，细节以项目发布页为准。", "Recommendations and versions come from each project's GitHub Releases (2026-12-21 snapshot); \"Download latest\" opens the release file, see the project page for details."),

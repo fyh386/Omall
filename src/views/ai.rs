@@ -474,6 +474,11 @@ impl Omall {
                     cx.notify();
                 }))
         } else {
+            let send_bg = if input_empty {
+                accent.opacity(0.10)
+            } else {
+                accent
+            };
             div()
                 .id("ai-send")
                 .w(px(30. * scale))
@@ -482,12 +487,20 @@ impl Omall {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(9. * scale))
+                .rounded(px(7. * scale))
                 .cursor_pointer()
-                .bg(accent.opacity(if input_empty { 0.08 } else { 0.16 }))
+                .bg(send_bg)
                 .when(input_empty, |d| d.opacity(0.55))
-                .when(!input_empty, |d| d.hover(|s| s.bg(accent.opacity(0.24))))
-                .child(assets::icon(Icon::Up, 14., accent))
+                .when(!input_empty, |d| d.hover(|s| s.opacity(0.88)))
+                .child(assets::icon(
+                    Icon::Up,
+                    14.,
+                    if input_empty {
+                        accent
+                    } else {
+                        theme::hex(0xffffff)
+                    },
+                ))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.ai.send(window, cx);
                     cx.notify();
@@ -499,7 +512,7 @@ impl Omall {
             .mx_auto()
             .flex()
             .flex_col()
-            .rounded(px(14. * scale))
+            .rounded(px(10. * scale))
             .border_1()
             .border_color(line)
             .bg(surface)

@@ -3045,22 +3045,28 @@ impl Omall {
             let closable = true;
             let mut row = div()
                 .id(SharedString::from(format!("app-tab-{id}")))
-                .max_w(px(200.))
-                .h(px(26.))
+                .max_w(px(210.))
+                .h(px(27.))
                 .px(px(9.))
                 .flex()
                 .items_center()
-                .gap(px(5.))
-                .rounded(px(7.))
+                .gap(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(if active {
+                    theme::stroke()
+                } else {
+                    theme::accent().opacity(0.0)
+                })
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(11.))
                 .when(active, |d| {
-                    d.bg(theme::accent().opacity(0.14))
-                        .text_color(theme::accent())
-                        .font_weight(FontWeight::MEDIUM)
+                    d.bg(theme::panel_bg())
+                        .text_color(theme::ink())
+                        .font_weight(FontWeight::SEMIBOLD)
                 })
                 .when(!active, |d| d.text_color(theme::ink2()))
-                .hover(|s| s.bg(theme::hover_strong()))
+                .hover(|s| s.bg(theme::panel_bg()).text_color(theme::ink()))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.activate_app_tab(id, window, cx);
                 }))
@@ -3093,7 +3099,15 @@ impl Omall {
                     this.reorder_app_tab(drag.id, id);
                     cx.notify();
                 }))
-                .child(assets::icon(icon, 12., if active { theme::accent() } else { theme::ink2() }))
+                .child(assets::icon(
+                    icon,
+                    13.,
+                    if active {
+                        theme::accent()
+                    } else {
+                        theme::ink2().opacity(0.75)
+                    },
+                ))
                 .child(
                     div()
                         .min_w_0()
@@ -3113,8 +3127,8 @@ impl Omall {
                         .justify_center()
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .text_size(px(12.))
-                        .text_color(theme::ink2())
+                        .text_size(px(11.))
+                        .text_color(theme::ink2().opacity(0.7))
                         .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -3128,13 +3142,13 @@ impl Omall {
         }
         Some(
             div()
-                .h(px(34.))
+                .h(px(36.))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
-                .gap(px(4.))
-                .px(px(12.))
-                .bg(theme::window_bg())
+                .gap(px(2.))
+                .px(px(10.))
+                .bg(theme::card())
                 .border_b_1()
                 .border_color(theme::stroke())
                 .overflow_hidden()
@@ -3241,19 +3255,21 @@ impl Omall {
     fn render_title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let file_name = self.current_file_name();
         let menu_fg = if self.menu_open {
-            theme::accent()
+            theme::ink()
         } else {
             theme::ink2()
         };
         let menu_btn = div()
             .id("title-menu-btn")
-            .w(px(46.))
-            .h(px(32.))
+            .w(px(34.))
+            .h(px(30.))
+            .mr(px(4.))
             .flex()
             .items_center()
             .justify_center()
+            .rounded(px(6.))
             .cursor_pointer()
-            .when(self.menu_open, |d| d.bg(theme::accent().opacity(0.14)))
+            .when(self.menu_open, |d| d.bg(theme::hover_strong()))
             .hover(|s| s.bg(theme::hover_strong()))
             .child(assets::icon(Icon::Menu, 15., menu_fg))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -3261,22 +3277,24 @@ impl Omall {
                 cx.notify();
             }));
         div()
-            .h(px(32.))
+            .h(px(38.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .pl(px(12.))
-            .bg(theme::window_bg())
+            .pl(px(13.))
+            .bg(theme::card())
+            .border_b_1()
+            .border_color(theme::stroke())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(img(assets::brand_image()).w(px(22.)).h(px(22.)))
+                    .child(img(assets::brand_image()).w(px(19.)).h(px(19.)))
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child("omall"),
                     ),
@@ -3284,13 +3302,17 @@ impl Omall {
             .child(
                 div()
                     .w(px(1.))
-                    .h(px(12.))
+                    .h(px(13.))
                     .mx(px(10.))
-                    .bg(theme::stroke_strong()),
+                    .bg(theme::stroke()),
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .text_size(px(11.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::s(&file_name)),
             )
@@ -3332,12 +3354,7 @@ impl Omall {
             let icon = command_icon(&cmd.id);
             let label = crate::i18n::s(&cmd.title);
             let is_open = cmd.id.ends_with(".open");
-            let fg = if is_open { theme::accent() } else { theme::ink() };
-            let hover_bg = if is_open {
-                theme::accent().opacity(0.2)
-            } else {
-                theme::hover_strong()
-            };
+            let fg = if is_open { theme::ink() } else { theme::ink2() };
             let cmd_id = cmd.id.clone();
             els.push(
                 div()
@@ -3345,15 +3362,18 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .h(px(30.))
-                    .px(px(10.))
-                    .rounded(px(8.))
+                    .h(px(28.))
+                    .px(px(8.))
+                    .rounded(px(5.))
                     .cursor_pointer()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(11.))
+                    .font_weight(if is_open {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(fg)
-                    .when(is_open, |d| d.bg(theme::accent().opacity(0.12)))
-                    .hover(move |s| s.bg(hover_bg))
+                    .hover(|s| s.bg(theme::card()).text_color(theme::ink()))
                     .child(assets::icon(icon, 15., fg))
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -3364,13 +3384,13 @@ impl Omall {
         }
 
         div()
-            .h(px(44.))
+            .h(px(42.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(4.))
-            .px(px(12.))
-            .bg(theme::window_bg())
+            .gap(px(3.))
+            .px(px(10.))
+            .bg(theme::panel_bg())
             .border_b_1()
             .border_color(theme::stroke())
             .children(els)
@@ -3379,16 +3399,14 @@ impl Omall {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(5.))
                     .h(px(24.))
-                    .px(px(10.))
-                    .rounded_full()
-                    .bg(theme::layer())
-                    .child(assets::icon(tab_icon, 13., theme::accent()))
+                    .px(px(4.))
+                    .child(assets::icon(tab_icon, 12., theme::ink2().opacity(0.7)))
                     .child(
                         div()
-                            .text_size(px(11.5))
-                            .text_color(theme::ink2())
+                            .text_size(px(10.5))
+                            .text_color(theme::ink2().opacity(0.85))
                             .child(format!("{title} · v{version}")),
                     ),
             )
@@ -3691,7 +3709,7 @@ impl Omall {
             PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
-            .h(px(32.))
+            .h(px(34.))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -3700,14 +3718,14 @@ impl Omall {
             .bg(if elevated {
                 theme::panel_bg()
             } else {
-                theme::window_bg()
+                theme::card()
             })
             .border_b_1()
             .border_color(theme::stroke())
-            .child(assets::icon(icon, 14., theme::ink2()))
+            .child(assets::icon(icon, 14., theme::ink2().opacity(0.75)))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink2())
                     .child(crate::i18n::s(&title)),
@@ -4190,7 +4208,7 @@ pub(crate) fn caption_button(
     div()
         .id(id)
         .w(px(46.))
-        .h(px(32.))
+        .h(px(38.))
         .flex()
         .items_center()
         .justify_center()

@@ -15,26 +15,21 @@ use crate::theme;
 
 struct RowVisual {
     icon: Icon,
-    color: Hsla,
 }
 
 fn kind_visual(kind: ClipKind) -> RowVisual {
     match kind {
         ClipKind::Text => RowVisual {
             icon: Icon::Text,
-            color: theme::hex(0x2563eb),
         },
         ClipKind::Link => RowVisual {
             icon: Icon::Link,
-            color: theme::hex(0x0ea5e9),
         },
         ClipKind::Image => RowVisual {
             icon: Icon::Image,
-            color: theme::hex(0xd946ef),
         },
         ClipKind::Files => RowVisual {
             icon: Icon::Files,
-            color: theme::hex(0xd4a72c),
         },
     }
 }
@@ -162,17 +157,17 @@ pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>)
     let paused = clipboard::is_paused();
     let query_input = self.clipboard.input.clone();
     let search_bar = div()
-        .w(px(300.))
-        .h(px(30.))
+        .w(px(280.))
+        .h(px(28.))
         .px(px(9.))
         .flex()
         .items_center()
         .gap(px(6.))
-        .rounded(px(7.))
-        .bg(card_bg)
+        .rounded(px(6.))
+        .bg(theme::panel_bg())
         .border_1()
         .border_color(line)
-        .child(assets::icon(Icon::Search, 13., ink2))
+        .child(assets::icon(Icon::Search, 13., ink2.opacity(0.75)))
         .child(
             Input::new(&query_input)
                 .appearance(false)
@@ -185,23 +180,25 @@ pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>)
     let pause_label = if paused { "继续监听" } else { "暂停监听" };
     let pause_btn = div()
         .id("clipboard-pause")
-        .h(px(30.))
-        .px(px(10.))
+        .h(px(28.))
+        .px(px(9.))
         .flex()
         .items_center()
         .gap(px(5.))
-        .rounded(px(7.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(if paused { accent.opacity(0.35) } else { line })
         .cursor_pointer()
-        .bg(if paused {
-            accent.opacity(0.16)
-        } else {
-            soft
-        })
-        .text_size(px(12.))
+        .bg(if paused { accent.opacity(0.06) } else { theme::panel_bg() })
+        .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if paused { accent } else { ink })
-        .hover(|s| s.opacity(0.85))
-        .child(assets::icon(if paused { Icon::Play } else { Icon::Pause }, 12., if paused { accent } else { ink2 }))
+        .hover(|s| s.bg(card_bg))
+        .child(assets::icon(
+            if paused { Icon::Play } else { Icon::Pause },
+            12.,
+            if paused { accent } else { ink2 },
+        ))
         .child(crate::i18n::t(pause_label))
         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
             let next = !clipboard::is_paused();
@@ -217,27 +214,33 @@ pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>)
     let confirming = self.clipboard.confirm_clear;
     let clear_btn = div()
         .id("clipboard-clear")
-        .h(px(30.))
-        .px(px(10.))
+        .h(px(28.))
+        .px(px(9.))
         .flex()
         .items_center()
         .gap(px(5.))
-        .rounded(px(7.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(if confirming {
+            theme::danger().opacity(0.35)
+        } else {
+            line
+        })
         .cursor_pointer()
         .bg(if confirming {
-            theme::danger().opacity(0.14)
+            theme::danger().opacity(0.06)
         } else {
-            soft
+            theme::panel_bg()
         })
-        .text_size(px(12.))
+        .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if confirming {
-            theme::danger()
-        } else {
-            ink
-        })
-        .hover(|s| s.opacity(0.85))
-        .child(assets::icon(Icon::Trash, 12., if confirming { theme::danger() } else { ink2 }))
+        .text_color(if confirming { theme::danger() } else { ink })
+        .hover(|s| s.bg(card_bg))
+        .child(assets::icon(
+            Icon::Trash,
+            12.,
+            if confirming { theme::danger() } else { ink2 },
+        ))
         .child(crate::i18n::t(if confirming {
             "确认清空"
         } else {
@@ -269,7 +272,7 @@ pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>)
                 .child(
                     div()
                         .text_size(px(15.))
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(crate::i18n::t("剪贴板")),
                 )
@@ -375,15 +378,15 @@ pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>)
         let row = div()
             .id(SharedString::from(format!("clip-row-{hash}")))
             .w_full()
-            .min_h(px(46.))
-            .px(px(10.))
-            .py(px(6.))
+            .min_h(px(44.))
+            .px(px(8.))
+            .py(px(5.))
             .flex()
             .items_center()
             .gap(px(10.))
-            .rounded(px(9.))
+            .rounded(px(6.))
             .cursor_pointer()
-            .hover(move |s| s.bg(soft))
+            .hover(move |s| s.bg(card_bg))
             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                 match clipboard::copy_item_to_clipboard(&item_copy) {
                     Ok(()) => {
@@ -399,19 +402,21 @@ pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>)
             }))
             .child(
                 div()
-                    .w(px(34.))
-                    .h(px(34.))
+                    .w(px(30.))
+                    .h(px(30.))
                     .flex_shrink_0()
-                    .rounded(px(8.))
-                    .bg(visual.color.opacity(0.13))
+                    .rounded(px(6.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(line)
                     .flex()
                     .items_center()
                     .justify_center()
                     .when_some(thumb, |d, handle| {
-                        d.child(img(handle).w(px(34.)).h(px(34.)).rounded(px(8.)))
+                        d.child(img(handle).w(px(30.)).h(px(30.)).rounded(px(6.)))
                     })
                     .when(item.kind != ClipKind::Image, |d| {
-                        d.child(assets::icon(visual.icon, 17., visual.color))
+                        d.child(assets::icon(visual.icon, 15., ink2))
                     }),
             )
             .child(
