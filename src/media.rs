@@ -389,6 +389,7 @@ fn download_to_file(
             file.write_all(&chunk)
                 .map_err(|e| format!("写入临时文件失败：{e}"))?;
             done += chunk.len() as u64;
+            crate::self_monitor::add_rx(chunk.len() as u64);
             progress(done, total);
         }
         file.flush().map_err(|e| format!("写入临时文件失败：{e}"))?;

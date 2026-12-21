@@ -147,6 +147,30 @@ pub fn chunk_progress(done: u64, total: u64, size: &str) -> String { tf("分片 
 
 pub fn remaining(eta: &str) -> String { tf("剩余 {eta}", &[("eta", eta)]) }
 pub fn connections(count: usize) -> String { tf("连接 {n}", &[("n", &count.to_string())]) }
+pub fn monitor_summary(
+    n: usize,
+    minutes: &str,
+    avg: &str,
+    max: &str,
+    mem: &str,
+    private: &str,
+    rx: &str,
+    tx: &str,
+) -> String {
+    tf(
+        "最近 {n} 条（约 {minutes} 分钟）：平均 CPU {avg}% · 最高 CPU {max}% · 峰值内存 {mem} · 峰值私有 {private} · 下行累计 {rx} · 上行累计 {tx}",
+        &[
+            ("n", &n.to_string()),
+            ("minutes", minutes),
+            ("avg", avg),
+            ("max", max),
+            ("mem", mem),
+            ("private", private),
+            ("rx", rx),
+            ("tx", tx),
+        ],
+    )
+}
 pub fn task_count(count: usize) -> String { tf("共 {n} 个任务", &[("n", &count.to_string())]) }
 pub fn active_tasks(count: usize) -> String { tf("进行中 {n}", &[("n", &count.to_string())]) }
 pub fn total_speed(speed: &str) -> String { tf("总速度 {speed}", &[("speed", speed)]) }
@@ -1085,4 +1109,24 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("BT 监听端口需为 0-65535 的整数", "BT listen port must be an integer from 0 to 65535"),
     ("BT 对端连接上限需为 1-10000 的整数", "BT peer limit must be an integer from 1 to 10000"),
     ("下载引擎设置已保存（并发连接数、同时任务数立即生效；Tracker 对新任务生效；BT 端口/对端上限重启后生效）", "Download engine settings saved (connections and max simultaneous downloads apply immediately; trackers apply to new tasks; BT port and peer limit take effect after restart)"),
+    ("自身运行监控", "Self monitoring"),
+    ("参考 Argus 进程监控思路：记录 omall 自身进程的 CPU、内存与网络收发历史，可在设置中开启、关闭与查看。", "Inspired by Argus process monitoring: records CPU, memory and network traffic history of the omall process itself; enable, disable and view it here."),
+    ("采样方式", "Sampling"),
+    ("每 5 秒记录一次 omall 自身进程的 CPU、内存（工作集/私有）与网络收发；仅使用标准用户权限，关闭后立即停止后台采样。", "Records CPU, memory (working set / private) and network traffic of the omall process every 5 seconds using standard user APIs; turning it off stops sampling immediately."),
+    ("记录文件", "Log file"),
+    ("查看记录", "View records"),
+    ("收起记录", "Hide records"),
+    ("刷新记录", "Refresh records"),
+    ("清空记录", "Clear records"),
+    ("暂无监控记录：开启监控并等待采样后点击“查看记录”刷新。", "No monitoring records yet: enable monitoring, wait for a sample, then refresh."),
+    ("已清空自身监控记录", "Self monitoring records cleared"),
+    ("暂无监控记录", "No monitoring records"),
+    ("时间", "Time"),
+    ("CPU", "CPU"),
+    ("内存", "Memory"),
+    ("私有", "Private"),
+    ("下行", "Down"),
+    ("上行", "Up"),
+    ("仅展示最近 60 条，较早记录已保存到记录文件。", "Showing the latest 60 samples; older records stay in the log file."),
+    ("最近 {n} 条（约 {minutes} 分钟）：平均 CPU {avg}% · 最高 CPU {max}% · 峰值内存 {mem} · 峰值私有 {private} · 下行累计 {rx} · 上行累计 {tx}", "Last {n} samples (~{minutes} min): avg CPU {avg}% · max CPU {max}% · peak memory {mem} · peak private {private} · received {rx} · sent {tx}"),
 ];

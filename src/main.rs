@@ -26,6 +26,7 @@ mod office;
 mod prefs;
 mod samples;
 mod search;
+mod self_monitor;
 mod settings;
 mod startup;
 mod style_fonts;

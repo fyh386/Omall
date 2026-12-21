@@ -284,6 +284,7 @@ pub struct Omall {
     pub taskbar_monitor: TaskbarMonitor,
     /// 上一次同步给任务栏监控的配置，用于避免每轮 tick 重建。
     taskbar_config: Option<MonitorConfig>,
+    pub self_monitor: crate::self_monitor::SelfMonitor,
     tray: Tray,
     close_prompt: bool,
     close_remember: bool,
@@ -426,6 +427,7 @@ impl Omall {
         let clipboard = crate::views::clipboard::ClipboardState::new(window, cx);
         let download_prompt_focus = cx.focus_handle();
         let taskbar_monitor = TaskbarMonitor::new();
+        let self_monitor = crate::self_monitor::SelfMonitor::new();
         crate::startup::mark("omall.views_rest");
         let arg_path = cli.path.clone();
         let arg_is_file = arg_path
@@ -758,6 +760,8 @@ impl Omall {
                             this.taskbar_config = Some(config);
                         }
                     }
+                    this.self_monitor
+                        .sync(cx.global::<Prefs>().self_monitor_enabled);
                     if changed {
                         cx.notify();
                     }
@@ -794,6 +798,7 @@ impl Omall {
             view_context_menu: None,
             taskbar_monitor,
             taskbar_config: None,
+            self_monitor,
             tray: Tray::new(),
             close_prompt: false,
             close_remember: false,

@@ -105,6 +105,7 @@ async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInf
         .map_err(|e| format!("检查更新失败：{e}"))?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
+    crate::self_monitor::add_rx(text.len() as u64);
     if !status.is_success() {
         let detail = text.chars().take(300).collect::<String>();
         return Err(format!("检查更新失败（{status}）：{detail}"));
@@ -153,6 +154,7 @@ async fn fetch_from_feed(client: &reqwest::Client, url: &str) -> Result<UpdateIn
         .map_err(|e| format!("检查更新失败：{e}"))?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
+    crate::self_monitor::add_rx(text.len() as u64);
     if !status.is_success() {
         let detail = text.chars().take(300).collect::<String>();
         return Err(format!("检查更新失败（{status}）：{detail}"));

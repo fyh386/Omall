@@ -232,6 +232,7 @@ pub(super) async fn watch_torrent(
     session: Arc<Session>,
 ) {
     let mut last_meta_name: Option<String> = None;
+    let mut last_net: Option<(u64, u64)> = None;
     loop {
         tokio::time::sleep(Duration::from_millis(TORRENT_WATCH_INTERVAL_MS)).await;
         let exists = lock(&shared).tasks.iter().any(|t| t.id == id);
@@ -240,6 +241,16 @@ pub(super) async fn watch_torrent(
         }
         let (name_opt, files) = torrent_meta(&handle);
         let stats = handle.stats();
+        // LiveStats 在暂停/恢复时会重建，暂停期间清空基线避免恢复后重复计数。
+        let cur_net = stats
+            .live
+            .as_ref()
+            .map(|l| (l.snapshot.fetched_bytes, l.snapshot.uploaded_bytes));
+        if let (Some((rx, tx)), Some((prev_rx, prev_tx))) = (cur_net, last_net) {
+            crate::self_monitor::add_rx(rx.saturating_sub(prev_rx));
+            crate::self_monitor::add_tx(tx.saturating_sub(prev_tx));
+        }
+        last_net = cur_net;
         let mut completed_now = false;
         {
             let mut s = lock(&shared);

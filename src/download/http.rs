@@ -164,6 +164,7 @@ pub(super) async fn fetch_chunk_once(
                     .await
                     .map_err(|e| (e, written))?;
                 ctx.limiter.acquire(slice.len() as u64).await;
+                crate::self_monitor::add_rx(slice.len() as u64);
                 ctx.progress.add_done(slice.len() as u64);
                 written += take as u64;
                 if written >= len {
@@ -399,6 +400,7 @@ pub(super) async fn run_single_http(
                         break;
                     }
                     limiter.acquire(chunk.len() as u64).await;
+                    crate::self_monitor::add_rx(chunk.len() as u64);
                     progress.add_done(chunk.len() as u64);
                 }
                 Ok(None) => break,

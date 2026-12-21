@@ -261,6 +261,7 @@ fn run_chat(
             .map_err(|e| format!("创建网络客户端失败：{e}"))?;
         let url = endpoint(config.format, &config.base_url, &config.model);
         let body = request_body(config.format, &config.model, messages).to_string();
+        crate::self_monitor::add_tx(body.len() as u64);
         let mut req = client
             .post(&url)
             .header(ACCEPT, "text/event-stream")
@@ -298,6 +299,7 @@ fn run_chat(
         let status = resp.status();
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
+            crate::self_monitor::add_rx(text.len() as u64);
             let text: String = text.chars().take(MAX_ERROR_BODY).collect();
             return Err(format!("AI 服务返回 {status}：{text}"));
         }
@@ -308,6 +310,7 @@ fn run_chat(
             .is_some_and(|v| v.contains("event-stream"));
         if !is_sse {
             let text = resp.text().await.unwrap_or_default();
+            crate::self_monitor::add_rx(text.len() as u64);
             if text.trim_start().starts_with("data:") {
                 for line in text.lines() {
                     if cancel.load(Ordering::Relaxed) {
@@ -345,6 +348,7 @@ fn run_chat(
                 return Ok(());
             }
             let chunk = chunk.map_err(|e| format!("读取 AI 流失败：{e}"))?;
+            crate::self_monitor::add_rx(chunk.len() as u64);
             buffer.extend_from_slice(&chunk);
             while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
                 let line_bytes: Vec<u8> = buffer.drain(..=pos).collect();
@@ -726,12 +730,14 @@ pub fn test_connection(config: AiConfig) -> Result<String, String> {
                 "generationConfig": {"maxOutputTokens": 8},
             }),
         };
+        let body = body.to_string();
+        crate::self_monitor::add_tx(body.len() as u64);
         let key = config.api_key.trim();
         let mut req = client
             .post(&url)
             .header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "application/json")
-            .body(body.to_string());
+            .body(body);
         req = match config.format {
             AiFormat::OpenAi => {
                 if key.is_empty() {
@@ -762,6 +768,7 @@ pub fn test_connection(config: AiConfig) -> Result<String, String> {
             .map_err(|e| format!("连接 AI 服务失败：{e}"))?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
+        crate::self_monitor::add_rx(text.len() as u64);
         if !status.is_success() {
             let detail: String = text.chars().take(MAX_ERROR_BODY).collect();
             return Err(format!("服务返回 {status}：{detail}"));

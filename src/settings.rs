@@ -94,6 +94,8 @@ pub struct SettingsView {
     pub(super) update_state: UpdateUiState,
     pub(super) ai_testing: bool,
     pub(super) ai_test_result: Option<Result<String, String>>,
+    pub(super) monitor_view_open: bool,
+    pub(super) monitor_samples: Vec<crate::self_monitor::Sample>,
 }
 
 impl SettingsView {
@@ -368,6 +370,8 @@ impl SettingsView {
             update_state: UpdateUiState::Idle,
             ai_testing: false,
             ai_test_result: None,
+            monitor_view_open: false,
+            monitor_samples: Vec::new(),
         }
     }
 

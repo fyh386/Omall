@@ -1,5 +1,27 @@
 use super::*;
 
+fn format_monitor_rate(bps: f64) -> String {
+    if bps >= 1024.0 * 1024.0 {
+        format!("{:.2} MB/s", bps / 1048576.0)
+    } else if bps >= 1024.0 {
+        format!("{:.0} KB/s", bps / 1024.0)
+    } else {
+        format!("{bps:.0} B/s")
+    }
+}
+
+fn format_monitor_time(ms: u64) -> String {
+    let fmt = time::format_description::parse_borrowed::<2>("[hour]:[minute]:[second]")
+        .expect("valid time format");
+    let Ok(utc) = time::OffsetDateTime::from_unix_timestamp((ms / 1000) as i64) else {
+        return "--:--:--".into();
+    };
+    let offset = crate::history::cached_local_now()
+        .map(|now| now.offset())
+        .unwrap_or(time::UtcOffset::UTC);
+    utc.to_offset(offset).format(&fmt).unwrap_or_default()
+}
+
 impl SettingsView {
     fn general_action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
         div()
@@ -301,6 +323,214 @@ impl SettingsView {
             )]);
 
         let _ = config_dir;
+        let monitor_path = crate::self_monitor::file_path();
+        let monitor_size = std::fs::metadata(&monitor_path).map(|m| m.len()).unwrap_or(0);
+        let monitor_on = self.prefs.self_monitor_enabled;
+        let monitor_view = self.monitor_view_open;
+        let mut monitor_children: Vec<AnyElement> = vec![
+            Self::choice_row(
+                cx,
+                "自身运行监控",
+                "general-self-monitor-toggle",
+                monitor_on,
+                &[(false, "关闭"), (true, "开启")],
+                |p, v| p.self_monitor_enabled = v,
+            ),
+            Self::setting_row(
+                "采样方式",
+                vec![
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .line_height(relative(1.6))
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::t(
+                            "每 5 秒记录一次 omall 自身进程的 CPU、内存（工作集/私有）与网络收发；仅使用标准用户权限，关闭后立即停止后台采样。",
+                        ))
+                        .into_any_element(),
+                ],
+            ),
+            Self::setting_row(
+                "记录文件",
+                vec![
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .text_color(theme::ink2())
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(format!(
+                            "{} · {}",
+                            monitor_path.display(),
+                            crate::large_text::format_size(monitor_size)
+                        ))
+                        .into_any_element(),
+                    Self::general_action(
+                        "general-self-monitor-view",
+                        if monitor_view { "收起记录" } else { "查看记录" },
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        this.monitor_view_open = !this.monitor_view_open;
+                        if this.monitor_view_open {
+                            this.monitor_samples = crate::self_monitor::load_recent(
+                                crate::self_monitor::VIEW_RECENT_LIMIT,
+                            );
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                    Self::general_action("general-self-monitor-clear", "清空记录", false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            match crate::self_monitor::clear_records() {
+                                Ok(true) => {
+                                    this.monitor_samples.clear();
+                                    this.message = Some(
+                                        crate::i18n::t("已清空自身监控记录").to_string(),
+                                    );
+                                }
+                                Ok(false) => {
+                                    this.monitor_samples.clear();
+                                    this.message =
+                                        Some(crate::i18n::t("暂无监控记录").to_string());
+                                }
+                                Err(e) => this.message = Some(e),
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ],
+            ),
+        ];
+        if monitor_view {
+            if self.monitor_samples.is_empty() {
+                monitor_children.push(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::t(
+                            "暂无监控记录：开启监控并等待采样后点击“查看记录”刷新。",
+                        ))
+                        .into_any_element(),
+                );
+            } else {
+                let sum = crate::self_monitor::summarize(&self.monitor_samples);
+                monitor_children.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(11.5))
+                                .text_color(theme::ink())
+                                .child(crate::i18n::monitor_summary(
+                                    sum.count,
+                                    &format!("{:.0}", sum.elapsed_secs / 60.0),
+                                    &format!("{:.1}", sum.avg_cpu),
+                                    &format!("{:.1}", sum.max_cpu),
+                                    &crate::large_text::format_size(sum.peak_mem),
+                                    &crate::large_text::format_size(sum.peak_private),
+                                    &crate::large_text::format_size(sum.rx_bytes),
+                                    &crate::large_text::format_size(sum.tx_bytes),
+                                )),
+                        )
+                        .child(
+                            Self::general_action(
+                                "general-self-monitor-refresh",
+                                "刷新记录",
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.monitor_samples = crate::self_monitor::load_recent(
+                                    crate::self_monitor::VIEW_RECENT_LIMIT,
+                                );
+                                cx.notify();
+                            })),
+                        )
+                        .into_any_element(),
+                );
+                let headers = ["时间", "CPU", "内存", "私有", "下行", "上行"];
+                let widths = [76f32, 64., 92., 92., 92., 92.];
+                let mut table: Vec<AnyElement> = Vec::new();
+                let mut header_row = div().flex().items_center().gap(px(8.)).h(px(20.));
+                for (i, label) in headers.iter().enumerate() {
+                    header_row = header_row.child(
+                        div()
+                            .w(px(widths[i]))
+                            .flex_shrink_0()
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::ink2())
+                            .child(crate::i18n::t(label)),
+                    );
+                }
+                table.push(header_row.into_any_element());
+                for s in self.monitor_samples.iter().rev().take(60) {
+                    let cells = [
+                        format_monitor_time(s.t),
+                        format!("{:.1}%", s.cpu),
+                        crate::large_text::format_size(s.mem),
+                        crate::large_text::format_size(s.private),
+                        format_monitor_rate(s.rx_bps),
+                        format_monitor_rate(s.tx_bps),
+                    ];
+                    let mut row = div().flex().items_center().gap(px(8.)).h(px(19.));
+                    for (i, text) in cells.iter().enumerate() {
+                        row = row.child(
+                            div()
+                                .w(px(widths[i]))
+                                .flex_shrink_0()
+                                .text_size(px(11.))
+                                .text_color(theme::ink())
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(text.clone()),
+                        );
+                    }
+                    table.push(row.into_any_element());
+                }
+                if self.monitor_samples.len() > 60 {
+                    monitor_children.push(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(theme::ink2())
+                            .child(crate::i18n::t(
+                                "仅展示最近 60 条，较早记录已保存到记录文件。",
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                monitor_children.push(
+                    div()
+                        .id("general-self-monitor-log")
+                        .w_full()
+                        .max_h(px(260.))
+                        .overflow_y_scroll()
+                        .p(px(10.))
+                        .rounded(px(8.))
+                        .bg(theme::layer())
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .children(table)
+                        .into_any_element(),
+                );
+            }
+        }
+        let monitor = Self::settings_card(
+            "自身运行监控",
+            "参考 Argus 进程监控思路：记录 omall 自身进程的 CPU、内存与网络收发历史，可在设置中开启、关闭与查看。",
+            monitor_children,
+        );
         div()
             .w_full()
             .flex()
@@ -308,6 +538,7 @@ impl SettingsView {
             .gap(px(14.))
             .child(startup)
             .child(data)
+            .child(monitor)
             .child(backup)
             .into_any_element()
     }

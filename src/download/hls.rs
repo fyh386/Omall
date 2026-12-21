@@ -219,6 +219,7 @@ pub(super) async fn fetch_bytes_once(
     let mut out = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| format!("读取数据失败：{e}"))? {
         limiter.acquire(chunk.len() as u64).await;
+        crate::self_monitor::add_rx(chunk.len() as u64);
         out.extend_from_slice(&chunk);
         if let Some(max) = max_bytes
             && out.len() > max
