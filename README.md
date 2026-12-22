@@ -4,7 +4,22 @@
   <h1>omall</h1>
   <p><strong>Windows 装机必备的极简全家桶</strong><br />
   一个入口，装下所有小工具。</p>
-  <p>文件管理 · 看图 / PDF · 文本 / Markdown · Office · 压缩包 · 音视频 · 下载 · 桌面整理 · 记事本 · 系统清理 · AI 对话 · 截图 / 录屏</p>
+  <p>
+    <img src="https://img.shields.io/badge/-%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86-0969da?style=for-the-badge" alt="文件管理" height="28" />
+    <img src="https://img.shields.io/badge/-%E7%9C%8B%E5%9B%BE%20%2F%20PDF-0969da?style=for-the-badge" alt="看图 / PDF" height="28" />
+    <img src="https://img.shields.io/badge/-%E6%96%87%E6%9C%AC%20%2F%20Markdown-0969da?style=for-the-badge" alt="文本 / Markdown" height="28" />
+    <img src="https://img.shields.io/badge/-Office-1a7f37?style=for-the-badge" alt="Office" height="28" />
+    <img src="https://img.shields.io/badge/-%E5%8E%8B%E7%BC%A9%E5%8C%85-1a7f37?style=for-the-badge" alt="压缩包" height="28" />
+    <img src="https://img.shields.io/badge/-%E9%9F%B3%E8%A7%86%E9%A2%91-1a7f37?style=for-the-badge" alt="音视频" height="28" />
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/-%E4%B8%8B%E8%BD%BD-8250df?style=for-the-badge" alt="下载" height="28" />
+    <img src="https://img.shields.io/badge/-%E6%A1%8C%E9%9D%A2%E6%95%B4%E7%90%86-8250df?style=for-the-badge" alt="桌面整理" height="28" />
+    <img src="https://img.shields.io/badge/-%E8%AE%B0%E4%BA%8B%E6%9C%AC-8250df?style=for-the-badge" alt="记事本" height="28" />
+    <img src="https://img.shields.io/badge/-%E7%B3%BB%E7%BB%9F%E6%B8%85%E7%90%86-9a6700?style=for-the-badge" alt="系统清理" height="28" />
+    <img src="https://img.shields.io/badge/-AI%20%E5%AF%B9%E8%AF%9D-9a6700?style=for-the-badge" alt="AI 对话" height="28" />
+    <img src="https://img.shields.io/badge/-%E6%88%AA%E5%9B%BE%20%2F%20%E5%BD%95%E5%B1%8F-9a6700?style=for-the-badge" alt="截图 / 录屏" height="28" />
+  </p>
   <p><strong>作者：<a href="https://github.com/fangyihang">@fangyihang</a></strong> · 全程使用 deepseek-flash 制作</p>
 
   <p>
@@ -29,7 +44,7 @@
 </div>
 
 <p align="center">
-  <img src="assets/screenshots/hero.webp" alt="omall 文件管理" width="100%" />
+  <img src="assets/screenshots/hero-flow.gif" alt="omall 完整操作流程：文件管理、看图 / PDF、文本 / Markdown、Office、压缩包、音视频、下载、记事本、系统清理与 AI 对话" width="100%" />
 </p>
 
 omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放器与下载器收进同一个原生窗口。所有格式关联到同一个程序，双击文件按类型自动切换视图；用不到的能力可以关闭，不常驻、不臃肿。
@@ -359,7 +374,22 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
   <h1>omall</h1>
   <p><strong>The minimalist all-in-one toolkit for a fresh Windows install</strong><br />
   One entry point for all your small utilities.</p>
-  <p>File manager · Images / PDF · Text / Markdown · Office · Archives · Audio / Video · Downloads · Notes · System cleanup · AI chat · Screenshot / Recording</p>
+  <p>
+    <img src="https://img.shields.io/badge/-File%20manager-0969da?style=for-the-badge" alt="File manager" height="28" />
+    <img src="https://img.shields.io/badge/-Images%20%2F%20PDF-0969da?style=for-the-badge" alt="Images / PDF" height="28" />
+    <img src="https://img.shields.io/badge/-Text%20%2F%20Markdown-0969da?style=for-the-badge" alt="Text / Markdown" height="28" />
+    <img src="https://img.shields.io/badge/-Office-1a7f37?style=for-the-badge" alt="Office" height="28" />
+    <img src="https://img.shields.io/badge/-Archives-1a7f37?style=for-the-badge" alt="Archives" height="28" />
+    <img src="https://img.shields.io/badge/-Audio%20%2F%20Video-1a7f37?style=for-the-badge" alt="Audio / Video" height="28" />
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/-Downloads-8250df?style=for-the-badge" alt="Downloads" height="28" />
+    <img src="https://img.shields.io/badge/-Desktop%20organizer-8250df?style=for-the-badge" alt="Desktop organizer" height="28" />
+    <img src="https://img.shields.io/badge/-Notes-8250df?style=for-the-badge" alt="Notes" height="28" />
+    <img src="https://img.shields.io/badge/-System%20cleanup-9a6700?style=for-the-badge" alt="System cleanup" height="28" />
+    <img src="https://img.shields.io/badge/-AI%20chat-9a6700?style=for-the-badge" alt="AI chat" height="28" />
+    <img src="https://img.shields.io/badge/-Screenshot%20%2F%20Recording-9a6700?style=for-the-badge" alt="Screenshot / Recording" height="28" />
+  </p>
   <p><strong>Author: <a href="https://github.com/fangyihang">@fangyihang</a></strong> · Built entirely with deepseek-flash</p>
 
   <p>
@@ -384,7 +414,7 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
 </div>
 
 <p align="center">
-  <img src="assets/screenshots/hero.webp" alt="omall file manager" width="100%" />
+  <img src="assets/screenshots/hero-flow.gif" alt="omall walkthrough: file manager, images / PDF, text / Markdown, Office, archives, media, downloads, notes, cleanup and AI chat" width="100%" />
 </p>
 
 omall gathers the scattered image viewers, archive tools, document readers, text editors, media players and downloaders on Windows into one native window. All formats are associated with the same program, and double-clicking a file switches to the right view automatically. Features you do not need can be turned off, so nothing sits idle or bloats the app.
