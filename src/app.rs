@@ -330,9 +330,10 @@ pub struct Omall {
     settings_window: Option<(AnyWindowHandle, Entity<SettingsView>)>,
     settings_opening: bool,
     settings_pending_tab: Option<SettingsTab>,
-    /// 单实例浏览器弹窗（只持有窗口句柄，窗口关闭后视图随窗口释放，避免 WebView2 残留）。
-    browser_window: Option<AnyWindowHandle>,
+    /// 单实例浏览器弹窗（持有窗口句柄与弱引用，窗口关闭后视图释放，避免 WebView2 残留）。
+    browser_window: Option<(AnyWindowHandle, WeakEntity<crate::views::browser::BrowserView>)>,
     browser_opening: bool,
+    browser_pending_url: Option<String>,
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -556,16 +557,23 @@ impl Omall {
                     let q = input.read(cx).value().to_string();
                     this.files.set_query(q);
                     cx.notify();
-                } else if matches!(event, InputEvent::PressEnter { .. })
-                    && this.files.search_active()
-                    && let Some(hit) = this
-                        .files
-                        .search_results
-                        .get(this.files.search_selected)
-                        .cloned()
-                {
-                    this.open_search_hit(&hit, window, cx);
-                    cx.notify();
+                } else if matches!(event, InputEvent::PressEnter { .. }) {
+                    let v = input.read(cx).value().to_string();
+                    if let Some(url) = crate::views::browser::detect_url(&v) {
+                        this.files.set_query(String::new());
+                        let _ = input.update(cx, |st, cx| st.set_value("", window, cx));
+                        this.open_browser_url(url, window, cx);
+                        cx.notify();
+                    } else if this.files.search_active()
+                        && let Some(hit) = this
+                            .files
+                            .search_results
+                            .get(this.files.search_selected)
+                            .cloned()
+                    {
+                        this.open_search_hit(&hit, window, cx);
+                        cx.notify();
+                    }
                 }
             },
         ));
@@ -576,7 +584,12 @@ impl Omall {
             |this: &mut Omall, input, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     let v = input.read(cx).value().to_string();
-                    this.files.navigate_from_input(&v, window, cx);
+                    if let Some(url) = crate::views::browser::detect_url(&v) {
+                        this.files.cancel_path_edit();
+                        this.open_browser_url(url, window, cx);
+                    } else {
+                        this.files.navigate_from_input(&v, window, cx);
+                    }
                     cx.notify();
                 } else if matches!(event, InputEvent::Blur) && this.files.cancel_path_edit() {
                     cx.notify();
@@ -914,6 +927,7 @@ impl Omall {
             settings_pending_tab: None,
             browser_window: None,
             browser_opening: false,
+            browser_pending_url: None,
             _subs: subs,
             _media_tick: media_tick,
             _ipc_task: None,
@@ -3499,21 +3513,45 @@ impl Omall {
 
     pub(crate) fn open_browser_window(
         &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_browser_with_url(None, window, cx);
+    }
+
+    pub(crate) fn open_browser_url(
+        &mut self,
+        url: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_browser_with_url(Some(url), window, cx);
+    }
+
+    fn open_browser_with_url(
+        &mut self,
+        url: Option<String>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(handle) = self.browser_window {
+        if let Some((handle, weak)) = self.browser_window.clone() {
             if cx
                 .update_window(handle, |_root, window, _cx| {
                     window.activate_window();
                 })
                 .is_ok()
             {
+                if let Some(url) = url {
+                    let _ = weak.update(cx, |view, cx| view.open_url_from_external(&url, cx));
+                }
                 return;
             }
             self.browser_window = None;
         }
         if self.browser_opening {
+            if let Some(url) = url {
+                self.browser_pending_url = Some(url);
+            }
             return;
         }
         self.browser_opening = true;
@@ -3529,15 +3567,23 @@ impl Omall {
             window_background: WindowBackgroundAppearance::Opaque,
             ..Default::default()
         };
+        let initial_url = url;
         let task = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| crate::views::browser::BrowserView::new(window, cx))
+            cx.new(|cx| crate::views::browser::BrowserView::new(window, cx, initial_url))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this: &mut Omall, cx| {
                 this.browser_opening = false;
-                if let Ok((handle, _view)) = result {
-                    this.browser_window = Some(handle);
+                let pending = this.browser_pending_url.take();
+                if let Ok((handle, view)) = result {
+                    let weak = view.downgrade();
+                    this.browser_window = Some((handle, weak));
+                    if let Some(url) = pending {
+                        let _ = view.update(cx, |view, cx| {
+                            view.open_url_from_external(&url, cx);
+                        });
+                    }
                     cx.notify();
                 }
             });

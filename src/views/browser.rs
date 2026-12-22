@@ -73,6 +73,7 @@ pub struct BrowserView {
     history: Vec<BrowserEntry>,
     panel: Option<BrowserPanel>,
     panel_tab: BrowserPanel,
+    pending_address: Option<String>,
     initial_focus_done: bool,
     _address_sub: Subscription,
     _task: Task<()>,
@@ -135,6 +136,59 @@ fn normalize_url(input: &str) -> String {
     format!("{SEARCH_PREFIX}{encoded}")
 }
 
+/// 判断用户输入是否为网址（而非普通搜索词或文件路径），返回规范化 URL。
+pub(crate) fn detect_url(input: &str) -> Option<String> {
+    let s = input.trim();
+    if s.is_empty() || s.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("file://") {
+        return Some(s.to_string());
+    }
+    if s.contains('\\') || s.starts_with('/') || s.starts_with('.') {
+        return None;
+    }
+    if lower.starts_with("www.") {
+        return Some(format!("https://{s}"));
+    }
+    if lower.starts_with("localhost")
+        || lower.starts_with("127.")
+        || lower.starts_with("192.168.")
+        || lower.starts_with("10.")
+        || lower.starts_with("172.")
+    {
+        return Some(normalize_url(s));
+    }
+    let authority = s.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let host = authority.split(':').next().unwrap_or(authority);
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() < 2 || parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    let is_ip = parts.len() == 4 && parts.iter().all(|p| p.parse::<u8>().is_ok());
+    if is_ip {
+        return Some(format!("http://{s}"));
+    }
+    const COMMON_TLDS: &[&str] = &[
+        "com", "cn", "net", "org", "io", "dev", "app", "ai", "co", "gov", "edu", "me", "tv", "cc",
+        "xyz", "top", "info", "site", "online", "tech", "store", "shop", "cloud", "pro", "uk", "jp",
+        "de", "fr", "ru", "hk", "tw", "mo", "sg", "us", "ca", "au", "in", "biz", "vip", "club", "live",
+        "fun", "run", "so", "to", "gg", "fm", "it", "es", "nl", "se", "no", "pl", "ch", "at", "be", "dk",
+        "fi", "kr", "my", "th", "vn", "ph", "id", "nz", "br", "mx", "ar", "tr", "il", "ir", "sa", "ae",
+        "eg", "za",
+    ];
+    let tld = parts.last()?.to_ascii_lowercase();
+    if COMMON_TLDS.contains(&tld.as_str()) {
+        Some(format!("https://{s}"))
+    } else {
+        None
+    }
+}
+
 fn display_title_for_url(url: &str) -> String {
     if url.is_empty() {
         return crate::i18n::t("新标签页").to_string();
@@ -146,11 +200,20 @@ fn display_title_for_url(url: &str) -> String {
 }
 
 impl BrowserView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, initial_url: Option<String>) -> Self {
         let (events_tx, events_rx) = mpsc::channel();
         let address_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("输入网址或搜索内容"))
         });
+        let initial_url = initial_url
+            .map(|u| normalize_url(&u))
+            .filter(|u| !u.is_empty())
+            .unwrap_or_default();
+        if !initial_url.is_empty() {
+            address_input.update(cx, |state, cx| {
+                state.set_value(&initial_url, window, cx);
+            });
+        }
         let address_sub = cx.subscribe_in(
             &address_input,
             window,
@@ -179,11 +242,12 @@ impl BrowserView {
             }
         });
         let store = load_store();
+        let initial_title = display_title_for_url(&initial_url);
         Self {
             tabs: vec![BrowserTab {
                 id: 1,
-                title: crate::i18n::t("新标签页").to_string(),
-                url: String::new(),
+                title: initial_title,
+                url: initial_url,
                 loading: false,
                 error: None,
                 webview: None,
@@ -197,6 +261,7 @@ impl BrowserView {
             history: store.history,
             panel: None,
             panel_tab: BrowserPanel::Favorites,
+            pending_address: None,
             initial_focus_done: false,
             _address_sub: address_sub,
             _task: task,
@@ -424,6 +489,53 @@ impl BrowserView {
         }
     }
 
+    /// 外部入口（文件管理地址栏/搜索栏输入网址）直接访问：已有空白标签则复用，否则新开标签。
+    pub fn open_url_from_external(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let target = normalize_url(raw);
+        if target.is_empty() {
+            return;
+        }
+        self.panel = None;
+        let active_empty = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active_id)
+            .is_some_and(|t| t.url.trim().is_empty());
+        if active_empty {
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active_id) {
+                tab.url = target.clone();
+                tab.title = display_title_for_url(&target);
+                tab.loading = true;
+                tab.error = None;
+                if let Some(wv) = &tab.webview {
+                    let _ = wv.update(cx, |wv, _| {
+                        let _ = wv.set_visible(true);
+                        wv.load_url(&target);
+                        let _ = wv.focus();
+                    });
+                }
+            }
+            self.pending_address = Some(target);
+            cx.notify();
+            return;
+        }
+        self.hide_active_webview(cx);
+        let id = self.next_id;
+        self.next_id += 1;
+        let title = display_title_for_url(&target);
+        self.tabs.push(BrowserTab {
+            id,
+            title,
+            url: target.clone(),
+            loading: false,
+            error: None,
+            webview: None,
+        });
+        self.active_id = id;
+        self.pending_address = Some(target);
+        cx.notify();
+    }
+
     fn submit_address(&mut self, raw: &str, cx: &mut Context<Self>) {
         let target = normalize_url(raw);
         if target.is_empty() {
@@ -576,6 +688,9 @@ impl BrowserView {
                     changed = true;
                 }
             }
+        }
+        if let Some(url) = self.pending_address.take() {
+            address_to_set = Some(url);
         }
         if let Some(url) = address_to_set {
             self.address_input.update(cx, |state, cx| {
@@ -1248,7 +1363,31 @@ impl Render for BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_url;
+    use super::{detect_url, normalize_url};
+
+    #[test]
+    fn detects_urls_without_treating_files_or_queries_as_urls() {
+        assert_eq!(
+            detect_url("https://example.com/a"),
+            Some("https://example.com/a".into())
+        );
+        assert_eq!(
+            detect_url("www.baidu.com"),
+            Some("https://www.baidu.com".into())
+        );
+        assert_eq!(
+            detect_url("github.com/fyh386/Omall"),
+            Some("https://github.com/fyh386/Omall".into())
+        );
+        assert_eq!(
+            detect_url("localhost:8080"),
+            Some("http://localhost:8080".into())
+        );
+        assert_eq!(detect_url("report.pdf"), None);
+        assert_eq!(detect_url("readme.md"), None);
+        assert_eq!(detect_url("rust webview2"), None);
+        assert_eq!(detect_url("C:\\Windows\\notepad.exe"), None);
+    }
 
     #[test]
     fn normalizes_urls_and_search_queries() {
