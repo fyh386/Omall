@@ -450,6 +450,12 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("输入网址或搜索内容", "Enter URL or search"),
     ("正在启动浏览器…", "Starting browser…"),
     ("浏览器初始化失败", "Failed to start browser"),
+    ("收藏与历史", "Bookmarks & History"),
+    ("收藏", "Bookmarks"),
+    ("历史记录", "History"),
+    ("暂无收藏", "No bookmarks yet"),
+    ("暂无历史记录", "No history yet"),
+    ("清空历史", "Clear history"),
     // 设置标签
     ("方位", "Position"),
     ("上", "Top"),

@@ -12,8 +12,10 @@ use crate::app::caption_button;
 use crate::assets::{self, Icon};
 use crate::prefs::Prefs;
 use crate::theme;
+use serde::{Deserialize, Serialize};
 
 const SEARCH_PREFIX: &str = "https://www.bing.com/search?q=";
+const HISTORY_LIMIT: usize = 200;
 const START_PAGE_HTML: &str = r#"<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>新标签页</title>
 <style>
@@ -40,6 +42,26 @@ struct BrowserTab {
     webview: Option<Entity<gpui_webview::WebView>>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct BrowserEntry {
+    url: String,
+    title: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct BrowserStore {
+    #[serde(default)]
+    favorites: Vec<BrowserEntry>,
+    #[serde(default)]
+    history: Vec<BrowserEntry>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BrowserPanel {
+    Favorites,
+    History,
+}
+
 pub struct BrowserView {
     tabs: Vec<BrowserTab>,
     active_id: u64,
@@ -47,6 +69,10 @@ pub struct BrowserView {
     address_input: Entity<InputState>,
     events_tx: mpsc::Sender<BrowserEvent>,
     events_rx: mpsc::Receiver<BrowserEvent>,
+    favorites: Vec<BrowserEntry>,
+    history: Vec<BrowserEntry>,
+    panel: Option<BrowserPanel>,
+    panel_tab: BrowserPanel,
     initial_focus_done: bool,
     _address_sub: Subscription,
     _task: Task<()>,
@@ -54,6 +80,30 @@ pub struct BrowserView {
 
 fn browser_data_dir() -> PathBuf {
     Prefs::dir().join("browser")
+}
+
+fn store_path() -> PathBuf {
+    browser_data_dir().join("store.json")
+}
+
+fn load_store() -> BrowserStore {
+    std::fs::read_to_string(store_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<BrowserStore>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_store(store: &BrowserStore) {
+    let dir = browser_data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(text) = serde_json::to_string_pretty(store) {
+        let _ = std::fs::write(store_path(), text);
+    }
+}
+
+fn is_history_url(url: &str) -> bool {
+    let u = url.trim();
+    u.starts_with("http://") || u.starts_with("https://") || u.starts_with("file://")
 }
 
 fn normalize_url(input: &str) -> String {
@@ -128,6 +178,7 @@ impl BrowserView {
                     .await;
             }
         });
+        let store = load_store();
         Self {
             tabs: vec![BrowserTab {
                 id: 1,
@@ -142,6 +193,10 @@ impl BrowserView {
             address_input,
             events_tx,
             events_rx,
+            favorites: store.favorites,
+            history: store.history,
+            panel: None,
+            panel_tab: BrowserPanel::Favorites,
             initial_focus_done: false,
             _address_sub: address_sub,
             _task: task,
@@ -170,7 +225,127 @@ impl BrowserView {
         }
     }
 
+    fn show_active_webview(&self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.active_tab() {
+            self.set_webview_visible(tab, true, cx);
+            if let Some(wv) = &tab.webview {
+                let _ = wv.update(cx, |wv, _| {
+                    let _ = wv.focus();
+                });
+            }
+        }
+    }
+
+    fn set_panel(&mut self, panel: Option<BrowserPanel>, cx: &mut Context<Self>) {
+        match panel {
+            Some(p) => {
+                self.hide_active_webview(cx);
+                self.panel_tab = p;
+                self.panel = Some(p);
+            }
+            None => {
+                self.panel = None;
+                self.show_active_webview(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn save_bookmarks(&self) {
+        save_store(&BrowserStore {
+            favorites: self.favorites.clone(),
+            history: self.history.clone(),
+        });
+    }
+
+    fn is_favorite(&self, url: &str) -> bool {
+        !url.trim().is_empty() && self.favorites.iter().any(|e| e.url == url)
+    }
+
+    fn toggle_favorite(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let url = tab.url.trim().to_string();
+        if !is_history_url(&url) {
+            return;
+        }
+        if let Some(pos) = self.favorites.iter().position(|e| e.url == url) {
+            self.favorites.remove(pos);
+        } else {
+            let title = if tab.title.trim().is_empty() {
+                display_title_for_url(&url)
+            } else {
+                tab.title.clone()
+            };
+            self.favorites.insert(0, BrowserEntry { url, title });
+        }
+        self.save_bookmarks();
+        cx.notify();
+    }
+
+    fn record_history(&mut self, url: &str, title: &str) {
+        let url = url.trim();
+        if !is_history_url(url) {
+            return;
+        }
+        if let Some(pos) = self.history.iter().position(|e| e.url == url) {
+            self.history.remove(pos);
+        }
+        let title = if title.trim().is_empty() {
+            display_title_for_url(url)
+        } else {
+            title.trim().to_string()
+        };
+        self.history.insert(0, BrowserEntry {
+            url: url.to_string(),
+            title,
+        });
+        self.history.truncate(HISTORY_LIMIT);
+        self.save_bookmarks();
+    }
+
+    fn navigate_active_to(&mut self, url: String, cx: &mut Context<Self>) {
+        let target = normalize_url(&url);
+        if target.is_empty() {
+            return;
+        }
+        self.panel = None;
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active_id) {
+            tab.url = target.clone();
+            tab.loading = true;
+            tab.error = None;
+            if tab.title.is_empty() || tab.title == crate::i18n::t("新标签页") {
+                tab.title = display_title_for_url(&target);
+            }
+            if let Some(wv) = &tab.webview {
+                let _ = wv.update(cx, |wv, _| {
+                    let _ = wv.set_visible(true);
+                    wv.load_url(&target);
+                    let _ = wv.focus();
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    fn delete_entry(&mut self, panel: BrowserPanel, url: &str, cx: &mut Context<Self>) {
+        match panel {
+            BrowserPanel::Favorites => self.favorites.retain(|e| e.url != url),
+            BrowserPanel::History => self.history.retain(|e| e.url != url),
+        }
+        self.save_bookmarks();
+        cx.notify();
+    }
+
+    fn clear_history(&mut self, cx: &mut Context<Self>) {
+        self.history.clear();
+        self.save_bookmarks();
+        cx.notify();
+    }
+
     fn add_tab(&mut self, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel = None;
         self.hide_active_webview(cx);
         let id = self.next_id;
         self.next_id += 1;
@@ -195,6 +370,7 @@ impl BrowserView {
         if id == self.active_id || !self.tabs.iter().any(|t| t.id == id) {
             return;
         }
+        self.panel = None;
         self.hide_active_webview(cx);
         self.active_id = id;
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else {
@@ -217,6 +393,7 @@ impl BrowserView {
         let Some(idx) = self.tabs.iter().position(|t| t.id == id) else {
             return;
         };
+        let panel_was_open = self.panel.take().is_some();
         let closing_active = self.active_id == id;
         let removed = self.tabs.remove(idx);
         if let Some(wv) = removed.webview {
@@ -242,6 +419,8 @@ impl BrowserView {
             self.address_input.update(cx, |state, cx| {
                 state.set_value(&url, window, cx);
             });
+        } else if panel_was_open {
+            self.show_active_webview(cx);
         }
     }
 
@@ -250,6 +429,7 @@ impl BrowserView {
         if target.is_empty() {
             return;
         }
+        self.panel = None;
         let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active_id) else {
             return;
         };
@@ -261,6 +441,7 @@ impl BrowserView {
         }
         if let Some(wv) = tab.webview.clone() {
             let _ = wv.update(cx, |wv, _| {
+                let _ = wv.set_visible(true);
                 wv.load_url(&target);
                 let _ = wv.focus();
             });
@@ -339,6 +520,8 @@ impl BrowserView {
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut changed = false;
         let mut address_to_set: Option<String> = None;
+        let mut history_to_add: Vec<(String, String)> = Vec::new();
+        let mut favorite_titles: Vec<(String, String)> = Vec::new();
         let mut events = Vec::new();
         while let Ok(ev) = self.events_rx.try_recv() {
             events.push(ev);
@@ -350,11 +533,14 @@ impl BrowserView {
                     if title.is_empty() {
                         continue;
                     }
-                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id)
-                        && tab.title != title
-                    {
-                        tab.title = title;
-                        changed = true;
+                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if tab.title != title {
+                            tab.title = title.clone();
+                            changed = true;
+                        }
+                        if !tab.url.is_empty() {
+                            favorite_titles.push((tab.url.clone(), title));
+                        }
                     }
                 }
                 BrowserEvent::Navigating(id, url) => {
@@ -372,11 +558,16 @@ impl BrowserView {
                             changed = true;
                         }
                         if !url.is_empty() && tab.url != url {
-                            tab.url = url;
+                            tab.url = url.clone();
                             changed = true;
                         }
-                        if !started && self.active_id == id {
-                            address_to_set = Some(tab.url.clone());
+                        if !started {
+                            if self.active_id == id {
+                                address_to_set = Some(tab.url.clone());
+                            }
+                            if !url.is_empty() {
+                                history_to_add.push((url, tab.title.clone()));
+                            }
                         }
                     }
                 }
@@ -391,7 +582,32 @@ impl BrowserView {
                 state.set_value(&url, window, cx);
             });
         }
-        if self.ensure_active_webview(window, cx) {
+        let mut store_changed = false;
+        for (url, title) in favorite_titles {
+            if let Some(entry) = self.favorites.iter_mut().find(|e| e.url == url)
+                && !title.is_empty()
+                && entry.title != title
+            {
+                entry.title = title;
+                store_changed = true;
+            }
+        }
+        for (url, title) in history_to_add {
+            if is_history_url(&url)
+                && !self
+                    .history
+                    .first()
+                    .is_some_and(|e| e.url == url && e.title == title)
+            {
+                self.record_history(&url, &title);
+                changed = true;
+            }
+        }
+        if store_changed {
+            self.save_bookmarks();
+            changed = true;
+        }
+        if self.panel.is_none() && self.ensure_active_webview(window, cx) {
             changed = true;
         }
         if !self.initial_focus_done {
@@ -432,37 +648,112 @@ impl BrowserView {
         }
     }
 
-    fn render_title_bar(window: &Window) -> Div {
+    fn render_tabs(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let mut tabs_row = div()
+            .flex_shrink_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .overflow_hidden();
+        for tab in &self.tabs {
+            let id = tab.id;
+            let active = id == self.active_id;
+            let title = if tab.title.trim().is_empty() {
+                crate::i18n::t("新标签页").to_string()
+            } else {
+                tab.title.clone()
+            };
+            let tab_el = div()
+                .id(SharedString::from(format!("browser-tab-{id}")))
+                .h(px(26.))
+                .min_w(px(86.))
+                .max_w(px(180.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(9.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .bg(theme::hover_strong())
+                .hover(|s| s.bg(theme::press()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(11.5))
+                        .font_weight(if active {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(theme::ink())
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("browser-tab-close-{id}")))
+                        .w(px(17.))
+                        .h(px(17.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        .text_color(theme::ink2())
+                        .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                        .child("×")
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                view.close_tab(id, window, cx);
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |view, _: &MouseDownEvent, window, cx| {
+                        view.switch_tab(id, window, cx);
+                        cx.notify();
+                    }),
+                );
+            tabs_row = tabs_row.child(tab_el);
+        }
+        let new_tab = div()
+            .id("browser-new-tab")
+            .w(px(26.))
+            .h(px(26.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::hover_strong()))
+            .child(assets::icon(Icon::Plus, 13., theme::ink2()))
+            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                view.add_tab(None, window, cx);
+                cx.notify();
+            }));
         div()
             .h(px(38.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .pl(px(13.))
-            .bg(theme::card())
+            .gap(px(4.))
+            .pl(px(6.))
+            .bg(theme::panel_bg())
             .border_b_1()
             .border_color(theme::stroke())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(img(assets::brand_image()).w(px(19.)).h(px(19.)))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::ink())
-                            .child("omall"),
-                    ),
-            )
-            .child(div().w(px(1.)).h(px(13.)).mx(px(10.)).bg(theme::stroke()))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::t("浏览器")),
-            )
+            .child(tabs_row)
+            .child(new_tab)
             .child(
                 div()
                     .flex_1()
@@ -500,117 +791,6 @@ impl BrowserView {
             ))
     }
 
-    fn render_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let mut tabs_row = div().flex_1().min_w_0().flex().items_center().gap(px(4.)).overflow_hidden();
-        for tab in &self.tabs {
-            let id = tab.id;
-            let active = id == self.active_id;
-            let title = if tab.title.trim().is_empty() {
-                crate::i18n::t("新标签页").to_string()
-            } else {
-                tab.title.clone()
-            };
-            let tab_el = div()
-                .id(SharedString::from(format!("browser-tab-{id}")))
-                .h(px(26.))
-                .min_w(px(86.))
-                .max_w(px(180.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(9.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .when(active, |d| {
-                    d.bg(theme::card())
-                        .border_1()
-                        .border_color(theme::stroke())
-                })
-                .when(!active, |d| d.hover(|s| s.bg(theme::hover_strong())))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_size(px(11.5))
-                        .font_weight(if active {
-                            FontWeight::MEDIUM
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if active {
-                            theme::ink()
-                        } else {
-                            theme::ink2()
-                        })
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("browser-tab-close-{id}")))
-                        .w(px(17.))
-                        .h(px(17.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        .text_color(theme::ink2())
-                        .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
-                        .child("×")
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                view.close_tab(id, window, cx);
-                                cx.notify();
-                            }),
-                        ),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                        view.switch_tab(id, window, cx);
-                        cx.notify();
-                    }),
-                );
-            tabs_row = tabs_row.child(tab_el);
-        }
-        tabs_row = tabs_row.child(
-            div()
-                .id("browser-new-tab")
-                .w(px(26.))
-                .h(px(26.))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(7.))
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::hover_strong()))
-                .child(assets::icon(Icon::Plus, 13., theme::ink2()))
-                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
-                    view.add_tab(None, window, cx);
-                    cx.notify();
-                })),
-        );
-        div()
-            .h(px(34.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .px(px(6.))
-            .bg(theme::panel_bg())
-            .border_b_1()
-            .border_color(theme::stroke())
-            .child(tabs_row)
-    }
-
     fn render_nav(&self, cx: &mut Context<Self>) -> Div {
         let btn = |id: &'static str,
                    icon: Icon,
@@ -633,6 +813,9 @@ impl BrowserView {
                     cx.notify();
                 }))
         };
+        let current_url = self.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+        let starred = self.is_favorite(&current_url);
+        let panel_open = self.panel.is_some();
         div()
             .h(px(40.))
             .flex_shrink_0()
@@ -655,19 +838,48 @@ impl BrowserView {
                     .flex_1()
                     .min_w_0()
                     .h(px(28.))
-                    .px(px(9.))
+                    .pl(px(9.))
+                    .pr(px(4.))
                     .flex()
                     .items_center()
+                    .gap(px(2.))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::panel_bg())
                     .child(
-                        Input::new(&self.address_input)
-                            .appearance(false)
-                            .bordered(false)
-                            .w_full()
-                            .text_size(px(12.)),
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.address_input)
+                                .appearance(false)
+                                .bordered(false)
+                                .w_full()
+                                .text_size(px(12.)),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .id("browser-star")
+                            .w(px(24.))
+                            .h(px(24.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::hover_strong()))
+                            .child(assets::icon(
+                                if starred { Icon::StarFilled } else { Icon::Star },
+                                14.,
+                                if starred {
+                                    theme::accent()
+                                } else {
+                                    theme::ink2()
+                                },
+                            ))
+                            .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
+                                view.toggle_favorite(cx);
+                            })),
                     ),
             )
             .child(
@@ -689,9 +901,269 @@ impl BrowserView {
                         cx.notify();
                     })),
             )
+            .child(
+                div()
+                    .id("browser-settings")
+                    .w(px(28.))
+                    .h(px(28.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .when(panel_open, |d| d.bg(theme::hover_strong()))
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(assets::icon(
+                        Icon::Settings,
+                        14.,
+                        if panel_open {
+                            theme::accent()
+                        } else {
+                            theme::ink2()
+                        },
+                    ))
+                    .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
+                        let next = if view.panel.is_some() {
+                            None
+                        } else {
+                            Some(BrowserPanel::Favorites)
+                        };
+                        view.set_panel(next, cx);
+                    })),
+            )
+    }
+
+    fn render_panel(&self, panel: BrowserPanel, cx: &mut Context<Self>) -> AnyElement {
+        let entries: Vec<BrowserEntry> = match panel {
+            BrowserPanel::Favorites => self.favorites.clone(),
+            BrowserPanel::History => self.history.clone(),
+        };
+        let panel_tab = self.panel_tab;
+        let tab_btn = |kind: BrowserPanel,
+                       label: String,
+                       active: bool,
+                       cx: &mut Context<Self>| {
+            div()
+                .id(SharedString::from(match kind {
+                    BrowserPanel::Favorites => "browser-panel-favorites",
+                    BrowserPanel::History => "browser-panel-history",
+                }))
+                .h(px(26.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(11.5))
+                .text_color(if active { theme::accent() } else { theme::ink2() })
+                .when(active, |d| d.bg(theme::accent().opacity(0.12)))
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(label)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _window, cx| {
+                    view.set_panel(Some(kind), cx);
+                }))
+        };
+        let mut header = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink())
+                    .child(crate::i18n::t("收藏与历史")),
+            )
+            .child(
+                tab_btn(
+                    BrowserPanel::Favorites,
+                    format!("{} ({})", crate::i18n::t("收藏"), self.favorites.len()),
+                    panel_tab == BrowserPanel::Favorites,
+                    cx,
+                ),
+            )
+            .child(tab_btn(
+                BrowserPanel::History,
+                format!("{} ({})", crate::i18n::t("历史记录"), self.history.len()),
+                panel_tab == BrowserPanel::History,
+                cx,
+            ))
+            .child(div().flex_1());
+        if panel_tab == BrowserPanel::History && !self.history.is_empty() {
+            header = header.child(
+                div()
+                    .id("browser-panel-clear-history")
+                    .h(px(26.))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(theme::ink2())
+                    .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                    .child(crate::i18n::t("清空历史"))
+                    .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
+                        view.clear_history(cx);
+                    })),
+            );
+        }
+        header = header.child(
+            div()
+                .id("browser-panel-close")
+                .w(px(26.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(14.))
+                .text_color(theme::ink2())
+                .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                .child("×")
+                .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
+                    view.set_panel(None, cx);
+                })),
+        );
+        let mut list = div()
+            .id("browser-panel-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .pb(px(4.));
+        if entries.is_empty() {
+            list = list.child(
+                div()
+                    .flex_1()
+                    .min_h(px(180.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(12.))
+                    .text_color(theme::ink2())
+                    .child(crate::i18n::t(match panel {
+                        BrowserPanel::Favorites => "暂无收藏",
+                        BrowserPanel::History => "暂无历史记录",
+                    })),
+            );
+        }
+        for (idx, entry) in entries.into_iter().enumerate() {
+            let url = entry.url.clone();
+            let delete_url = url.clone();
+            let title = if entry.title.trim().is_empty() {
+                display_title_for_url(&entry.url)
+            } else {
+                entry.title.clone()
+            };
+            list = list.child(
+                div()
+                    .w_full()
+                    .min_h(px(40.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .py(px(4.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .bg(theme::panel_bg())
+                    .hover(|s| s.bg(theme::card()))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("browser-entry-{panel:?}-{idx}")))
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::ink())
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(theme::ink2())
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(url.clone()),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |view, _: &MouseDownEvent, _window, cx| {
+                                    view.navigate_active_to(url.clone(), cx);
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("browser-entry-del-{panel:?}-{idx}")))
+                            .w(px(26.))
+                            .h(px(26.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::hover_strong()))
+                            .child(assets::icon(Icon::Trash, 13., theme::ink2()))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |view, _: &MouseDownEvent, _window, cx| {
+                                    cx.stop_propagation();
+                                    view.delete_entry(panel, &delete_url, cx);
+                                }),
+                            ),
+                    ),
+            );
+        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .px(px(22.))
+            .py(px(16.))
+            .bg(theme::window_bg())
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(920.))
+                    .mx_auto()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .p(px(12.))
+                    .rounded(px(12.))
+                    .bg(theme::panel_bg())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(header)
+                    .child(list),
+            )
+            .into_any_element()
     }
 
     fn render_content(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(panel) = self.panel {
+            return self.render_panel(panel, cx);
+        }
         let Some(tab) = self.active_tab() else {
             return div().flex_1().min_h_0().into_any_element();
         };
@@ -768,8 +1240,7 @@ impl Render for BrowserView {
             .font_family(theme::ui_font_family())
             .text_size(px(theme::ui_font_size()))
             .text_color(theme::ink())
-            .child(Self::render_title_bar(window))
-            .child(self.render_tabs(cx))
+            .child(self.render_tabs(window, cx))
             .child(self.render_nav(cx))
             .child(self.render_content(cx))
     }

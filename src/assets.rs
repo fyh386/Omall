@@ -100,6 +100,8 @@ icons![
     Desktop => "desktop",
     Recommend => "recommend",
     Browser => "browser",
+    Star => "star",
+    StarFilled => "star_filled",
 ];
 
 pub struct Assets;
