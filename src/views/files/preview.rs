@@ -163,6 +163,15 @@ impl Omall {
 }
 
 impl FilesState {
+    /// 替换预览内容，并把旧的图片预览句柄排入待释放队列。
+    pub(super) fn replace_preview(&mut self, data: PreviewData) {
+        let old = std::mem::replace(&mut self.preview.data, PreviewData::None);
+        if let PreviewData::Image { handle, .. } = old {
+            self.pending_image_release.push(handle);
+        }
+        self.preview.data = data;
+    }
+
     pub(super) fn refresh_preview(&mut self) {
         if !self.preview_open || !matches!(self.active_pane().location, Location::Dir(_)) {
             if self.preview.key.is_some()
@@ -173,7 +182,7 @@ impl FilesState {
                 self.preview_pending = None;
                 self.preview_debounce_due = None;
                 self.preview.key = None;
-                self.preview.data = PreviewData::None;
+                self.replace_preview(PreviewData::None);
             }
             return;
         }
@@ -196,14 +205,14 @@ impl FilesState {
         self.preview_debounce_due = None;
         self.preview.key = key.clone();
         let Some(entry) = target else {
-            self.preview.data = PreviewData::None;
+            self.replace_preview(PreviewData::None);
             return;
         };
         if entry.is_dir {
-            self.preview.data = PreviewData::Folder;
+            self.replace_preview(PreviewData::Folder);
             return;
         }
-        self.preview.data = PreviewData::Loading;
+        self.replace_preview(PreviewData::Loading);
         self.preview_debounce_due = Some(Instant::now() + PREVIEW_DEBOUNCE);
     }
 
@@ -246,7 +255,7 @@ impl FilesState {
                 if self.preview.key.as_deref() != Some(key.as_path()) {
                     return false;
                 }
-                self.preview.data = match data {
+                let next = match data {
                     PreviewLoaded::Docx(blocks) => PreviewData::Docx(Arc::new(blocks)),
                     PreviewLoaded::Text { text, mono } => PreviewData::Text {
                         text: text.into(),
@@ -264,13 +273,14 @@ impl FilesState {
                     PreviewLoaded::Message(m) => PreviewData::Message(m.into()),
                     PreviewLoaded::None => PreviewData::None,
                 };
+                self.replace_preview(next);
                 true
             }
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) => false,
             Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                 self.preview_pending = None;
                 if matches!(self.preview.data, PreviewData::Loading) {
-                    self.preview.data = PreviewData::Message("预览加载失败".into());
+                    self.replace_preview(PreviewData::Message("预览加载失败".into()));
                     true
                 } else {
                     false

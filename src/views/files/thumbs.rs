@@ -17,6 +17,7 @@ pub(super) fn take_clear_request() -> bool {
 }
 
 use super::*;
+use crate::views::files::preview::PreviewData;
 
 enum ThumbMsg {
     Ready(PathBuf, Vec<u8>),
@@ -43,6 +44,7 @@ pub(super) struct ThumbCache {
     kind: CacheKind,
     states: HashMap<PathBuf, ThumbState>,
     order: VecDeque<PathBuf>,
+    pending_release: Vec<Arc<Image>>,
     tx: Option<Sender<PathBuf>>,
     rx: Option<Receiver<ThumbMsg>>,
 }
@@ -53,14 +55,23 @@ impl ThumbCache {
             kind,
             states: HashMap::new(),
             order: VecDeque::new(),
+            pending_release: Vec::new(),
             tx: None,
             rx: None,
         }
     }
 
     pub fn clear(&mut self) {
-        self.states.clear();
+        for (_, state) in self.states.drain() {
+            if let ThumbState::Ready(img) = state {
+                self.pending_release.push(img);
+            }
+        }
         self.order.clear();
+    }
+
+    pub(super) fn drain_pending(&mut self, out: &mut Vec<Arc<Image>>) {
+        out.extend(self.pending_release.drain(..));
     }
 
     /// 超出容量上限时按插入顺序淘汰最旧的非加载中项（加载中保留，避免重复请求）。
@@ -74,7 +85,9 @@ impl ThumbCache {
                 break;
             };
             if let Some(path) = self.order.remove(pos) {
-                self.states.remove(&path);
+                if let Some(ThumbState::Ready(img)) = self.states.remove(&path) {
+                    self.pending_release.push(img);
+                }
             }
         }
     }
@@ -222,12 +235,27 @@ impl FilesState {
     }
 
     /// 释放缩略图与 Shell 图标缓存并停止后台线程（文件管理功能关闭或关闭最后一个文件管理标签时调用）。
-    pub fn release_background(&mut self) {
+    pub fn release_background(&mut self, cx: &mut App) {
         self.image_thumbs.shutdown();
         self.video_thumbs.shutdown();
         self.file_icons.shutdown();
+        self.replace_preview(PreviewData::None);
+        if let Some((_, img)) = self.bg_image_cache.take() {
+            self.pending_image_release.push(img);
+        }
+        self.drain_image_releases(cx);
         self.auto_pending = None;
         self.op_password_error = None;
+    }
+
+    /// 把文件预览/缩略图/图标/背景图中已弃用的 GPUI 图片资源交回资源缓存释放。
+    pub fn drain_image_releases(&mut self, cx: &mut App) {
+        self.image_thumbs.drain_pending(&mut self.pending_image_release);
+        self.video_thumbs.drain_pending(&mut self.pending_image_release);
+        self.file_icons.drain_pending(&mut self.pending_image_release);
+        for img in self.pending_image_release.drain(..) {
+            img.release_asset(cx);
+        }
     }
 
     pub fn take_op_password_error(&mut self) -> Option<String> {

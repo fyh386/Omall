@@ -27,6 +27,7 @@ pub struct OfficeState {
     pub size_label: String,
     pub doc: Option<OfficeDoc>,
     pub image_handles: Arc<HashMap<String, OfficeImageHandle>>,
+    pending_image_release: Vec<Arc<Image>>,
     pub error: Option<String>,
     pub notice: Option<String>,
     pub find_open: bool,
@@ -47,6 +48,7 @@ impl OfficeState {
             size_label: "—".into(),
             doc: None,
             image_handles: Arc::new(HashMap::new()),
+            pending_image_release: Vec::new(),
             error: None,
             notice: None,
             find_open: false,
@@ -59,20 +61,35 @@ impl OfficeState {
         }
     }
 
+    fn queue_current_images(&mut self) {
+        let old = std::mem::replace(&mut self.image_handles, Arc::new(HashMap::new()));
+        for asset in old.values() {
+            self.pending_image_release.push(asset.image.clone());
+        }
+    }
+
+    /// 把已不再使用的文档内嵌图片句柄交回 GPUI 资源缓存释放。
+    pub fn drain_image_releases(&mut self, cx: &mut App) {
+        for handle in self.pending_image_release.drain(..) {
+            handle.release_asset(cx);
+        }
+    }
+
     /// 丢弃已解析文档并释放状态（功能关闭或关闭最后一个 Office 标签时调用）。
-    pub fn release(&mut self) {
+    pub fn release(&mut self, cx: &mut App) {
         self.path = None;
         self.file_name = "未打开 Office 文件".into();
         self.format_label = "—".into();
         self.size_label = "—".into();
         self.doc = None;
-        self.image_handles = Arc::new(HashMap::new());
+        self.queue_current_images();
         self.error = None;
         self.notice = None;
         self.find_open = false;
         self.find_query.clear();
         self.find_current = 0;
         self.rebuild_markdown_cache();
+        self.drain_image_releases(cx);
     }
 
     /// 按当前文档重建分段与查找小写索引（仅文档变化时调用）。
@@ -133,7 +150,7 @@ impl OfficeState {
             .map(|m| crate::views::format_size(m.len().min(usize::MAX as u64) as usize))
             .unwrap_or_else(|_| "—".into());
         self.doc = None;
-        self.image_handles = Arc::new(HashMap::new());
+        self.queue_current_images();
         self.error = None;
         self.notice = None;
         self.find_open = false;
@@ -408,6 +425,7 @@ impl Omall {
     }
 
     pub fn render_office(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.office.drain_image_releases(cx);
         let manifest: &Manifest = &self.manifests.office;
         let style = cx.global::<Prefs>().style_for("office", manifest.style());
         let fields = manifest.status_fields();

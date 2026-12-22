@@ -396,6 +396,7 @@ pub struct FilesState {
     preview_width: f32,
     preview_drag_origin: Option<(f32, f32)>,
     preview: preview::PreviewState,
+    pending_image_release: Vec<Arc<Image>>,
     preview_pending: Option<Receiver<preview::PreviewMsg>>,
     preview_generation: u64,
     preview_debounce_due: Option<Instant>,
@@ -657,6 +658,7 @@ impl FilesState {
             preview_width: prefs.files_preview_width(),
             preview_drag_origin: None,
             preview: preview::PreviewState::default(),
+            pending_image_release: Vec::new(),
             preview_pending: None,
             preview_generation: 0,
             preview_debounce_due: None,
@@ -1981,7 +1983,7 @@ impl FilesState {
         if !self.preview_open {
             self.preview_generation += 1;
             self.preview_pending = None;
-            self.preview.data = preview::PreviewData::None;
+            self.replace_preview(preview::PreviewData::None);
         }
         self.refresh_preview();
     }

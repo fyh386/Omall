@@ -707,6 +707,7 @@ impl Omall {
                         if this.files.poll() {
                             changed = true;
                         }
+                        this.files.drain_image_releases(cx);
                     }
                     if layout.image.enabled && this.image.poll() {
                         changed = true;
@@ -1336,14 +1337,14 @@ impl Omall {
                 self.text.path = None;
             }
             Tab::Markdown => self.md.release(cx),
-            Tab::Office => self.office.release(),
+            Tab::Office => self.office.release(cx),
             Tab::Archive => {
                 self.archive.release_background();
                 self.pending_cli_extract = None;
             }
             Tab::Media => self.media.shutdown(),
             Tab::Download => self.download.stop_all(),
-            Tab::Files => self.files.release_background(),
+            Tab::Files => self.files.release_background(cx),
             Tab::Ai => self.ai.cancel_stream(),
             Tab::Clean => self.clean.cancel(),
             Tab::Notes => self.notes.shutdown(),
