@@ -1,0 +1,18 @@
+{
+  "name": "浏览器",
+  "version": "1.0.0",
+  "description": "基于系统 WebView2 的最精简独立弹窗浏览器，支持多网页标签、地址栏输入网址或搜索、前进后退与刷新。",
+  "file_bindings": [],
+  "commands": [],
+  "menus": [],
+  "views": {
+    "main": {
+      "style": {},
+      "layout": {
+        "type": "stack",
+        "props": {},
+        "children": []
+      }
+    }
+  }
+}

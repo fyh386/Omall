@@ -99,6 +99,7 @@ icons![
     Clipboard => "clipboard",
     Desktop => "desktop",
     Recommend => "recommend",
+    Browser => "browser",
 ];
 
 pub struct Assets;

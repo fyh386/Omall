@@ -330,6 +330,9 @@ pub struct Omall {
     settings_window: Option<(AnyWindowHandle, Entity<SettingsView>)>,
     settings_opening: bool,
     settings_pending_tab: Option<SettingsTab>,
+    /// 单实例浏览器弹窗（只持有窗口句柄，窗口关闭后视图随窗口释放，避免 WebView2 残留）。
+    browser_window: Option<AnyWindowHandle>,
+    browser_opening: bool,
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -909,6 +912,8 @@ impl Omall {
             settings_window: None,
             settings_opening: false,
             settings_pending_tab: None,
+            browser_window: None,
+            browser_opening: false,
             _subs: subs,
             _media_tick: media_tick,
             _ipc_task: None,
@@ -2381,6 +2386,7 @@ impl Omall {
                         "clipboard" => this.show_clipboard_tab(window, cx),
                         "desktop" => this.show_desktop_tab(window, cx),
                         "recommend" => this.show_recommend_tab(window, cx),
+                        "browser" => this.open_browser_window(window, cx),
                         _ => {}
                     }
                     cx.notify();
@@ -2433,6 +2439,14 @@ impl Omall {
                             theme::hex(0x0ea5e9),
                             "下载",
                             "download",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-browser",
+                            Icon::Browser,
+                            theme::hex(0x2563eb),
+                            "浏览器",
+                            "browser",
                             cx,
                         ))
                         .child(tile(
@@ -3480,6 +3494,54 @@ impl Omall {
         .detach();
     }
 
+    pub(crate) fn open_browser_window(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(handle) = self.browser_window {
+            if cx
+                .update_window(handle, |_root, window, _cx| {
+                    window.activate_window();
+                })
+                .is_ok()
+            {
+                return;
+            }
+            self.browser_window = None;
+        }
+        if self.browser_opening {
+            return;
+        }
+        self.browser_opening = true;
+        let title = format!("omall · {}", self.manifests.browser.name);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(1180.), px(780.)), cx)),
+            titlebar: Some(TitlebarOptions {
+                title: Some(title.into()),
+                appears_transparent: true,
+                ..Default::default()
+            }),
+            window_min_size: Some(size(px(780.), px(520.))),
+            window_background: WindowBackgroundAppearance::Opaque,
+            ..Default::default()
+        };
+        let task = gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| crate::views::browser::BrowserView::new(window, cx))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this: &mut Omall, cx| {
+                this.browser_opening = false;
+                if let Ok((handle, _view)) = result {
+                    this.browser_window = Some(handle);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let items = [
             (SettingsTab::General, "设置", Icon::Settings, "menu-settings"),
@@ -3504,6 +3566,28 @@ impl Omall {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.menu_open = false;
                     this.show_files_tab(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        rows.push(
+            div()
+                .id("menu-browser")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Browser, 15., theme::ink2()))
+                .child(crate::i18n::t("浏览器"))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.menu_open = false;
+                    this.open_browser_window(window, cx);
                     cx.notify();
                 }))
                 .into_any_element(),

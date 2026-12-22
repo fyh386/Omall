@@ -445,6 +445,11 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("保存", "Save"),
     ("恢复默认", "Reset to default"),
     ("重试", "Retry"),
+    ("浏览器", "Browser"),
+    ("新标签页", "New Tab"),
+    ("输入网址或搜索内容", "Enter URL or search"),
+    ("正在启动浏览器…", "Starting browser…"),
+    ("浏览器初始化失败", "Failed to start browser"),
     // 设置标签
     ("方位", "Position"),
     ("上", "Top"),

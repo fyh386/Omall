@@ -260,6 +260,7 @@ pub struct BuiltinManifests {
     pub clipboard: Manifest,
     pub desktop: Manifest,
     pub recommend: Manifest,
+    pub browser: Manifest,
 }
 
 static BUILTIN: std::sync::OnceLock<BuiltinManifests> = std::sync::OnceLock::new();
@@ -281,5 +282,6 @@ pub fn builtin() -> &'static BuiltinManifests {
         clipboard: Manifest::load(include_str!("../plugins/clipboard/manifest.json")),
         desktop: Manifest::load(include_str!("../plugins/desktop/manifest.json")),
         recommend: Manifest::load(include_str!("../plugins/recommend/manifest.json")),
+        browser: Manifest::load(include_str!("../plugins/browser/manifest.json")),
     })
 }

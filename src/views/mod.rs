@@ -11,6 +11,7 @@ use crate::theme;
 
 pub mod ai;
 pub mod archive;
+pub mod browser;
 pub mod clean;
 pub mod clipboard;
 pub mod desktop;

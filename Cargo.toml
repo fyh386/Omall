@@ -6,6 +6,8 @@ rust-version = "1.100"
 
 [dependencies]
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component"] }
+gpui-webview = { version = "=1.1.0", default-features = false, features = ["gpui-fast"] }
+wry = { version = "0.57.3", default-features = false }
 rfd = "0.18"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
