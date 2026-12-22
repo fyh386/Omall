@@ -102,6 +102,9 @@ icons![
     Browser => "browser",
     Star => "star",
     StarFilled => "star_filled",
+    Miniapp => "miniapp",
+    MiniDots => "mini_dots",
+    MiniClose => "mini_close",
 ];
 
 pub struct Assets;

@@ -21,6 +21,7 @@ pub mod files;
 pub mod image;
 pub mod markdown;
 pub mod media;
+pub mod miniapp;
 pub mod notes;
 pub mod office;
 pub mod overlay;

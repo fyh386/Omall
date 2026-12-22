@@ -392,8 +392,9 @@ pub fn all_tools() -> Vec<ToolDef> {
         tool!("desktop.snapshot_restore", "恢复布局快照", "恢复到指定快照的栅栏与归属", Write,
             schema(json!({"id": s("快照 ID")}), &["id"])),
         tool!("desktop.backup_now", "立即备份", "生成当日桌面配置备份", Write, schema(json!({}), &[])),
-        // ---- 浏览器 ----
+        // ---- 浏览器 / 小程序 ----
         tool!("browser.open", "打开浏览器弹窗", "打开或激活内置独立浏览器弹窗", Read, schema(json!({}), &[])),
+        tool!("miniapp.open", "打开小程序中心", "打开或激活小程序中心（含内置编程工具集与本地静态 HTML 小程序）", Read, schema(json!({}), &[])),
         // ---- 系统清理 ----
         tool!("clean.categories", "清理分类", "列出系统清理分类与当前扫描结果", Read, schema(json!({}), &[])),
         tool!("clean.scan", "开始扫描垃圾", "启动系统清理扫描", Read, schema(json!({}), &[])),
@@ -1696,6 +1697,22 @@ fn exec_browser(
     }
 }
 #[allow(unused_variables)]
+fn exec_miniapp(
+    omall: &mut Omall,
+    window: &mut Window,
+    cx: &mut Context<Omall>,
+    name: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    match name {
+        "miniapp.open" => {
+            omall.open_miniapp_home(window, cx);
+            Ok(json!({"ok": true}))
+        }
+        _ => Err(format!("未知工具：{name}")),
+    }
+}
+#[allow(unused_variables)]
 fn exec_clean(
     omall: &mut Omall,
     window: &mut Window,
@@ -1935,6 +1952,7 @@ pub fn execute_tool(
         "clipboard" => exec_clipboard(omall, window, cx, name, args),
         "desktop" => exec_desktop(omall, window, cx, name, args),
         "browser" => exec_browser(omall, window, cx, name, args),
+        "miniapp" => exec_miniapp(omall, window, cx, name, args),
         "clean" => exec_clean(omall, window, cx, name, args),
         "system" => exec_system(omall, window, cx, name, args),
         "settings" => exec_system(omall, window, cx, name, args),

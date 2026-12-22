@@ -1,0 +1,1274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>编程工具集</title>
+<style>
+  :root {
+    --canvas: #f6f8fa;
+    --panel: #ffffff;
+    --subtle: #f6f8fa;
+    --line: #d0d7de;
+    --line-soft: #d8dee4;
+    --ink: #1f2328;
+    --muted: #656d76;
+    --accent: #0969da;
+    --accent-soft: #ddf4ff;
+    --green: #1f883d;
+    --green-hover: #1a7f37;
+    --danger: #cf222e;
+    --warn: #9a6700;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--canvas);
+    overflow: hidden;
+  }
+  button, input, textarea, select { font: inherit; }
+  ::selection { background: #b6e3ff; }
+
+  .app { display: flex; height: 100vh; min-height: 0; }
+
+  /* ---------- sidebar ---------- */
+  .sidebar {
+    width: 226px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .brand {
+    height: 56px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--accent);
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+    padding: 7px;
+    flex-shrink: 0;
+  }
+  .brand-mark i { background: #fff; border-radius: 1.5px; display: block; }
+  .brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .brand-text b { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; }
+  .brand-text span { font-size: 9.5px; color: var(--muted); letter-spacing: .05em; }
+
+  .search-wrap { padding: 10px 12px 6px; flex-shrink: 0; }
+  .search-wrap input {
+    width: 100%; height: 30px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--subtle); color: var(--ink); font-size: 12px;
+    outline: none;
+  }
+  .search-wrap input:focus { border-color: var(--accent); background: #fff; box-shadow: 0 0 0 3px rgba(9,105,218,.12); }
+
+  .tools-nav {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 4px 8px 14px;
+    scrollbar-width: none;
+  }
+  .tools-nav::-webkit-scrollbar { width: 0; height: 0; display: none; }
+  .group-title {
+    margin: 12px 8px 4px;
+    font-size: 10.5px; font-weight: 600; color: var(--muted);
+    letter-spacing: .04em;
+  }
+  .nav-item {
+    width: 100%; height: 31px; padding: 0 8px; margin: 1px 0;
+    display: flex; align-items: center; gap: 8px;
+    border: 0; border-radius: 6px; background: transparent;
+    color: var(--ink); font-size: 12px; text-align: left; cursor: pointer;
+  }
+  .nav-item:hover { background: var(--subtle); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .nav-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--line); flex-shrink: 0; }
+  .nav-item.active .nav-dot { background: var(--accent); }
+
+  /* ---------- main ---------- */
+  .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .main-header {
+    padding: 16px 24px 13px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .eyebrow { font-size: 9.5px; letter-spacing: .13em; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+  .main-header h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+  .main-header p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+
+  .workspace {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 18px 24px 40px;
+    scrollbar-width: thin; scrollbar-color: var(--line-soft) transparent;
+  }
+  .workspace::-webkit-scrollbar { width: 8px; height: 8px; }
+  .workspace::-webkit-scrollbar-thumb { background: var(--line-soft); border-radius: 8px; }
+  .workspace::-webkit-scrollbar-track { background: transparent; }
+
+  .card {
+    max-width: 980px; margin: 0 auto;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px 18px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .field > label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .field .hint { font-weight: 400; color: var(--muted); opacity: .8; margin-left: 6px; }
+  .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 12px; }
+  input[type="text"], input[type="number"], textarea, select {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 7px 9px;
+    outline: none;
+  }
+  input[type="text"], input[type="number"], select { height: 32px; padding-top: 0; padding-bottom: 0; }
+  textarea { resize: vertical; line-height: 1.55; min-height: 54px; }
+  input:focus, textarea:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(9,105,218,.12);
+  }
+  .field textarea[readonly] { background: var(--subtle); color: var(--ink); }
+  .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 32px; }
+  .check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink); cursor: pointer; }
+  .check input { accent-color: var(--accent); }
+
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .btn {
+    height: 30px; padding: 0 12px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: #fff; color: var(--ink);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--subtle); }
+  .btn:active { transform: translateY(.5px); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .btn.primary { background: var(--green); border-color: var(--green); color: #fff; }
+  .btn.primary:hover { background: var(--green-hover); border-color: var(--green-hover); }
+  .btn.small { height: 26px; padding: 0 9px; font-size: 11px; }
+  .spacer { flex: 1; }
+
+  .output-head { display: flex; align-items: center; gap: 8px; }
+  .output-head .out-label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .status { min-height: 17px; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .status.ok { color: var(--green-hover); }
+  .status.err { color: var(--danger); }
+  .status.warn { color: var(--warn); }
+  .status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .8; }
+  .status:empty::before { display: none; }
+  .footer-note { max-width: 980px; margin: 12px auto 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+
+  @media (max-width: 760px) {
+    .sidebar { width: 166px; }
+    .brand-text span { display: none; }
+    .main-header { padding: 13px 16px 11px; }
+    .workspace { padding: 14px 14px 30px; }
+    .card { padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><i></i><i></i><i></i><i></i></div>
+      <div class="brand-text"><b>编程工具集</b><span>DEV TOOLKIT</span></div>
+    </div>
+    <div class="search-wrap"><input id="search" type="text" placeholder="搜索工具…" autocomplete="off"></div>
+    <nav id="tools-nav" class="tools-nav"></nav>
+  </aside>
+  <main class="main">
+    <header class="main-header">
+      <div class="eyebrow">PROGRAMMER TOOLS</div>
+      <h1 id="tool-title">JSON 工具</h1>
+      <p id="tool-desc"></p>
+    </header>
+    <div class="workspace">
+      <section class="card">
+        <div id="tool-fields" class="fields"></div>
+        <div id="tool-actions" class="actions"></div>
+        <div class="output-head">
+          <span class="out-label">输出结果</span>
+          <span class="spacer"></span>
+          <button id="btn-copy" class="btn small" type="button">复制结果</button>
+          <button id="btn-clear" class="btn small" type="button">清空输出</button>
+        </div>
+        <textarea id="tool-output" readonly spellcheck="false" placeholder="点击上方按钮后在这里显示结果"></textarea>
+        <div id="tool-status" class="status"></div>
+      </section>
+      <div class="footer-note">所有计算都在本机完成，不联网、不上传内容。快捷键：Ctrl / ⌘ + Enter 执行首个操作。</div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ======================== 基础工具 ======================== */
+  const $ = (id) => document.getElementById(id);
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const toBytes = (s) => enc.encode(s);
+  const fromBytes = (b) => dec.decode(b);
+  const bytesToHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const hexToBytes = (hex) => {
+    const clean = hex.replace(/0x/gi, '').replace(/[\s,:-]/g, '');
+    if (!clean || clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) throw new Error('无效的十六进制字符串');
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    return out;
+  };
+  const bytesToB64 = (bytes) => {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  };
+  const b64ToBytes = (b64) => {
+    const clean = b64.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    const padded = clean + '='.repeat((4 - clean.length % 4) % 4);
+    let bin;
+    try { bin = atob(padded); } catch (e) { throw new Error('Base64 格式无效'); }
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  };
+  const bytesToB64Url = (bytes) => bytesToB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const strToB64 = (s) => bytesToB64(toBytes(s));
+  const b64ToStr = (s) => fromBytes(b64ToBytes(s));
+  const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const unescHtml = (s) => {
+    const ta = document.createElement('textarea');
+    ta.innerHTML = s;
+    return ta.value;
+  };
+  const requireSubtle = () => {
+    if (!globalThis.crypto || !globalThis.crypto.subtle) {
+      throw new Error('当前 WebView 环境不支持 Web Crypto，请升级系统 WebView2');
+    }
+    return globalThis.crypto.subtle;
+  };
+
+  /* ---------- MD5（UTF-8） ---------- */
+  function md5(text) {
+    const K = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+    const S = [
+      7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+    ];
+    const bytes = toBytes(text);
+    const total = (((bytes.length + 8) >> 6) + 1) << 6;
+    const buf = new Uint8Array(total);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    const bits = bytes.length * 8;
+    view.setUint32(total - 8, bits >>> 0, true);
+    view.setUint32(total - 4, Math.floor(bits / 4294967296), true);
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    for (let off = 0; off < total; off += 64) {
+      const M = new Uint32Array(16);
+      for (let i = 0; i < 16; i++) M[i] = view.getUint32(off + i * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+        else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        F = (F + A + K[i] + M[g]) >>> 0;
+        A = D; D = C; C = B;
+        B = (B + ((F << S[i]) | (F >>> (32 - S[i])))) >>> 0;
+      }
+      a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+    }
+    const out = new Uint8Array(16);
+    const ov = new DataView(out.buffer);
+    ov.setUint32(0, a0, true); ov.setUint32(4, b0, true); ov.setUint32(8, c0, true); ov.setUint32(12, d0, true);
+    return bytesToHex(out);
+  }
+
+  /* ---------- 通用哈希 / HMAC / AES ---------- */
+  async function hashHex(algo, text) {
+    const subtle = requireSubtle();
+    if (algo === 'MD5') return md5(text);
+    const digest = await subtle.digest(algo, toBytes(text));
+    return bytesToHex(new Uint8Array(digest));
+  }
+  async function hmacBytes(algo, key, text) {
+    const subtle = requireSubtle();
+    const k = await subtle.importKey('raw', toBytes(key), { name: 'HMAC', hash: algo }, false, ['sign']);
+    return new Uint8Array(await subtle.sign('HMAC', k, toBytes(text)));
+  }
+  async function aesDeriveKey(pass, salt, iterations) {
+    const subtle = requireSubtle();
+    const material = await subtle.importKey('raw', toBytes(pass), 'PBKDF2', false, ['deriveKey']);
+    return subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false, ['encrypt', 'decrypt']
+    );
+  }
+  const AES_PREFIX = 'OMALL-AES1';
+  async function aesEncrypt(pass, text) {
+    const subtle = requireSubtle();
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await aesDeriveKey(pass, salt, 120000);
+    const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, toBytes(text)));
+    return [AES_PREFIX, bytesToB64Url(salt), bytesToB64Url(iv), bytesToB64Url(ct)].join('.');
+  }
+  async function aesDecrypt(pass, payload) {
+    const subtle = requireSubtle();
+    const parts = payload.trim().split('.');
+    if (parts.length !== 4 || parts[0] !== AES_PREFIX) throw new Error('密文格式不正确（应为 OMALL-AES1.盐.IV.密文）');
+    const salt = b64ToBytes(parts[1]);
+    const iv = b64ToBytes(parts[2]);
+    const ct = b64ToBytes(parts[3]);
+    const key = await aesDeriveKey(pass, salt, 120000);
+    try {
+      const pt = await subtle.decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, ct);
+      return fromBytes(new Uint8Array(pt));
+    } catch (e) {
+      throw new Error('解密失败：口令错误或数据已损坏');
+    }
+  }
+
+  /* ---------- 命名与文本辅助 ---------- */
+  const splitWords = (s) => {
+    const words = [];
+    for (const line of s.split(/\r?\n/)) {
+      const found = line.match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+|[\u4e00-\u9fff]+/g);
+      if (found) words.push(...found);
+    }
+    return words;
+  };
+  const caseTransform = (s, kind) => {
+    const words = splitWords(s);
+    if (!words.length) return '';
+    const low = words.map((w) => w.toLowerCase());
+    const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    switch (kind) {
+      case 'upper': return s.toUpperCase();
+      case 'lower': return s.toLowerCase();
+      case 'camel': return low.map((w, i) => i === 0 ? w : cap(w)).join('');
+      case 'pascal': return low.map(cap).join('');
+      case 'snake': return low.join('_');
+      case 'kebab': return low.join('-');
+      case 'constant': return low.join('_').toUpperCase();
+      default: return s;
+    }
+  };
+
+  /* ---------- 工具定义 ---------- */
+  const TOOLS = [
+    /* ============ 数据格式 ============ */
+    {
+      id: 'json', group: '数据格式', name: 'JSON 工具',
+      desc: '校验 JSON 语法并定位错误，格式化、压缩、按键排序以及字符串转义 / 去转义。',
+      fields: [{ key: 'input', label: 'JSON 内容', type: 'textarea', rows: 9, placeholder: '{"name":"omall","tools":true}' }],
+      buttons: [
+        { key: 'pretty', label: '格式化', primary: true },
+        { key: 'minify', label: '压缩' },
+        { key: 'validate', label: '仅校验' },
+        { key: 'sort', label: '键排序' },
+        { key: 'escape', label: '转义' },
+        { key: 'unescape', label: '去转义' }
+      ],
+      run(v, key) {
+        const input = v.input;
+        if (!input.trim()) throw new Error('请输入 JSON 内容');
+        if (key === 'escape') {
+          return { out: JSON.stringify(input), status: '已转义为 JSON 字符串字面量', kind: 'ok' };
+        }
+        if (key === 'unescape') {
+          const s = input.trim();
+          try {
+            const parsed = (s.startsWith('"') && s.endsWith('"')) ? JSON.parse(s) : JSON.parse('"' + s.replace(/"/g, '\\"') + '"');
+            return { out: String(parsed), status: '已去除转义', kind: 'ok' };
+          } catch (e) {
+            throw new Error('去转义失败：不是合法的转义字符串');
+          }
+        }
+        let obj;
+        try {
+          obj = JSON.parse(input);
+        } catch (e) {
+          const msg = String(e.message || e);
+          throw new Error('JSON 语法错误：' + msg);
+        }
+        if (key === 'validate') {
+          return { out: input, status: 'JSON 语法有效', kind: 'ok' };
+        }
+        if (key === 'pretty') return { out: JSON.stringify(obj, null, 2), status: '格式化完成（2 空格缩进）', kind: 'ok' };
+        if (key === 'minify') return { out: JSON.stringify(obj), status: '压缩完成', kind: 'ok' };
+        if (key === 'sort') {
+          const sortDeep = (x) => {
+            if (Array.isArray(x)) return x.map(sortDeep);
+            if (x && typeof x === 'object') {
+              const out = {};
+              for (const k of Object.keys(x).sort()) out[k] = sortDeep(x[k]);
+              return out;
+            }
+            return x;
+          };
+          return { out: JSON.stringify(sortDeep(obj), null, 2), status: '已按 Key 字典序排列', kind: 'ok' };
+        }
+        throw new Error('未知操作');
+      }
+    },
+    {
+      id: 'diff', group: '数据格式', name: '文本对比',
+      desc: '比较两段文本的差异，逐行输出新增、删除与相同内容。',
+      fields: [
+        { key: 'left', label: '原文（左）', type: 'textarea', rows: 7, placeholder: '第一行\n第二行' },
+        { key: 'right', label: '新文本（右）', type: 'textarea', rows: 7, placeholder: '第一行\n第二行（修改）' }
+      ],
+      buttons: [{ key: 'diff', label: '对比差异', primary: true }],
+      run(v) {
+        const a = v.left.split(/\r?\n/);
+        const b = v.right.split(/\r?\n/);
+        const n = a.length, m = b.length;
+        if (n * m > 4000000) throw new Error('文本过长（行数乘积过大），请分段对比');
+        const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+        for (let i = n - 1; i >= 0; i--) {
+          for (let j = m - 1; j >= 0; j--) {
+            dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          }
+        }
+        const out = [];
+        let i = 0, j = 0, same = 0, add = 0, del = 0;
+        while (i < n || j < m) {
+          if (i < n && j < m && a[i] === b[j]) { out.push('  ' + a[i]); same++; i++; j++; }
+          else if (j < m && (i === n || dp[i][j + 1] >= dp[i + 1][j])) { out.push('+ ' + b[j]); add++; j++; }
+          else { out.push('- ' + a[i]); del++; i++; }
+        }
+        return { out: out.join('\n'), status: `新增 ${add} 行，删除 ${del} 行，相同 ${same} 行`, kind: add || del ? 'warn' : 'ok' };
+      }
+    },
+
+    /* ============ 编码转换 ============ */
+    {
+      id: 'base64', group: '编码转换', name: 'Base64 编解码',
+      desc: 'UTF-8 安全的 Base64 / Base64URL 编码与解码，支持中文与多字节字符。',
+      fields: [{ key: 'input', label: '输入内容', type: 'textarea', rows: 8, placeholder: 'Hello, omall! 你好' }],
+      buttons: [
+        { key: 'enc', label: '编码', primary: true },
+        { key: 'dec', label: '解码' },
+        { key: 'urlenc', label: 'Base64URL 编码' },
+        { key: 'urldec', label: 'Base64URL 解码' }
+      ],
+      run(v, key) {
+        const s = v.input;
+        if (!s.trim()) throw new Error('请输入内容');
+        if (key === 'enc') return { out: strToB64(s), status: 'Base64 编码完成', kind: 'ok' };
+        if (key === 'urlenc') return { out: bytesToB64Url(toBytes(s)), status: 'Base64URL 编码完成', kind: 'ok' };
+        if (key === 'dec' || key === 'urldec') {
+          return { out: b64ToStr(s), status: 'Base64 解码完成', kind: 'ok' };
+        }
+        throw new Error('未知操作');
+      }
+    },
+    {
+      id: 'urlcode', group: '编码转换', name: 'URL 编解码',
+      desc: '对 URL 参数或文本进行 encodeURIComponent / decodeURIComponent 转换。',
+      fields: [{ key: 'input', label: '输入内容', type: 'textarea', rows: 7, placeholder: 'a=1&name=omall 你好' }],
+      buttons: [
+        { key: 'enc', label: 'URL 编码', primary: true },
+        { key: 'dec', label: 'URL 解码' }
+      ],
+      run(v, key) {
+        const s = v.input;
+        if (!s) throw new Error('请输入内容');
+        try {
+          return key === 'enc'
+            ? { out: encodeURIComponent(s), status: 'URL 编码完成', kind: 'ok' }
+            : { out: decodeURIComponent(s.replace(/\+/g, ' ')), status: 'URL 解码完成', kind: 'ok' };
+        } catch (e) {
+          throw new Error('URL 解码失败：包含非法的百分号编码');
+        }
+      }
+    },
+    {
+      id: 'htmlcode', group: '编码转换', name: 'HTML 实体转码',
+      desc: '转义或还原 HTML 特殊字符（& < > " \'），避免 XSS 或显示为实体文本。',
+      fields: [{ key: 'input', label: '输入内容', type: 'textarea', rows: 8, placeholder: '<div class="box">Hello & 你好</div>' }],
+      buttons: [
+        { key: 'enc', label: 'HTML 转义', primary: true },
+        { key: 'dec', label: 'HTML 还原' }
+      ],
+      run(v, key) {
+        const s = v.input;
+        if (!s) throw new Error('请输入内容');
+        return key === 'enc'
+          ? { out: escHtml(s), status: 'HTML 转义完成', kind: 'ok' }
+          : { out: unescHtml(s), status: 'HTML 实体还原完成', kind: 'ok' };
+      }
+    },
+    {
+      id: 'unicode', group: '编码转换', name: 'Unicode 转义',
+      desc: '在普通文本与 \\uXXXX / \\u{XXXXX} 转义序列之间互转，完整支持 Emoji。',
+      fields: [{ key: 'input', label: '输入内容', type: 'textarea', rows: 7, placeholder: '你好 omall 😀' }],
+      buttons: [
+        { key: 'enc', label: '转为 Unicode 转义', primary: true },
+        { key: 'dec', label: '还原为文本' }
+      ],
+      run(v, key) {
+        const s = v.input;
+        if (!s) throw new Error('请输入内容');
+        if (key === 'enc') {
+          let out = '';
+          for (const ch of s) {
+            const cp = ch.codePointAt(0);
+            if (cp <= 0xffff) out += '\\u' + cp.toString(16).padStart(4, '0');
+            else {
+              const v = cp - 0x10000;
+              out += '\\u' + (0xd800 + (v >> 10)).toString(16).padStart(4, '0');
+              out += '\\u' + (0xdc00 + (v & 0x3ff)).toString(16).padStart(4, '0');
+            }
+          }
+          return { out, status: 'Unicode 转义完成', kind: 'ok' };
+        }
+        const out = s.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (_, braced, hex4) => {
+          const cp = parseInt(braced || hex4, 16);
+          try { return String.fromCodePoint(cp); } catch (e) { return String.fromCharCode(cp); }
+        });
+        return { out, status: 'Unicode 转义还原完成', kind: 'ok' };
+      }
+    },
+    {
+      id: 'hex', group: '编码转换', name: 'Hex 编解码',
+      desc: '文本 UTF-8 字节与十六进制字符串互转，忽略空格、冒号与逗号。',
+      fields: [{ key: 'input', label: '输入内容', type: 'textarea', rows: 7, placeholder: 'omall 或 6f6d616c6c' }],
+      buttons: [
+        { key: 'enc', label: '文本转 Hex', primary: true },
+        { key: 'dec', label: 'Hex 转文本' }
+      ],
+      run(v, key) {
+        const s = v.input;
+        if (!s.trim()) throw new Error('请输入内容');
+        if (key === 'enc') return { out: bytesToHex(toBytes(s)), status: 'Hex 编码完成', kind: 'ok' };
+        return { out: fromBytes(hexToBytes(s)), status: 'Hex 解码完成', kind: 'ok' };
+      }
+    },
+
+    /* ============ 加解密与摘要 ============ */
+    {
+      id: 'hash', group: '加解密与摘要', name: '哈希摘要',
+      desc: '计算文本的 MD5 / SHA-1 / SHA-256 / SHA-384 / SHA-512 摘要，输出小写十六进制。',
+      fields: [{ key: 'input', label: '输入文本', type: 'textarea', rows: 8, placeholder: '需要计算哈希的文本' }],
+      buttons: [
+        { key: 'SHA-256', label: 'SHA-256', primary: true },
+        { key: 'SHA-1', label: 'SHA-1' },
+        { key: 'MD5', label: 'MD5' },
+        { key: 'SHA-384', label: 'SHA-384' },
+        { key: 'SHA-512', label: 'SHA-512' }
+      ],
+      async run(v, key) {
+        const s = v.input;
+        const hex = await hashHex(key, s);
+        return { out: hex, status: `${key} · ${hex.length * 4} bit · ${toBytes(s).length} 字节`, kind: 'ok' };
+      }
+    },
+    {
+      id: 'hmac', group: '加解密与摘要', name: 'HMAC 签名',
+      desc: '使用密钥计算 HMAC 摘要（SHA-1 / SHA-256 / SHA-512），同时输出 Hex 与 Base64。',
+      fields: [
+        { key: 'key', label: '密钥', type: 'input', placeholder: 'secret-key' },
+        { key: 'input', label: '消息内容', type: 'textarea', rows: 6, placeholder: 'message' },
+        { key: 'alg', label: '算法', type: 'select', options: ['SHA-256', 'SHA-1', 'SHA-512'] }
+      ],
+      buttons: [{ key: 'hmac', label: '计算 HMAC', primary: true }],
+      async run(v) {
+        if (!v.key) throw new Error('请输入密钥');
+        const bytes = await hmacBytes(v.alg || 'SHA-256', v.key, v.input);
+        return {
+          out: `Hex    : ${bytesToHex(bytes)}\nBase64 : ${bytesToB64(bytes)}`,
+          status: `HMAC-${v.alg || 'SHA-256'} 计算完成`,
+          kind: 'ok'
+        };
+      }
+    },
+    {
+      id: 'aes', group: '加解密与摘要', name: 'AES-GCM 加解密',
+      desc: '基于口令的 AES-256-GCM 加解密（PBKDF2-SHA256 120000 次迭代 + 随机盐/IV），适合本地敏感文本。',
+      fields: [
+        { key: 'pass', label: '口令', type: 'input', placeholder: '输入加解密口令' },
+        { key: 'input', label: '明文 / 密文', type: 'textarea', rows: 8, placeholder: '输入要加密的文本，或粘贴 OMALL-AES1... 密文' }
+      ],
+      buttons: [
+        { key: 'enc', label: '加密', primary: true },
+        { key: 'dec', label: '解密' }
+      ],
+      async run(v, key) {
+        if (!v.pass) throw new Error('请输入口令');
+        if (!v.input) throw new Error('请输入明文或密文');
+        if (key === 'enc') {
+          const cipher = await aesEncrypt(v.pass, v.input);
+          return { out: cipher, status: 'AES-256-GCM 加密完成（每次使用随机盐与 IV）', kind: 'ok' };
+        }
+        const plain = await aesDecrypt(v.pass, v.input);
+        return { out: plain, status: 'AES-256-GCM 解密完成', kind: 'ok' };
+      }
+    },
+    {
+      id: 'jwt', group: '加解密与摘要', name: 'JWT 解码',
+      desc: '解析 JWT 的 Header / Payload 并将时间字段转换为可读时间（仅解码，不校验签名）。',
+      fields: [{ key: 'input', label: 'JWT Token', type: 'textarea', rows: 6, placeholder: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' }],
+      buttons: [{ key: 'decode', label: '解析 JWT', primary: true }],
+      run(v) {
+        const token = v.input.trim();
+        if (!token) throw new Error('请输入 JWT Token');
+        const parts = token.split('.');
+        if (parts.length < 2) throw new Error('JWT 格式无效：应包含 header.payload.signature');
+        const parsePart = (part, label) => {
+          try {
+            const text = fromBytes(b64ToBytes(part));
+            return JSON.stringify(JSON.parse(text), null, 2);
+          } catch (e) {
+            throw new Error(`${label} 解析失败：不是有效的 Base64URL JSON`);
+          }
+        };
+        const headerText = parsePart(parts[0], 'Header');
+        const payloadText = parsePart(parts[1], 'Payload');
+        const extras = [];
+        try {
+          const payload = JSON.parse(fromBytes(b64ToBytes(parts[1])));
+          for (const [k, label] of [['iat', '签发时间'], ['nbf', '生效时间'], ['exp', '过期时间']]) {
+            if (typeof payload[k] === 'number') {
+              const d = new Date(payload[k] * 1000);
+              const expired = k === 'exp' && d.getTime() < Date.now();
+              extras.push(`${k} (${label}): ${d.toLocaleString()}${expired ? ' · 已过期' : ''}`);
+            }
+          }
+        } catch (e) {}
+        let out = `Header:\n${headerText}\n\nPayload:\n${payloadText}`;
+        if (extras.length) out += `\n\n时间字段:\n${extras.join('\n')}`;
+        out += `\n\nSignature: ${(parts[2] || '').slice(0, 32)}${(parts[2] || '').length > 32 ? '…' : ''}（未校验）`;
+        return { out, status: 'JWT 解码完成（未验证签名）', kind: 'warn' };
+      }
+    },
+    {
+      id: 'caesar', group: '加解密与摘要', name: 'ROT13 / 凯撒密码',
+      desc: '对英文字母进行固定位移的凯撒替换，默认位移 13 即 ROT13。',
+      fields: [
+        { key: 'shift', label: '位移（1-25）', type: 'number', value: 13, min: 1, max: 25 },
+        { key: 'input', label: '输入内容', type: 'textarea', rows: 6, placeholder: 'Hello, omall!' }
+      ],
+      buttons: [
+        { key: 'enc', label: '加密', primary: true },
+        { key: 'dec', label: '解密' }
+      ],
+      run(v, key) {
+        const shift = parseInt(v.shift, 10);
+        if (!Number.isFinite(shift) || shift < 1 || shift > 25) throw new Error('位移必须是 1-25 的整数');
+        const k = key === 'dec' ? (26 - shift) % 26 : shift;
+        const out = v.input.replace(/[a-zA-Z]/g, (c) => {
+          const base = c <= 'Z' ? 65 : 97;
+          return String.fromCharCode((c.charCodeAt(0) - base + k) % 26 + base);
+        });
+        return { out, status: `凯撒${key === 'dec' ? '解密' : '加密'}完成 · 位移 ${shift}`, kind: 'ok' };
+      }
+    },
+    {
+      id: 'morse', group: '加解密与摘要', name: '摩斯电码',
+      desc: '英文字母、数字与常用标点的摩斯电码编码与解码，字母间用空格、单词间用 / 分隔。',
+      fields: [{ key: 'input', label: '输入内容', type: 'textarea', rows: 6, placeholder: 'SOS omall' }],
+      buttons: [
+        { key: 'enc', label: '编码', primary: true },
+        { key: 'dec', label: '解码' }
+      ],
+      run(v, key) {
+        const map = {
+          A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---',
+          K: '-.-', L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-',
+          U: '..-', V: '...-', W: '.--', X: '-..-', Y: '-.--', Z: '--..',
+          '0': '-----', '1': '.----', '2': '..---', '3': '...--', '4': '....-', '5': '.....', '6': '-....',
+          '7': '--...', '8': '---..', '9': '----.', '.': '.-.-.-', ',': '--..--', '?': '..--..', '!': '-.-.--',
+          '/': '-..-.', '(': '-.--.', ')': '-.--.-', ':': '---...', ';': '-.-.-.', "'": '.----.', '-': '-....-',
+          '_': '..--.-', '"': '.-..-.', '@': '.--.-.', '=': '-...-', '+': '.-.-.'
+        };
+        const rev = {};
+        for (const k in map) rev[map[k]] = k;
+        if (key === 'enc') {
+          const words = v.input.toUpperCase().trim().split(/\s+/).filter(Boolean);
+          if (!words.length) throw new Error('请输入内容');
+          const out = words.map((w) => Array.from(w).map((c) => map[c] || '').filter(Boolean).join(' ')).join(' / ');
+          return { out, status: '摩斯电码编码完成', kind: 'ok' };
+        }
+        const s = v.input.trim();
+        if (!s) throw new Error('请输入摩斯电码');
+        const out = s.split('/').map((word) => word.trim().split(/\s+/).filter(Boolean).map((code) => rev[code] || '?').join('')).join(' ');
+        return { out, status: '摩斯电码解码完成', kind: 'ok' };
+      }
+    },
+
+    /* ============ 开发辅助 ============ */
+    {
+      id: 'timestamp', group: '开发辅助', name: '时间戳转换',
+      desc: 'Unix 秒/毫秒时间戳与本地时间、UTC、ISO 8601 互转，支持自动识别 10/13 位时间戳。',
+      fields: [{ key: 'input', label: '时间戳或日期时间', type: 'input', placeholder: '1700000000 或 2026-12-22 10:00:00' }],
+      buttons: [
+        { key: 'toDate', label: '时间戳 → 日期', primary: true },
+        { key: 'toTs', label: '日期 → 时间戳' },
+        { key: 'now', label: '当前时间' }
+      ],
+      run(v, key) {
+        const fmt = (ms) => {
+          const d = new Date(ms);
+          if (isNaN(d.getTime())) throw new Error('日期无效');
+          const pad = (n) => String(n).padStart(2, '0');
+          const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+          return `时间戳（秒）: ${Math.floor(ms / 1000)}\n时间戳（毫秒）: ${ms}\n本地时间: ${local}\nISO 8601: ${d.toISOString()}\nUTC: ${d.toUTCString()}`;
+        };
+        if (key === 'now') return { out: fmt(Date.now()), status: '已获取当前时间', kind: 'ok' };
+        const s = v.input.trim();
+        if (!s) throw new Error('请输入时间戳或日期时间');
+        if (key === 'toTs') {
+          const normalized = s.includes('T') ? s : s.replace(' ', 'T');
+          const ms = Date.parse(normalized);
+          if (isNaN(ms)) throw new Error('无法解析日期时间，请使用 2026-12-22 10:00:00 或 ISO 8601 格式');
+          return { out: `时间戳（秒）: ${Math.floor(ms / 1000)}\n时间戳（毫秒）: ${ms}`, status: '日期转换为时间戳完成', kind: 'ok' };
+        }
+        if (!/^-?\d+(\.\d+)?$/.test(s)) throw new Error('请输入纯数字时间戳或日期时间');
+        const num = Number(s);
+        const ms = Math.abs(num) >= 1e12 ? num : num * 1000;
+        return { out: fmt(ms), status: Math.abs(num) >= 1e12 ? '按毫秒时间戳解析' : '按秒时间戳解析', kind: 'ok' };
+      }
+    },
+    {
+      id: 'uuid', group: '开发辅助', name: 'UUID 生成',
+      desc: '生成标准 UUID v4（随机版本），支持一次批量生成多个。',
+      fields: [{ key: 'count', label: '生成数量', type: 'number', value: 5, min: 1, max: 200 }],
+      buttons: [{ key: 'gen', label: '生成 UUID', primary: true }],
+      run(v) {
+        const count = Math.max(1, Math.min(200, parseInt(v.count, 10) || 1));
+        const list = [];
+        for (let i = 0; i < count; i++) {
+          if (globalThis.crypto && crypto.randomUUID) {
+            list.push(crypto.randomUUID());
+          } else {
+            const b = crypto.getRandomValues(new Uint8Array(16));
+            b[6] = (b[6] & 0x0f) | 0x40;
+            b[8] = (b[8] & 0x3f) | 0x80;
+            const h = bytesToHex(b);
+            list.push(`${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`);
+          }
+        }
+        return { out: list.join('\n'), status: `已生成 ${count} 个 UUID v4`, kind: 'ok' };
+      }
+    },
+    {
+      id: 'random', group: '开发辅助', name: '随机字符串 / 密码',
+      desc: '使用系统安全随机数生成密码或随机 Token，可自定义字符集。',
+      fields: [
+        { key: 'length', label: '长度', type: 'number', value: 20, min: 1, max: 256 },
+        { key: 'upper', label: '字符集', type: 'checks', options: [
+          { key: 'upper', label: '大写 A-Z', checked: true },
+          { key: 'lower', label: '小写 a-z', checked: true },
+          { key: 'digits', label: '数字 0-9', checked: true },
+          { key: 'symbols', label: '符号 !@#$', checked: false }
+        ] }
+      ],
+      buttons: [{ key: 'gen', label: '生成随机字符串', primary: true }],
+      run(v) {
+        const len = Math.max(1, Math.min(256, parseInt(v.length, 10) || 1));
+        let chars = '';
+        if (v.upper) chars += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        if (v.lower) chars += 'abcdefghijklmnopqrstuvwxyz';
+        if (v.digits) chars += '0123456789';
+        if (v.symbols) chars += '!@#$%^&*()-_=+[]{};:,.?';
+        if (!chars) throw new Error('至少选择一种字符类型');
+        const out = [];
+        const arr = new Uint32Array(len);
+        crypto.getRandomValues(arr);
+        for (let i = 0; i < len; i++) out.push(chars[arr[i] % chars.length]);
+        return { out: out.join(''), status: `已生成 ${len} 位随机字符串`, kind: 'ok' };
+      }
+    },
+    {
+      id: 'regex', group: '开发辅助', name: '正则表达式测试',
+      desc: '输入正则、标志与测试文本，列出所有匹配及其分组位置。',
+      fields: [
+        { key: 'pattern', label: '正则表达式', type: 'input', placeholder: '\\d+' },
+        { key: 'flags', label: '标志（g i m s u y）', type: 'input', value: 'g', placeholder: 'g' },
+        { key: 'text', label: '测试文本', type: 'textarea', rows: 7, placeholder: 'order-123 and item-456' }
+      ],
+      buttons: [{ key: 'test', label: '测试匹配', primary: true }],
+      run(v) {
+        if (!v.pattern) throw new Error('请输入正则表达式');
+        let re;
+        try { re = new RegExp(v.pattern, (v.flags || '').replace(/[^gimsuy]/g, '')); }
+        catch (e) { throw new Error('正则语法错误：' + e.message); }
+        const text = v.text || '';
+        const rows = [];
+        let guard = 0;
+        if (re.global) {
+          re.lastIndex = 0;
+          let m;
+          while ((m = re.exec(text)) && guard++ < 2000) {
+            rows.push(formatMatch(m));
+            if (m[0] === '') re.lastIndex++;
+          }
+        } else {
+          const m = re.exec(text);
+          if (m) rows.push(formatMatch(m));
+        }
+        function formatMatch(m) {
+          const groups = m.slice(1).map((g, i) => `  $${i + 1} = ${g === undefined ? '(未匹配)' : JSON.stringify(g)}`).join('\n');
+          return `#${rows.length + 1} index=${m.index} length=${m[0].length}  match=${JSON.stringify(m[0])}${groups ? '\n' + groups : ''}`;
+        }
+        return {
+          out: rows.join('\n\n') || '（无匹配）',
+          status: `共找到 ${rows.length} 处匹配`,
+          kind: rows.length ? 'ok' : 'warn'
+        };
+      }
+    },
+    {
+      id: 'naming', group: '开发辅助', name: '命名 / 大小写转换',
+      desc: '将任意文本转换为 camelCase、PascalCase、snake_case、kebab-case、CONSTANT_CASE 等命名风格。',
+      fields: [{ key: 'input', label: '输入文本', type: 'textarea', rows: 5, placeholder: 'user profile name' }],
+      buttons: [
+        { key: 'camel', label: 'camelCase', primary: true },
+        { key: 'pascal', label: 'PascalCase' },
+        { key: 'snake', label: 'snake_case' },
+        { key: 'kebab', label: 'kebab-case' },
+        { key: 'constant', label: 'CONSTANT_CASE' },
+        { key: 'upper', label: '全大写' },
+        { key: 'lower', label: '全小写' }
+      ],
+      run(v, key) {
+        if (!v.input.trim()) throw new Error('请输入文本');
+        return { out: caseTransform(v.input, key), status: '命名转换完成', kind: 'ok' };
+      }
+    },
+    {
+      id: 'text', group: '开发辅助', name: '文本处理与统计',
+      desc: '统计行数、字符数、词数与 UTF-8 字节数，支持去空行、排序、去重与反转行。',
+      fields: [{ key: 'input', label: '输入文本', type: 'textarea', rows: 8, placeholder: '每行一条内容' }],
+      buttons: [
+        { key: 'stats', label: '统计信息', primary: true },
+        { key: 'trim', label: '去首尾空格' },
+        { key: 'empty', label: '去除空行' },
+        { key: 'sort', label: '按行排序' },
+        { key: 'unique', label: '去重排序' },
+        { key: 'reverse', label: '反转行' }
+      ],
+      run(v, key) {
+        const s = v.input;
+        if (key === 'stats') {
+          const lines = s.split(/\r?\n/);
+          const chars = Array.from(s).length;
+          const words = (s.match(/[A-Za-z0-9_]+|[\u4e00-\u9fff]/g) || []).length;
+          const bytes = toBytes(s).length;
+          return {
+            out: `行数: ${lines.length}\n非空行: ${lines.filter((l) => l.trim()).length}\n字符数: ${chars}\n单词/汉字数: ${words}\nUTF-8 字节数: ${bytes}`,
+            status: '文本统计完成',
+            kind: 'ok'
+          };
+        }
+        let lines = s.split(/\r?\n/);
+        if (key === 'trim') lines = lines.map((l) => l.trim());
+        if (key === 'empty') lines = lines.filter((l) => l.trim() !== '');
+        if (key === 'sort') lines = lines.slice().sort((a, b) => a.localeCompare(b));
+        if (key === 'unique') lines = Array.from(new Set(lines.filter((l) => l.trim() !== ''))).sort((a, b) => a.localeCompare(b));
+        if (key === 'reverse') lines = lines.slice().reverse();
+        return { out: lines.join('\n'), status: '文本处理完成', kind: 'ok' };
+      }
+    },
+    {
+      id: 'radix', group: '开发辅助', name: '进制转换',
+      desc: '二 / 八 / 十 / 十六进制整数互转，使用 BigInt 支持任意大整数。',
+      fields: [
+        { key: 'input', label: '数值', type: 'input', placeholder: '255' },
+        { key: 'from', label: '原始进制', type: 'select', options: ['10', '2', '8', '16'] }
+      ],
+      buttons: [{ key: 'conv', label: '转换', primary: true }],
+      run(v) {
+        let s = (v.input || '').trim().replace(/\s+/g, '').replace(/^0x/i, '');
+        if (!s) throw new Error('请输入数值');
+        const neg = s.startsWith('-');
+        if (neg) s = s.slice(1);
+        const base = parseInt(v.from, 10) || 10;
+        let n;
+        try {
+          if (base === 10) n = BigInt(s);
+          else if (base === 2) n = BigInt('0b' + s);
+          else if (base === 8) n = BigInt('0o' + s);
+          else n = BigInt('0x' + s);
+        } catch (e) {
+          throw new Error(`不是合法的 ${base} 进制整数`);
+        }
+        if (neg) n = -n;
+        const show = (b) => (n < 0n ? '-' : '') + (n < 0n ? -n : n).toString(b).toUpperCase();
+        return {
+          out: `二进制 (2)   : ${show(2)}\n八进制 (8)   : ${show(8)}\n十进制 (10)  : ${show(10)}\n十六进制 (16): ${show(16)}`,
+          status: '进制转换完成',
+          kind: 'ok'
+        };
+      }
+    },
+    {
+      id: 'color', group: '开发辅助', name: '颜色值转换',
+      desc: 'HEX / RGB / HSL 颜色值互相转换，支持 #RGB、#RRGGBB 与 rgba()/hsla() 格式。',
+      fields: [{ key: 'input', label: '颜色值', type: 'input', placeholder: '#0969da 或 rgb(9,105,218)' }],
+      buttons: [{ key: 'conv', label: '转换', primary: true }],
+      run(v) {
+        const s = (v.input || '').trim();
+        if (!s) throw new Error('请输入颜色值');
+        let r, g, b;
+        if (s.startsWith('#')) {
+          let h = s.slice(1);
+          if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+          if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error('HEX 颜色格式无效');
+          r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16);
+        } else if (/^rgba?\(/i.test(s)) {
+          const nums = s.match(/[\d.]+/g) || [];
+          if (nums.length < 3) throw new Error('RGB 颜色格式无效');
+          [r, g, b] = nums.slice(0, 3).map((n) => Math.max(0, Math.min(255, Math.round(Number(n)))));
+        } else if (/^hsla?\(/i.test(s)) {
+          const nums = s.match(/[\d.]+/g) || [];
+          if (nums.length < 3) throw new Error('HSL 颜色格式无效');
+          const h = ((Number(nums[0]) % 360) + 360) % 360 / 360;
+          const sat = Math.max(0, Math.min(100, Number(nums[1]))) / 100;
+          const l = Math.max(0, Math.min(100, Number(nums[2]))) / 100;
+          const hue2rgb = (p, q, t) => {
+            if (t < 0) t += 1; if (t > 1) t -= 1;
+            if (t < 1 / 6) return p + (q - p) * 6 * t;
+            if (t < 1 / 2) return q;
+            if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+            return p;
+          };
+          if (sat === 0) { r = g = b = Math.round(l * 255); }
+          else {
+            const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat;
+            const p = 2 * l - q;
+            r = Math.round(hue2rgb(p, q, h + 1 / 3) * 255);
+            g = Math.round(hue2rgb(p, q, h) * 255);
+            b = Math.round(hue2rgb(p, q, h - 1 / 3) * 255);
+          }
+        } else {
+          throw new Error('无法识别的颜色格式，请输入 HEX / RGB / HSL');
+        }
+        const hex = '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+        const rn = r / 255, gn = g / 255, bn = b / 255;
+        const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+        const l = (max + min) / 2;
+        let h = 0, sat = 0;
+        if (max !== min) {
+          const d = max - min;
+          sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+          else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+          else h = ((rn - gn) / d + 4) / 6;
+        }
+        const hDeg = Math.round(h * 360), sPct = Math.round(sat * 100), lPct = Math.round(l * 100);
+        return {
+          out: `HEX : ${hex}\nRGB : rgb(${r}, ${g}, ${b})\nHSL : hsl(${hDeg}, ${sPct}%, ${lPct}%)`,
+          status: `颜色转换完成 · 预览 ${hex}`,
+          kind: 'ok'
+        };
+      }
+    }
+  ];
+
+  /* ======================== 界面渲染 ======================== */
+  const state = {};
+  let currentId = null;
+  const toolsNav = $('tools-nav');
+  const fieldsBox = $('tool-fields');
+  const actionsBox = $('tool-actions');
+  const outputEl = $('tool-output');
+  const statusEl = $('tool-status');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text || '';
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function buildNav() {
+    toolsNav.textContent = '';
+    const groups = [];
+    for (const tool of TOOLS) {
+      let g = groups.find((x) => x.name === tool.group);
+      if (!g) { g = { name: tool.group, tools: [] }; groups.push(g); }
+      g.tools.push(tool);
+    }
+    for (const g of groups) {
+      const wrap = document.createElement('div');
+      wrap.className = 'nav-group';
+      wrap.dataset.group = g.name;
+      const title = document.createElement('div');
+      title.className = 'group-title';
+      title.textContent = g.name;
+      wrap.appendChild(title);
+      for (const tool of g.tools) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nav-item';
+        btn.dataset.id = tool.id;
+        btn.dataset.search = (tool.name + ' ' + tool.desc + ' ' + tool.group).toLowerCase();
+        const dot = document.createElement('span');
+        dot.className = 'nav-dot';
+        const label = document.createElement('span');
+        label.textContent = tool.name;
+        btn.append(dot, label);
+        btn.addEventListener('click', () => selectTool(tool.id));
+        wrap.appendChild(btn);
+      }
+      toolsNav.appendChild(wrap);
+    }
+  }
+
+  function saveCurrentValues() {
+    if (!currentId) return;
+    const tool = TOOLS.find((t) => t.id === currentId);
+    if (!tool) return;
+    const vals = {};
+    for (const f of tool.fields) {
+      const el = document.getElementById('f-' + f.key);
+      if (!el) continue;
+      if (f.type === 'checks') {
+        const obj = {};
+        for (const opt of f.options) {
+          const cb = document.getElementById('f-' + f.key + '-' + opt.key);
+          obj[opt.key] = cb ? cb.checked : false;
+        }
+        vals[f.key] = obj;
+      } else if (f.type === 'checkbox') {
+        vals[f.key] = el.checked;
+      } else {
+        vals[f.key] = el.value;
+      }
+    }
+    state[currentId] = vals;
+  }
+
+  function makeField(tool, f, saved) {
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    const label = document.createElement('label');
+    label.textContent = f.label || '';
+    if (f.type === 'checks') {
+      label.textContent = '';
+      wrap.appendChild(label);
+      const box = document.createElement('div');
+      box.className = 'checks';
+      for (const opt of f.options) {
+        const l = document.createElement('label');
+        l.className = 'check';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.id = 'f-' + f.key + '-' + opt.key;
+        cb.checked = saved && saved[f.key] ? !!saved[f.key][opt.key] : !!opt.checked;
+        const span = document.createElement('span');
+        span.textContent = opt.label;
+        l.append(cb, span);
+        box.appendChild(l);
+      }
+      wrap.appendChild(box);
+      return wrap;
+    }
+    if (f.type === 'textarea') {
+      label.htmlFor = 'f-' + f.key;
+      wrap.appendChild(label);
+      const ta = document.createElement('textarea');
+      ta.id = 'f-' + f.key;
+      ta.rows = f.rows || 6;
+      ta.placeholder = f.placeholder || '';
+      ta.spellcheck = false;
+      ta.value = saved && saved[f.key] !== undefined ? saved[f.key] : (f.value || '');
+      wrap.appendChild(ta);
+      return wrap;
+    }
+    if (f.type === 'select') {
+      label.htmlFor = 'f-' + f.key;
+      wrap.appendChild(label);
+      const sel = document.createElement('select');
+      sel.id = 'f-' + f.key;
+      for (const opt of f.options || []) {
+        const o = document.createElement('option');
+        o.value = opt;
+        o.textContent = opt;
+        sel.appendChild(o);
+      }
+      if (saved && saved[f.key] !== undefined) sel.value = saved[f.key];
+      wrap.appendChild(sel);
+      return wrap;
+    }
+    label.htmlFor = 'f-' + f.key;
+    wrap.appendChild(label);
+    const input = document.createElement('input');
+    input.type = f.type === 'number' ? 'number' : 'text';
+    input.id = 'f-' + f.key;
+    input.placeholder = f.placeholder || '';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    if (f.min !== undefined) input.min = String(f.min);
+    if (f.max !== undefined) input.max = String(f.max);
+    input.value = saved && saved[f.key] !== undefined ? saved[f.key] : (f.value !== undefined ? String(f.value) : '');
+    wrap.appendChild(input);
+    return wrap;
+  }
+
+  function readValues(tool) {
+    const vals = {};
+    for (const f of tool.fields) {
+      if (f.type === 'checks') {
+        const obj = {};
+        for (const opt of f.options || []) {
+          const cb = document.getElementById('f-' + f.key + '-' + opt.key);
+          obj[opt.key] = cb ? cb.checked : false;
+        }
+        vals[f.key] = obj;
+      } else {
+        const el = document.getElementById('f-' + f.key);
+        vals[f.key] = el ? (f.type === 'checkbox' ? el.checked : el.value) : '';
+      }
+    }
+    return vals;
+  }
+
+  function selectTool(id) {
+    const tool = TOOLS.find((t) => t.id === id) || TOOLS[0];
+    if (currentId === tool.id) return;
+    saveCurrentValues();
+    currentId = tool.id;
+    if (location.hash.slice(1) !== tool.id) history.replaceState(null, '', '#' + tool.id);
+    for (const btn of toolsNav.querySelectorAll('.nav-item')) {
+      btn.classList.toggle('active', btn.dataset.id === tool.id);
+    }
+    $('tool-title').textContent = tool.name;
+    $('tool-desc').textContent = tool.desc;
+    fieldsBox.textContent = '';
+    fieldsBox.className = tool.fields.length ? 'fields' : 'fields';
+    const saved = state[tool.id] || {};
+    const gridFields = [];
+    for (const f of tool.fields) {
+      gridFields.push(makeField(tool, f, saved));
+    }
+    if (gridFields.length) {
+      const grid = document.createElement('div');
+      grid.className = 'field-grid';
+      // Textareas and checks span full row for better readability.
+      for (let i = 0; i < gridFields.length; i++) {
+        const f = tool.fields[i];
+        const node = gridFields[i];
+        if (f.type === 'textarea' || f.type === 'checks') node.style.gridColumn = '1 / -1';
+        grid.appendChild(node);
+      }
+      fieldsBox.appendChild(grid);
+    }
+    actionsBox.textContent = '';
+    for (const b of tool.buttons || []) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn' + (b.primary ? ' primary' : '');
+      btn.textContent = b.label;
+      btn.addEventListener('click', () => runAction(tool, b.key, btn));
+      actionsBox.appendChild(btn);
+    }
+    outputEl.value = '';
+    setStatus('', '');
+  }
+
+  let running = false;
+  async function runAction(tool, key, btn) {
+    if (running) return;
+    running = true;
+    const allBtns = actionsBox.querySelectorAll('button');
+    allBtns.forEach((b) => (b.disabled = true));
+    setStatus('处理中…', '');
+    try {
+      const values = readValues(tool);
+      const res = await tool.run(values, key);
+      let out = '', status = '操作完成', kind = 'ok';
+      if (typeof res === 'string') out = res;
+      else if (res && typeof res === 'object') { out = res.out || ''; status = res.status || status; kind = res.kind || 'ok'; }
+      outputEl.value = out;
+      setStatus(status, kind);
+    } catch (e) {
+      outputEl.value = '';
+      setStatus('错误：' + (e && e.message ? e.message : String(e)), 'err');
+    } finally {
+      running = false;
+      allBtns.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  $('btn-copy').addEventListener('click', async () => {
+    const text = outputEl.value;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus('已复制到剪贴板', 'ok');
+    } catch (e) {
+      outputEl.focus();
+      outputEl.select();
+      try { document.execCommand('copy'); setStatus('已复制到剪贴板', 'ok'); }
+      catch (err) { setStatus('复制失败，请手动选中复制', 'err'); }
+    }
+  });
+  $('btn-clear').addEventListener('click', () => {
+    outputEl.value = '';
+    setStatus('', '');
+  });
+
+  $('search').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    for (const wrap of toolsNav.querySelectorAll('.nav-group')) {
+      let visible = 0;
+      for (const btn of wrap.querySelectorAll('.nav-item')) {
+        const hit = !q || btn.dataset.search.includes(q);
+        btn.style.display = hit ? '' : 'none';
+        if (hit) visible++;
+      }
+      wrap.style.display = visible ? '' : 'none';
+      const title = wrap.querySelector('.group-title');
+      if (title) title.style.display = visible ? '' : 'none';
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      const first = actionsBox.querySelector('button');
+      if (first) first.click();
+    }
+  });
+
+  buildNav();
+  selectTool(location.hash.slice(1) || 'json');
+})();
+</script>
+</body>
+</html>

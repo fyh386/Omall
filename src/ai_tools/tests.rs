@@ -44,7 +44,7 @@ use std::collections::HashSet;
         let mut names = HashSet::new();
         let prefixes = [
             "app", "files", "image", "text", "markdown", "office", "archive", "media",
-            "download", "notes", "clipboard", "desktop", "browser", "clean", "system",
+            "download", "notes", "clipboard", "desktop", "browser", "miniapp", "clean", "system",
             "settings",
         ];
         for t in &tools {

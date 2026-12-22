@@ -334,6 +334,8 @@ pub struct Omall {
     browser_window: Option<(AnyWindowHandle, WeakEntity<crate::views::browser::BrowserView>)>,
     browser_opening: bool,
     browser_pending_url: Option<String>,
+    miniapp_home_window: Option<AnyWindowHandle>,
+    miniapp_home_opening: bool,
     _subs: Vec<Subscription>,
     _media_tick: Task<()>,
     _ipc_task: Option<Task<()>>,
@@ -929,6 +931,8 @@ impl Omall {
             browser_window: None,
             browser_opening: false,
             browser_pending_url: None,
+            miniapp_home_window: None,
+            miniapp_home_opening: false,
             _subs: subs,
             _media_tick: media_tick,
             _ipc_task: None,
@@ -2431,6 +2435,7 @@ impl Omall {
                         "desktop" => this.show_desktop_tab(window, cx),
                         "recommend" => this.show_recommend_tab(window, cx),
                         "browser" => this.open_browser_window(window, cx),
+                        "miniapp" => this.open_miniapp_home(window, cx),
                         _ => {}
                     }
                     cx.notify();
@@ -2491,6 +2496,14 @@ impl Omall {
                             theme::hex(0x2563eb),
                             "浏览器",
                             "browser",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-miniapp",
+                            Icon::Miniapp,
+                            theme::hex(0x0891b2),
+                            "小程序",
+                            "miniapp",
                             cx,
                         ))
                         .child(tile(
@@ -3618,6 +3631,54 @@ impl Omall {
         .detach();
     }
 
+    pub(crate) fn open_miniapp_home(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(handle) = self.miniapp_home_window {
+            if cx
+                .update_window(handle, |_root, window, _cx| {
+                    window.activate_window();
+                })
+                .is_ok()
+            {
+                return;
+            }
+            self.miniapp_home_window = None;
+        }
+        if self.miniapp_home_opening {
+            return;
+        }
+        self.miniapp_home_opening = true;
+        let title = format!("omall · {}", crate::i18n::t("小程序"));
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(860.), px(620.)), cx)),
+            titlebar: Some(TitlebarOptions {
+                title: Some(title.into()),
+                appears_transparent: true,
+                ..Default::default()
+            }),
+            window_min_size: Some(size(px(680.), px(480.))),
+            window_background: WindowBackgroundAppearance::Opaque,
+            ..Default::default()
+        };
+        let task = gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| crate::views::miniapp::MiniAppHomeView::new(window, cx))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this: &mut Omall, cx| {
+                this.miniapp_home_opening = false;
+                if let Ok((handle, _view)) = result {
+                    this.miniapp_home_window = Some(handle);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let items = [
             (SettingsTab::General, "设置", Icon::Settings, "menu-settings"),
@@ -3664,6 +3725,28 @@ impl Omall {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.menu_open = false;
                     this.open_browser_window(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        rows.push(
+            div()
+                .id("menu-miniapp")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme::ink())
+                .hover(|s| s.bg(theme::hover_strong()))
+                .child(assets::icon(Icon::Miniapp, 15., theme::ink2()))
+                .child(crate::i18n::t("小程序"))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.menu_open = false;
+                    this.open_miniapp_home(window, cx);
                     cx.notify();
                 }))
                 .into_any_element(),
