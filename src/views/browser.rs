@@ -20,11 +20,32 @@ const START_PAGE_HTML: &str = r#"<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>新标签页</title>
 <style>
 html,body{height:100%;margin:0;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;background:#f6f7f9;color:#1f2328}
+html{scrollbar-width:none;-ms-overflow-style:none}
+::-webkit-scrollbar{width:0;height:0;display:none}
 body{display:flex;align-items:center;justify-content:center}
 .box{text-align:center;padding:32px}
 h1{font-size:28px;margin:0 0 10px;font-weight:600}
 p{margin:0;color:#6b7280;font-size:14px}
 </style></head><body><div class="box"><h1>omall 浏览器</h1><p>在上方地址栏输入网址或搜索内容后按 Enter</p></div></body></html>"#;
+
+/// 默认隐藏网页滚动条（仍可正常滚动/滚轮/触控板操作）。
+const HIDDEN_SCROLLBAR_JS: &str = r#"(function(){
+  var css = 'html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}';
+  function apply(){
+    try {
+      if (document.getElementById('__omall_hide_scrollbar')) return;
+      var style = document.createElement('style');
+      style.id = '__omall_hide_scrollbar';
+      style.textContent = css;
+      (document.head || document.documentElement).appendChild(style);
+    } catch (e) {}
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', apply, { once: true });
+  } else {
+    apply();
+  }
+})();"#;
 
 enum BrowserEvent {
     Title(u64, String),
@@ -54,12 +75,15 @@ struct BrowserStore {
     favorites: Vec<BrowserEntry>,
     #[serde(default)]
     history: Vec<BrowserEntry>,
+    #[serde(default)]
+    homepage: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum BrowserPanel {
     Favorites,
     History,
+    Home,
 }
 
 pub struct BrowserView {
@@ -71,6 +95,7 @@ pub struct BrowserView {
     events_rx: mpsc::Receiver<BrowserEvent>,
     favorites: Vec<BrowserEntry>,
     history: Vec<BrowserEntry>,
+    homepage: String,
     panel: Option<BrowserPanel>,
     panel_tab: BrowserPanel,
     pending_address: Option<String>,
@@ -205,10 +230,11 @@ impl BrowserView {
         let address_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("输入网址或搜索内容"))
         });
+        let store = load_store();
         let initial_url = initial_url
             .map(|u| normalize_url(&u))
             .filter(|u| !u.is_empty())
-            .unwrap_or_default();
+            .unwrap_or_else(|| normalize_url(&store.homepage));
         if !initial_url.is_empty() {
             address_input.update(cx, |state, cx| {
                 state.set_value(&initial_url, window, cx);
@@ -241,9 +267,8 @@ impl BrowserView {
                     .await;
             }
         });
-        let store = load_store();
         let initial_title = display_title_for_url(&initial_url);
-        Self {
+        let view = Self {
             tabs: vec![BrowserTab {
                 id: 1,
                 title: initial_title,
@@ -259,13 +284,15 @@ impl BrowserView {
             events_rx,
             favorites: store.favorites,
             history: store.history,
+            homepage: normalize_url(&store.homepage),
             panel: None,
             panel_tab: BrowserPanel::Favorites,
             pending_address: None,
             initial_focus_done: false,
             _address_sub: address_sub,
             _task: task,
-        }
+        };
+        view
     }
 
     fn active_tab(&self) -> Option<&BrowserTab> {
@@ -316,11 +343,64 @@ impl BrowserView {
         cx.notify();
     }
 
-    fn save_bookmarks(&self) {
+    fn save_state(&self) {
         save_store(&BrowserStore {
             favorites: self.favorites.clone(),
             history: self.history.clone(),
+            homepage: self.homepage.clone(),
         });
+    }
+
+    fn set_homepage_current(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(url) = self.active_tab().map(|t| t.url.trim().to_string()) else {
+            return false;
+        };
+        if !is_history_url(&url) {
+            return false;
+        }
+        self.homepage = normalize_url(&url);
+        self.save_state();
+        cx.notify();
+        true
+    }
+
+    fn clear_homepage(&mut self, cx: &mut Context<Self>) {
+        if self.homepage.is_empty() {
+            return;
+        }
+        self.homepage.clear();
+        self.save_state();
+        cx.notify();
+    }
+
+    fn open_start_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel = None;
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active_id) {
+            tab.url.clear();
+            tab.title = crate::i18n::t("新标签页").to_string();
+            tab.loading = false;
+            tab.error = None;
+            if let Some(wv) = &tab.webview {
+                let _ = wv.update(cx, |wv, _| {
+                    let _ = wv.set_visible(true);
+                    let _ = wv.raw().load_html(START_PAGE_HTML);
+                    let _ = wv.focus();
+                });
+            }
+        }
+        self.address_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        cx.notify();
+    }
+
+    fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let home = self.homepage.clone();
+        if home.is_empty() {
+            self.open_start_page(window, cx);
+        } else {
+            self.navigate_active_to(home, cx);
+        }
     }
 
     fn is_favorite(&self, url: &str) -> bool {
@@ -345,7 +425,7 @@ impl BrowserView {
             };
             self.favorites.insert(0, BrowserEntry { url, title });
         }
-        self.save_bookmarks();
+        self.save_state();
         cx.notify();
     }
 
@@ -367,7 +447,7 @@ impl BrowserView {
             title,
         });
         self.history.truncate(HISTORY_LIMIT);
-        self.save_bookmarks();
+        self.save_state();
     }
 
     fn navigate_active_to(&mut self, url: String, cx: &mut Context<Self>) {
@@ -391,6 +471,7 @@ impl BrowserView {
                 });
             }
         }
+        self.pending_address = Some(target);
         cx.notify();
     }
 
@@ -398,14 +479,15 @@ impl BrowserView {
         match panel {
             BrowserPanel::Favorites => self.favorites.retain(|e| e.url != url),
             BrowserPanel::History => self.history.retain(|e| e.url != url),
+            BrowserPanel::Home => {}
         }
-        self.save_bookmarks();
+        self.save_state();
         cx.notify();
     }
 
     fn clear_history(&mut self, cx: &mut Context<Self>) {
         self.history.clear();
-        self.save_bookmarks();
+        self.save_state();
         cx.notify();
     }
 
@@ -414,7 +496,10 @@ impl BrowserView {
         self.hide_active_webview(cx);
         let id = self.next_id;
         self.next_id += 1;
-        let url = url.map(|u| normalize_url(&u)).unwrap_or_default();
+        let url = match url {
+            Some(u) => normalize_url(&u),
+            None => self.homepage.clone(),
+        };
         let title = display_title_for_url(&url);
         self.tabs.push(BrowserTab {
             id,
@@ -577,6 +662,7 @@ impl BrowserView {
         let mut builder = wry::WebViewBuilder::new_with_web_context(&mut context)
             .with_visible(true)
             .with_focused(false)
+            .with_initialization_script(HIDDEN_SCROLLBAR_JS)
             .with_navigation_handler(move |url| {
                 let _ = tx_nav.send(BrowserEvent::Navigating(id, url));
                 true
@@ -719,7 +805,7 @@ impl BrowserView {
             }
         }
         if store_changed {
-            self.save_bookmarks();
+            self.save_state();
             changed = true;
         }
         if self.panel.is_none() && self.ensure_active_webview(window, cx) {
@@ -950,6 +1036,31 @@ impl BrowserView {
             }))
             .child(
                 div()
+                    .id("browser-home")
+                    .w(px(28.))
+                    .h(px(28.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(assets::icon(
+                        Icon::Home,
+                        14.,
+                        if self.homepage.is_empty() {
+                            theme::ink2()
+                        } else {
+                            theme::accent()
+                        },
+                    ))
+                    .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                        view.go_home(window, cx);
+                    })),
+            )
+            .child(
+                div()
                     .flex_1()
                     .min_w_0()
                     .h(px(28.))
@@ -1053,6 +1164,7 @@ impl BrowserView {
         let entries: Vec<BrowserEntry> = match panel {
             BrowserPanel::Favorites => self.favorites.clone(),
             BrowserPanel::History => self.history.clone(),
+            BrowserPanel::Home => Vec::new(),
         };
         let panel_tab = self.panel_tab;
         let tab_btn = |kind: BrowserPanel,
@@ -1063,6 +1175,7 @@ impl BrowserView {
                 .id(SharedString::from(match kind {
                     BrowserPanel::Favorites => "browser-panel-favorites",
                     BrowserPanel::History => "browser-panel-history",
+                    BrowserPanel::Home => "browser-panel-home",
                 }))
                 .h(px(26.))
                 .px(px(10.))
@@ -1088,7 +1201,7 @@ impl BrowserView {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink())
-                    .child(crate::i18n::t("收藏与历史")),
+                    .child(crate::i18n::t("浏览器")),
             )
             .child(
                 tab_btn(
@@ -1102,6 +1215,12 @@ impl BrowserView {
                 BrowserPanel::History,
                 format!("{} ({})", crate::i18n::t("历史记录"), self.history.len()),
                 panel_tab == BrowserPanel::History,
+                cx,
+            ))
+            .child(tab_btn(
+                BrowserPanel::Home,
+                crate::i18n::t("主页").to_string(),
+                panel_tab == BrowserPanel::Home,
                 cx,
             ))
             .child(div().flex_1());
@@ -1151,7 +1270,141 @@ impl BrowserView {
             .flex_col()
             .gap(px(4.))
             .pb(px(4.));
-        if entries.is_empty() {
+        if panel == BrowserPanel::Home {
+            let home = self.homepage.clone();
+            let current = self.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+            let can_set = is_history_url(&current);
+            let mut body = div().flex().flex_col().gap(px(12.)).pt(px(4.)).child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::ink2())
+                    .child(crate::i18n::t("打开新标签页时自动进入主页；未设置时打开默认起始页")),
+            );
+            if home.is_empty() {
+                body = body.child(
+                    div()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .bg(theme::card())
+                        .px(px(12.))
+                        .py(px(12.))
+                        .text_size(px(12.))
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::t("尚未设置主页")),
+                );
+            } else {
+                let home_for_open = home.clone();
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .bg(theme::card())
+                        .px(px(12.))
+                        .py(px(9.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::ink())
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(display_title_for_url(&home)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme::ink2())
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(home.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("browser-home-open")
+                                .h(px(26.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .cursor_pointer()
+                                .bg(theme::accent().opacity(0.12))
+                                .text_size(px(11.))
+                                .text_color(theme::accent())
+                                .hover(|s| s.bg(theme::accent().opacity(0.2)))
+                                .child(crate::i18n::t("打开主页"))
+                                .on_click(cx.listener(move |view, _: &ClickEvent, _window, cx| {
+                                    view.navigate_active_to(home_for_open.clone(), cx);
+                                })),
+                        ),
+                );
+            }
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("browser-home-set")
+                            .h(px(28.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .bg(theme::hex(0x1f883d))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::hex(0xffffff))
+                            .when(can_set, |d| {
+                                d.hover(|s| s.bg(theme::hex(0x1a7f37)))
+                            })
+                            .when(!can_set, |d| d.opacity(0.45))
+                            .child(crate::i18n::t("设当前页为主页"))
+                            .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
+                                view.set_homepage_current(cx);
+                            })),
+                    )
+                    .when(!home.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("browser-home-clear")
+                                .h(px(28.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(theme::stroke())
+                                .cursor_pointer()
+                                .bg(theme::panel_bg())
+                                .text_size(px(11.5))
+                                .text_color(theme::ink())
+                                .hover(|s| s.bg(theme::card()))
+                                .child(crate::i18n::t("清除主页"))
+                                .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
+                                    view.clear_homepage(cx);
+                                })),
+                        )
+                    }),
+            );
+            list = list.child(body);
+        } else if entries.is_empty() {
             list = list.child(
                 div()
                     .flex_1()
@@ -1164,6 +1417,7 @@ impl BrowserView {
                     .child(crate::i18n::t(match panel {
                         BrowserPanel::Favorites => "暂无收藏",
                         BrowserPanel::History => "暂无历史记录",
+                        BrowserPanel::Home => "尚未设置主页",
                     })),
             );
         }
@@ -1363,7 +1617,7 @@ impl Render for BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use super::{detect_url, normalize_url};
+    use super::{BrowserStore, HIDDEN_SCROLLBAR_JS, detect_url, normalize_url};
 
     #[test]
     fn detects_urls_without_treating_files_or_queries_as_urls() {
@@ -1399,5 +1653,21 @@ mod tests {
             "https://www.bing.com/search?q=rust+webview2"
         );
         assert_eq!(normalize_url("   "), "");
+    }
+
+    #[test]
+    fn browser_store_keeps_homepage_and_old_store_stays_compatible() {
+        let old: BrowserStore =
+            serde_json::from_str(r#"{"favorites":[],"history":[]}"#).unwrap();
+        assert!(old.homepage.is_empty());
+        let saved = BrowserStore {
+            favorites: Vec::new(),
+            history: Vec::new(),
+            homepage: "https://example.com/".into(),
+        };
+        let text = serde_json::to_string(&saved).unwrap();
+        let restored: BrowserStore = serde_json::from_str(&text).unwrap();
+        assert_eq!(restored.homepage, "https://example.com/");
+        assert!(HIDDEN_SCROLLBAR_JS.contains("::-webkit-scrollbar"));
     }
 }

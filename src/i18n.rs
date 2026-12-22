@@ -455,6 +455,12 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("历史记录", "History"),
     ("暂无收藏", "No bookmarks yet"),
     ("暂无历史记录", "No history yet"),
+    ("主页", "Home"),
+    ("打开新标签页时自动进入主页；未设置时打开默认起始页", "New tabs open the homepage automatically; falls back to the default start page when unset"),
+    ("尚未设置主页", "No homepage set"),
+    ("打开主页", "Open homepage"),
+    ("设当前页为主页", "Set current page as homepage"),
+    ("清除主页", "Clear homepage"),
     ("清空历史", "Clear history"),
     // 设置标签
     ("方位", "Position"),
