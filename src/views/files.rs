@@ -49,6 +49,8 @@ const COLUMN_ITEM_LIMIT: usize = 400;
 const AUTO_REFRESH_INTERVAL: Duration = Duration::from_millis(2000);
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(180);
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(120);
+/// 大目录/网络目录批量返回条数，先显示已枚举条目再后台整理完整列表。
+const DIR_BATCH_SIZE: usize = 256;
 const DIRECT_PLACES_TTL: Duration = Duration::from_secs(5);
 const BG_IMAGE_RECHECK: Duration = Duration::from_secs(2);
 const UI_SCALE_MIN: f32 = 0.8;
@@ -248,6 +250,7 @@ struct PaneState {
     h_col: usize,
     scroll_accum: f32,
     loading: bool,
+    batch_started: bool,
     error: Option<String>,
 }
 
@@ -270,6 +273,7 @@ impl PaneState {
             h_col: 0,
             scroll_accum: 0.0,
             loading: false,
+            batch_started: false,
             error: None,
         }
     }
@@ -321,6 +325,12 @@ enum LoadMsg {
         tab: usize,
         pane: usize,
         message: String,
+    },
+    DirBatch {
+        token: u64,
+        tab: usize,
+        pane: usize,
+        entries: Vec<FileEntry>,
     },
 }
 
@@ -801,8 +811,13 @@ impl FilesState {
         }
         self.ensure_drives_loaded();
         self.last_auto_refresh = Instant::now();
+        let is_network = self
+            .active_pane()
+            .location
+            .dir()
+            .is_some_and(|p| files::is_network_path(p));
         match self.active_pane().location {
-            Location::Dir(_) => self.trigger_auto_refresh(),
+            Location::Dir(_) if !is_network => self.trigger_auto_refresh(),
             _ => self.refresh(),
         }
     }
@@ -841,7 +856,16 @@ impl FilesState {
         if self.dir_watch.is_active() {
             return;
         }
-        // 监听不可用（网络盘 / 权限 / 线程失败）回退固定间隔轮询
+        // 网络位置大目录避免固定 2s 全量重扫，改由手动刷新/重新进入时批量刷新。
+        if self
+            .active_pane()
+            .location
+            .dir()
+            .is_some_and(|p| files::is_network_path(p))
+        {
+            return;
+        }
+        // 监听不可用（权限 / 线程失败）回退固定间隔轮询
         if self.auto_pending.is_some() || self.pending.is_some() {
             return;
         }
@@ -985,6 +1009,7 @@ impl FilesState {
         {
             let pane = &mut self.tabs[tab_i].panes[pane_i];
             pane.loading = true;
+            pane.batch_started = false;
             pane.error = None;
             if clear {
                 pane.entries.clear();
@@ -1005,26 +1030,43 @@ impl FilesState {
             self.refresh_preview();
             return;
         }
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel::<LoadMsg>(6);
         self.pending = Some(rx);
         let _ = std::thread::Builder::new()
             .name("omall-files-list".into())
             .spawn(move || {
                 let msg = match loc {
-                    Location::Dir(path) => match files::list_dir(&path, true) {
-                        Ok(raw) => LoadMsg::Dir {
-                            token,
-                            tab: tab_i,
-                            pane: pane_i,
-                            raw: Arc::new(raw),
-                        },
-                        Err(message) => LoadMsg::Error {
-                            token,
-                            tab: tab_i,
-                            pane: pane_i,
-                            message,
-                        },
-                    },
+                    Location::Dir(path) => {
+                        let batch_tx = tx.clone();
+                        match files::list_dir_batched(
+                            &path,
+                            true,
+                            DIR_BATCH_SIZE,
+                            move |entries| {
+                                batch_tx
+                                    .send(LoadMsg::DirBatch {
+                                        token,
+                                        tab: tab_i,
+                                        pane: pane_i,
+                                        entries,
+                                    })
+                                    .is_ok()
+                            },
+                        ) {
+                            Ok(raw) => LoadMsg::Dir {
+                                token,
+                                tab: tab_i,
+                                pane: pane_i,
+                                raw: Arc::new(raw),
+                            },
+                            Err(message) => LoadMsg::Error {
+                                token,
+                                tab: tab_i,
+                                pane: pane_i,
+                                message,
+                            },
+                        }
+                    }
                     Location::RecycleBin => LoadMsg::Recycle {
                         token,
                         tab: tab_i,
@@ -1167,28 +1209,78 @@ impl FilesState {
             }
             None => {}
         }
-        let msg = self.pending.as_ref().map(|rx| rx.try_recv());
-        match msg {
-            Some(Ok(LoadMsg::Dir {
-                token,
-                tab,
-                pane,
-                raw,
-            })) => {
-                if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
+        loop {
+            let msg = match self.pending.as_ref().map(|rx| rx.try_recv()) {
+                Some(Ok(msg)) => msg,
+                Some(Err(TryRecvError::Empty)) => break,
+                Some(Err(TryRecvError::Disconnected)) => {
                     self.pending = None;
-                    self.tabs[tab].panes[pane].raw = raw;
-                    self.tabs[tab].panes[pane].loading = false;
-                    self.spawn_filter();
-                    changed = true;
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        let idx = tab.active_pane.min(tab.panes.len().saturating_sub(1));
+                        if let Some(pane) = tab.panes.get_mut(idx)
+                            && pane.loading
+                        {
+                            pane.loading = false;
+                            changed = true;
+                        }
+                    }
+                    break;
                 }
-            }
-            Some(Ok(LoadMsg::Recycle {
-                token,
-                tab,
-                pane,
-                items,
-            })) => {
+                None => break,
+            };
+            match msg {
+                LoadMsg::DirBatch {
+                    token,
+                    tab,
+                    pane,
+                    entries,
+                } => {
+                    if token == self.generation
+                        && tab < self.tabs.len()
+                        && pane < self.tabs[tab].panes.len()
+                    {
+                        let p = &mut self.tabs[tab].panes[pane];
+                        if p.loading {
+                            if !p.batch_started {
+                                p.batch_started = true;
+                                p.entries.clear();
+                                p.raw = Arc::new(Vec::new());
+                                p.selected.clear();
+                                p.cursor = None;
+                                p.anchor = None;
+                                p.top_row = 0;
+                                p.h_col = 0;
+                            }
+                            p.entries.extend(entries);
+                            changed = true;
+                        }
+                    }
+                }
+                LoadMsg::Dir {
+                    token,
+                    tab,
+                    pane,
+                    raw,
+                } => {
+                    if token == self.generation
+                        && tab < self.tabs.len()
+                        && pane < self.tabs[tab].panes.len()
+                    {
+                        self.pending = None;
+                        let p = &mut self.tabs[tab].panes[pane];
+                        p.raw = raw;
+                        p.loading = false;
+                        p.batch_started = false;
+                        self.spawn_filter();
+                        changed = true;
+                    }
+                }
+                LoadMsg::Recycle {
+                    token,
+                    tab,
+                    pane,
+                    items,
+                } => {
                 if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
                     self.pending = None;
                     let mut lookup = HashMap::new();
@@ -1220,22 +1312,24 @@ impl FilesState {
                     self.recycle_lookup.extend(lookup);
                     self.tabs[tab].panes[pane].raw = Arc::new(raw);
                     self.tabs[tab].panes[pane].loading = false;
+                    self.tabs[tab].panes[pane].batch_started = false;
                     self.spawn_filter();
                     changed = true;
                 }
             }
-            Some(Ok(LoadMsg::Filtered {
-                token,
-                tab,
-                pane,
-                entries,
-            })) => {
+                LoadMsg::Filtered {
+                    token,
+                    tab,
+                    pane,
+                    entries,
+                } => {
                 if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
                     self.pending = None;
                     let p = &mut self.tabs[tab].panes[pane];
                     let len = entries.len();
                     p.entries = entries;
                     p.loading = false;
+                    p.batch_started = false;
                     p.error = None;
                     p.selected.retain(|&i| i < len);
                     if p.cursor.is_some_and(|c| c >= len) {
@@ -1289,16 +1383,17 @@ impl FilesState {
                     changed = true;
                 }
             }
-            Some(Ok(LoadMsg::Error {
-                token,
-                tab,
-                pane,
-                message,
-            })) => {
+                LoadMsg::Error {
+                    token,
+                    tab,
+                    pane,
+                    message,
+                } => {
                 if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
                     self.pending = None;
                     let p = &mut self.tabs[tab].panes[pane];
                     p.loading = false;
+                    p.batch_started = false;
                     p.error = Some(message);
                     p.entries.clear();
                     p.raw = Arc::new(Vec::new());
@@ -1308,20 +1403,10 @@ impl FilesState {
                     changed = true;
                 }
             }
-            Some(Err(TryRecvError::Empty)) => {}
-            Some(Err(TryRecvError::Disconnected)) => {
-                self.pending = None;
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    let idx = tab.active_pane.min(tab.panes.len().saturating_sub(1));
-                    if let Some(pane) = tab.panes.get_mut(idx)
-                        && pane.loading
-                    {
-                        pane.loading = false;
-                        changed = true;
-                    }
-                }
             }
-            None => {}
+            if self.pending.is_none() {
+                break;
+            }
         }
 
         if let Some(rx) = &self.transfer_scan_pending {

@@ -14,11 +14,19 @@ impl Omall {
                 parts.push(format!("{} · {}", crate::i18n::t("回收站"), crate::i18n::items(pane.entries.len())));
             }
             Location::Dir(_) => {
-                parts.push(crate::i18n::items(pane.entries.len()));
-                if !pane.show_hidden {
-                    let hidden = pane.raw.iter().filter(|e| e.hidden).count();
-                    if hidden > 0 {
-                        parts.push(crate::i18n::hidden_items(hidden));
+                if pane.loading {
+                    parts.push(format!(
+                        "{} · {}",
+                        crate::i18n::t("正在加载文件夹…"),
+                        crate::i18n::items(pane.entries.len())
+                    ));
+                } else {
+                    parts.push(crate::i18n::items(pane.entries.len()));
+                    if !pane.show_hidden {
+                        let hidden = pane.raw.iter().filter(|e| e.hidden).count();
+                        if hidden > 0 {
+                            parts.push(crate::i18n::hidden_items(hidden));
+                        }
                     }
                 }
             }

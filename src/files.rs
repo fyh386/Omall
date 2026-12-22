@@ -9,7 +9,7 @@ use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -205,6 +205,20 @@ fn shortcut_unc_target(path: &Path) -> Option<String> {
         start += 1;
     }
     None
+}
+
+pub fn is_network_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    if is_unc_share(&text) {
+        return true;
+    }
+    let mut chars = text.chars();
+    if let (Some(drive), Some(':')) = (chars.next(), chars.next())
+        && drive.is_ascii_alphabetic()
+    {
+        return network_unc(drive.to_ascii_uppercase()).is_some();
+    }
+    false
 }
 
 fn is_unc_share(text: &str) -> bool {
@@ -629,7 +643,10 @@ pub struct RawDirEntry {
     pub created: Option<SystemTime>,
 }
 
-pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
+fn scan_dir_raw_with(
+    path: &Path,
+    mut on_entry: impl FnMut(RawDirEntry) -> bool,
+) -> Result<(), String> {
     // 先确认目录存在且为目录：空目录的 FindFirstFile 也返回 ERROR_FILE_NOT_FOUND，需区分。
     match fs::metadata(path) {
         Ok(m) if m.is_dir() => {}
@@ -652,12 +669,11 @@ pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
         let code = unsafe { GetLastError() };
         // 空目录时 FindFirstFile 返回 ERROR_FILE_NOT_FOUND
         if code == ERROR_FILE_NOT_FOUND || code == ERROR_NO_MORE_FILES {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let err = std::io::Error::from_raw_os_error(code as i32);
         return Err(format!("无法读取目录：{err}"));
     }
-    let mut out = Vec::new();
     loop {
         let name = wide_to_string(&data.cFileName);
         if !name.is_empty() && name != "." && name != ".." {
@@ -666,7 +682,7 @@ pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
             let is_reparse = attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0;
             let hidden = attrs & FILE_ATTRIBUTE_HIDDEN != 0 || name.starts_with('.');
             let size = ((data.nFileSizeHigh as u64) << 32) | data.nFileSizeLow as u64;
-            out.push(RawDirEntry {
+            let entry = RawDirEntry {
                 path: path.join(&name),
                 name,
                 is_dir,
@@ -675,7 +691,11 @@ pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
                 size: if is_dir { 0 } else { size },
                 modified: filetime_to_system_time(filetime_ticks(&data.ftLastWriteTime)),
                 created: filetime_to_system_time(filetime_ticks(&data.ftCreationTime)),
-            });
+            };
+            if !on_entry(entry) {
+                unsafe { FindClose(handle) };
+                return Ok(());
+            }
         }
         let ok = unsafe { FindNextFileW(handle, &mut data) };
         if ok == 0 {
@@ -688,17 +708,27 @@ pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
             return Err(format!("无法读取目录：{err}"));
         }
     }
+    Ok(())
+}
+
+pub fn scan_dir_raw(path: &Path) -> Result<Vec<RawDirEntry>, String> {
+    let mut out = Vec::new();
+    scan_dir_raw_with(path, |entry| {
+        out.push(entry);
+        true
+    })?;
     Ok(out)
 }
 
-/// 在后台线程中读取目录（不跟随递归；符号链接目录可进入）。
-pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
-    let raw = scan_dir_raw(path)?;
-    let mut out = Vec::with_capacity(raw.len());
+fn convert_raw_entries(
+    path: &Path,
+    show_hidden: bool,
+    mut on_entry: impl FnMut(FileEntry) -> bool,
+) -> Result<(), String> {
     let mut kind_cache: HashMap<String, String> = HashMap::new();
-    for ent in raw {
+    scan_dir_raw_with(path, |ent| {
         if ent.hidden && !show_hidden {
-            continue;
+            return true;
         }
         let mut is_dir = ent.is_dir;
         if !is_dir && ent.is_reparse {
@@ -722,7 +752,7 @@ pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String
             kind_cache.insert(ext, k.clone());
             k
         };
-        out.push(make_entry(
+        on_entry(make_entry(
             ent.name,
             ent.path,
             is_dir,
@@ -732,7 +762,53 @@ pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String
             ent.created,
             ent.hidden,
             kind,
-        ));
+        ))
+    })
+}
+
+/// 在后台线程中读取目录（不跟随递归；符号链接目录可进入）。
+pub fn list_dir(path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
+    let mut out = Vec::new();
+    convert_raw_entries(path, show_hidden, |entry| {
+        out.push(entry);
+        true
+    })?;
+    Ok(out)
+}
+
+/// 边枚举边按批回调：大目录/网络目录可在全部枚举完成前先显示已读到的条目。
+/// 回调返回 false 会立即停止枚举（页面已切换或接收端关闭）。
+pub fn list_dir_batched(
+    path: &Path,
+    show_hidden: bool,
+    batch_size: usize,
+    mut on_batch: impl FnMut(Vec<FileEntry>) -> bool,
+) -> Result<Vec<FileEntry>, String> {
+    let mut out = Vec::new();
+    let mut batch = Vec::new();
+    let batch_size = batch_size.max(1);
+    let mut last_emit = Instant::now();
+    let mut cancelled = false;
+    let mut emitted = false;
+    convert_raw_entries(path, show_hidden, |entry| {
+        out.push(entry.clone());
+        batch.push(entry);
+        if batch.len() >= batch_size || last_emit.elapsed() >= Duration::from_millis(80) {
+            let send = std::mem::take(&mut batch);
+            if !on_batch(send) {
+                cancelled = true;
+                return false;
+            }
+            emitted = true;
+            last_emit = Instant::now();
+        }
+        true
+    })?;
+    if cancelled {
+        return Ok(out);
+    }
+    if emitted && !batch.is_empty() {
+        let _ = on_batch(batch);
     }
     Ok(out)
 }
@@ -2642,6 +2718,26 @@ mod tests {
         assert!(!drives.is_empty());
         assert!(drives.iter().any(|d| d.total > 0));
         let _ = list_recycle_bin();
+    }
+
+    #[test]
+    fn list_dir_batched_emits_all_entries_in_batches() {
+        let root = std::env::temp_dir().join(format!("omall_batch_dir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for i in 0..7 {
+            fs::write(root.join(format!("f{i}.txt")), b"x").unwrap();
+        }
+        let mut batches = Vec::new();
+        let raw = list_dir_batched(&root, true, 2, |batch| {
+            batches.push(batch.len());
+            true
+        })
+        .unwrap();
+        assert_eq!(raw.len(), 7);
+        assert!(batches.len() >= 3);
+        assert_eq!(batches.iter().sum::<usize>(), 7);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
