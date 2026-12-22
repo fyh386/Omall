@@ -660,7 +660,7 @@ impl Omall {
                     for (i, tab) in Tab::ALL.iter().enumerate() {
                         let enabled = layout.panel(tab.panel_id()).enabled;
                         if this.feature_enabled[i] && !enabled {
-                            this.cleanup_feature(*tab);
+                            this.cleanup_feature(*tab, cx);
                             changed = true;
                         }
                         this.feature_enabled[i] = enabled;
@@ -1328,14 +1328,14 @@ impl Omall {
         cx.notify();
     }
 
-    fn cleanup_feature(&mut self, kind: Tab) {
+    fn cleanup_feature(&mut self, kind: Tab, cx: &mut App) {
         match kind {
-            Tab::Image => self.image.release_background(),
+            Tab::Image => self.image.release_background(cx),
             Tab::Text => {
                 self.text.large.take();
                 self.text.path = None;
             }
-            Tab::Markdown => self.md.release(),
+            Tab::Markdown => self.md.release(cx),
             Tab::Office => self.office.release(),
             Tab::Archive => {
                 self.archive.release_background();
@@ -1377,7 +1377,7 @@ impl Omall {
         // 同功能仍有其它标签时保持其后台运行；全部关闭后才清理该功能。
         // 下载标签只是查看入口：关闭标签不暂停任务，仅在「功能开关」关闭下载功能时才暂停。
         if kind != Tab::Download && !self.tabs.iter().any(|t| t.kind == kind) {
-            self.cleanup_feature(kind);
+            self.cleanup_feature(kind, cx);
         }
         // 所有标签关闭后默认回到文件管理，避免文件管理失去入口只能重启。
         if self.tabs.is_empty() {
@@ -1429,7 +1429,7 @@ impl Omall {
             }
         }
         for kind in cleaned {
-            self.cleanup_feature(kind);
+            self.cleanup_feature(kind, cx);
         }
         self.tabs = remaining;
         if self.tabs.is_empty() {

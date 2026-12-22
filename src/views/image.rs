@@ -168,6 +168,7 @@ pub struct ImageItem {
 
 pub struct ImageView {
     pub items: Vec<ImageItem>,
+    pending_release: Vec<Arc<Image>>,
     pub active: usize,
     pub zoom: f32,
     pub pan_x: f32,
@@ -204,6 +205,7 @@ impl ImageView {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
+            pending_release: Vec::new(),
             active: 0,
             zoom: 1.0,
             pan_x: 0.0,
@@ -766,6 +768,9 @@ impl ImageView {
                                 self.ensure_rendered(start_idx);
                             }
                             Ok(_) => {
+                                if let Some(removed) = self.items.get(start_idx).map(|it| it.handle.clone()) {
+                                    self.pending_release.push(removed);
+                                }
                                 self.items.remove(start_idx);
                                 if self.items.is_empty() {
                                     self.active = 0;
@@ -775,6 +780,9 @@ impl ImageView {
                                 self.notice = Some("PDF 没有可显示的页面".into());
                             }
                             Err(e) => {
+                                if let Some(removed) = self.items.get(start_idx).map(|it| it.handle.clone()) {
+                                    self.pending_release.push(removed);
+                                }
                                 self.items.remove(start_idx);
                                 if self.items.is_empty() {
                                     self.active = 0;
@@ -851,10 +859,14 @@ impl ImageView {
                                     Arc::new(Image::from_bytes(ImageFormat::Png, loaded.png)),
                                     loaded.data,
                                 );
+                                let mut old_handles = Vec::new();
                                 for (i, it) in self.items.iter_mut().enumerate() {
                                     if i != index && it.pdf.is_some() && it.rendered {
                                         let (dh, dd) = dummy_image();
-                                        it.handle = dh;
+                                        let old = std::mem::replace(&mut it.handle, dh);
+                                        if it.width > 0 && it.height > 0 {
+                                            old_handles.push(old);
+                                        }
                                         it.data = dd;
                                         it.width = 0;
                                         it.height = 0;
@@ -866,11 +878,15 @@ impl ImageView {
                                     item.width = loaded.width;
                                     item.height = loaded.height;
                                     item.size_label = loaded.size_label;
-                                    item.handle = handle;
+                                    let old = std::mem::replace(&mut item.handle, handle);
+                                    if item.rendered {
+                                        old_handles.push(old);
+                                    }
                                     item.data = data;
                                     item.rendered = true;
                                     item.loading = false;
                                 }
+                                self.pending_release.extend(old_handles);
                             }
                             Err(e) => {
                                 if let Some(item) = self.items.get_mut(index) {
@@ -901,7 +917,7 @@ impl ImageView {
 
 
     /// 取消在途后台解码/缩略图线程并释放图片缓存与目录缩略图栏（功能关闭或关闭最后一个图片标签时调用）。
-    pub fn release_background(&mut self) {
+    pub fn release_background(&mut self, cx: &mut App) {
         self.image_queue.clear();
         self.image_pending = None;
         self.pdf_probe_pending = None;
@@ -916,7 +932,10 @@ impl ImageView {
         self.thumb_pending = None;
         self.thumb_generation += 1;
         self.pdf_generation += 1;
-        self.items.clear();
+        for item in self.items.drain(..) {
+            self.pending_release.push(item.handle);
+        }
+        self.queue_gallery_releases();
         self.active = 0;
         self.reset_view();
         self.path = None;
@@ -925,6 +944,23 @@ impl ImageView {
         self.gallery_active = None;
         self.gallery_hovered = false;
         self.samples_loaded = false;
+        self.drain_image_releases(cx);
+    }
+
+    /// 把已不再引用的图片句柄交给 GPUI 资源缓存释放，避免解码位图常驻内存。
+    pub fn drain_image_releases(&mut self, cx: &mut App) {
+        for handle in self.pending_release.drain(..) {
+            handle.release_asset(cx);
+        }
+    }
+
+    /// 清空目录缩略图栏并把已生成的缩略图图片句柄排入释放队列。
+    pub(crate) fn queue_gallery_releases(&mut self) {
+        for item in self.gallery.drain(..) {
+            if let ThumbState::Ready(handle) = item.thumb {
+                self.pending_release.push(handle);
+            }
+        }
     }
 
     pub fn zoom_in(&mut self) {
@@ -1021,7 +1057,9 @@ impl ImageView {
         let mut rebuilt = build_item(name, rotated, Some(size));
         rebuilt.source_path = source;
         let zoom = self.zoom;
+        let old_handle = item.handle.clone();
         *item = rebuilt;
+        self.pending_release.push(old_handle);
         self.zoom = zoom;
         self.reset_pan();
     }
@@ -1088,6 +1126,9 @@ impl ImageView {
                 i += 1;
                 continue;
             }
+            if let Some(removed) = self.items.get(i).map(|it| it.handle.clone()) {
+                self.pending_release.push(removed);
+            }
             self.items.remove(i);
             if self.active > i {
                 self.active -= 1;
@@ -1114,7 +1155,7 @@ impl ImageView {
             .unwrap_or(false);
         let (handle, data) = dummy_image();
         if is_pdf {
-            self.gallery.clear();
+            self.queue_gallery_releases();
             self.gallery_active = None;
             self.pdf_find_open = false;
             self.pdf_find_query.clear();
@@ -1524,6 +1565,7 @@ impl Omall {
     }
 
     pub fn render_image(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.image.drain_image_releases(cx);
         if !self.image_focus.is_focused(window) {
             self.image_focus.focus(window, cx);
         }

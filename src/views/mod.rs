@@ -62,6 +62,15 @@ impl ImageAssetCache {
         self.entries.clear();
     }
 
+    /// 清空缓存并释放对应 GPUI 图片资源，避免位图常驻内存。
+    pub fn release_all(&mut self, cx: &mut App) {
+        for (_, handle) in self.entries.drain() {
+            if let Some(img) = handle {
+                img.release_asset(cx);
+            }
+        }
+    }
+
     pub fn get_or_load(
         &mut self,
         key: &str,

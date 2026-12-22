@@ -122,7 +122,7 @@ impl MarkdownState {
     }
 
     /// 关闭功能时释放解析与图片缓存，并清空当前文件状态。
-    pub fn release(&mut self) {
+    pub fn release(&mut self, cx: &mut App) {
         self.path = None;
         self.notice = None;
         self.selected_heading = None;
@@ -131,7 +131,7 @@ impl MarkdownState {
             blocks: Vec::new(),
             outline: Vec::new(),
         });
-        self.image_cache.clear();
+        self.image_cache.release_all(cx);
         self.image_handles_parsed = None;
         self.image_handles_base = None;
         self.image_handles = Rc::new(HashMap::new());

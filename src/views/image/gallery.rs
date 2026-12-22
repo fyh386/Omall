@@ -5,8 +5,8 @@ impl ImageView {
         self.thumb_generation += 1;
         let generation = self.thumb_generation;
         self.thumb_pending = None;
+        self.queue_gallery_releases();
         let Some(dir) = path.parent() else {
-            self.gallery.clear();
             self.gallery_active = None;
             return;
         };
@@ -142,7 +142,11 @@ impl ImageView {
             else {
                 break;
             };
-            self.gallery[far].thumb = ThumbState::Loading;
+            if let ThumbState::Ready(old) =
+                std::mem::replace(&mut self.gallery[far].thumb, ThumbState::Loading)
+            {
+                self.pending_release.push(old);
+            }
         }
     }
 
