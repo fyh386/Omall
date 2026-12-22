@@ -20,6 +20,12 @@
     <img src="https://img.shields.io/badge/-AI%20%E5%AF%B9%E8%AF%9D-9a6700?style=for-the-badge" alt="AI 对话" height="28" />
     <img src="https://img.shields.io/badge/-%E6%88%AA%E5%9B%BE%20%2F%20%E5%BD%95%E5%B1%8F-9a6700?style=for-the-badge" alt="截图 / 录屏" height="28" />
   </p>
+  <p>
+    <img src="https://img.shields.io/badge/-%E6%B5%8F%E8%A7%88%E5%99%A8-0969da?style=for-the-badge" alt="浏览器" height="28" />
+    <img src="https://img.shields.io/badge/-%E5%B0%8F%E7%A8%8B%E5%BA%8F-0891b2?style=for-the-badge" alt="小程序" height="28" />
+    <img src="https://img.shields.io/badge/-%E5%89%AA%E8%B4%B4%E6%9D%BF-0d9488?style=for-the-badge" alt="剪贴板" height="28" />
+    <img src="https://img.shields.io/badge/-%E8%BD%AF%E4%BB%B6%E6%8E%A8%E8%8D%90-d97706?style=for-the-badge" alt="软件推荐" height="28" />
+  </p>
   <p><strong>作者：<a href="https://github.com/fangyihang">@fangyihang</a></strong> · 全程使用 deepseek-flash 制作</p>
 
   <p>
@@ -47,9 +53,9 @@
   <img src="assets/screenshots/hero-flow.gif" alt="omall 完整操作流程：文件管理、看图 / PDF、文本 / Markdown、Office、压缩包、音视频、下载、记事本、系统清理与 AI 对话" width="100%" />
 </p>
 
-omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放器与下载器收进同一个原生窗口。所有格式关联到同一个程序，双击文件按类型自动切换视图；用不到的能力可以关闭，不常驻、不臃肿。
+omall 把 Windows 上零碎的看图、解压、读文档、改文本、浏览器、小程序、剪贴板、播放器与下载器收进同一个原生窗口。所有格式关联到同一个程序，双击文件按类型自动切换视图；用不到的能力可以关闭，不常驻、不臃肿。
 
-**Rust + GPUI 原生绘制，不使用 WebView2**。除音视频播放外，只需要一个 `omall.exe`。
+**Rust + GPUI 原生绘制**。主界面不使用 WebView2，仅浏览器与小程序复用系统 WebView2；除音视频播放外，只需要一个 `omall.exe`。
 
 ---
 
@@ -57,8 +63,8 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 | | |
 | --- | --- |
-| **一个入口** | 文件管理、图像 / PDF、文本、Markdown、Office、压缩包、媒体与下载共享同一套窗口、标签与主题，按文件类型自动路由。 |
-| **原生轻量** | Rust + GPUI，自绘界面，不打包 Chromium / Electron / WebView2；主程序约 26 MB，媒体能力按需加载 `libmpv-2.dll`。 |
+| **一个入口** | 文件管理、图像 / PDF、文本、Markdown、Office、压缩包、媒体、下载、浏览器、小程序、剪贴板、桌面整理与软件推荐共享同一套窗口、标签与主题，按文件类型自动路由。 |
+| **原生轻量** | Rust + GPUI 自绘界面，不打包 Chromium / Electron；仅浏览器与小程序复用系统 WebView2。主程序约 27 MB，媒体能力按需加载 `libmpv-2.dll`。 |
 | **本地优先** | 文件默认留在本机；主题、关联、历史与下载断点保存在本地，不采集遥测。 |
 | **声明式插件** | 每个功能的文件绑定、工具栏命令、状态栏字段与界面布局都在 `plugins/*/manifest.json` 中声明，宿主统一渲染。 |
 | **Everything 加速** | 本地存在 `Everything64.dll` / `Everything32.dll` 时，文件管理搜索自动调用 Everything SDK；缺失或不可用时回退内置遍历。 |
@@ -113,10 +119,10 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 
 ### 文件与阅读
 
-- **文件管理**：Arke 风格整屏布局，左侧主页 / 直达（下载、图片、文档、桌面）/ 收藏夹 / 回收站 / 此电脑 / 标签页，主页内展示此电脑与网络（映射驱动器与 Windows 网络位置，可刷新发现）；收藏夹支持在文件列表右键文件或文件夹加入 / 移除，并展示在地址栏下拉框中；支持详细信息、列表、图标、分栏与照片视图，图片直接显示缩略图，视频显示系统缩略图，快捷方式 / 安装包 / 可执行文件等读取 Windows 资源管理器图标；支持多选、批量复制移动、重命名、移入回收站、实时搜索、隐藏文件切换、Ctrl+滚轮缩放、自动刷新与右侧预览（图片 / 文本 / DOCX）；右键菜单可在设置中逐项开关，支持自定义背景图片与不透明度。
+- **文件管理**：Arke 风格整屏布局，左侧主页 / 直达（下载、图片、文档、桌面）/ 收藏夹 / 回收站 / 此电脑 / 标签页，主页内展示此电脑与网络（映射驱动器与 Windows 网络位置，可刷新发现）；收藏夹支持在文件列表右键文件或文件夹加入 / 移除，并展示在地址栏下拉框中；支持详细信息、列表、图标、分栏与照片视图，图片直接显示缩略图，视频显示系统缩略图，快捷方式 / 安装包 / 可执行文件等读取 Windows 资源管理器图标；支持多选、批量复制移动、重命名、移入回收站、实时搜索、隐藏文件切换、Ctrl+滚轮缩放、自动刷新与右侧预览（图片 / 文本 / DOCX）；右键菜单可在设置中逐项开关，支持自定义背景图片与不透明度；超大目录与 Windows 网络位置采用分批加载、边读取边显示，不再等待整个目录枚举完成，网络路径同时关闭周期性轮询刷新。
 - **文件搜索与 Everything**：搜索支持当前文件夹 / 子文件夹 / 此电脑，以及 `type:`、`ext:`、`size:`、`dm:`、`file:`、`folder:`、`content:`、通配符和 `folder\name` 路径限定。本地存在匹配位数的 `Everything64.dll` / `Everything32.dll` 时优先通过 Everything SDK 查询，自动从程序目录、PATH、Program Files、LocalAppData 与注册表定位，也可用 `OMALL_EVERYTHING_DLL` 指定；DLL 缺失、Everything 未运行或 `content:` 内容搜索时回退内置文件系统遍历。标准 Everything 安装包不一定附带 SDK DLL。
-- **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图。图片滚轮可设为缩放或上一张 / 下一张；PDF 默认滚轮翻页、`Ctrl+滚轮` 缩放，放大后左键拖拽平移；支持旋转、适应窗口与设为桌面壁纸。
-- **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑 / 分栏实时预览、编辑工具栏与衬线排版，支持 `![alt](src)` 与 HTML `<img src="...">` 图片渲染（相对 / 绝对路径、`file://`、`data:` base64 与 http(s) 链接）。
+- **图像 / PDF**：支持 png / jpg / jpeg / gif / webp / bmp 与 PDF 页面；自动扫描同级目录生成缩略图。GIF 使用流式有界解码，只保留当前帧与少量缓冲帧，长动图内存占用稳定。图片滚轮可设为缩放或上一张 / 下一张；PDF 默认滚轮翻页、`Ctrl+滚轮` 缩放，放大后左键拖拽平移；支持旋转、适应窗口与设为桌面壁纸。
+- **文本 / Markdown**：小文件全高编辑与实时行 / 列统计；≥1 MB 自动进入只读极速模式（内存映射 + 稀疏行索引），大文件打开不卡死。Markdown 提供大纲、阅读 / 编辑 / 分栏实时预览、编辑工具栏与衬线排版，分栏模式可拖动中间分隔条调整两侧比例，支持 `![alt](src)` 与 HTML `<img src="...">` 图片渲染（相对 / 绝对路径、`file://`、`data:` base64 与 http(s) 链接）。
 - **记事本**：Obsidian 风格 Markdown 记事本，数据保存在 `%APPDATA%\omall\notes`；左侧层级目录树支持新建、重命名、删除、展开折叠，内部与外部 `.md` 文件可拖拽移动 / 导入；编辑区提供 Markdown 格式工具栏、编辑 / 分栏 / 预览模式、可开关的目录大纲与实时自动保存。
 - **Office 查看**：双击 doc / docx / xls / xlsx / ppt / pptx 进入独立查看页；内置纯 Rust 版 MarkItDown 转换引擎（不调用 Office / COM），统一把文档转为 Markdown 后预览：DOCX 保留标题 / 段落 / 列表 / 表格 / 粗斜体与内嵌图片，XLSX 转换全部工作表表格与绘图图片，PPTX 转换多页文字 / 表格与图片；预览内容支持鼠标拖选与 `Ctrl+C` 复制，也可交给本机 Office 编辑。
 - **压缩包**：zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 与单文件 gz / xz / zst / bz2；按目录层级浏览，支持内嵌预览与解压；支持带密码解压 ZIP（ZipCrypto / AES）/ 7Z（AES-256）/ RAR（RAR4/5/7），新建压缩可设置密码：ZIP 使用 AES-256、RAR 使用 RAR5 AES-256（纯 Rust rar-rs，无需 WinRAR）；列表右键可只解压所选文件或文件夹；文件名与文本统一走编码探针，拒绝路径穿越、压缩炸弹与危险条目。
@@ -125,7 +131,11 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、播放�
 ### 获取与系统集成
 
 - **下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。入口位于文件管理左下角「更多功能」弹窗。
-- **更多功能**：文件管理侧栏「设置」上方提供「更多功能」入口，以固定网格弹窗集中展示下载、桌面整理、记事本、AI 对话、系统清理等工具。
+- **更多功能**：文件管理侧栏「设置」上方提供「更多功能」入口，以固定网格弹窗集中展示下载、浏览器、小程序、剪贴板、桌面整理、软件推荐、记事本、AI 对话与系统清理等工具。
+- **浏览器**：基于系统 WebView2 的精简独立弹窗浏览器，支持多网页标签、地址栏输入网址或搜索、前进后退与刷新；可在浏览器设置中把当前页设为主页、打开主页或清除主页，新标签页自动进入主页；默认隐藏滚动条，标签页与最小化 / 最大化 / 关闭按钮集成在同一标题栏，标题栏可拖动。
+- **小程序**：本质是静态 HTML + JS 小应用，复用系统 WebView2 作为内容区，并在标题栏右侧提供仿微信小程序的「⋯ / − / ◎」胶囊按钮与收起菜单。内置「编程工具集」共 21 项本地工具：JSON 校验 / 格式化 / 压缩 / 排序 / 转义、文本对比、Base64 / URL / HTML 实体 / Unicode / Hex 编解码、MD5 / SHA 哈希、HMAC 签名、AES-256-GCM 加解密、JWT 解码、ROT13 / 凯撒密码、摩斯电码、时间戳转换、UUID 生成、随机字符串 / 密码、正则测试、命名 / 大小写转换、文本统计、进制转换与颜色值转换；全部在本地执行，支持复制、清空与工具搜索。自定义小程序放入 `%APPDATA%\omall\miniapps\<名称>\index.html`（可选 `manifest.json`）即可出现在启动页。
+- **剪贴板**：本地剪贴板历史，自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式，历史与图片保存在 `%APPDATA%\omall\clipboard`；可在下载设置中开启剪贴板监听，自动识别可下载资源并弹出确认。
+- **软件推荐**：精选近期值得关注的轻量原生 Windows 软件清单（当前含 ibisOffice、Argus、LightC、DBX、Electerm、Arke），展示版本、许可证、Star 数与分类信息，支持一键打开项目主页或下载最新 Windows 安装包。
 - **桌面整理（插件）**：原生复刻 PecoFence 功能域的透明玻璃栅栏，将 Windows 桌面图标收纳进栅栏管理；支持虚拟栅栏、文件夹门户、智能栅栏、自动整理规则、多选 / 右键 / 重命名 / 撤销、图标与详情视图、栏间拖拽、独立栅栏与标签页合并（标签拖拽排序、拖出拆分为独立栅栏）、布局快照与每日备份、导入导出；显示栅栏期间自动隐藏 Windows 桌面图标，退出或关闭功能时恢复。
 - **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）；文本 / Markdown / Office / 压缩包 / 媒体 / 下载使用带格式小标的内嵌图标，图片不写默认图标，交由系统缩略图预览。
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留；关闭最后一个标签会自动回到文件管理。
@@ -156,13 +166,13 @@ omall.exe D:\video\demo.mp4             :: 媒体播放
 omall.exe D:\downloads\demo.torrent     :: 下载
 ```
 
-> **环境要求**：Windows 10 / 11 x64，无需 .NET 或 WebView2。
+> **环境要求**：Windows 10 / 11 x64，无需 .NET；主界面不使用 WebView2，浏览器与小程序依赖系统 WebView2 Runtime（Windows 11 已内置，Windows 10 通常已预装）。
 >
 > **Everything 搜索（可选）**：将匹配位数的 `Everything64.dll` / `Everything32.dll` 放在 `omall.exe` 同目录、PATH 或 Everything 安装目录即可自动启用；也可通过 `OMALL_EVERYTHING_DLL` 指定 DLL / 目录。标准 Everything 安装包不保证自带 SDK DLL；DLL 缺失或 Everything 未运行时自动使用内置搜索。
 >
 > **其他环境变量**：`OMALL_MPV_DLL` 指定 `libmpv-2.dll`；`OMALL_MPV_DRIVER_URL` 覆盖媒体驱动下载地址；`OMALL_UPDATE_API_URL` 覆盖更新检查接口（默认 GitHub Releases API）。
 >
-> **数据位置**：设置保存在 `%APPDATA%\omall\settings.json`，记事本保存在 `%APPDATA%\omall\notes`，AI Key 加密保存在 `%APPDATA%\omall\ai_key.dat`，截图与录屏默认保存在 `%USERPROFILE%\Pictures\omall`（可在 设置 → 快捷键 修改）；文件历史默认在程序同级 `history.json`（不可写时回退 `%APPDATA%\omall`）；下载任务记录保存在程序同级 `downloads.json`（回退 `%APPDATA%\omall`）。
+> **数据位置**：设置保存在 `%APPDATA%\omall\settings.json`，记事本保存在 `%APPDATA%\omall\notes`，剪贴板历史与图片保存在 `%APPDATA%\omall\clipboard`，自定义小程序位于 `%APPDATA%\omall\miniapps`（内置小程序运行缓存位于 `%APPDATA%\omall\miniapp_cache`），AI Key 加密保存在 `%APPDATA%\omall\ai_key.dat`，截图与录屏默认保存在 `%USERPROFILE%\Pictures\omall`（可在 设置 → 快捷键 修改）；文件历史默认在程序同级 `history.json`（不可写时回退 `%APPDATA%\omall`）；下载任务记录保存在程序同级 `downloads.json`（回退 `%APPDATA%\omall`）。
 
 ### 从源码构建
 
@@ -233,11 +243,12 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 | 层 | 选型 |
 | --- | --- |
 | 语言 / 构建 | Rust 2024、Cargo，Windows x64 MSVC |
-| 界面 | GPUI / `gpui-kit`，原生 GPU 绘制，无 WebView2 |
+| 界面 | GPUI / `gpui-kit`，原生 GPU 绘制，不打包 Chromium / Electron；仅浏览器与小程序复用系统 WebView2 |
+| 浏览器 / 小程序 | 系统 WebView2（`wry`）；小程序为本地静态 HTML + JS，编程工具集使用 WebCrypto 在本地加解密 |
 | 多语言 | 内置简体中文 / English 文案表，繁體中文通过 Win32 `LCMapStringEx` 转换，支持跟随系统 |
 | 媒体 | mpv / libmpv（动态加载，软件渲染输出 BGRA 帧） |
 | 文档 | `docx`、纯 Rust DOCX / XLSX / PPTX 解析与 Markdown 转换 |
-| 图像 / PDF | `image`、`hayro`（PDF 渲染） |
+| 图像 / PDF | `image`（GIF 有界流式解码）、`hayro`（PDF 渲染） |
 | 压缩 | `zip`、`sevenz-rust2`、`rar-rs`、`tar`、`flate2`、`lzma-rust2`、`ruzstd`、`bzip2-rs` |
 | 下载 | `reqwest`、`tokio`、`rustls`、`librqbit`、AES-CBC |
 | AI 对话 | OpenAI 兼容 / Anthropic / Gemini SSE、连接测试、Windows DPAPI Key 加密 |
@@ -255,9 +266,11 @@ omall/
 │  ├─ files/ image/ text/ markdown/ office/
 │  ├─ archive/ media/ download/ ai/
 │  ├─ clean/                # 系统清理插件（manifest.json + rules.json 分类规则）
-│  └─ notes/                # Obsidian 风格 Markdown 记事本插件
+│  ├─ notes/                # Obsidian 风格 Markdown 记事本插件
+│  └─ desktop/ browser/ clipboard/ recommend/ # 桌面整理、浏览器、剪贴板与软件推荐插件
 ├─ assets/
 │  ├─ icons/                # 单色 SVG 图标
+│  ├─ miniapps/             # 内置小程序（programmer-tools 编程工具集静态页面）
 │  ├─ screenshots/          # README 界面截图
 │  ├─ omall*.ico            # 主图标与各格式资源管理器关联图标
 │  └─ omall-icon-256.png    # 品牌 PNG
@@ -288,7 +301,8 @@ omall/
 │  ├─ large_text.rs         # 大文本内存映射与稀疏索引
 │  ├─ download.rs / download/ # HTTP / HLS / BT 下载引擎
 │  ├─ office.rs / docx.rs   # 纯 Rust 版 MarkItDown：Office → Markdown 预览引擎（含内嵌图片）
-│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes / overlay（截图选区覆盖层）
+│  ├─ recommend.rs          # 软件推荐清单（版本 / 许可证 / Star / 下载地址）
+│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes / browser / miniapp / clipboard / desktop / recommend / overlay（截图选区覆盖层）
 ├─ _docs/                   # 设计思路与实现说明
 └─ _outPut/                 # 本地发布包（不纳入 Git）
 ```
@@ -299,7 +313,8 @@ omall/
 <summary>展开查看各模块当前边界</summary>
 
 - **文件关联**：Windows 10/11 保护系统应用（如「照片」）的 UserChoice，程序无法静默替换；`全部设为默认` 会打开系统「默认应用」设置由用户确认。旧品牌 `OneSoft.*` 关联会在启动时迁移到当前 omall.exe。
-- **文件管理**：搜索支持当前文件夹 / 子文件夹 / 此电脑，但本地 Everything SDK 不可用时整机搜索依赖逐目录遍历，速度受磁盘与目录规模影响；`content:` 内容搜索始终使用内置读取逻辑。复制 / 移动使用标准文件 API，无系统传输进度窗；重命名为单项；回收站仅枚举本机磁盘；标签页、当前目录与按目录视图记忆跨重启恢复（拆分窗格不恢复）；分栏视图为简化版。右键菜单可逐项隐藏，但不可重排或新增自定义命令。
+- **文件管理**：搜索支持当前文件夹 / 子文件夹 / 此电脑，但本地 Everything SDK 不可用时整机搜索依赖逐目录遍历，速度受磁盘与目录规模影响；`content:` 内容搜索始终使用内置读取逻辑。超大目录与网络位置按批加载，读取期间条目持续追加，完整排序在枚举结束后统一生效；网络路径关闭周期性自动轮询，需手动刷新或重新进入目录。复制 / 移动使用标准文件 API，无系统传输进度窗；重命名为单项；回收站仅枚举本机磁盘；标签页、当前目录与按目录视图记忆跨重启恢复（拆分窗格不恢复）；分栏视图为简化版。右键菜单可逐项隐藏，但不可重排或新增自定义命令。
+- **浏览器 / 小程序**：浏览器为精简弹窗式浏览器，不提供扩展、书签同步或完整浏览器能力；浏览器与小程序依赖系统 WebView2 Runtime（缺失时无法显示网页内容）。小程序仅支持本地静态 HTML + JS，不支持原生后端或云端发布；自定义小程序需手动放入 `%APPDATA%\omall\miniapps`，不提供在线商店。Windows 下 WebView2 会覆盖 GPUI 浮层，因此小程序菜单打开时会临时隐藏网页内容再恢复。
 - **图像 / PDF**：PDF 逐页渲染但不提供文本选择与搜索；图片双击放大尚未接入。
 - **文本 / Markdown**：普通编辑区无行号；≥1 MB 大文件模式只读、按 UTF-8 与 `\n` 建索引，暂不支持大文件内搜索与选区复制；Markdown 图片按原始宽高比自适应展示，暂不支持点击放大。
 - **Office**：DOCX 为结构化文本 / 表格 / 内嵌图片预览，不含分页与完整样式；XLSX 最多预览 20 个工作表、每表前 200 行 × 32 列；PPTX 最多 80 页、每页 80 行文字，转换文字 / 表格与图片，不含图表与动画；SVG / WMF / EMF 等非位图图片会跳过；旧版 DOC / XLS / PPT 需交给本机 Office。
@@ -307,6 +322,8 @@ omall/
 - **媒体**：支持加载外挂字幕与 0.5x–2.0x 倍速，记住音量；暂不支持播放列表、多字幕/音轨切换；视频输出长边上限 1920。
 - **下载**：HTTP / HLS 支持代理、Cookie 与自定义请求头（BT 不经过该代理）；BT 依赖 DHT / Tracker / 公网 Peer，冷门资源不保证速度；HLS 不支持 DRM 与 SAMPLE-AES；限速为全局预设档位，暂不支持队列并发数与单任务限速。
 - **系统清理**：仅扫描当前用户可写目录，不包含需要管理员权限的系统级清理（Windows 更新缓存、Windows.old、Prefs、驱动、注册表与系统 Temp）；不清理聊天记录、登录状态与个人文件；被占用的文件可能清理失败并保留。
+- **剪贴板**：仅保存本机历史，不跨设备同步；遵守 Windows 隐私排除格式，但敏感内容仍会保存在本地 `%APPDATA%\omall\clipboard`，可关闭图片 / 文件记录或调低历史上限。
+- **软件推荐**：清单为人工维护的阶段性快照（当前 2026-12-22），版本号、Star 数与下载链接不会在后端自动刷新，实际以各项目 GitHub Releases 为准；下载行为会交由系统浏览器打开安装包地址。
 - **AI 对话**：对话仅保存在当前会话内（不落盘）；当前以内置插件方式接入，第三方插件包的运行时安装 / 卸载尚未开放。
 - **截图与录屏**：选区在单个显示器内完成，跨显示器拖拽松手可能无法结束框选；打码 / 涂黑标注会计入预览与最终图片像素，撤销后按原图重新合成；录屏仅采集画面，不含麦克风 / 系统声音；H.264 编码依赖系统 Media Foundation 编码器，缺失时会弹出失败提示并在运行日志中报错。
 - **设置与更新**：导出设置不包含 DPAPI 加密的 API Key；检查更新仅比较 GitHub Releases 最新版本并打开发布页，不自动下载或替换 exe；自动检查在打开设置窗口且到达检查间隔时触发。
@@ -390,6 +407,12 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
     <img src="https://img.shields.io/badge/-AI%20chat-9a6700?style=for-the-badge" alt="AI chat" height="28" />
     <img src="https://img.shields.io/badge/-Screenshot%20%2F%20Recording-9a6700?style=for-the-badge" alt="Screenshot / Recording" height="28" />
   </p>
+  <p>
+    <img src="https://img.shields.io/badge/-Browser-0969da?style=for-the-badge" alt="Browser" height="28" />
+    <img src="https://img.shields.io/badge/-Mini%20Apps-0891b2?style=for-the-badge" alt="Mini Apps" height="28" />
+    <img src="https://img.shields.io/badge/-Clipboard-0d9488?style=for-the-badge" alt="Clipboard" height="28" />
+    <img src="https://img.shields.io/badge/-Recommendations-d97706?style=for-the-badge" alt="Recommendations" height="28" />
+  </p>
   <p><strong>Author: <a href="https://github.com/fangyihang">@fangyihang</a></strong> · Built entirely with deepseek-flash</p>
 
   <p>
@@ -417,9 +440,9 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
   <img src="assets/screenshots/hero-flow.gif" alt="omall walkthrough: file manager, images / PDF, text / Markdown, Office, archives, media, downloads, notes, cleanup and AI chat" width="100%" />
 </p>
 
-omall gathers the scattered image viewers, archive tools, document readers, text editors, media players and downloaders on Windows into one native window. All formats are associated with the same program, and double-clicking a file switches to the right view automatically. Features you do not need can be turned off, so nothing sits idle or bloats the app.
+omall gathers the scattered image viewers, archive tools, document readers, text editors, browsers, mini apps, clipboard managers, media players and downloaders on Windows into one native window. All formats are associated with the same program, and double-clicking a file switches to the right view automatically. Features you do not need can be turned off, so nothing sits idle or bloats the app.
 
-**Native Rust + GPUI rendering, no WebView2**. Apart from audio and video playback, you only need a single `omall.exe`.
+**Native Rust + GPUI rendering**. The main UI does not use WebView2; only the browser and mini apps reuse the system WebView2. Apart from audio and video playback, you only need a single `omall.exe`.
 
 ---
 
@@ -427,8 +450,8 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 
 | | |
 | --- | --- |
-| **One entry point** | File manager, images / PDF, text, Markdown, Office, archives, media and downloads share the same window, tabs and theme, and are routed automatically by file type. |
-| **Native and lightweight** | Rust + GPUI with a self-drawn UI; no Chromium / Electron / WebView2 bundle. The main program is about 23 MB, and media support loads `libmpv-2.dll` on demand. |
+| **One entry point** | File manager, images / PDF, text, Markdown, Office, archives, media, downloads, browser, mini apps, clipboard, desktop organizer and recommendations share the same window, tabs and theme, and are routed automatically by file type. |
+| **Native and lightweight** | Rust + GPUI self-drawn UI with no Chromium / Electron bundle; only the browser and mini apps reuse the system WebView2. The main program is about 27 MB, and media support loads `libmpv-2.dll` on demand. |
 | **Local first** | Files stay on your machine by default. Theme, associations, history and download checkpoints are stored locally; no telemetry is collected. |
 | **Declarative plugins** | File bindings, toolbar commands, status-bar fields and UI layout for each feature are declared in `plugins/*/manifest.json`, and rendered by the host. |
 | **Everything acceleration** | When a matching `Everything64.dll` / `Everything32.dll` is available locally, file-manager search calls the Everything SDK automatically; otherwise it falls back to the built-in traversal. |
@@ -483,10 +506,10 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 
 ### Files and reading
 
-- **File manager**: Arke-style full-screen layout with Home / Quick access (Downloads, Pictures, Documents, Desktop) / Favorites / Recycle Bin / This PC / tabs on the left, with This PC and Network (mapped drives and Windows network locations with refreshable discovery) shown on Home. Files and folders can be added to or removed from Favorites from the list context menu and appear in the address bar dropdown. Supports details, list, icons, columns and photo views; images show inline thumbnails, videos use system thumbnails, and shortcuts / installers / executables read their Windows Explorer icons. Includes multi-select, batch copy and move, rename, move to recycle bin, live search, hidden-file toggling, Ctrl+wheel zoom, auto-refresh and a right preview panel (images / text / DOCX). Context menu items can be individually hidden in Settings, and a custom background image with adjustable opacity is supported.
+- **File manager**: Arke-style full-screen layout with Home / Quick access (Downloads, Pictures, Documents, Desktop) / Favorites / Recycle Bin / This PC / tabs on the left, with This PC and Network (mapped drives and Windows network locations with refreshable discovery) shown on Home. Files and folders can be added to or removed from Favorites from the list context menu and appear in the address bar dropdown. Supports details, list, icons, columns and photo views; images show inline thumbnails, videos use system thumbnails, and shortcuts / installers / executables read their Windows Explorer icons. Includes multi-select, batch copy and move, rename, move to recycle bin, live search, hidden-file toggling, Ctrl+wheel zoom, auto-refresh and a right preview panel (images / text / DOCX). Context menu items can be individually hidden in Settings, and a custom background image with adjustable opacity is supported; very large folders and Windows network locations load in batches and display entries as they are read instead of waiting for the whole enumeration, and periodic polling refresh is disabled for network paths.
 - **Search and Everything**: Supports current folder / subfolders / This PC scopes, plus `type:`, `ext:`, `size:`, `dm:`, `file:`, `folder:`, `content:`, wildcards and the `folder\name` qualifier. When a matching `Everything64.dll` / `Everything32.dll` is available locally, search uses the Everything SDK, discovered from the app directory, PATH, Program Files, LocalAppData and the registry, or explicitly via `OMALL_EVERYTHING_DLL`. Missing DLLs, a stopped Everything process or `content:` searches fall back to the built-in filesystem traversal. Standard Everything installers do not always include the SDK DLL.
-- **Images / PDF**: Supports png / jpg / jpeg / gif / webp / bmp and PDF pages. The viewer scans the same folder for thumbnails. Images can use the wheel for zoom or previous / next; PDF defaults to wheel page turns, `Ctrl+wheel` zoom and left-drag panning when zoomed. Rotation, fit-to-window and set-as-wallpaper are supported.
-- **Text / Markdown**: Full-height editing with live line and column counts for small files. Files of 1 MB or larger automatically switch to a read-only speed mode (memory mapping + sparse line index) so large files do not freeze the app. Markdown offers an outline, reading / editing / split live preview, an editing toolbar and serif typography, and renders images from both `![alt](src)` and HTML `<img src="...">` (relative / absolute paths, `file://`, `data:` base64 and http(s) links).
+- **Images / PDF**: Supports png / jpg / jpeg / gif / webp / bmp and PDF pages. The viewer scans the same folder for thumbnails. GIFs use bounded streaming decoding that keeps only the current frame and a small buffer, so long animations stay memory-stable. Images can use the wheel for zoom or previous / next; PDF defaults to wheel page turns, `Ctrl+wheel` zoom and left-drag panning when zoomed. Rotation, fit-to-window and set-as-wallpaper are supported.
+- **Text / Markdown**: Full-height editing with live line and column counts for small files. Files of 1 MB or larger automatically switch to a read-only speed mode (memory mapping + sparse line index) so large files do not freeze the app. Markdown offers an outline, reading / editing / split live preview, an editing toolbar and serif typography; the split divider can be dragged to resize both panes, and it renders images from both `![alt](src)` and HTML `<img src="...">` (relative / absolute paths, `file://`, `data:` base64 and http(s) links).
 - **Notes**: Obsidian-style Markdown notes stored in `%APPDATA%\omall\notes`. The left hierarchy tree supports creating, renaming, deleting, expanding and collapsing; internal and external `.md` files can be dragged to move or import. The editor provides a Markdown formatting toolbar, edit / split / preview modes, an optional outline and live auto-save.
 - **Office viewer**: Double-click doc / docx / xls / xlsx / ppt / pptx to open a dedicated viewer. The built-in pure Rust MarkItDown conversion engine (no Office / COM) converts documents to Markdown for preview: DOCX keeps headings, paragraphs, lists, tables, bold / italic text and embedded images; XLSX converts every worksheet table and drawing image; PPTX converts text, tables and images across pages. Preview content supports mouse selection and `Ctrl+C`, and can also be handed to the local Office installation for editing.
 - **Archives**: zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 and single-file gz / xz / zst / bz2. Browse by folder hierarchy, preview entries and extract files. Password-protected extraction supports ZIP (ZipCrypto / AES) / 7Z (AES-256) / RAR (RAR4/5/7). New archives can be password protected: ZIP uses AES-256 and RAR uses RAR5 AES-256 (pure Rust rar-rs, no WinRAR required). The list context menu can extract only the selected files or folders. File names and text share a global encoding probe, and path traversal, archive bombs and dangerous entries are rejected.
@@ -495,7 +518,12 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 ### Acquisition and system integration
 
 - **Downloads**: HTTP Range chunks, resumable downloads, magnet / `.torrent`, m3u8 / HLS (AES-128 and fMP4), global speed limits, pause / resume / remove / delete files. After magnet / torrent metadata is ready, individual files can be selected for download; completed tasks can be double-clicked to jump to their location in the file manager. The entry lives in the More menu at the bottom-left of the file manager.
-- **More menu**: A More entry above Settings in the file-manager sidebar opens a fixed grid popup for Downloads, Notes, AI Chat, System cleanup and future tools.
+- **More menu**: A More entry above Settings in the file-manager sidebar opens a fixed grid popup for Downloads, Browser, Mini Apps, Clipboard, Desktop Organizer, Recommendations, Notes, AI Chat and System cleanup.
+- **Browser**: A minimal standalone popup browser built on system WebView2, with multiple web tabs, an address bar for URLs or search, back / forward and refresh. Browser settings can set the current page as home, open home or clear home, and new tabs open home automatically; scrollbars are hidden by default, tabs and minimize / maximize / close buttons share one draggable title bar.
+- **Mini Apps**: Static HTML + JS mini apps that reuse system WebView2 as their content area, with a WeChat-style `⋯ / − / ◎` capsule (menu / minimize / close) on the right of the title bar and a collapsible menu. The built-in Programmer Tools app bundles 21 local utilities: JSON validate / format / minify / sort / escape, text diff, Base64 / URL / HTML entity / Unicode / Hex codecs, MD5 / SHA hashes, HMAC signing, AES-256-GCM encryption and decryption, JWT decoding, ROT13 / Caesar cipher, Morse code, timestamp conversion, UUID generation, random strings / passwords, regex testing, naming / case conversion, text statistics, radix conversion and color conversion. Everything runs locally with copy, clear and tool search. Drop custom mini apps into `%APPDATA%\omall\miniapps\<name>\index.html` (optional `manifest.json`) and they appear on the launcher page.
+- **Clipboard**: Local clipboard history that records text, links, images and file lists, with search, pin, delete and one-click copy back to the clipboard; it respects Windows privacy exclusion formats and stores history and images under `%APPDATA%\omall\clipboard`. Download settings can enable clipboard watching to detect downloadable resources and ask for confirmation.
+- **Recommendations**: A curated list of lightweight native Windows apps worth a look (currently ibisOffice, Argus, LightC, DBX, Electerm and Arke), showing version, license, stars and category, with actions to open the project page or download the latest Windows installer in one click.
+- **Desktop organizer (plugin)**: A native reimplementation of PecoFence's transparent glass fences that collect Windows desktop icons into managed fences. It supports virtual fences, folder portals, smart fences, auto-organize rules, multi-select / context menu / rename / undo, icon and details views, dragging between fences, standalone fences and merged tabs (drag to reorder tabs, drag out to split into standalone fences), layout snapshots with daily backups, and import / export. Windows desktop icons are hidden automatically while fences are shown and restored on exit or when the feature is disabled.
 - **File associations**: Freely add or remove extensions per feature; if the same format is claimed by multiple features, the conflict is rejected with a prompt. Registers Windows default-app capabilities and Explorer context menus (view / edit / play / extract). Text / Markdown / Office / archive / media / download use embedded icons with format badges; images do not write default icons and are left to the system thumbnail preview.
 - **Single-window tabs**: Double-clicking a bound format in the file manager opens a new feature tab in the current window. Launching omall again from outside (double-clicking a file in Explorer / command line) is forwarded to the existing window through a single-instance named pipe, so no extra omall windows appear. Tabs support drag reordering and closing, and text state is preserved. Closing the last tab automatically returns to the file manager.
 - **AI chat (plugin)**: Supports OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini, with streaming output. Configure the endpoint, model and API key in Settings → AI Chat and use Test connection to verify them. The key is encrypted with Windows DPAPI and stored locally, never written to settings.json.
@@ -525,13 +553,13 @@ omall.exe D:\video\demo.mp4             :: media playback
 omall.exe D:\downloads\demo.torrent     :: downloads
 ```
 
-> **Requirements**: Windows 10 / 11 x64, no .NET or WebView2 needed.
+> **Requirements**: Windows 10 / 11 x64, no .NET needed. The main UI does not use WebView2; the browser and mini apps rely on the system WebView2 Runtime (built into Windows 11 and usually preinstalled on Windows 10).
 >
 > **Everything search (optional)**: Put a matching `Everything64.dll` / `Everything32.dll` next to `omall.exe`, on PATH or in the Everything install folder, or point to the DLL / folder with `OMALL_EVERYTHING_DLL`. Standard Everything installers do not always ship the SDK DLL. If it is missing or Everything is not running, omall automatically uses its built-in search.
 >
 > **Other environment variables**: `OMALL_MPV_DLL` selects `libmpv-2.dll`; `OMALL_MPV_DRIVER_URL` overrides the media driver download URL; `OMALL_UPDATE_API_URL` overrides the update-check endpoint (GitHub Releases API by default).
 >
-> **Data locations**: Settings live in `%APPDATA%\omall\settings.json`, notes in `%APPDATA%\omall\notes`, and the encrypted AI key in `%APPDATA%\omall\ai_key.dat`. Screenshots and recordings default to `%USERPROFILE%\Pictures\omall` (changeable in Settings → Shortcuts). File history defaults to `history.json` beside the executable (falling back to `%APPDATA%\omall`), and download task records live in `downloads.json` beside the executable with the same fallback.
+> **Data locations**: Settings live in `%APPDATA%\omall\settings.json`, notes in `%APPDATA%\omall\notes`, clipboard history and images in `%APPDATA%\omall\clipboard`, custom mini apps in `%APPDATA%\omall\miniapps` (built-in mini app runtime cache in `%APPDATA%\omall\miniapp_cache`), and the encrypted AI key in `%APPDATA%\omall\ai_key.dat`. Screenshots and recordings default to `%USERPROFILE%\Pictures\omall` (changeable in Settings → Shortcuts). File history defaults to `history.json` beside the executable (falling back to `%APPDATA%\omall`), and download task records live in `downloads.json` beside the executable with the same fallback.
 
 ### Build from source
 
@@ -602,11 +630,12 @@ A feature only declares a `manifest.json`; the host handles file routing, toolba
 | Layer | Choice |
 | --- | --- |
 | Language / build | Rust 2024, Cargo, Windows x64 MSVC |
-| UI | GPUI / `gpui-kit`, native GPU rendering, no WebView2 |
+| UI | GPUI / `gpui-kit`, native GPU rendering, no Chromium / Electron bundle; only the browser and mini apps reuse system WebView2 |
+| Browser / mini apps | System WebView2 (`wry`); mini apps are local static HTML + JS, and Programmer Tools uses WebCrypto for local encryption |
 | Localization | Built-in Simplified Chinese / English catalog, Traditional Chinese via Win32 `LCMapStringEx`, Follow System support |
 | Media | mpv / libmpv (dynamically loaded, software-rendered BGRA frames) |
 | Documents | `docx`, pure Rust DOCX / XLSX / PPTX parsing and Markdown conversion |
-| Images / PDF | `image`, `hayro` (PDF rendering) |
+| Images / PDF | `image` (bounded streaming GIF decoding), `hayro` (PDF rendering) |
 | Archives | `zip`, `sevenz-rust2`, `rar-rs`, `tar`, `flate2`, `lzma-rust2`, `ruzstd`, `bzip2-rs` |
 | Downloads | `reqwest`, `tokio`, `rustls`, `librqbit`, AES-CBC |
 | AI chat | OpenAI-compatible / Anthropic / Gemini SSE, connection test, Windows DPAPI key encryption |
@@ -624,9 +653,11 @@ omall/
 │  ├─ files/ image/ text/ markdown/ office/
 │  ├─ archive/ media/ download/ ai/
 │  ├─ clean/                # System cleanup plugin (manifest.json + rules.json classification rules)
-│  └─ notes/                # Obsidian-style Markdown notes plugin
+│  ├─ notes/                # Obsidian-style Markdown notes plugin
+│  └─ desktop/ browser/ clipboard/ recommend/ # Desktop organizer, browser, clipboard and recommendations plugins
 ├─ assets/
 │  ├─ icons/                # Monochrome SVG icons
+│  ├─ miniapps/             # Built-in mini apps (programmer-tools static page)
 │  ├─ screenshots/          # README screenshots
 │  ├─ omall*.ico            # App icon and Explorer association icons for each format
 │  └─ omall-icon-256.png    # Brand PNG
@@ -657,7 +688,8 @@ omall/
 │  ├─ large_text.rs         # Large-text memory mapping and sparse index
 │  ├─ download.rs / download/ # HTTP / HLS / BT download engine
 │  ├─ office.rs / docx.rs   # Pure Rust MarkItDown: Office → Markdown preview engine (with embedded images)
-│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes / overlay（截图选区覆盖层）
+│  ├─ recommend.rs          # Curated software list (version / license / stars / download URL)
+│  └─ views/                # files / image / text / markdown / office / archive / media / download / ai / clean / notes / browser / miniapp / clipboard / desktop / recommend / overlay (screenshot selection overlay)
 ├─ _docs/                   # Design and implementation notes
 └─ _outPut/                 # Local release packages (not tracked by Git)
 ```
@@ -668,7 +700,8 @@ omall/
 <summary>Expand to see current boundaries of each module</summary>
 
 - **File associations**: Windows 10/11 protects UserChoice for system apps (such as Photos), so the program cannot silently replace it. `Set all as default` opens the system Default Apps settings for the user to confirm. Legacy `OneSoft.*` associations are migrated to the current omall.exe at startup.
-- **File manager**: Search supports current folder / subfolders / This PC, but without a local Everything SDK DLL whole-computer search relies on directory traversal and is limited by disk and directory size; `content:` searches always use the built-in reader. Copy / move use standard file APIs without the system transfer progress window; rename is single-item. The recycle bin enumerates local disks only. Tabs, current directory and per-directory view mode are restored across restarts (split panes are not restored). The columns view is simplified. Context menu items can be individually hidden, but not reordered or extended with custom commands.
+- **File manager**: Search supports current folder / subfolders / This PC, but without a local Everything SDK DLL whole-computer search relies on directory traversal and is limited by disk and directory size; `content:` searches always use the built-in reader. Very large folders and network locations load in batches, appending entries while reading, with full sorting applied once enumeration finishes; periodic auto-refresh polling is disabled for network paths, so refresh manually or re-enter the folder. Copy / move use standard file APIs without the system transfer progress window; rename is single-item. The recycle bin enumerates local disks only. Tabs, current directory and per-directory view mode are restored across restarts (split panes are not restored). The columns view is simplified. Context menu items can be individually hidden, but not reordered or extended with custom commands.
+- **Browser / mini apps**: The browser is a minimal popup browser without extensions, bookmark sync or full browser features; both browser and mini apps depend on the system WebView2 Runtime (web content cannot display without it). Mini apps support only local static HTML + JS with no native backend or cloud publishing; custom apps must be placed under `%APPDATA%\omall\miniapps` manually, and no online store is provided. On Windows, WebView2 covers GPUI overlays, so the mini app menu temporarily hides web content and restores it when closed.
 - **Images / PDF**: PDF pages are rendered one by one, but there is no text selection or search. Double-click-to-zoom for images is not wired up yet.
 - **Text / Markdown**: The normal editor has no line numbers. The ≥1 MB large-file mode is read-only and indexes by UTF-8 and `\n`; search and selection copy inside large files are not supported yet. Markdown images are displayed with their original aspect ratio and cannot be clicked to zoom yet.
 - **Office**: DOCX preview is structured text / tables / embedded images, without pagination or full styling. XLSX previews at most 20 worksheets, each limited to the first 200 rows × 32 columns. PPTX previews at most 80 pages and 80 lines of text per page, including text, tables and images but not charts or animations. Non-bitmap images such as SVG / WMF / EMF are skipped. Legacy DOC / XLS / PPT are handed to the local Office installation.
@@ -676,6 +709,8 @@ omall/
 - **Media**: External subtitles and 0.5x–2.0x speed are supported, and volume is remembered. Playlists and multiple subtitle / audio-track switching are not supported yet. Video output is capped at 1920 on the long edge.
 - **Downloads**: HTTP / HLS support proxies, cookies and custom request headers (BT does not use that proxy). BT relies on DHT / trackers / public peers, so rare resources may be slow. HLS does not support DRM or SAMPLE-AES. Speed limits use global presets; per-queue concurrency and per-task limits are not supported yet.
 - **System cleanup**: Only directories writable by the current user are scanned. Administrator-level system cleanup (Windows Update cache, Windows.old, Prefs, drivers, registry and system Temp) is not included. Chat history, login state and personal files are not cleaned. Files in use may fail to clean and are kept.
+- **Clipboard**: History is stored only on this machine and not synced across devices. Windows privacy exclusion formats are respected, but sensitive content is still stored locally under `%APPDATA%\omall\clipboard`; image / file capture can be disabled or the history limit lowered.
+- **Recommendations**: The list is a manually maintained snapshot (currently 2026-12-22); versions, star counts and download links are not refreshed automatically by a backend, so refer to each project's GitHub Releases; downloads open the installer URL in the system browser.
 - **AI chat**: Conversations live only in the current session (not persisted). It currently ships as a built-in plugin; runtime installation / removal of third-party plugin packages is not open yet.
 - **Screenshot and recording**: Selection is limited to a single display; releasing a drag on another display may not finish selection. Mosaic / black-out annotations are baked into the preview and final pixels, and undo recomposites from the original capture. Recording captures video only (no microphone / system audio). H.264 encoding relies on the system Media Foundation encoder; failures show an error bar and are reported in the runtime log.
 - **Settings and updates**: Exported settings do not include the DPAPI-encrypted API key. Update checks only compare against the latest GitHub Release and open the release page; the executable is never downloaded or replaced automatically. Automatic checks run when the Settings window is opened and the configured interval has elapsed.
