@@ -604,8 +604,8 @@ impl Omall {
                                         return;
                                     };
                                     crate::views::paint_fitted_image(
-                                        window, bounds, render, img_w, img_h, 8.0, 1.0, 0.0, 0.0,
-                                        4.0,
+                                        window, bounds, render, 0, img_w, img_h, 8.0, 1.0, 0.0,
+                                        0.0, 4.0,
                                     );
                                 },
                             )

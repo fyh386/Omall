@@ -1,18 +1,15 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
-use std::io::BufReader;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use image::AnimationDecoder;
 use image::DynamicImage;
-use image::codecs::gif::GifDecoder;
 
 use crate::app::Omall;
 use crate::assets::{self, Icon};
@@ -42,74 +39,14 @@ pub(crate) const IMAGE_SOURCE_MAX_PIXELS: u64 = 80_000_000;
 const PDF_MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// 主图显示长边上限（与原先同步打开时一致）。
 const IMAGE_MAX_DISPLAY_SIDE: u32 = 2400;
-/// GIF 动画最多缓存帧数与压缩帧总字节，避免超长/超大 GIF 占满内存。
-const GIF_MAX_FRAMES: usize = 1200;
-const GIF_MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
-
-
-
-
-struct GifFrameData {
-    png: Vec<u8>,
-    delay_ms: u64,
-}
-
-struct LoadedGif {
-    frames: Vec<GifFrameData>,
-}
-
-pub struct GifPlayback {
-    frames: Vec<GifFrameData>,
-    index: usize,
-    acc_ms: u64,
-    last_tick: Instant,
-}
-
-impl GifPlayback {
-    fn new(frames: Vec<GifFrameData>) -> Self {
-        Self {
-            frames,
-            index: 0,
-            acc_ms: 0,
-            last_tick: Instant::now(),
-        }
-    }
-
-    fn frame_count(&self) -> usize {
-        self.frames.len()
-    }
-
-    fn tick(&mut self, now: Instant) -> bool {
-        if self.frames.len() <= 1 {
-            return false;
-        }
-        let delta_ms = now
-            .saturating_duration_since(self.last_tick)
-            .as_millis()
-            .min(250) as u64;
-        self.last_tick = now;
-        self.acc_ms = self.acc_ms.saturating_add(delta_ms);
-        let delay = self.frames[self.index].delay_ms.max(1);
-        if self.acc_ms < delay {
-            return false;
-        }
-        self.acc_ms = self.acc_ms.saturating_sub(delay);
-        self.index = (self.index + 1) % self.frames.len();
-        true
-    }
-
-    fn frame_png(&self) -> &[u8] {
-        &self.frames[self.index].png
-    }
-}
-
 struct LoadedImage {
     png: Vec<u8>,
     data: DynamicImage,
     width: u32,
     height: u32,
     size_label: String,
-    gif: Option<LoadedGif>,
+    /// 原始 GIF 字节交给 GPUI 原生多帧解码；静态图与 PDF 走 PNG。
+    gif_bytes: Option<Vec<u8>>,
 }
 
 struct ImageLoadedMsg {
@@ -165,47 +102,6 @@ fn is_gif_path(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("gif"))
 }
 
-fn load_gif_animation(path: &Path) -> Option<LoadedGif> {
-    let file = std::fs::File::open(path).ok()?;
-    let decoder = GifDecoder::new(BufReader::new(file)).ok()?;
-    let mut frames: Vec<GifFrameData> = Vec::new();
-    let mut total_bytes = 0usize;
-    for frame in decoder.into_frames() {
-        let Ok(frame) = frame else {
-            break;
-        };
-        let (numer, denom) = frame.delay().numer_denom_ms();
-        let delay_ms = if denom == 0 {
-            100
-        } else {
-            numer as u64 / denom as u64
-        };
-        // 浏览器约定：过短的 GIF 帧延迟按 100ms 处理，避免无意义的高速闪烁。
-        let delay_ms = if delay_ms < 20 {
-            100
-        } else {
-            delay_ms.min(60_000)
-        };
-        let mut img = DynamicImage::ImageRgba8(frame.into_buffer());
-        if img.width().max(img.height()) > IMAGE_MAX_DISPLAY_SIDE {
-            img = img.thumbnail(IMAGE_MAX_DISPLAY_SIDE, IMAGE_MAX_DISPLAY_SIDE);
-        }
-        let png = samples::encode_png(&img);
-        total_bytes = total_bytes.saturating_add(png.len());
-        if total_bytes > GIF_MAX_TOTAL_BYTES && !frames.is_empty() {
-            break;
-        }
-        frames.push(GifFrameData { png, delay_ms });
-        if frames.len() >= GIF_MAX_FRAMES {
-            break;
-        }
-    }
-    if frames.len() <= 1 {
-        return None;
-    }
-    Some(LoadedGif { frames })
-}
-
 fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
     let img = open_image_checked(path)?;
     let (w, h) = (img.width(), img.height());
@@ -218,8 +114,8 @@ fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
     let size_label = std::fs::metadata(path)
         .map(|m| views_format_size(m.len() as usize))
         .unwrap_or_else(|_| views_format_size(png.len()));
-    let gif = if is_gif_path(path) {
-        load_gif_animation(path)
+    let gif_bytes = if is_gif_path(path) {
+        std::fs::read(path).ok()
     } else {
         None
     };
@@ -229,7 +125,7 @@ fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
         width: w,
         height: h,
         size_label,
-        gif,
+        gif_bytes,
     })
 }
 
@@ -244,7 +140,7 @@ fn load_pdf_page(path: &Path, page: usize) -> Result<LoadedImage, String> {
         width: w,
         height: h,
         size_label,
-        gif: None,
+        gif_bytes: None,
     })
 }
 
@@ -262,7 +158,9 @@ pub struct ImageItem {
     pub handle: Arc<Image>,
     pub data: DynamicImage,
     pub pdf: Option<PdfRef>,
-    pub gif: Option<GifPlayback>,
+    pub frame_index: usize,
+    gif_delays_ms: Vec<u64>,
+    gif_last_tick: Option<Instant>,
     pub rendered: bool,
     pub loading: bool,
     pub source_path: Option<PathBuf>,
@@ -361,8 +259,61 @@ impl ImageView {
     pub fn is_animating(&self) -> bool {
         self.items
             .get(self.active)
-            .and_then(|it| it.gif.as_ref())
-            .is_some_and(|gif| gif.frame_count() > 1)
+            .is_some_and(|it| it.gif_delays_ms.len() > 1)
+    }
+
+    fn tick_animation(&mut self) -> bool {
+        let now = Instant::now();
+        let Some(item) = self.items.get_mut(self.active) else {
+            return false;
+        };
+        if item.pdf.is_some() || item.gif_delays_ms.len() <= 1 {
+            item.gif_last_tick = None;
+            return false;
+        }
+        let Some(last) = item.gif_last_tick else {
+            item.gif_last_tick = Some(now);
+            return false;
+        };
+        let idx = item.frame_index.min(item.gif_delays_ms.len() - 1);
+        let delay_ms = item.gif_delays_ms[idx].max(16);
+        let delay = Duration::from_millis(delay_ms);
+        let elapsed = now.saturating_duration_since(last);
+        if elapsed < delay {
+            return false;
+        }
+        item.frame_index = (item.frame_index + 1) % item.gif_delays_ms.len();
+        item.gif_last_tick = Some(now.checked_sub(elapsed - delay).unwrap_or(now));
+        true
+    }
+
+    /// 从 GPUI 解码出的多帧 RenderImage 同步每帧延迟（GPUI 原生 GIF 解码结果）。
+    fn sync_render_frames(&mut self, render: Option<&RenderImage>) {
+        let Some(render) = render else {
+            return;
+        };
+        let count = render.frame_count();
+        let Some(item) = self.items.get_mut(self.active) else {
+            return;
+        };
+        if count <= 1 {
+            if !item.gif_delays_ms.is_empty() {
+                item.gif_delays_ms.clear();
+                item.frame_index = 0;
+            }
+            item.gif_last_tick = None;
+            return;
+        }
+        if item.gif_delays_ms.len() != count {
+            item.gif_delays_ms = (0..count)
+                .map(|i| {
+                    let ms = Duration::from(render.delay(i)).as_millis().min(60_000) as u64;
+                    if ms < 20 { 100 } else { ms }
+                })
+                .collect();
+            item.frame_index = item.frame_index.min(count - 1);
+            item.gif_last_tick = None;
+        }
     }
 
     pub fn is_busy(&self) -> bool {
@@ -723,9 +674,15 @@ impl ImageView {
                             item.width = loaded.width;
                             item.height = loaded.height;
                             item.size_label = loaded.size_label;
-                            item.handle = Arc::new(Image::from_bytes(ImageFormat::Png, loaded.png));
+                            let (format, bytes) = match loaded.gif_bytes {
+                                Some(bytes) => (ImageFormat::Gif, bytes),
+                                None => (ImageFormat::Png, loaded.png),
+                            };
+                            item.handle = Arc::new(Image::from_bytes(format, bytes));
                             item.data = loaded.data;
-                            item.gif = loaded.gif.map(|g| GifPlayback::new(g.frames));
+                            item.frame_index = 0;
+                            item.gif_delays_ms.clear();
+                            item.gif_last_tick = None;
                             item.loading = false;
                             item.rendered = true;
                         }
@@ -749,25 +706,8 @@ impl ImageView {
             None => {}
         }
 
-        if let Some(png) = {
-            let advance = self
-                .items
-                .get_mut(self.active)
-                .and_then(|item| item.gif.as_mut())
-                .is_some_and(|gif| gif.tick(Instant::now()));
-            if advance {
-                self.items
-                    .get(self.active)
-                    .and_then(|item| item.gif.as_ref())
-                    .map(|gif| gif.frame_png().to_vec())
-            } else {
-                None
-            }
-        } {
-            if let Some(item) = self.items.get_mut(self.active) {
-                item.handle = Arc::new(Image::from_bytes(ImageFormat::Png, png));
-                changed = true;
-            }
+        if self.tick_animation() {
+            changed = true;
         }
 
         let probe_msg = self.pdf_probe_pending.as_ref().map(|rx| rx.try_recv());
@@ -810,7 +750,9 @@ impl ImageView {
                                             path: path.clone(),
                                             page,
                                         }),
-                                        gif: None,
+                                        frame_index: 0,
+                                        gif_delays_ms: Vec::new(),
+                                        gif_last_tick: None,
                                         rendered: false,
                                         loading: false,
                                         source_path: Some(path.clone()),
@@ -1188,7 +1130,9 @@ impl ImageView {
                 handle,
                 data,
                 pdf: None,
-                gif: None,
+                frame_index: 0,
+                gif_delays_ms: Vec::new(),
+                gif_last_tick: None,
                 rendered: false,
                 loading: true,
                 source_path: Some(path.clone()),
@@ -1223,7 +1167,9 @@ impl ImageView {
             handle,
             data,
             pdf: None,
-            gif: None,
+            frame_index: 0,
+            gif_delays_ms: Vec::new(),
+            gif_last_tick: None,
             rendered: false,
             loading: true,
             source_path: Some(path.clone()),
@@ -1347,7 +1293,9 @@ fn build_item_with_size(
         handle,
         data,
         pdf: None,
-        gif: None,
+        frame_index: 0,
+        gif_delays_ms: Vec::new(),
+        gif_last_tick: None,
         rendered: true,
         loading: false,
         source_path: None,
@@ -1596,12 +1544,16 @@ impl Omall {
         let line = palette.line;
 
         let notice = self.image.notice.clone();
+        let item_handle = self.image.current().handle.clone();
+        let render_image = item_handle.clone().use_render_image(window, cx);
+        self.image.sync_render_frames(render_image.as_deref());
         let loading = self.image.current().loading;
+        let show_loading = loading || render_image.is_none();
         let current = self.image.current();
-        let item_handle = current.handle.clone();
         let img_w = current.width as f32;
         let img_h = current.height as f32;
         let size_label = current.size_label.clone();
+        let frame_index = current.frame_index;
         let in_gallery = self.image.gallery.len() > 1
             && self.image.gallery_active.is_some()
             && current.pdf.is_none();
@@ -1644,7 +1596,6 @@ impl Omall {
             None
         };
 
-        let render_image = item_handle.clone().use_render_image(window, cx);
         let entity = cx.entity();
         let bounds_cell = self.image.canvas_bounds.clone();
 
@@ -1704,6 +1655,7 @@ impl Omall {
                     window,
                     bounds,
                     render,
+                    frame_index,
                     img_w,
                     img_h,
                     IMAGE_CANVAS_PAD,
@@ -1807,7 +1759,7 @@ impl Omall {
                 }),
             )
             .child(canvas_el)
-            .when(loading, |d| {
+            .when(show_loading, |d| {
                 d.child(
                     div()
                         .absolute()
@@ -2516,7 +2468,9 @@ mod tests {
             handle,
             data,
             pdf: None,
-            gif: None,
+            frame_index: 0,
+            gif_delays_ms: Vec::new(),
+            gif_last_tick: None,
             rendered: true,
             loading: false,
             source_path: None,
@@ -2542,7 +2496,7 @@ mod tests {
     }
 
     #[test]
-    fn animated_gif_decodes_frames_and_advances() {
+    fn animated_gif_is_loaded_for_gpui_animation() {
         let dir = std::env::temp_dir().join(format!("omall_gif_anim_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2557,10 +2511,8 @@ mod tests {
             enc.encode_frame(image::Frame::from_parts(blue, 0, 0, delay)).unwrap();
         }
         std::fs::write(&gif_path, &buf).unwrap();
-
         let loaded = load_image_file(&gif_path).unwrap();
-        let gif = loaded.gif.expect("gif 应解码为多帧动画");
-        assert_eq!(gif.frames.len(), 2);
+        assert_eq!(loaded.gif_bytes.as_deref(), Some(buf.as_slice()));
 
         let mut view = ImageView::new();
         view.open_path(gif_path);
@@ -2570,12 +2522,7 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "GIF 异步加载超时");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(view.is_animating());
-        let first = view.current().handle.clone();
-        std::thread::sleep(std::time::Duration::from_millis(70));
-        assert!(view.poll(), "GIF 帧推进后应通知重绘");
-        let second = view.current().handle.clone();
-        assert!(!std::sync::Arc::ptr_eq(&first, &second), "GIF 帧应切换到下一帧");
+        assert_eq!(view.current().handle.format, gpui_kit::ImageFormat::Gif);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

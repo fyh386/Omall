@@ -183,6 +183,7 @@ pub fn paint_fitted_image(
     window: &mut Window,
     bounds: Bounds<Pixels>,
     render: Arc<RenderImage>,
+    frame_index: usize,
     img_w: f32,
     img_h: f32,
     pad: f32,
@@ -191,7 +192,7 @@ pub fn paint_fitted_image(
     pan_y: f32,
     radius: f32,
 ) {
-    if img_w <= 0. || img_h <= 0. {
+    if img_w <= 0. || img_h <= 0. || render.frame_count() == 0 {
         return;
     }
     let bw = bounds.size.width.as_f32();
@@ -208,7 +209,15 @@ pub fn paint_fitted_image(
     let ox = bounds.left() + px((bw - dw) / 2. + pan_x);
     let oy = bounds.top() + px((bh - dh) / 2. + pan_y);
     let img_bounds = Bounds::new(point(ox, oy), size(px(dw), px(dh)));
-    let _ = window.paint_image(bounds, img_bounds, Corners::all(px(radius)), render, 0, false);
+    let frame_index = frame_index.min(render.frame_count() - 1);
+    let _ = window.paint_image(
+        bounds,
+        img_bounds,
+        Corners::all(px(radius)),
+        render,
+        frame_index,
+        false,
+    );
 }
 
 /// 侧栏抽屉：在 0 与展开宽度之间做弹簧动画，并随宽度淡入淡出；用于文件历史与图库侧栏。
