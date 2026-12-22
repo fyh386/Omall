@@ -934,7 +934,6 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
     Ok(t.to_string())
 }
 
-#[cfg(test)]
 pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     let base = base.trim();
     let base = if base.is_empty() { "新建文件夹" } else { base };
@@ -962,7 +961,6 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-#[cfg(test)]
 pub fn rename_entry(old: &Path, new_name: &str) -> Result<PathBuf, String> {
     let new_name = validate_new_name(new_name)?;
     let parent = old.parent().ok_or_else(|| "无法重命名根目录".to_string())?;
@@ -1011,7 +1009,6 @@ fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     crate::file_copy::copy_path(src, dst, &opts)
 }
 
-#[cfg(test)]
 fn copy_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     if !src.exists() {
         return Err(format!("源路径不存在：{}", src.display()));
@@ -1035,7 +1032,6 @@ fn copy_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-#[cfg(test)]
 fn move_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     if !src.exists() {
         return Err(format!("源路径不存在：{}", src.display()));
@@ -1064,13 +1060,11 @@ fn move_into_dir(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// 复制文件/文件夹到目标文件夹；重名时自动追加 ` (2)` 等序号。
-#[cfg(test)]
 pub fn copy_entry(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     copy_into_dir(src, dest_dir)
 }
 
 /// 移动文件/文件夹到目标文件夹；重名时自动追加序号，不覆盖已有文件。
-#[cfg(test)]
 pub fn move_entry(src: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     move_into_dir(src, dest_dir)
 }

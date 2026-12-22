@@ -2,6 +2,7 @@
 
 mod app;
 mod ai;
+mod ai_tools;
 mod archive;
 mod assoc;
 mod autostart;

@@ -1,3 +1,4 @@
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -6,8 +7,10 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use serde_json::{Value, json};
 
-use crate::ai::{self, AiConfig, AiEvent, ChatMessage, Role};
+use crate::ai::{self, AiConfig, AiEvent, ChatMessage, Role, ToolCall};
+use crate::ai_tools::{self, PendingToolApproval, Risk, ToolConfig};
 use crate::app::Omall;
 use crate::assets::{self, Icon};
 use crate::prefs::Prefs;
@@ -17,6 +20,16 @@ use crate::theme;
 /// 保留的最大消息条数（含界面展示与请求历史），超出时丢弃最旧消息。
 const MAX_MESSAGES: usize = 200;
 
+const AI_SYSTEM_PROMPT: &str = "你是 omall 桌面工具的 AI 助手。需要操作本机文件、下载、笔记、剪贴板、桌面整理、浏览器、系统清理、截图录屏、查看器或设置时，必须调用提供的工具，不要声称已经完成未执行的操作。工具调用需要用户授权；被拒绝或失败时请解释原因或给出替代方案。用户给出路径时尽量使用其原始绝对路径，不要擅自改写。";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AiToolDecision {
+    AllowOnce,
+    AllowSession,
+    AllowAlways,
+    Deny,
+}
+
 pub struct AiState {
     pub input: Entity<TextareaState>,
     pub messages: Vec<ChatMessage>,
@@ -25,6 +38,11 @@ pub struct AiState {
     pub notice: Option<String>,
     pub scroll: ScrollHandle,
     pub file_name: String,
+    pub pending_tool: Option<PendingToolApproval>,
+    queued_calls: VecDeque<ToolCall>,
+    session_allowed: HashSet<String>,
+    tool_rounds: u32,
+    needs_continue: bool,
     pending: Option<Receiver<AiEvent>>,
     cancel: Arc<AtomicBool>,
 }
@@ -44,51 +62,66 @@ impl AiState {
             notice: None,
             scroll: ScrollHandle::new(),
             file_name: "AI 对话".into(),
+            pending_tool: None,
+            queued_calls: VecDeque::new(),
+            session_allowed: HashSet::new(),
+            tool_rounds: 0,
+            needs_continue: false,
             pending: None,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn is_active(&self) -> bool {
-        self.streaming
+        self.streaming || self.pending_tool.is_some()
     }
 
     pub fn send(&mut self, window: &mut Window, cx: &mut App) {
-        if self.streaming {
+        if self.streaming || self.pending_tool.is_some() {
             return;
         }
         let text = self.input.read(cx).value().trim().to_string();
         if text.is_empty() {
             return;
         }
+        self.messages.push(ChatMessage::user(text));
+        self.tool_rounds = 0;
+        self.needs_continue = false;
+        self.queued_calls.clear();
+        self.input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        if self.messages.len() > MAX_MESSAGES {
+            let drop = self.messages.len() - MAX_MESSAGES;
+            self.messages.drain(..drop);
+        }
+        self.begin_request(window, cx);
+    }
+
+    /// 根据当前完整历史发起一次模型请求（含续跑工具调用）。
+    pub fn begin_request(&mut self, window: &mut Window, cx: &mut App) -> bool {
         let prefs = cx.global::<Prefs>();
         let config = AiConfig::from_prefs(&prefs.ai);
         if !config.is_configured() {
             self.error = Some(crate::i18n::t("请先在 设置 → AI 对话 中配置服务地址与模型").to_string());
-            return;
+            self.streaming = false;
+            return false;
         }
         let mut history: Vec<ChatMessage> = self
             .messages
             .iter()
-            .filter(|m| !m.content.trim().is_empty())
+            .filter(|m| match m.role {
+                Role::System => false,
+                Role::User | Role::Tool => true,
+                Role::Assistant => !m.content.trim().is_empty() || !m.tool_calls.is_empty(),
+            })
             .cloned()
             .collect();
-        history.push(ChatMessage {
-            role: Role::User,
-            content: text.clone(),
-        });
         if history.len() > MAX_MESSAGES {
             let drop = history.len() - MAX_MESSAGES;
             history.drain(..drop);
         }
-        self.messages.push(ChatMessage {
-            role: Role::User,
-            content: text,
-        });
-        self.messages.push(ChatMessage {
-            role: Role::Assistant,
-            content: String::new(),
-        });
+        history.insert(0, ChatMessage::system(AI_SYSTEM_PROMPT));
+        self.messages.push(ChatMessage::assistant(""));
         if self.messages.len() > MAX_MESSAGES {
             let drop = self.messages.len() - MAX_MESSAGES;
             self.messages.drain(..drop);
@@ -96,110 +129,297 @@ impl AiState {
         self.error = None;
         self.notice = None;
         self.streaming = true;
-        self.input
-            .update(cx, |state, cx| state.set_value("", window, cx));
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         self.cancel = Arc::new(AtomicBool::new(false));
-        ai::start_chat(config, history, tx, self.cancel.clone());
+        let cfg = ai_tools::load_config();
+        let tools = ai_tools::tool_specs(&cfg);
+        ai::start_chat(config, history, tools, tx, self.cancel.clone());
+        let _ = window;
         self.scroll_to_bottom();
+        true
     }
 
     pub fn stop(&mut self) {
-        if !self.streaming {
+        if !self.is_active() {
             return;
         }
         self.cancel_stream();
         self.notice = Some(crate::i18n::t("已停止生成").to_string());
     }
 
-    /// 静默取消进行中的流式请求（功能关闭或关闭 AI 标签时清理，不写提示）。
+    /// 静默取消进行中的流式请求/待授权工具（功能关闭或关闭 AI 标签时清理，不写提示）。
     pub fn cancel_stream(&mut self) {
-        if !self.streaming {
-            return;
-        }
+        let was_active = self.is_active();
         self.cancel.store(true, Ordering::Relaxed);
         self.pending = None;
         self.streaming = false;
-        if self
-            .messages
-            .last()
-            .is_some_and(|m| m.role == Role::Assistant && m.content.trim().is_empty())
-        {
+        if let Some(p) = self.pending_tool.take() {
+            self.messages.push(ChatMessage::tool_result(
+                &p.call,
+                json!({"ok": false, "error": "cancelled"}).to_string(),
+            ));
+        }
+        while let Some(call) = self.queued_calls.pop_front() {
+            self.messages.push(ChatMessage::tool_result(
+                &call,
+                json!({"ok": false, "error": "cancelled"}).to_string(),
+            ));
+        }
+        self.needs_continue = false;
+        self.tool_rounds = 0;
+        if was_active {
+            self.remove_empty_assistant();
+        }
+    }
+
+    fn remove_empty_assistant(&mut self) {
+        if self.messages.last().is_some_and(|m| {
+            m.role == Role::Assistant && m.content.trim().is_empty() && m.tool_calls.is_empty()
+        }) {
             self.messages.pop();
         }
     }
 
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut App) {
-        self.stop();
+        self.cancel_stream();
         self.messages.clear();
         self.error = None;
         self.notice = None;
+        self.pending_tool = None;
+        self.queued_calls.clear();
+        self.tool_rounds = 0;
+        self.needs_continue = false;
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.scroll_to_bottom();
     }
 
-    pub fn poll(&mut self) -> bool {
-        let recv = match self.pending.as_ref() {
-            Some(rx) => rx.try_recv(),
-            None => return false,
-        };
-        match recv {
-            Ok(AiEvent::Delta(delta)) => {
-                if let Some(last) = self.messages.last_mut()
-                    && last.role == Role::Assistant
-                {
-                    last.content.push_str(&delta);
-                }
-                self.scroll_to_bottom();
-                true
-            }
-            Ok(AiEvent::Done) => {
-                self.pending = None;
-                self.streaming = false;
-                if self
-                    .messages
-                    .last()
-                    .is_some_and(|m| m.role == Role::Assistant && m.content.trim().is_empty())
-                {
-                    self.messages.pop();
-                    self.error = Some(crate::i18n::t("模型没有返回内容").to_string());
-                }
-                self.scroll_to_bottom();
-                true
-            }
-            Ok(AiEvent::Error(e)) => {
-                self.pending = None;
-                self.streaming = false;
-                if self
-                    .messages
-                    .last()
-                    .is_some_and(|m| m.role == Role::Assistant && m.content.trim().is_empty())
-                {
-                    self.messages.pop();
-                }
-                self.error = Some(e);
-                self.scroll_to_bottom();
-                true
-            }
-            Err(TryRecvError::Empty) => false,
-            Err(TryRecvError::Disconnected) => {
-                self.pending = None;
-                self.streaming = false;
-                if self.messages.last().is_some_and(|m| {
-                    m.role == Role::Assistant && m.content.trim().is_empty()
-                }) {
-                    self.messages.pop();
-                }
-                self.error = Some(crate::i18n::t("AI 请求线程意外退出").to_string());
-                true
-            }
-        }
+    fn push_tool_error(&mut self, call: &ToolCall, error: String) {
+        self.messages.push(ChatMessage::tool_result(
+            call,
+            json!({"ok": false, "error": error}).to_string(),
+        ));
+        self.needs_continue = true;
     }
 
     fn scroll_to_bottom(&self) {
         self.scroll.scroll_to_bottom();
+    }
+}
+
+impl Omall {
+    /// 主循环轮询 AI：消费流事件、处理工具调用队列与权限确认。
+    pub fn poll_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
+        let mut events = Vec::new();
+        let mut disconnected = false;
+        if let Some(rx) = self.ai.pending.as_ref() {
+            loop {
+                match rx.try_recv() {
+                    Ok(ev) => events.push(ev),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let ended = disconnected
+            || events
+                .iter()
+                .any(|e| matches!(e, AiEvent::Done | AiEvent::Error(_) | AiEvent::ToolCalls(_)));
+        if ended {
+            self.ai.pending = None;
+        }
+        for ev in events {
+            match ev {
+                AiEvent::Delta(delta) => {
+                    if let Some(last) = self.ai.messages.last_mut()
+                        && last.role == Role::Assistant
+                    {
+                        last.content.push_str(&delta);
+                    }
+                    changed = true;
+                }
+                AiEvent::ToolCalls(calls) => {
+                    self.ai.streaming = false;
+                    self.ai.tool_rounds = self.ai.tool_rounds.saturating_add(1);
+                    if let Some(last) = self.ai.messages.last_mut()
+                        && last.role == Role::Assistant
+                    {
+                        last.tool_calls = calls.clone();
+                    } else {
+                        self.ai.messages.push(ChatMessage::assistant_with_calls("", calls.clone()));
+                    }
+                    let cfg = ai_tools::load_config();
+                    if self.ai.tool_rounds > cfg.max_rounds.max(1) {
+                        for call in &calls {
+                            self.ai.messages.push(ChatMessage::tool_result(
+                                call,
+                                json!({"ok": false, "error": "max_tool_rounds_exceeded"})
+                                    .to_string(),
+                            ));
+                        }
+                        self.ai.error = Some(format!(
+                            "工具调用轮次已达到上限（{} 轮），已停止自动执行",
+                            cfg.max_rounds
+                        ));
+                        self.ai.needs_continue = false;
+                    } else {
+                        self.ai.queued_calls.extend(calls);
+                    }
+                    changed = true;
+                }
+                AiEvent::Done => {
+                    self.ai.streaming = false;
+                    if self.ai.messages.last().is_some_and(|m| {
+                        m.role == Role::Assistant
+                            && m.content.trim().is_empty()
+                            && m.tool_calls.is_empty()
+                    }) {
+                        self.ai.messages.pop();
+                        self.ai.error = Some(crate::i18n::t("模型没有返回内容").to_string());
+                    }
+                    changed = true;
+                }
+                AiEvent::Error(e) => {
+                    self.ai.streaming = false;
+                    if self.ai.messages.last().is_some_and(|m| {
+                        m.role == Role::Assistant
+                            && m.content.trim().is_empty()
+                            && m.tool_calls.is_empty()
+                    }) {
+                        self.ai.messages.pop();
+                    }
+                    self.ai.error = Some(e);
+                    changed = true;
+                }
+            }
+        }
+        if disconnected {
+            self.ai.streaming = false;
+            self.ai.remove_empty_assistant();
+            self.ai.error = Some(crate::i18n::t("AI 请求线程意外退出").to_string());
+            changed = true;
+        }
+        if !self.ai.streaming && self.ai.pending_tool.is_none() {
+            changed |= self.process_ai_tool_queue(window, cx);
+        }
+        if changed {
+            self.ai.scroll_to_bottom();
+            cx.notify();
+        }
+        changed
+    }
+
+    fn push_ai_tool_result(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        call: &ToolCall,
+        args: &Value,
+    ) {
+        let result = ai_tools::execute_tool(self, window, cx, &call.name, args);
+        let payload = match result {
+            Ok(data) => json!({"ok": true, "data": data}),
+            Err(error) => json!({"ok": false, "error": error}),
+        };
+        let text = serde_json::to_string(&payload).unwrap_or_else(|_| {
+            json!({"ok": false, "error": "结果序列化失败"}).to_string()
+        });
+        let text: String = text.chars().take(120_000).collect();
+        self.ai.messages.push(ChatMessage::tool_result(call, text));
+        self.ai.needs_continue = true;
+    }
+
+    fn process_ai_tool_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
+        let cfg: ToolConfig = ai_tools::load_config();
+        let always = ai_tools::load_always_allowed();
+        while let Some(call) = self.ai.queued_calls.pop_front() {
+            changed = true;
+            let Some(def) = ai_tools::find_tool(&call.name) else {
+                self.ai.push_tool_error(&call, format!("未知工具：{}", call.name));
+                continue;
+            };
+            if def.risk.requires_config() && !cfg.allow_destructive {
+                self.ai.push_tool_error(
+                    &call,
+                    "该工具为破坏性操作，默认未开放；请在配置文件 ai_tools.json 中设置 allow_destructive=true 后重启或重试"
+                        .into(),
+                );
+                continue;
+            }
+            let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+            if let Err(e) = ai_tools::validate_args(&def.schema, &args) {
+                self.ai.push_tool_error(&call, format!("参数校验失败：{e}"));
+                continue;
+            }
+            if ai_tools::can_auto_allow(&def, &cfg, &always, &self.ai.session_allowed) {
+                self.push_ai_tool_result(window, cx, &call, &args);
+                continue;
+            }
+            self.ai.pending_tool = Some(PendingToolApproval {
+                call,
+                title: def.title,
+                description: def.description,
+                summary: ai_tools::summarize_call(&def, &args),
+                risk: def.risk,
+            });
+            return true;
+        }
+        if self.ai.needs_continue
+            && !self.ai.streaming
+            && self.ai.pending_tool.is_none()
+            && self.ai.queued_calls.is_empty()
+        {
+            self.ai.needs_continue = false;
+            if self.ai.begin_request(window, cx) {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn decide_ai_tool(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        decision: AiToolDecision,
+    ) {
+        let Some(pending) = self.ai.pending_tool.take() else {
+            return;
+        };
+        let cfg = ai_tools::load_config();
+        let mut allowed = false;
+        match decision {
+            AiToolDecision::AllowOnce => allowed = true,
+            AiToolDecision::AllowSession => {
+                self.ai.session_allowed.insert(pending.call.name.clone());
+                allowed = true;
+            }
+            AiToolDecision::AllowAlways => {
+                self.ai.session_allowed.insert(pending.call.name.clone());
+                ai_tools::add_always_allowed(&pending.call.name);
+                allowed = true;
+            }
+            AiToolDecision::Deny => {}
+        }
+        if allowed {
+            if pending.risk.requires_config() && !cfg.allow_destructive {
+                self.ai.push_tool_error(&pending.call, "破坏性工具未在配置文件中开放".into());
+            } else {
+                let args: Value =
+                    serde_json::from_str(&pending.call.arguments).unwrap_or(json!({}));
+                self.push_ai_tool_result(window, cx, &pending.call, &args);
+            }
+        } else {
+            self.ai.push_tool_error(&pending.call, "user_denied".into());
+        }
+        let _ = self.process_ai_tool_queue(window, cx);
+        cx.notify();
     }
 }
 
@@ -259,6 +479,9 @@ impl Omall {
         text_style.heading_base_font_size = px(ui + 1.);
         let last_index = self.ai.messages.len().saturating_sub(1);
         for (i, msg) in self.ai.messages.iter().enumerate() {
+            if matches!(msg.role, Role::System | Role::Tool) {
+                continue;
+            }
             let user = msg.role == Role::User;
             if user {
                 message_els.push(
@@ -284,7 +507,32 @@ impl Omall {
                 );
                 continue;
             }
-            let content: AnyElement = if msg.content.is_empty() {
+            let tool_names: Vec<String> = msg
+                .tool_calls
+                .iter()
+                .map(|c| format!("{} {}", c.name, c.arguments))
+                .collect();
+            let content: AnyElement = if msg.content.is_empty() && !msg.tool_calls.is_empty() {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4. * scale))
+                    .child(
+                        div()
+                            .text_size(px(ui_small))
+                            .text_color(muted)
+                            .child(crate::i18n::t("已请求工具")),
+                    )
+                    .children(tool_names.into_iter().map(|name| {
+                        div()
+                            .text_size(px(ui_small))
+                            .text_color(muted)
+                            .child(name)
+                            .into_any_element()
+                    }))
+                    .into_any_element()
+            } else if msg.content.is_empty() {
                 streaming_hint(if streaming { "正在生成" } else { "" })
             } else {
                 div()
@@ -506,6 +754,149 @@ impl Omall {
                     cx.notify();
                 }))
         };
+        let permission_card: Option<AnyElement> = self.ai.pending_tool.as_ref().map(|pending| {
+            let risk_color = match pending.risk {
+                Risk::Read => theme::hex(0x1a7f37),
+                Risk::Write | Risk::External => theme::hex(0x9a6700),
+                Risk::Destructive => theme::danger(),
+            };
+            let btn = |id: &'static str,
+                       label: &'static str,
+                       decision: AiToolDecision,
+                       primary: bool,
+                       cx: &mut Context<Self>| {
+                div()
+                    .id(id)
+                    .h(px(28. * scale))
+                    .px(px(11. * scale))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7. * scale))
+                    .cursor_pointer()
+                    .text_size(px(ui_small))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if primary { accent } else { ink })
+                    .bg(if primary {
+                        accent.opacity(0.14)
+                    } else {
+                        soft
+                    })
+                    .border_1()
+                    .border_color(if primary {
+                        accent.opacity(0.24)
+                    } else {
+                        line
+                    })
+                    .hover(|s| s.bg(theme::hover_strong()))
+                    .child(crate::i18n::t(label))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.decide_ai_tool(window, cx, decision);
+                        cx.notify();
+                    }))
+            };
+            div()
+                .w_full()
+                .max_w(px(760. * scale))
+                .mx_auto()
+                .p(px(12. * scale))
+                .rounded(px(10. * scale))
+                .bg(surface)
+                .border_1()
+                .border_color(risk_color.opacity(0.45))
+                .flex()
+                .flex_col()
+                .gap(px(8. * scale))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8. * scale))
+                        .child(
+                            div()
+                                .text_size(px(ui_small))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(ink)
+                                .child(format!("{}：{}", crate::i18n::t("需要授权"), pending.title)),
+                        )
+                        .child(
+                            div()
+                                .px(px(6. * scale))
+                                .h(px(18. * scale))
+                                .flex()
+                                .items_center()
+                                .rounded(px(4. * scale))
+                                .bg(risk_color.opacity(0.12))
+                                .text_size(px(10.5))
+                                .text_color(risk_color)
+                                .child(crate::i18n::t(pending.risk.label())),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(ui_small))
+                        .text_color(muted)
+                        .child(crate::i18n::s(pending.description)),
+                )
+                .child(
+                    div()
+                        .p(px(8. * scale))
+                        .rounded(px(7. * scale))
+                        .bg(canvas)
+                        .border_1()
+                        .border_color(line.opacity(0.7))
+                        .text_size(px(ui_small))
+                        .text_color(ink)
+                        .child(pending.summary.clone()),
+                )
+                .when(pending.risk == Risk::Destructive, |d| {
+                    d.child(
+                        div()
+                            .text_size(px(ui_small))
+                            .text_color(theme::danger())
+                            .child(crate::i18n::t("破坏性操作每次都需要手动确认")),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6. * scale))
+                        .flex_wrap()
+                        .child(btn(
+                            "ai-tool-allow-once",
+                            "允许一次",
+                            AiToolDecision::AllowOnce,
+                            true,
+                            cx,
+                        ))
+                        .when(pending.risk != Risk::Destructive, |d| {
+                            d.child(btn(
+                                "ai-tool-allow-session",
+                                "本会话允许",
+                                AiToolDecision::AllowSession,
+                                false,
+                                cx,
+                            ))
+                            .child(btn(
+                                "ai-tool-allow-always",
+                                "始终允许",
+                                AiToolDecision::AllowAlways,
+                                false,
+                                cx,
+                            ))
+                        })
+                        .child(btn(
+                            "ai-tool-deny",
+                            "拒绝",
+                            AiToolDecision::Deny,
+                            false,
+                            cx,
+                        )),
+                )
+                .into_any_element()
+        });
+
         let composer = div()
             .w_full()
             .max_w(px(760. * scale))
@@ -622,6 +1013,7 @@ impl Omall {
             .px(px(20. * scale))
             .pt(px(8. * scale))
             .pb(px(14. * scale))
+            .when_some(permission_card, |d, card| d.child(card))
             .child(composer);
         if let Some(err) = error {
             footer = footer.child(

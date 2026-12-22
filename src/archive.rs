@@ -881,14 +881,12 @@ fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     }
 }
 
-#[cfg(test)]
 pub fn extract(path: &Path, dest: &Path) -> Result<ExtractSummary, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     extract_impl(path, dest, None, &cancel, None)
 }
 
 /// 只解压归档内指定条目（文件本身，或目录及其全部子项）。
-#[cfg(test)]
 pub fn extract_entry(path: &Path, dest: &Path, entry: &str) -> Result<ExtractSummary, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     extract_impl(path, dest, Some(entry), &cancel, None)

@@ -20,20 +20,85 @@ const ANTHROPIC_MAX_TOKENS: u32 = 4096;
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const DEFAULT_AI_ERROR: &str = "AI 服务返回错误";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
+    System,
     User,
     Assistant,
+    Tool,
 }
 
-#[derive(Clone)]
+/// 模型请求的一次工具调用；arguments 保留原始 JSON 字符串，便于协议透传。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Clone, Debug)]
 pub struct ChatMessage {
     pub role: Role,
     pub content: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+}
+
+impl ChatMessage {
+    pub fn plain(role: Role, content: impl Into<String>) -> Self {
+        Self {
+            role,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            tool_name: None,
+        }
+    }
+
+    pub fn user(content: impl Into<String>) -> Self {
+        Self::plain(Role::User, content)
+    }
+
+    pub fn assistant(content: impl Into<String>) -> Self {
+        Self::plain(Role::Assistant, content)
+    }
+
+    pub fn assistant_with_calls(content: impl Into<String>, tool_calls: Vec<ToolCall>) -> Self {
+        Self {
+            role: Role::Assistant,
+            content: content.into(),
+            tool_calls,
+            tool_call_id: None,
+            tool_name: None,
+        }
+    }
+
+    pub fn tool_result(call: &ToolCall, content: impl Into<String>) -> Self {
+        Self {
+            role: Role::Tool,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call.id.clone()),
+            tool_name: Some(call.name.clone()),
+        }
+    }
+
+    pub fn system(content: impl Into<String>) -> Self {
+        Self::plain(Role::System, content)
+    }
 }
 
 pub enum AiEvent {
     Delta(String),
+    ToolCalls(Vec<ToolCall>),
     Done,
     Error(String),
 }
@@ -193,37 +258,273 @@ fn endpoint(format: AiFormat, base: &str, model: &str) -> String {
     }
 }
 
-fn request_body(format: AiFormat, model: &str, messages: &[ChatMessage]) -> Value {
+fn args_object(raw: &str) -> Value {
+    serde_json::from_str::<Value>(raw)
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
+fn system_prompt(messages: &[ChatMessage]) -> String {
+    messages
+        .iter()
+        .filter(|m| m.role == Role::System)
+        .map(|m| m.content.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn openai_tools(tools: &[ToolSpec]) -> Vec<Value> {
+    tools
+        .iter()
+        .map(|t| {
+            json!({
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                }
+            })
+        })
+        .collect()
+}
+
+fn openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
+    messages
+        .iter()
+        .map(|m| match m.role {
+            Role::System => json!({"role": "system", "content": m.content}),
+            Role::User => json!({"role": "user", "content": m.content}),
+            Role::Assistant => {
+                if m.tool_calls.is_empty() {
+                    json!({"role": "assistant", "content": m.content})
+                } else {
+                    json!({
+                        "role": "assistant",
+                        "content": if m.content.is_empty() { Value::Null } else { json!(m.content) },
+                        "tool_calls": m.tool_calls.iter().map(|c| json!({
+                            "id": c.id,
+                            "type": "function",
+                            "function": {"name": c.name, "arguments": c.arguments},
+                        })).collect::<Vec<_>>(),
+                    })
+                }
+            }
+            Role::Tool => json!({
+                "role": "tool",
+                "tool_call_id": m.tool_call_id.clone().unwrap_or_default(),
+                "content": m.content,
+            }),
+        })
+        .collect()
+}
+
+fn push_role_blocks(msgs: &mut Vec<(String, Vec<Value>)>, role: &str, block: Value) {
+    if let Some((last_role, blocks)) = msgs.last_mut()
+        && last_role == role
+    {
+        blocks.push(block);
+        return;
+    }
+    msgs.push((role.to_string(), vec![block]));
+}
+
+fn anthropic_messages(messages: &[ChatMessage]) -> Vec<Value> {
+    let mut msgs: Vec<(String, Vec<Value>)> = Vec::new();
+    for m in messages {
+        match m.role {
+            Role::System => {}
+            Role::User => {
+                push_role_blocks(
+                    &mut msgs,
+                    "user",
+                    json!({"type": "text", "text": m.content}),
+                );
+            }
+            Role::Assistant => {
+                if !m.content.is_empty() || m.tool_calls.is_empty() {
+                    push_role_blocks(
+                        &mut msgs,
+                        "assistant",
+                        json!({"type": "text", "text": m.content}),
+                    );
+                }
+                for c in &m.tool_calls {
+                    push_role_blocks(
+                        &mut msgs,
+                        "assistant",
+                        json!({
+                            "type": "tool_use",
+                            "id": c.id,
+                            "name": c.name,
+                            "input": args_object(&c.arguments),
+                        }),
+                    );
+                }
+            }
+            Role::Tool => {
+                push_role_blocks(
+                    &mut msgs,
+                    "user",
+                    json!({
+                        "type": "tool_result",
+                        "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                        "content": m.content,
+                    }),
+                );
+            }
+        }
+    }
+    msgs.into_iter()
+        .map(|(role, content)| json!({"role": role, "content": content}))
+        .collect()
+}
+
+fn gemini_contents(messages: &[ChatMessage]) -> Vec<Value> {
+    let mut msgs: Vec<(String, Vec<Value>)> = Vec::new();
+    for m in messages {
+        match m.role {
+            Role::System => {}
+            Role::User => {
+                push_role_blocks(&mut msgs, "user", json!({"text": m.content}));
+            }
+            Role::Assistant => {
+                if !m.content.is_empty() || m.tool_calls.is_empty() {
+                    push_role_blocks(&mut msgs, "model", json!({"text": m.content}));
+                }
+                for c in &m.tool_calls {
+                    push_role_blocks(
+                        &mut msgs,
+                        "model",
+                        json!({"functionCall": {"name": c.name, "args": args_object(&c.arguments)}}),
+                    );
+                }
+            }
+            Role::Tool => {
+                let response = match serde_json::from_str::<Value>(&m.content) {
+                    Ok(v) if v.is_object() => v,
+                    _ => json!({"result": m.content}),
+                };
+                push_role_blocks(
+                    &mut msgs,
+                    "user",
+                    json!({
+                        "functionResponse": {
+                            "name": m.tool_name.clone().unwrap_or_default(),
+                            "response": response,
+                        }
+                    }),
+                );
+            }
+        }
+    }
+    msgs.into_iter()
+        .map(|(role, parts)| json!({"role": role, "parts": parts}))
+        .collect()
+}
+
+/// Gemini functionDeclarations 的 Schema 不接受 JSON Schema 的 additionalProperties 等字段。
+fn gemini_schema(value: &Value) -> Value {
+    match value {
+        Value::Object(obj) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in obj {
+                match k.as_str() {
+                    "additionalProperties" | "$schema" | "default" => {}
+                    "properties" => {
+                        let props = v
+                            .as_object()
+                            .map(|m| {
+                                serde_json::Map::from_iter(
+                                    m.iter().map(|(pk, pv)| (pk.clone(), gemini_schema(pv))),
+                                )
+                            })
+                            .map(Value::Object)
+                            .unwrap_or_else(|| v.clone());
+                        out.insert(k.clone(), props);
+                    }
+                    "items" => {
+                        out.insert(k.clone(), gemini_schema(v));
+                    }
+                    _ => {
+                        out.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(gemini_schema).collect()),
+        other => other.clone(),
+    }
+}
+
+fn request_body(
+    format: AiFormat,
+    model: &str,
+    messages: &[ChatMessage],
+    tools: &[ToolSpec],
+) -> Value {
     match format {
-        AiFormat::OpenAi => json!({
-            "model": model,
-            "stream": true,
-            "messages": messages.iter().map(|m| json!({
-                "role": match m.role { Role::User => "user", Role::Assistant => "assistant" },
-                "content": m.content,
-            })).collect::<Vec<_>>(),
-        }),
-        AiFormat::Anthropic => json!({
-            "model": model,
-            "max_tokens": ANTHROPIC_MAX_TOKENS,
-            "stream": true,
-            "messages": messages.iter().map(|m| json!({
-                "role": match m.role { Role::User => "user", Role::Assistant => "assistant" },
-                "content": m.content,
-            })).collect::<Vec<_>>(),
-        }),
-        AiFormat::Gemini => json!({
-            "contents": messages.iter().map(|m| json!({
-                "role": match m.role { Role::User => "user", Role::Assistant => "model" },
-                "parts": [{"text": m.content}],
-            })).collect::<Vec<_>>(),
-        }),
+        AiFormat::OpenAi => {
+            let mut body = json!({
+                "model": model,
+                "stream": true,
+                "messages": openai_messages(messages),
+            });
+            if !tools.is_empty() {
+                body["tools"] = Value::Array(openai_tools(tools));
+                body["tool_choice"] = json!("auto");
+            }
+            body
+        }
+        AiFormat::Anthropic => {
+            let mut body = json!({
+                "model": model,
+                "max_tokens": ANTHROPIC_MAX_TOKENS,
+                "stream": true,
+                "messages": anthropic_messages(messages),
+            });
+            let system = system_prompt(messages);
+            if !system.is_empty() {
+                body["system"] = json!(system);
+            }
+            if !tools.is_empty() {
+                body["tools"] = json!(tools.iter().map(|t| json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.parameters,
+                })).collect::<Vec<_>>());
+            }
+            body
+        }
+        AiFormat::Gemini => {
+            let mut body = json!({
+                "contents": gemini_contents(messages),
+            });
+            let system = system_prompt(messages);
+            if !system.is_empty() {
+                body["systemInstruction"] = json!({"parts": [{"text": system}]});
+            }
+            if !tools.is_empty() {
+                body["tools"] = json!([{
+                    "functionDeclarations": tools.iter().map(|t| json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": gemini_schema(&t.parameters),
+                    })).collect::<Vec<_>>(),
+                }]);
+            }
+            body
+        }
     }
 }
 
 pub fn start_chat(
     config: AiConfig,
     messages: Vec<ChatMessage>,
+    tools: Vec<ToolSpec>,
     tx: Sender<AiEvent>,
     cancel: Arc<AtomicBool>,
 ) {
@@ -231,7 +532,7 @@ pub fn start_chat(
     let spawned = std::thread::Builder::new()
         .name("omall-ai".into())
         .spawn(move || {
-            let result = run_chat(&config, &messages, &tx, &cancel);
+            let result = run_chat(&config, &messages, &tools, &tx, &cancel);
             if let Err(e) = result
                 && !cancel.load(Ordering::Relaxed)
             {
@@ -246,6 +547,7 @@ pub fn start_chat(
 fn run_chat(
     config: &AiConfig,
     messages: &[ChatMessage],
+    tools: &[ToolSpec],
     tx: &Sender<AiEvent>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
@@ -260,7 +562,7 @@ fn run_chat(
             .build()
             .map_err(|e| format!("创建网络客户端失败：{e}"))?;
         let url = endpoint(config.format, &config.base_url, &config.model);
-        let body = request_body(config.format, &config.model, messages).to_string();
+        let body = request_body(config.format, &config.model, messages, tools).to_string();
         crate::self_monitor::add_tx(body.len() as u64);
         let mut req = client
             .post(&url)
@@ -312,18 +614,31 @@ fn run_chat(
             let text = resp.text().await.unwrap_or_default();
             crate::self_monitor::add_rx(text.len() as u64);
             if text.trim_start().starts_with("data:") {
+                let mut slots = Vec::new();
                 for line in text.lines() {
                     if cancel.load(Ordering::Relaxed) {
                         return Ok(());
                     }
-                    if let Some(stop) = handle_sse_line(line, config.format, tx)? {
-                        if stop {
-                            return Ok(());
-                        }
+                    if handle_sse_line(line, config.format, tx, &mut slots)?
+                        && !cancel.load(Ordering::Relaxed)
+                    {
+                        break;
                     }
                 }
                 if !cancel.load(Ordering::Relaxed) {
-                    let _ = tx.send(AiEvent::Done);
+                    let calls = finish_tool_slots(config.format, slots);
+                    if calls.is_empty() {
+                        let _ = tx.send(AiEvent::Done);
+                    } else {
+                        let _ = tx.send(AiEvent::ToolCalls(calls));
+                    }
+                }
+                return Ok(());
+            }
+            let calls = full_tool_calls(config.format, &text);
+            if !calls.is_empty() {
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send(AiEvent::ToolCalls(calls));
                 }
                 return Ok(());
             }
@@ -342,6 +657,7 @@ fn run_chat(
         let mut stream = resp.bytes_stream();
         // 按字节缓冲，确保跨 chunk 的多字节 UTF-8 在拼成完整行后再解码。
         let mut buffer: Vec<u8> = Vec::new();
+        let mut slots: Vec<(String, String, String)> = Vec::new();
         let mut stopped = false;
         while let Some(chunk) = stream.next().await {
             if cancel.load(Ordering::Relaxed) {
@@ -354,7 +670,7 @@ fn run_chat(
                 let line_bytes: Vec<u8> = buffer.drain(..=pos).collect();
                 let line = decode_stream_line(&line_bytes);
                 let line = line.trim_end_matches(['\r', '\n']);
-                if handle_sse_line(line, config.format, tx)?.is_some() {
+                if handle_sse_line(line, config.format, tx, &mut slots)? {
                     stopped = true;
                     break;
                 }
@@ -366,10 +682,15 @@ fn run_chat(
         if !stopped && !buffer.is_empty() {
             let line = decode_stream_line(&buffer);
             let line = line.trim_end_matches(['\r', '\n']);
-            stopped = handle_sse_line(line, config.format, tx)?.is_some();
+            let _ = handle_sse_line(line, config.format, tx, &mut slots)?;
         }
-        if !stopped && !cancel.load(Ordering::Relaxed) {
-            let _ = tx.send(AiEvent::Done);
+        if !cancel.load(Ordering::Relaxed) {
+            let calls = finish_tool_slots(config.format, slots);
+            if calls.is_empty() {
+                let _ = tx.send(AiEvent::Done);
+            } else {
+                let _ = tx.send(AiEvent::ToolCalls(calls));
+            }
         }
         Ok(())
     })
@@ -382,25 +703,161 @@ fn decode_stream_line(bytes: &[u8]) -> String {
     }
 }
 
-/// 返回 Some(true) 表示流已结束（如 OpenAI 的 [DONE]）。
+type ToolSlot = (String, String, String);
+
+fn ensure_slot(slots: &mut Vec<ToolSlot>, idx: usize) -> &mut ToolSlot {
+    while slots.len() <= idx {
+        slots.push((String::new(), String::new(), String::new()));
+    }
+    &mut slots[idx]
+}
+
+fn finish_tool_slots(format: AiFormat, slots: Vec<ToolSlot>) -> Vec<ToolCall> {
+    let mut out = Vec::new();
+    for (i, (id, name, arguments)) in slots.into_iter().enumerate() {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let id = if id.trim().is_empty() {
+            format!("call_{}_{}", format.label(), i + 1)
+        } else {
+            id
+        };
+        let arguments = if arguments.trim().is_empty() {
+            "{}".to_string()
+        } else {
+            arguments
+        };
+        out.push(ToolCall { id, name, arguments });
+    }
+    out
+}
+
+fn accumulate_tool_delta(format: AiFormat, value: &Value, slots: &mut Vec<ToolSlot>) {
+    match format {
+        AiFormat::OpenAi => {
+            let Some(calls) = value
+                .pointer("/choices/0/delta/tool_calls")
+                .and_then(Value::as_array)
+            else {
+                return;
+            };
+            for (pos, call) in calls.iter().enumerate() {
+                let idx = call
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .map(|i| i as usize)
+                    .unwrap_or(pos);
+                let slot = ensure_slot(slots, idx);
+                if let Some(id) = call.get("id").and_then(Value::as_str)
+                    && !id.is_empty()
+                {
+                    slot.0 = id.to_string();
+                }
+                if let Some(func) = call.get("function") {
+                    if let Some(name) = func.get("name").and_then(Value::as_str)
+                        && !name.is_empty()
+                        && slot.1 != name
+                    {
+                        slot.1.push_str(name);
+                    }
+                    if let Some(args) = func.get("arguments").and_then(Value::as_str) {
+                        slot.2.push_str(args);
+                    }
+                }
+            }
+        }
+        AiFormat::Anthropic => {
+            let idx = value
+                .get("index")
+                .and_then(Value::as_u64)
+                .map(|i| i as usize)
+                .unwrap_or(0);
+            match value.get("type").and_then(Value::as_str) {
+                Some("content_block_start") => {
+                    if let Some(block) = value.get("content_block")
+                        && block.get("type").and_then(Value::as_str) == Some("tool_use")
+                    {
+                        let slot = ensure_slot(slots, idx);
+                        slot.0 = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                        slot.1 = block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                        if let Some(input) = block.get("input")
+                            && input.as_object().is_some_and(|o| !o.is_empty())
+                        {
+                            slot.2 = input.to_string();
+                        }
+                    }
+                }
+                Some("content_block_delta") => {
+                    if let Some(delta) = value.get("delta")
+                        && delta.get("type").and_then(Value::as_str)
+                            == Some("input_json_delta")
+                        && let Some(partial) = delta.get("partial_json").and_then(Value::as_str)
+                    {
+                        let slot = ensure_slot(slots, idx);
+                        slot.2.push_str(partial);
+                    }
+                }
+                _ => {}
+            }
+        }
+        AiFormat::Gemini => {
+            let Some(parts) = value
+                .pointer("/candidates/0/content/parts")
+                .and_then(Value::as_array)
+            else {
+                return;
+            };
+            for part in parts {
+                let Some(fc) = part.get("functionCall") else {
+                    continue;
+                };
+                let name = fc
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                let args = fc
+                    .get("args")
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "{}".into());
+                slots.push((String::new(), name, args));
+            }
+        }
+    }
+}
+
+/// 处理一行 SSE 数据；返回 true 表示当前流结束（如 [DONE] / message_stop）。
 fn handle_sse_line(
     line: &str,
     format: AiFormat,
     tx: &Sender<AiEvent>,
-) -> Result<Option<bool>, String> {
+    slots: &mut Vec<ToolSlot>,
+) -> Result<bool, String> {
     let Some(data) = line.trim().strip_prefix("data:") else {
-        return Ok(None);
+        return Ok(false);
     };
     let data = data.trim();
     if data.is_empty() {
-        return Ok(None);
+        return Ok(false);
     }
     if data == "[DONE]" {
-        let _ = tx.send(AiEvent::Done);
-        return Ok(Some(true));
+        return Ok(true);
     }
     let Ok(value) = serde_json::from_str::<Value>(data) else {
-        return Ok(None);
+        return Ok(false);
     };
     if value.get("type").and_then(Value::as_str) == Some("error")
         || value.get("error").is_some_and(|e| !e.is_null())
@@ -412,12 +869,134 @@ fn handle_sse_line(
             .unwrap_or(DEFAULT_AI_ERROR);
         return Err(msg.to_string());
     }
+    accumulate_tool_delta(format, &value, slots);
     if let Some(text) = delta_text(format, &value)
         && !text.is_empty()
     {
         let _ = tx.send(AiEvent::Delta(text));
     }
-    Ok(None)
+    let stop = match format {
+        AiFormat::OpenAi => value
+            .pointer("/choices/0/finish_reason")
+            .and_then(Value::as_str)
+            .is_some_and(|r| r == "tool_calls"),
+        AiFormat::Anthropic => value.get("type").and_then(Value::as_str) == Some("message_stop"),
+        AiFormat::Gemini => {
+            value
+                .pointer("/candidates/0/finishReason")
+                .and_then(Value::as_str)
+                .is_some_and(|r| !r.is_empty())
+        }
+    };
+    Ok(stop)
+}
+
+fn full_tool_calls(format: AiFormat, body: &str) -> Vec<ToolCall> {
+    let Ok(value) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    match format {
+        AiFormat::OpenAi => {
+            if let Some(arr) = value
+                .pointer("/choices/0/message/tool_calls")
+                .and_then(Value::as_array)
+            {
+                for c in arr {
+                    let name = c
+                        .pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let arguments = c
+                        .pointer("/function/arguments")
+                        .and_then(Value::as_str)
+                        .unwrap_or("{}")
+                        .to_string();
+                    let id = c
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    out.push(ToolCall {
+                        id: if id.is_empty() {
+                            format!("call_{}", out.len() + 1)
+                        } else {
+                            id
+                        },
+                        name,
+                        arguments,
+                    });
+                }
+            }
+        }
+        AiFormat::Anthropic => {
+            if let Some(parts) = value.get("content").and_then(Value::as_array) {
+                for p in parts {
+                    if p.get("type").and_then(Value::as_str) != Some("tool_use") {
+                        continue;
+                    }
+                    let name = p
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let id = p
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    out.push(ToolCall {
+                        id: if id.is_empty() {
+                            format!("call_{}", out.len() + 1)
+                        } else {
+                            id
+                        },
+                        name,
+                        arguments: p
+                            .get("input")
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "{}".into()),
+                    });
+                }
+            }
+        }
+        AiFormat::Gemini => {
+            if let Some(parts) = value
+                .pointer("/candidates/0/content/parts")
+                .and_then(Value::as_array)
+            {
+                for p in parts {
+                    let Some(fc) = p.get("functionCall") else {
+                        continue;
+                    };
+                    let name = fc
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    out.push(ToolCall {
+                        id: format!("call_{}", out.len() + 1),
+                        name,
+                        arguments: fc
+                            .get("args")
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "{}".into()),
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 fn delta_text(format: AiFormat, value: &Value) -> Option<String> {
@@ -502,16 +1081,16 @@ mod tests {
     #[test]
     fn request_bodies_match_provider_shapes() {
         let msgs = vec![
-            ChatMessage { role: Role::User, content: "hi".into() },
-            ChatMessage { role: Role::Assistant, content: "yo".into() },
+            ChatMessage::user("hi"),
+            ChatMessage::assistant("yo"),
         ];
-        let openai = request_body(AiFormat::OpenAi, "m", &msgs);
+        let openai = request_body(AiFormat::OpenAi, "m", &msgs, &[]);
         assert_eq!(openai["messages"][0]["role"], "user");
         assert_eq!(openai["stream"], true);
-        let anthropic = request_body(AiFormat::Anthropic, "m", &msgs);
+        let anthropic = request_body(AiFormat::Anthropic, "m", &msgs, &[]);
         assert_eq!(anthropic["max_tokens"], 4096);
         assert_eq!(anthropic["messages"][1]["role"], "assistant");
-        let gemini = request_body(AiFormat::Gemini, "m", &msgs);
+        let gemini = request_body(AiFormat::Gemini, "m", &msgs, &[]);
         assert_eq!(gemini["contents"][1]["role"], "model");
         assert_eq!(gemini["contents"][1]["parts"][0]["text"], "yo");
     }
@@ -581,17 +1160,15 @@ mod tests {
             model: "mock".into(),
             api_key: String::new(),
         };
-        let messages = vec![ChatMessage {
-            role: Role::User,
-            content: "hi".into(),
-        }];
+        let messages = vec![ChatMessage::user("hi")];
         let (tx, rx) = channel();
-        run_chat(&config, &messages, &tx, &AtomicBool::new(false)).unwrap();
+        run_chat(&config, &messages, &[], &tx, &AtomicBool::new(false)).unwrap();
         let mut text = String::new();
         loop {
             match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
                 AiEvent::Delta(d) => text.push_str(&d),
                 AiEvent::Done => break,
+                AiEvent::ToolCalls(c) => panic!("unexpected tool calls: {c:?}"),
                 AiEvent::Error(e) => panic!("unexpected error: {e}"),
             }
         }
@@ -607,6 +1184,7 @@ mod tests {
             r#"data: {"error":{"message":"额度不足","type":"insufficient_quota"}}"#,
             AiFormat::OpenAi,
             &tx,
+            &mut Vec::new(),
         )
         .unwrap_err();
         assert_eq!(err, "额度不足");
@@ -615,6 +1193,7 @@ mod tests {
             r#"data: {"type":"error","error":{"type":"overloaded_error","message":"繁忙"}}"#,
             AiFormat::Anthropic,
             &tx,
+            &mut Vec::new(),
         )
         .unwrap_err();
         assert_eq!(err, "繁忙");
@@ -657,22 +1236,103 @@ mod tests {
             model: "mock".into(),
             api_key: String::new(),
         };
-        let messages = vec![ChatMessage {
-            role: Role::User,
-            content: "hi".into(),
-        }];
+        let messages = vec![ChatMessage::user("hi")];
         let (tx, rx) = channel();
-        run_chat(&config, &messages, &tx, &AtomicBool::new(false)).unwrap();
+        run_chat(&config, &messages, &[], &tx, &AtomicBool::new(false)).unwrap();
         let mut text = String::new();
         loop {
             match rx.recv_timeout(Duration::from_secs(2)).unwrap() {
                 AiEvent::Delta(d) => text.push_str(&d),
                 AiEvent::Done => break,
+                AiEvent::ToolCalls(c) => panic!("unexpected tool calls: {c:?}"),
                 AiEvent::Error(e) => panic!("unexpected error: {e}"),
             }
         }
         assert_eq!(text, "中文测试");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn tool_schemas_and_tool_messages_match_provider_shapes() {
+        let specs = vec![ToolSpec {
+            name: "files.list".into(),
+            description: "列出目录".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+                "additionalProperties": false
+            }),
+        }];
+        let call = ToolCall {
+            id: "call_1".into(),
+            name: "files.list".into(),
+            arguments: "{\"path\":\"C:/\"}".into(),
+        };
+        let msgs = vec![
+            ChatMessage::system("system prompt"),
+            ChatMessage::user("列目录"),
+            ChatMessage::assistant_with_calls("", vec![call.clone()]),
+            ChatMessage::tool_result(&call, "{\"ok\":true}"),
+        ];
+        let openai = request_body(AiFormat::OpenAi, "m", &msgs, &specs);
+        assert_eq!(openai["tools"][0]["function"]["name"], "files.list");
+        assert_eq!(openai["messages"][2]["tool_calls"][0]["function"]["arguments"], "{\"path\":\"C:/\"}");
+        assert_eq!(openai["messages"][3]["role"], "tool");
+        let anthropic = request_body(AiFormat::Anthropic, "m", &msgs, &specs);
+        assert_eq!(anthropic["system"], "system prompt");
+        assert_eq!(anthropic["tools"][0]["name"], "files.list");
+        assert_eq!(anthropic["tools"][0]["input_schema"]["required"][0], "path");
+        assert_eq!(anthropic["messages"][2]["content"][0]["type"], "tool_result");
+        let gemini = request_body(AiFormat::Gemini, "m", &msgs, &specs);
+        assert_eq!(gemini["systemInstruction"]["parts"][0]["text"], "system prompt");
+        assert_eq!(gemini["tools"][0]["functionDeclarations"][0]["name"], "files.list");
+        assert!(gemini["tools"][0]["functionDeclarations"][0]["parameters"].get("additionalProperties").is_none());
+    }
+
+    #[test]
+    fn accumulates_openai_and_anthropic_tool_call_streams() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut slots = Vec::new();
+        handle_sse_line(
+            r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"files.list","arguments":"{\"path\":"}}]}}]}"#,
+            AiFormat::OpenAi,
+            &tx,
+            &mut slots,
+        )
+        .unwrap();
+        handle_sse_line(
+            r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"C:/\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+            AiFormat::OpenAi,
+            &tx,
+            &mut slots,
+        )
+        .unwrap();
+        let calls = finish_tool_slots(AiFormat::OpenAi, slots);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].name, "files.list");
+        assert_eq!(calls[0].arguments, "{\"path\":\"C:/\"}");
+
+        let mut slots = Vec::new();
+        handle_sse_line(
+            r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"app.open_path","input":{}}}"#,
+            AiFormat::Anthropic,
+            &tx,
+            &mut slots,
+        )
+        .unwrap();
+        handle_sse_line(
+            r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"C:/a.txt\"}"}}"#,
+            AiFormat::Anthropic,
+            &tx,
+            &mut slots,
+        )
+        .unwrap();
+        let calls = finish_tool_slots(AiFormat::Anthropic, slots);
+        assert_eq!(calls[0].id, "toolu_1");
+        assert_eq!(calls[0].name, "app.open_path");
+        assert_eq!(calls[0].arguments, "{\"path\":\"C:/a.txt\"}");
     }
 
     #[cfg(windows)]

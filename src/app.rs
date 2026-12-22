@@ -437,6 +437,7 @@ impl Omall {
         ipc_rx: Option<Receiver<CliRequest>>,
     ) -> Self {
         crate::startup::mark("omall.new.begin");
+        let _ = crate::ai_tools::load_config();
         let manifests = manifest::builtin().clone();
         crate::startup::mark("omall.manifests_loaded");
         let image = ImageView::new();
@@ -643,13 +644,13 @@ impl Omall {
 
         crate::startup::mark("omall.subs_done");
         // 自适应轮询：播放中 16ms；文件后台操作 33ms；下载/预览/索引/压缩包 100ms；空闲 250ms。
-        let media_tick = cx.spawn(async move |this, cx| {
+        let media_tick = cx.spawn_in(window, async move |this, cx| {
             let mut interval_ms = 100u64;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(interval_ms))
                     .await;
-                let alive = this.update(cx, |this: &mut Omall, cx| {
+                let alive = this.update_in(cx, |this: &mut Omall, window, cx| {
                     this.drain_file_nav_events();
                     let layout = cx.global::<Prefs>().layout;
                     let mut changed = false;
@@ -711,7 +712,7 @@ impl Omall {
                     if layout.archive.enabled && this.archive.poll() {
                         changed = true;
                     }
-                    if layout.ai.enabled && this.ai.poll() {
+                    if layout.ai.enabled && this.poll_ai(window, cx) {
                         changed = true;
                     }
                     if layout.clean.enabled && this.clean.poll() {
@@ -1448,6 +1449,32 @@ impl Omall {
             }
         }
         cx.notify();
+    }
+
+    pub(crate) fn show_tab_by_kind(
+        &mut self,
+        kind: Tab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = match kind {
+            Tab::Image => "图像查看",
+            Tab::Text => "文本编辑器",
+            Tab::Markdown => "Markdown",
+            Tab::Office => "Office 查看",
+            Tab::Archive => "压缩包",
+            Tab::Media => "媒体播放",
+            Tab::Download => "下载",
+            Tab::Files => "文件管理",
+            Tab::Ai => "AI 对话",
+            Tab::Clean => "系统清理",
+            Tab::Notes => "记事本",
+            Tab::Clipboard => "剪贴板",
+            Tab::Desktop => "桌面整理",
+            Tab::Recommend => "软件推荐",
+        };
+        let id = self.ensure_app_tab(kind, None, label.into());
+        self.activate_app_tab(id, window, cx);
     }
 
     pub(crate) fn show_files_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
