@@ -208,6 +208,10 @@ impl AiState {
     }
 }
 
+fn should_report_worker_exit(disconnected: bool, terminal: bool) -> bool {
+    disconnected && !terminal
+}
+
 impl Omall {
     /// 主循环轮询 AI：消费流事件、处理工具调用队列与权限确认。
     pub fn poll_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -226,10 +230,10 @@ impl Omall {
                 }
             }
         }
-        let ended = disconnected
-            || events
-                .iter()
-                .any(|e| matches!(e, AiEvent::Done | AiEvent::Error(_) | AiEvent::ToolCalls(_)));
+        let terminal = events
+            .iter()
+            .any(|e| matches!(e, AiEvent::Done | AiEvent::Error(_) | AiEvent::ToolCalls(_)));
+        let ended = disconnected || terminal;
         if ended {
             self.ai.pending = None;
         }
@@ -298,7 +302,7 @@ impl Omall {
                 }
             }
         }
-        if disconnected {
+        if should_report_worker_exit(disconnected, terminal) {
             self.ai.streaming = false;
             self.ai.remove_empty_assistant();
             self.ai.error = Some(crate::i18n::t("AI 请求线程意外退出").to_string());
@@ -1044,5 +1048,18 @@ impl Omall {
             .child(footer)
             .child(status)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_report_worker_exit;
+
+    #[test]
+    fn terminal_event_with_disconnected_channel_is_not_worker_exit() {
+        assert!(!should_report_worker_exit(true, true));
+        assert!(!should_report_worker_exit(false, true));
+        assert!(!should_report_worker_exit(false, false));
+        assert!(should_report_worker_exit(true, false));
     }
 }
