@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -14,6 +15,24 @@ use crate::assets::{self, Icon};
 use crate::samples;
 use crate::theme;
 use crate::views;
+
+const SPLIT_MIN_RATIO: f32 = 0.2;
+const SPLIT_MAX_RATIO: f32 = 0.8;
+
+fn split_ratio_for_drag(origin_ratio: f32, delta_x: f32, width: f32) -> f32 {
+    (origin_ratio + delta_x / width.max(1.0)).clamp(SPLIT_MIN_RATIO, SPLIT_MAX_RATIO)
+}
+
+#[derive(Clone)]
+struct MdSplitResizeDrag;
+
+struct MdSplitResizeGhost;
+
+impl Render for MdSplitResizeGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_0()
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MdMode {
@@ -58,6 +77,9 @@ pub struct MarkdownState {
     pub file_name: String,
     pub path: Option<PathBuf>,
     pub mode: MdMode,
+    pub split_ratio: f32,
+    split_drag_origin: Option<(f32, f32)>,
+    split_width: Rc<Cell<f32>>,
     pub notice: Option<String>,
     pub scroll: ScrollHandle,
     pub selected_heading: Option<usize>,
@@ -79,6 +101,9 @@ impl MarkdownState {
             file_name: "omall-readme.md".into(),
             path: None,
             mode: MdMode::Read,
+            split_ratio: 0.5,
+            split_drag_origin: None,
+            split_width: Rc::new(Cell::new(0.0)),
             notice: None,
             scroll: ScrollHandle::new(),
             selected_heading: None,
@@ -1308,8 +1333,8 @@ fn render_rich_text(
 #[cfg(test)]
 mod tests {
     use super::{
-        MdPiece, collect_md_image_srcs, decode_base64, each_block_text, parse_markdown,
-        split_md_images,
+        MdPiece, SPLIT_MAX_RATIO, SPLIT_MIN_RATIO, collect_md_image_srcs, decode_base64,
+        each_block_text, parse_markdown, split_md_images, split_ratio_for_drag,
     };
 
     #[test]
@@ -1376,6 +1401,12 @@ mod tests {
             )
             .is_some()
         );
+    }
+    #[test]
+    fn split_ratio_drag_is_clamped() {
+        assert!((split_ratio_for_drag(0.5, 100.0, 1000.0) - 0.6).abs() < 0.0001);
+        assert_eq!(split_ratio_for_drag(0.5, -1000.0, 1000.0), SPLIT_MIN_RATIO);
+        assert_eq!(split_ratio_for_drag(0.5, 1000.0, 1000.0), SPLIT_MAX_RATIO);
     }
 }
 
@@ -1871,28 +1902,97 @@ impl Omall {
         let content: AnyElement = match mode {
             MdMode::Read => render_preview(scroll_handle.clone()),
             MdMode::Edit => render_editor(),
-            MdMode::Split => div()
-                .size_full()
-                .flex()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_hidden()
-                        .border_r_1()
-                        .border_color(line)
-                        .child(render_editor()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_hidden()
-                        .child(render_preview(scroll_handle.clone())),
-                )
-                .into_any_element(),
+            MdMode::Split => {
+                let ratio = self
+                    .md
+                    .split_ratio
+                    .clamp(SPLIT_MIN_RATIO, SPLIT_MAX_RATIO);
+                let width_cell = self.md.split_width.clone();
+                let resizer = div()
+                    .id("markdown-split-resizer")
+                    .w(px(5.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .cursor(CursorStyle::ResizeColumn)
+                    .bg(line)
+                    .hover(move |s| s.bg(accent.opacity(0.45)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                            this.md.split_drag_origin =
+                                Some((ev.position.x.as_f32(), this.md.split_ratio));
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .on_drag(MdSplitResizeDrag, |_, _, _, cx| {
+                        cx.new(|_| MdSplitResizeGhost)
+                    })
+                    .on_drag_move(
+                        cx.listener(|this, e: &DragMoveEvent<MdSplitResizeDrag>, _window, cx| {
+                            let Some((origin_x, origin_ratio)) = this.md.split_drag_origin else {
+                                return;
+                            };
+                            let width = this.md.split_width.get().max(1.0);
+                            let next = split_ratio_for_drag(
+                                origin_ratio,
+                                e.event.position.x.as_f32() - origin_x,
+                                width,
+                            );
+                            if (next - this.md.split_ratio).abs() > 0.0005 {
+                                this.md.split_ratio = next;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.md.split_drag_origin = None;
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.md.split_drag_origin = None;
+                            cx.notify();
+                        }),
+                    );
+                div()
+                    .size_full()
+                    .relative()
+                    .flex()
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, _, _| {
+                                width_cell.set(bounds.size.width.as_f32());
+                            },
+                        )
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .size_full(),
+                    )
+                    .child(
+                        div()
+                            .w(relative(ratio))
+                            .min_w_0()
+                            .h_full()
+                            .overflow_hidden()
+                            .child(render_editor()),
+                    )
+                    .child(resizer)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_hidden()
+                            .child(render_preview(scroll_handle.clone())),
+                    )
+                    .into_any_element()
+            }
         };
 
         let format_toolbar: Option<AnyElement> = if mode == MdMode::Read {
@@ -2037,4 +2137,5 @@ impl Omall {
             ))
             .into_any_element()
     }
+
 }
