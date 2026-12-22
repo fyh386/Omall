@@ -122,11 +122,15 @@ impl MarkdownState {
     }
 
     /// 关闭功能时释放解析与图片缓存，并清空当前文件状态。
-    pub fn release(&mut self, cx: &mut App) {
+    pub fn release(&mut self, window: &mut Window, cx: &mut App) {
         self.path = None;
         self.notice = None;
         self.selected_heading = None;
+        self.sample_loaded = false;
+        self.editor
+            .update(cx, |state, cx| state.set_value("", window, cx));
         self.cached_value = SharedString::default();
+        self.cached_meta = views::TextMeta::default();
         self.cached_parsed = Rc::new(ParsedMd {
             blocks: Vec::new(),
             outline: Vec::new(),

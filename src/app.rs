@@ -660,7 +660,7 @@ impl Omall {
                     for (i, tab) in Tab::ALL.iter().enumerate() {
                         let enabled = layout.panel(tab.panel_id()).enabled;
                         if this.feature_enabled[i] && !enabled {
-                            this.cleanup_feature(*tab, cx);
+                            this.cleanup_feature(*tab, window, cx);
                             changed = true;
                         }
                         this.feature_enabled[i] = enabled;
@@ -1329,26 +1329,23 @@ impl Omall {
         cx.notify();
     }
 
-    fn cleanup_feature(&mut self, kind: Tab, cx: &mut App) {
+    fn cleanup_feature(&mut self, kind: Tab, window: &mut Window, cx: &mut App) {
         match kind {
-            Tab::Image => self.image.release_background(cx),
-            Tab::Text => {
-                self.text.large.take();
-                self.text.path = None;
-            }
-            Tab::Markdown => self.md.release(cx),
+            Tab::Image => self.image.release_background(window, cx),
+            Tab::Text => self.text.release(window, cx),
+            Tab::Markdown => self.md.release(window, cx),
             Tab::Office => self.office.release(cx),
             Tab::Archive => {
-                self.archive.release_background();
+                self.archive.release_background(cx);
                 self.pending_cli_extract = None;
             }
-            Tab::Media => self.media.shutdown(),
+            Tab::Media => self.media.shutdown(window),
             Tab::Download => self.download.stop_all(),
             Tab::Files => self.files.release_background(cx),
-            Tab::Ai => self.ai.cancel_stream(),
+            Tab::Ai => self.ai.shutdown(window, cx),
             Tab::Clean => self.clean.cancel(),
-            Tab::Notes => self.notes.shutdown(),
-            Tab::Clipboard => self.clipboard.shutdown(),
+            Tab::Notes => self.notes.shutdown(window, cx),
+            Tab::Clipboard => self.clipboard.shutdown(window, cx),
             Tab::Desktop => self.desktop.shutdown(),
             Tab::Recommend => self.recommend.shutdown(),
         }
@@ -1378,7 +1375,7 @@ impl Omall {
         // 同功能仍有其它标签时保持其后台运行；全部关闭后才清理该功能。
         // 下载标签只是查看入口：关闭标签不暂停任务，仅在「功能开关」关闭下载功能时才暂停。
         if kind != Tab::Download && !self.tabs.iter().any(|t| t.kind == kind) {
-            self.cleanup_feature(kind, cx);
+            self.cleanup_feature(kind, window, cx);
         }
         // 所有标签关闭后默认回到文件管理，避免文件管理失去入口只能重启。
         if self.tabs.is_empty() {
@@ -1430,7 +1427,7 @@ impl Omall {
             }
         }
         for kind in cleaned {
-            self.cleanup_feature(kind, cx);
+            self.cleanup_feature(kind, window, cx);
         }
         self.tabs = remaining;
         if self.tabs.is_empty() {

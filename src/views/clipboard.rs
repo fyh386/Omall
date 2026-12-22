@@ -43,6 +43,7 @@ pub struct ClipboardState {
     pub file_name: String,
     _sub: Subscription,
     image_cache: HashMap<String, Option<Arc<Image>>>,
+    pending_image_release: Vec<Arc<Image>>,
     confirm_clear: bool,
 }
 
@@ -71,6 +72,7 @@ impl ClipboardState {
             file_name: "剪贴板".into(),
             _sub: sub,
             image_cache: HashMap::new(),
+            pending_image_release: Vec::new(),
             confirm_clear: false,
         }
     }
@@ -84,8 +86,23 @@ impl ClipboardState {
             .iter()
             .filter_map(|it| it.image_blob.clone())
             .collect();
-        self.image_cache
-            .retain(|blob, _| blobs.iter().any(|b| b == blob));
+        let mut dropped = Vec::new();
+        self.image_cache.retain(|blob, handle| {
+            let keep = blobs.iter().any(|b| b == blob);
+            if !keep
+                && let Some(img) = handle.take()
+            {
+                dropped.push(img);
+            }
+            keep
+        });
+        self.pending_image_release.extend(dropped);
+    }
+
+    pub fn drain_image_releases(&mut self, cx: &mut App) {
+        for img in self.pending_image_release.drain(..) {
+            img.release_asset(cx);
+        }
     }
 
     pub fn ensure_loaded(&mut self) {
@@ -103,10 +120,17 @@ impl ClipboardState {
         false
     }
 
-    pub fn shutdown(&mut self) {
+    pub fn shutdown(&mut self, window: &mut Window, cx: &mut App) {
         self.items.clear();
-        self.image_cache.clear();
+        for (_, handle) in self.image_cache.drain() {
+            if let Some(img) = handle {
+                self.pending_image_release.push(img);
+            }
+        }
+        self.drain_image_releases(cx);
         self.query.clear();
+        self.input
+            .update(cx, |state, cx| state.set_value("", window, cx));
         self.notice = None;
         self.confirm_clear = false;
         self.version = u64::MAX;
@@ -145,6 +169,7 @@ impl ClipboardState {
 
 impl Omall {
 pub fn render_clipboard(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    self.clipboard.drain_image_releases(cx);
     self.clipboard.ensure_loaded();
     let panel = theme::panel_bg();
     let card_bg = theme::card();

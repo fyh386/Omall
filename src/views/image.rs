@@ -1029,7 +1029,7 @@ impl ImageView {
 
 
     /// 取消在途后台解码/缩略图线程并释放图片缓存与目录缩略图栏（功能关闭或关闭最后一个图片标签时调用）。
-    pub fn release_background(&mut self, cx: &mut App) {
+    pub fn release_background(&mut self, window: &mut Window, cx: &mut App) {
         self.image_queue.clear();
         self.image_pending = None;
         self.pdf_probe_pending = None;
@@ -1045,7 +1045,9 @@ impl ImageView {
         self.thumb_generation += 1;
         self.pdf_generation += 1;
         self.stop_gif_stream();
-        self.pending_drop_images.clear();
+        for old in self.pending_drop_images.drain(..) {
+            let _ = window.drop_image(old);
+        }
         for item in self.items.drain(..) {
             self.pending_release.push(item.handle);
         }

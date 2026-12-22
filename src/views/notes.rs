@@ -571,8 +571,24 @@ impl NotesState {
         });
     }
 
-    pub fn shutdown(&mut self) {
+    pub fn shutdown(&mut self, window: &mut Window, cx: &mut App) {
         self.save_now();
+        self.editor
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.tree_rows.clear();
+        self.preview_outline.clear();
+        self.cached_value = SharedString::default();
+        self.selected = None;
+        self.current_file = None;
+        self.rename_target = None;
+        self.delete_target = None;
+        self.notice = None;
+        self.external_drop_paths = None;
+        self.dirty = false;
+        self.dirty_at = None;
+        self.text_rev = self.text_rev.wrapping_add(1);
+        self.outline_rev = self.outline_rev.wrapping_add(1);
+        self.started = false;
     }
 
 }

@@ -245,6 +245,32 @@ impl FilesState {
         }
         self.drain_image_releases(cx);
         self.auto_pending = None;
+        self.drives_pending = None;
+        self.pending = None;
+        self.op_pending = None;
+        self.transfer_scan_pending = None;
+        self.conflict_dialog = None;
+        self.pending_after_op = None;
+        self.pending_rename = None;
+        self.drop_ask = None;
+        self.external_drop_paths = None;
+        self.delete_targets.clear();
+        self.undo_entries.clear();
+        self.redo_entries.clear();
+        self.search_cancel.store(true, Ordering::Relaxed);
+        self.search_pending = None;
+        self.search_results.clear();
+        self.search_running = false;
+        self.search_parsed = None;
+        self.search_selected = 0;
+        self.search_debounce_due = None;
+        self.column_cache.clear();
+        self.column_pending.clear();
+        self.column_loading.clear();
+        self.tree_children.clear();
+        self.tree_loading.clear();
+        self.tree_pending.clear();
+        self.recycle_lookup.clear();
         self.op_password_error = None;
     }
 

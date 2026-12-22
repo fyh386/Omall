@@ -121,6 +121,20 @@ impl TextState {
         }
     }
 
+    /// 关闭文本标签/功能时释放编辑器文本、大文件索引与缓存。
+    pub fn release(&mut self, window: &mut Window, cx: &mut App) {
+        self.large.take();
+        self.path = None;
+        self.notice = None;
+        self.cached_value = SharedString::default();
+        self.cached_meta = views::TextMeta::default();
+        self.sample_loaded = false;
+        self.editor
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.goto_input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+    }
+
     /// 首次进入文本视图且未打开文件时才载入示例文本，避免启动期做示例排版。
     pub fn ensure_sample(&mut self, window: &mut Window, cx: &mut Context<Omall>) {
         if self.sample_loaded {

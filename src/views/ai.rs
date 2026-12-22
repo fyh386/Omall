@@ -148,6 +148,21 @@ impl AiState {
         self.notice = Some(crate::i18n::t("已停止生成").to_string());
     }
 
+    /// 关闭 AI 标签/功能：停止请求并释放会话消息与输入内容。
+    pub fn shutdown(&mut self, window: &mut Window, cx: &mut App) {
+        self.cancel_stream();
+        self.messages.clear();
+        self.pending_tool = None;
+        self.queued_calls.clear();
+        self.session_allowed.clear();
+        self.tool_rounds = 0;
+        self.needs_continue = false;
+        self.error = None;
+        self.notice = None;
+        self.input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+    }
+
     /// 静默取消进行中的流式请求/待授权工具（功能关闭或关闭 AI 标签时清理，不写提示）。
     pub fn cancel_stream(&mut self) {
         let was_active = self.is_active();

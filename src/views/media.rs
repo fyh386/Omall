@@ -294,7 +294,7 @@ impl MediaState {
     }
 
     /// 停止并释放播放引擎（mpv 实例与渲染/事件线程），清空当前媒体状态；下次打开重新创建。
-    pub fn shutdown(&mut self) {
+    pub fn shutdown(&mut self, window: &mut Window) {
         self.pending = None;
         self.engine = None;
         self.path = None;
@@ -307,6 +307,9 @@ impl MediaState {
         self.driver_retry = false;
         if let Some(old) = self.frame_image.take() {
             self.pending_drop_images.push(old);
+        }
+        for old in self.pending_drop_images.drain(..) {
+            let _ = window.drop_image(old);
         }
         self.last_snapshot = MediaSnapshot::default();
         self.last_seq = 0;

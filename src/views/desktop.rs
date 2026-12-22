@@ -245,6 +245,15 @@ impl DesktopState {
             rt.active = false;
             rt.icons_hidden = false;
             rt.open_fences.clear();
+            rt.items.clear();
+            rt.loaded = false;
+            rt.undo.clear();
+            rt.drag = None;
+            rt.tab_drag = None;
+            rt.active_tabs.clear();
+            rt.fence_hwnds.clear();
+            rt.hidden_all = false;
+            rt.rescan = false;
             rt.version += 1;
             restore
         };

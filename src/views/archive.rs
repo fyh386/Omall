@@ -99,6 +99,7 @@ pub struct ArchiveState {
     /// 当前选中的归档内路径（不含尾部 `/`）。
     pub selected: Option<String>,
     pub preview: Preview,
+    pending_image_release: Vec<Arc<Image>>,
     pub notice: Option<String>,
     pub context_menu: Option<(f32, f32)>,
     generation: u64,
@@ -126,6 +127,7 @@ impl ArchiveState {
             dir_items: Rc::new(Vec::new()),
             selected: None,
             preview: Preview::Empty,
+            pending_image_release: Vec::new(),
             notice: None,
             context_menu: None,
             generation: 0,
@@ -160,7 +162,7 @@ impl ArchiveState {
         self.current_dir = String::new();
         self.dir_items = Rc::new(Vec::new());
         self.selected = None;
-        self.preview = Preview::Empty;
+        self.set_preview(Preview::Empty);
         self.notice = None;
         self.context_menu = None;
         self.generation += 1;
@@ -193,23 +195,37 @@ impl ArchiveState {
         self.preview_pending = None;
     }
 
+    fn set_preview(&mut self, preview: Preview) {
+        let old = std::mem::replace(&mut self.preview, Preview::Empty);
+        if let Preview::Image { image, .. } = old {
+            self.pending_image_release.push(image);
+        }
+        self.preview = preview;
+    }
+
+    fn drain_image_releases(&mut self, cx: &mut App) {
+        for image in self.pending_image_release.drain(..) {
+            image.release_asset(cx);
+        }
+    }
+
     pub fn select_item(&mut self, item: &ArchiveItem) {
         self.selected = Some(item.path.clone());
         self.cancel_preview();
         let name: SharedString = item.name.clone().into();
         if item.is_dir {
-            self.preview = Preview::Info {
+            self.set_preview(Preview::Info {
                 name: format!("{}/", item.name).into(),
                 text: "文件夹".into(),
-            };
+            });
             return;
         }
         let Some(index) = item.index else {
-            self.preview = Preview::Empty;
+            self.set_preview(Preview::Empty);
             return;
         };
         let Some(path) = self.path.clone() else {
-            self.preview = Preview::Empty;
+            self.set_preview(Preview::Empty);
             return;
         };
         let entry = archive::EntryInfo {
@@ -221,14 +237,14 @@ impl ArchiveState {
         };
         let kind = archive::preview_kind(&entry.name);
         if kind == PreviewKind::Image && entry.size > archive::PREVIEW_IMAGE_BYTES {
-            self.preview = Preview::Info {
+            self.set_preview(Preview::Info {
                 name,
                 text: format!(
                     "图片较大（{}），解压后查看",
                     views::format_size(entry.size.min(usize::MAX as u64) as usize)
                 )
                 .into(),
-            };
+            });
             return;
         }
         self.start_preview(path, entry, kind, name);
@@ -243,7 +259,7 @@ impl ArchiveState {
     ) {
         self.last_preview_request = Some((entry.clone(), kind));
         let token = self.preview_generation;
-        self.preview = Preview::Loading { name };
+        self.set_preview(Preview::Loading { name });
         let (tx, rx) = mpsc::channel();
         self.preview_pending = Some(rx);
         let password = self.password.clone();
@@ -293,7 +309,7 @@ impl ArchiveState {
         self.current_dir = archive::normalize_dir(path);
         self.selected = None;
         self.cancel_preview();
-        self.preview = Preview::Empty;
+        self.set_preview(Preview::Empty);
         self.notice = None;
         self.context_menu = None;
         self.refresh_dir_items();
@@ -325,7 +341,7 @@ impl ArchiveState {
     }
 
     /// 取消在途解压/预览/读取并释放归档状态（功能关闭或最后一个压缩包标签关闭时调用）。
-    pub fn release_background(&mut self) {
+    pub fn release_background(&mut self, cx: &mut App) {
         self.op_cancel.store(true, Ordering::Relaxed);
         self.cancel_preview();
         self.generation += 1;
@@ -338,7 +354,8 @@ impl ArchiveState {
         self.current_dir = String::new();
         self.dir_items = Rc::new(Vec::new());
         self.selected = None;
-        self.preview = Preview::Empty;
+        self.set_preview(Preview::Empty);
+        self.drain_image_releases(cx);
         self.notice = None;
         self.context_menu = None;
         self.error = None;
@@ -398,7 +415,7 @@ impl ArchiveState {
             Some(Ok(PreviewMsg::Done { token, data })) => {
                 if token == self.preview_generation {
                     self.preview_pending = None;
-                    self.preview = match data {
+                    let next_preview = match data {
                         Ok(PreviewLoaded::Text {
                             name,
                             text,
@@ -439,6 +456,7 @@ impl ArchiveState {
                             }
                         }
                     };
+                    self.set_preview(next_preview);
                     changed = true;
                 }
             }
@@ -446,10 +464,10 @@ impl ArchiveState {
             Some(Err(TryRecvError::Disconnected)) => {
                 if matches!(self.preview, Preview::Loading { .. }) {
                     self.preview_pending = None;
-                    self.preview = Preview::Info {
+                    self.set_preview(Preview::Info {
                         name: "预览".into(),
                         text: "预览线程意外退出".into(),
-                    };
+                    });
                     changed = true;
                 }
             }
@@ -556,6 +574,7 @@ fn load_preview(
 
 impl Omall {
     pub fn render_archive(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.archive.drain_image_releases(cx);
         let manifest = &self.manifests.archive;
         let style = cx.global::<Prefs>().style_for("archive", manifest.style());
         let fields = manifest.status_fields();
