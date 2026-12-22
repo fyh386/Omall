@@ -1609,7 +1609,10 @@ impl Omall {
     }
 
     fn tick_interval_ms(&self) -> u64 {
-        if self.media.is_playing() || self.pending_cli_extract.is_some() {
+        if self.media.is_playing()
+            || self.pending_cli_extract.is_some()
+            || (matches!(self.active, Tab::Image) && self.image.is_animating())
+        {
             16
         } else if self.files.is_busy() {
             33
