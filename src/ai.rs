@@ -43,6 +43,18 @@ pub struct ToolSpec {
     pub parameters: Value,
 }
 
+/// 部分 OpenAI 兼容服务（如 Kimi）只接受字母、数字、下划线和连字符的函数名，
+/// 内部点分工具名在协议层统一改用 `__` 连接，返回时再还原。
+const WIRE_TOOL_SEP: &str = "__";
+
+fn wire_tool_name(name: &str) -> String {
+    name.replace('.', WIRE_TOOL_SEP)
+}
+
+fn internal_tool_name(name: &str) -> String {
+    name.replace(WIRE_TOOL_SEP, ".")
+}
+
 #[derive(Clone, Debug)]
 pub struct ChatMessage {
     pub role: Role,
@@ -282,7 +294,7 @@ fn openai_tools(tools: &[ToolSpec]) -> Vec<Value> {
             json!({
                 "type": "function",
                 "function": {
-                    "name": t.name,
+                    "name": wire_tool_name(&t.name),
                     "description": t.description,
                     "parameters": t.parameters,
                 }
@@ -307,7 +319,7 @@ fn openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
                         "tool_calls": m.tool_calls.iter().map(|c| json!({
                             "id": c.id,
                             "type": "function",
-                            "function": {"name": c.name, "arguments": c.arguments},
+                            "function": {"name": wire_tool_name(&c.name), "arguments": c.arguments},
                         })).collect::<Vec<_>>(),
                     })
                 }
@@ -358,7 +370,7 @@ fn anthropic_messages(messages: &[ChatMessage]) -> Vec<Value> {
                         json!({
                             "type": "tool_use",
                             "id": c.id,
-                            "name": c.name,
+                            "name": wire_tool_name(&c.name),
                             "input": args_object(&c.arguments),
                         }),
                     );
@@ -398,7 +410,7 @@ fn gemini_contents(messages: &[ChatMessage]) -> Vec<Value> {
                     push_role_blocks(
                         &mut msgs,
                         "model",
-                        json!({"functionCall": {"name": c.name, "args": args_object(&c.arguments)}}),
+                        json!({"functionCall": {"name": wire_tool_name(&c.name), "args": args_object(&c.arguments)}}),
                     );
                 }
             }
@@ -412,7 +424,7 @@ fn gemini_contents(messages: &[ChatMessage]) -> Vec<Value> {
                     "user",
                     json!({
                         "functionResponse": {
-                            "name": m.tool_name.clone().unwrap_or_default(),
+                            "name": wire_tool_name(&m.tool_name.clone().unwrap_or_default()),
                             "response": response,
                         }
                     }),
@@ -492,7 +504,7 @@ fn request_body(
             }
             if !tools.is_empty() {
                 body["tools"] = json!(tools.iter().map(|t| json!({
-                    "name": t.name,
+                    "name": wire_tool_name(&t.name),
                     "description": t.description,
                     "input_schema": t.parameters,
                 })).collect::<Vec<_>>());
@@ -510,7 +522,7 @@ fn request_body(
             if !tools.is_empty() {
                 body["tools"] = json!([{
                     "functionDeclarations": tools.iter().map(|t| json!({
-                        "name": t.name,
+                        "name": wire_tool_name(&t.name),
                         "description": t.description,
                         "parameters": gemini_schema(&t.parameters),
                     })).collect::<Vec<_>>(),
@@ -715,7 +727,7 @@ fn ensure_slot(slots: &mut Vec<ToolSlot>, idx: usize) -> &mut ToolSlot {
 fn finish_tool_slots(format: AiFormat, slots: Vec<ToolSlot>) -> Vec<ToolCall> {
     let mut out = Vec::new();
     for (i, (id, name, arguments)) in slots.into_iter().enumerate() {
-        let name = name.trim().to_string();
+        let name = internal_tool_name(name.trim());
         if name.is_empty() {
             continue;
         }
@@ -903,11 +915,11 @@ fn full_tool_calls(format: AiFormat, body: &str) -> Vec<ToolCall> {
                 .and_then(Value::as_array)
             {
                 for c in arr {
-                    let name = c
-                        .pointer("/function/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
+                    let name = internal_tool_name(
+                        c.pointer("/function/name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    );
                     if name.is_empty() {
                         continue;
                     }
@@ -939,11 +951,11 @@ fn full_tool_calls(format: AiFormat, body: &str) -> Vec<ToolCall> {
                     if p.get("type").and_then(Value::as_str) != Some("tool_use") {
                         continue;
                     }
-                    let name = p
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
+                    let name = internal_tool_name(
+                        p.get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    );
                     if name.is_empty() {
                         continue;
                     }
@@ -976,11 +988,11 @@ fn full_tool_calls(format: AiFormat, body: &str) -> Vec<ToolCall> {
                     let Some(fc) = p.get("functionCall") else {
                         continue;
                     };
-                    let name = fc
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
+                    let name = internal_tool_name(
+                        fc.get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                    );
                     if name.is_empty() {
                         continue;
                     }
@@ -1276,17 +1288,21 @@ mod tests {
             ChatMessage::tool_result(&call, "{\"ok\":true}"),
         ];
         let openai = request_body(AiFormat::OpenAi, "m", &msgs, &specs);
-        assert_eq!(openai["tools"][0]["function"]["name"], "files.list");
+        assert_eq!(openai["tools"][0]["function"]["name"], "files__list");
+        assert_eq!(openai["messages"][2]["tool_calls"][0]["function"]["name"], "files__list");
         assert_eq!(openai["messages"][2]["tool_calls"][0]["function"]["arguments"], "{\"path\":\"C:/\"}");
         assert_eq!(openai["messages"][3]["role"], "tool");
         let anthropic = request_body(AiFormat::Anthropic, "m", &msgs, &specs);
         assert_eq!(anthropic["system"], "system prompt");
-        assert_eq!(anthropic["tools"][0]["name"], "files.list");
+        assert_eq!(anthropic["tools"][0]["name"], "files__list");
+        assert_eq!(anthropic["messages"][1]["content"][0]["name"], "files__list");
         assert_eq!(anthropic["tools"][0]["input_schema"]["required"][0], "path");
         assert_eq!(anthropic["messages"][2]["content"][0]["type"], "tool_result");
         let gemini = request_body(AiFormat::Gemini, "m", &msgs, &specs);
         assert_eq!(gemini["systemInstruction"]["parts"][0]["text"], "system prompt");
-        assert_eq!(gemini["tools"][0]["functionDeclarations"][0]["name"], "files.list");
+        assert_eq!(gemini["tools"][0]["functionDeclarations"][0]["name"], "files__list");
+        assert_eq!(gemini["contents"][1]["parts"][0]["functionCall"]["name"], "files__list");
+        assert_eq!(gemini["contents"][2]["parts"][0]["functionResponse"]["name"], "files__list");
         assert!(gemini["tools"][0]["functionDeclarations"][0]["parameters"].get("additionalProperties").is_none());
     }
 
@@ -1295,7 +1311,7 @@ mod tests {
         let (tx, _rx) = std::sync::mpsc::channel();
         let mut slots = Vec::new();
         handle_sse_line(
-            r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"files.list","arguments":"{\"path\":"}}]}}]}"#,
+            r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"files__list","arguments":"{\"path\":"}}]}}]}"#,
             AiFormat::OpenAi,
             &tx,
             &mut slots,
@@ -1316,7 +1332,7 @@ mod tests {
 
         let mut slots = Vec::new();
         handle_sse_line(
-            r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"app.open_path","input":{}}}"#,
+            r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"app__open_path","input":{}}}"#,
             AiFormat::Anthropic,
             &tx,
             &mut slots,
