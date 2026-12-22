@@ -1344,7 +1344,9 @@ mod tests {
         let parsed = parse_markdown(include_str!("../../README.md"));
         let srcs = collect_md_image_srcs(&parsed);
         assert!(
-            srcs.iter().any(|s| s == "assets/screenshots/hero.webp"),
+            srcs.iter().any(|s| {
+                s == "assets/screenshots/hero-flow.gif" || s == "assets/screenshots/hero.webp"
+            }),
             "README HTML img 未解析：{srcs:?}"
         );
         assert!(srcs.iter().any(|s| s == "assets/omall-icon-256.png"));
