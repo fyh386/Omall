@@ -143,7 +143,7 @@ impl SettingsView {
             PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
             PanelId::Clipboard => "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式",
             PanelId::Desktop => "原生复刻 PecoFence 的桌面整理：栅栏浮窗收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、标签页与布局快照备份；显示栅栏期间自动隐藏 Windows 桌面图标，退出或关闭功能时恢复",
-            PanelId::Recommend => "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包",
+            PanelId::Recommend => "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、DBX、Electerm、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包",
         }
     }
 

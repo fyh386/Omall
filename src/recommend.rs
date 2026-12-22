@@ -1,6 +1,6 @@
 //! 软件推荐数据：近期值得关注的轻量原生 Windows 软件（当前最新版快照，信息来自各项目 GitHub Releases）。
 
-pub const SNAPSHOT_DATE: &str = "2026-12-21";
+pub const SNAPSHOT_DATE: &str = "2026-12-22";
 
 pub struct SoftwareRec {
     pub key: &'static str,
@@ -77,6 +77,44 @@ pub const SOFTWARE: &[SoftwareRec] = &[
         download_label: "Windows x64 安装包 · 约 5.9 MB",
     },
     SoftwareRec {
+        key: "dbx",
+        name: "DBX",
+        monogram: "Dx",
+        version: "v0.6.84",
+        updated: "2026-12-21",
+        license: "Apache-2.0",
+        category: "数据库客户端",
+        stars: "34.2k",
+        tagline: "轻量级跨平台数据库客户端：一个窗口管理 MySQL / PostgreSQL / SQLite / Redis 等 100+ 数据库。",
+        highlights: &[
+            "Tauri 2 + Rust 桌面端安装包约 35 MB，支持 MySQL / PostgreSQL / SQLite / Redis / MongoDB / DuckDB / SQL Server / 达梦等 100+ 数据库",
+            "内置 SQL 编辑器、结果表格、结构浏览、AI 助手、MCP Server 与 CLI，提供桌面端 / Docker / Web 多形态",
+            "Apache-2.0 开源，Windows x64 提供安装包、便携包与 Win7 / Server 兼容离线包",
+        ],
+        repo_url: "https://github.com/t8y2/dbx",
+        download_url: "https://github.com/t8y2/dbx/releases/download/v0.6.84/DBX_0.6.84_x64-setup.exe",
+        download_label: "Windows x64 安装包 · 约 35.4 MB",
+    },
+    SoftwareRec {
+        key: "electerm",
+        name: "Electerm",
+        monogram: "Et",
+        version: "v6.8.6",
+        updated: "2026-12-22",
+        license: "MIT",
+        category: "终端 / SSH",
+        stars: "15.9k",
+        tagline: "免费开源的多协议终端客户端：SSH / SFTP / Telnet / 串口 / RDP / VNC / Spice 一站连接。",
+        highlights: &[
+            "支持 SSH、SFTP、FTP、Telnet、串口、RDP、VNC、Spice 等连接方式，Windows / macOS / Linux / 移动端 / Web 多端可用",
+            "多标签与分屏终端、SFTP 双栏文件管理、连接书签与同步、主题定制、全局热键与 zmodem 传输",
+            "MIT 开源；Windows x64 提供安装包、便携版、Win7 兼容包与 Microsoft Store 版本",
+        ],
+        repo_url: "https://github.com/electerm/electerm",
+        download_url: "https://github.com/electerm/electerm/releases/download/v6.8.6/electerm-6.8.6-win-x64-installer.exe",
+        download_label: "Windows x64 安装包 · 约 112 MB",
+    },
+    SoftwareRec {
         key: "arke",
         name: "Arke",
         monogram: "Ak",
@@ -120,6 +158,8 @@ mod tests {
         assert_eq!(by_key("argus").map(|r| r.name), Some("Argus"));
         assert_eq!(by_key("lightc").map(|r| r.name), Some("LightC"));
         assert_eq!(by_key("arke").map(|r| r.name), Some("Arke"));
+        assert_eq!(by_key("dbx").map(|r| r.name), Some("DBX"));
+        assert_eq!(by_key("electerm").map(|r| r.name), Some("Electerm"));
         assert!(by_key("missing").is_none());
     }
 }

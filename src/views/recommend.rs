@@ -385,7 +385,7 @@ impl Omall {
                 .text_size(px(10.5))
                 .text_color(muted)
                 .child(crate::i18n::t(
-                    "推荐信息与版本号来自各项目 GitHub Releases（2026-12-21 快照）；点击「下载最新版」将打开对应发布文件，细节以项目发布页为准。",
+                    "推荐信息与版本号来自各项目 GitHub Releases（2026-12-22 快照）；点击「下载最新版」将打开对应发布文件，细节以项目发布页为准。",
                 ))
                 .into_any_element(),
         );
@@ -397,11 +397,13 @@ impl Omall {
             .min_h_0()
             .overflow_y_scroll()
             .flex()
-            .justify_center()
+            .flex_col()
+            .items_center()
             .child(
                 div()
                     .w_full()
                     .max_w(px(980.))
+                    .flex_shrink_0()
                     .px(px(32.))
                     .pt(px(26.))
                     .flex()
