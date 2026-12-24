@@ -361,6 +361,157 @@ fn parse_tool_result(result: &Value) -> Result<McpToolResult, String> {
     })
 }
 
+/// 是否检测到可用的 DeskDive 可执行文件。
+pub fn available(cfg: &ToolConfig) -> bool {
+    cfg.deskdive_mcp.enabled && resolve_program(cfg).is_ok()
+}
+
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        } else if ch != '\r' {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn extract_task_reply(raw: &str) -> String {
+    let clean = strip_ansi(raw);
+    let lines: Vec<&str> = clean.lines().collect();
+    let start = lines
+        .iter()
+        .rposition(|l| l.trim() == "运行中")
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(start)
+        .rev()
+        .find(|(_, l)| l.trim() == "就绪")
+        .map(|(i, _)| i)
+        .unwrap_or(lines.len());
+    let reply = lines[start..end].join("\n").trim().to_string();
+    if reply.is_empty() {
+        clean.trim().to_string()
+    } else {
+        reply
+    }
+}
+
+/// 把一整句桌面任务交给 DeskDive 自己的 run 流程执行（由其负责观察、规划、输入与审批）。
+pub fn run_task(cfg: &ToolConfig, task: &str) -> Result<McpToolResult, String> {
+    if !cfg.deskdive_mcp.enabled {
+        return Err("DeskDive 集成已在配置中关闭".into());
+    }
+    let task = task.trim();
+    if task.is_empty() {
+        return Err("缺少桌面任务描述".into());
+    }
+    let program = resolve_program(cfg)?;
+    let timeout = Duration::from_secs(cfg.deskdive_mcp.task_timeout_secs.clamp(10, 900));
+    let mut command = Command::new(&program);
+    command
+        .args(["run", "--text-only", "--prompt", task])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("启动 DeskDive 任务失败（{program}）：{e}"))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let out_handle = stdout_pipe.map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            use std::io::Read;
+            let _ = pipe.read_to_string(&mut buf);
+            buf
+        })
+    });
+    let err_handle = stderr_pipe.map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            use std::io::Read;
+            let _ = pipe.read_to_string(&mut buf);
+            buf
+        })
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "DeskDive 任务超时（{} 秒）；可提高 ai_tools.json 中 deskdive_mcp.task_timeout_secs",
+                        timeout.as_secs()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(format!("等待 DeskDive 任务失败：{e}"));
+            }
+        }
+    };
+    let stdout = out_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr = err_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let reply = extract_task_reply(&stdout);
+    if !status.success() {
+        let detail = if !reply.is_empty() { reply } else { strip_ansi(&stderr).trim().to_string() };
+        return Ok(McpToolResult {
+            is_error: true,
+            text: if detail.is_empty() {
+                format!("DeskDive 任务退出码 {}", status.code().unwrap_or(-1))
+            } else {
+                format!("DeskDive 任务失败：{detail}")
+            },
+            images: Vec::new(),
+        });
+    }
+    Ok(McpToolResult {
+        is_error: false,
+        text: reply,
+        images: Vec::new(),
+    })
+}
+
 /// 主动结束空闲的 MCP 子进程（下次调用会重新握手）；有请求执行中时不阻塞 UI。
 pub fn shutdown() {
     if let Ok(mut guard) = CLIENT.try_lock() {
@@ -403,6 +554,12 @@ mod tests {
     }
 
     #[test]
+    fn extracts_deskdive_task_reply() {
+        let raw = "Type a command, /resume or quit.\r\n就绪\r\n运行中\r\n已关闭 WorkBuddy\r\n  完成  \r\n就绪\r\n";
+        assert_eq!(extract_task_reply(raw), "已关闭 WorkBuddy\n  完成");
+    }
+
+    #[test]
     fn missing_deskdive_is_not_spawned() {
         let cfg = ToolConfig {
             deskdive_mcp: super::super::ai_tools::DeskDiveMcpConfig {
@@ -436,12 +593,16 @@ mod tests {
         assert!(!status.is_error, "session_status 返回错误：{}", status.text);
         let specs = crate::ai_tools::tool_specs(&cfg);
         assert!(
-            specs.iter().any(|s| s.name == "deskdive.desktop_observe"),
-            "tool_specs 未包含 DeskDive 工具"
+            specs.iter().any(|s| s.name == "deskdive.task"),
+            "tool_specs 未包含 DeskDive task 工具"
         );
-        let def = crate::ai_tools::find_tool_with_config("deskdive.desktop_observe", &cfg)
-            .expect("find_tool_with_config 未找到 DeskDive 工具");
-        assert_eq!(def.risk, crate::ai_tools::Risk::Read);
+        assert!(
+            !specs.iter().any(|s| s.name == "deskdive.desktop_observe"),
+            "默认不应暴露底层 DeskDive MCP 工具"
+        );
+        let def = crate::ai_tools::find_tool_with_config("deskdive.task", &cfg)
+            .expect("find_tool_with_config 未找到 DeskDive task 工具");
+        assert_eq!(def.risk, crate::ai_tools::Risk::Write);
         shutdown();
     }
 }

@@ -23,7 +23,7 @@ use url::Url;
 /// 保留的最大消息条数（含界面展示与请求历史），超出时丢弃最旧消息。
 const MAX_MESSAGES: usize = 200;
 
-const AI_SYSTEM_PROMPT: &str = "你是 omall 桌面工具的 AI 助手。需要操作本机文件、下载、笔记、剪贴板、桌面整理、浏览器、系统清理、截图录屏、查看器或设置时，必须调用提供的工具，不要声称已经完成未执行的操作。需要观察或操作真实桌面（截屏、点击、输入、快捷键、拖动、滚动）时，优先使用 deskdive.desktop_observe 获取当前屏幕和 envelope，再用 deskdive.desktop_act 执行单个动作，并带上 observe 返回的 envelope；桌面自动化停止用 deskdive.session_stop。工具调用需要用户授权；被拒绝或失败时请解释原因或给出替代方案。用户给出路径时尽量使用其原始绝对路径，不要擅自改写。";
+const AI_SYSTEM_PROMPT: &str = "你是 omall 桌面工具的 AI 助手。需要操作本机文件、下载、笔记、剪贴板、桌面整理、浏览器、系统清理、截图录屏、查看器或设置时，必须调用提供的工具，不要声称已经完成未执行的操作。工具调用需要用户授权；被拒绝或失败时请解释原因或给出替代方案。用户给出路径时尽量使用其原始绝对路径，不要擅自改写。\n\n需要操作真实桌面（关闭/移动/聚焦窗口、点击、输入、快捷键、拖动、滚动、打开应用等）时，只调用一次 deskdive.task，把用户目标完整、明确地写进 task 参数，由 DeskDive 自己的代理流程负责观察屏幕、规划、执行、审批和停止；不要再逐步调用底层 deskdive.desktop_observe/desktop_act 工具。deskdive.task 返回后，根据结果向用户汇报，不要声称未执行的操作已完成。";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AiToolDecision {
@@ -259,17 +259,36 @@ impl AiState {
 
     fn start_deskdive_call(&mut self, call: ToolCall, args: Value) -> bool {
         let cfg = ai_tools::load_config();
+        let is_task = call.name == "deskdive.task";
         let mcp_name = call
             .name
             .strip_prefix("deskdive.")
             .unwrap_or(&call.name)
             .to_string();
+        let task = if is_task {
+            let Some(task) = args
+                .get("task")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+            else {
+                self.push_tool_error(&call, "缺少 task 参数".into());
+                return false;
+            };
+            Some(task)
+        } else {
+            None
+        };
         let timeout = std::time::Duration::from_secs(cfg.deskdive_mcp.timeout_secs.clamp(5, 600));
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("omall-deskdive-mcp".into())
             .spawn(move || {
-                let result = crate::deskdive_mcp::call_tool(&cfg, &mcp_name, &args, timeout);
+                let result = match task {
+                    Some(task) => crate::deskdive_mcp::run_task(&cfg, &task),
+                    None => crate::deskdive_mcp::call_tool(&cfg, &mcp_name, &args, timeout),
+                };
                 let _ = tx.send(result);
             });
         match spawned {
@@ -278,7 +297,7 @@ impl AiState {
                 true
             }
             Err(e) => {
-                self.push_tool_error(&call, format!("启动 DeskDive MCP 调用失败：{e}"));
+                self.push_tool_error(&call, format!("启动 DeskDive 调用失败：{e}"));
                 false
             }
         }

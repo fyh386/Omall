@@ -70,6 +70,10 @@ pub struct DeskDiveMcpConfig {
     pub args: Vec<String>,
     #[serde(default = "default_deskdive_mcp_timeout")]
     pub timeout_secs: u64,
+    #[serde(default = "default_deskdive_task_timeout")]
+    pub task_timeout_secs: u64,
+    #[serde(default)]
+    pub expose_low_level_tools: bool,
 }
 
 fn default_deskdive_mcp_enabled() -> bool {
@@ -80,6 +84,10 @@ fn default_deskdive_mcp_timeout() -> u64 {
     120
 }
 
+fn default_deskdive_task_timeout() -> u64 {
+    180
+}
+
 impl Default for DeskDiveMcpConfig {
     fn default() -> Self {
         Self {
@@ -87,6 +95,8 @@ impl Default for DeskDiveMcpConfig {
             command: String::new(),
             args: Vec::new(),
             timeout_secs: default_deskdive_mcp_timeout(),
+            task_timeout_secs: default_deskdive_task_timeout(),
+            expose_low_level_tools: false,
         }
     }
 }
@@ -539,8 +549,17 @@ fn mcp_tool_def(tool: crate::deskdive_mcp::McpTool) -> ToolDef {
         _ => Risk::Write,
     };
     let mut description = format!("DeskDive MCP：{}", tool.description.trim());
-    if short == "desktop_act" {
-        description.push_str("；调用前先用 deskdive.desktop_observe 获取屏幕与 envelope，并在 action 同级带上 envelope。");
+    match short.as_str() {
+        "desktop_observe" => {
+            description.push_str("；先用本工具观察（可传 max_size:[1600,900]），读取 active_window（app/title/bounds）、monitors 与 envelope；若要操作某个窗口内的控件，用 roi=active_window.bounds 和 max_size:[1600,900] 再做一次高分辨率窗口观察。");
+        }
+        "desktop_act" => {
+            description.push_str("；必须携带最近一次 desktop_observe 返回的最新 envelope，一次只做一个动作。优先用 click.target.query 按控件名称语义点击，或用 update.semantic_action（focus_window/launch_app/open_url）；需要像素坐标时按完整虚拟桌面 bounds 转成 0..1 归一化点。失败、过期或 paused 后先重新 observe，不要复用旧坐标或旧 envelope。");
+        }
+        "session_resume" => {
+            description.push_str("；注意 v0.4.2 中本工具是只读检查，不能清除 paused 状态。");
+        }
+        _ => {}
     }
     ToolDef {
         name: Cow::Owned(format!("deskdive.{short}")),
@@ -551,15 +570,32 @@ fn mcp_tool_def(tool: crate::deskdive_mcp::McpTool) -> ToolDef {
     }
 }
 
+fn deskdive_task_tool_def() -> ToolDef {
+    ToolDef {
+        name: Cow::Borrowed("deskdive.task"),
+        title: Cow::Borrowed("交给 DeskDive 执行桌面任务"),
+        description: Cow::Borrowed(
+            "把整句真实桌面任务交给 DeskDive 代理自行执行（观察屏幕、规划、点击/输入、HUD 审批与停止）。             适合关闭/聚焦窗口、点击按钮、输入文本、打开应用等多步桌面操作；调用一次即可，不要再用底层 deskdive.desktop_* 工具逐步操作。",
+        ),
+        risk: Risk::Write,
+        schema: schema(json!({"task": s("完整任务描述，例如：关闭副屏上的 WorkBuddy 窗口")}), &["task"]),
+    }
+}
+
 fn deskdive_tool_defs(cfg: &ToolConfig) -> Vec<ToolDef> {
-    if !cfg.deskdive_mcp.enabled {
+    if !crate::deskdive_mcp::available(cfg) {
         return Vec::new();
     }
-    crate::deskdive_mcp::list_tools(cfg)
-        .into_iter()
-        .map(mcp_tool_def)
-        .filter(|t| !cfg.disabled_tools.iter().any(|d| d == t.name.as_ref()))
-        .collect()
+    let mut defs = vec![deskdive_task_tool_def()];
+    if cfg.deskdive_mcp.expose_low_level_tools {
+        defs.extend(
+            crate::deskdive_mcp::list_tools(cfg)
+                .into_iter()
+                .map(mcp_tool_def)
+                .filter(|t| !cfg.disabled_tools.iter().any(|d| d == t.name.as_ref())),
+        );
+    }
+    defs
 }
 
 pub fn tool_specs(cfg: &ToolConfig) -> Vec<ToolSpec> {
@@ -576,10 +612,16 @@ pub fn find_tool_with_config(name: &str, cfg: &ToolConfig) -> Option<ToolDef> {
     if let Some(def) = find_tool(name) {
         return Some(def);
     }
-    if !name.starts_with("deskdive.") || !cfg.deskdive_mcp.enabled {
+    if !name.starts_with("deskdive.") || !crate::deskdive_mcp::available(cfg) {
         return None;
     }
     if cfg.disabled_tools.iter().any(|d| d == name) {
+        return None;
+    }
+    if name == "deskdive.task" {
+        return Some(deskdive_task_tool_def());
+    }
+    if !cfg.deskdive_mcp.expose_low_level_tools {
         return None;
     }
     let short = name.strip_prefix("deskdive.")?;
@@ -2233,15 +2275,25 @@ pub fn execute_tool(
 
 fn exec_deskdive(name: &str, args: &Value) -> Result<Value, String> {
     let cfg = load_config();
-    let short = name.strip_prefix("deskdive.").unwrap_or(name);
-    let timeout = std::time::Duration::from_secs(cfg.deskdive_mcp.timeout_secs.clamp(5, 600));
-    let result = crate::deskdive_mcp::call_tool(&cfg, short, args, timeout)?;
+    let result = if name == "deskdive.task" {
+        let task = args
+            .get("task")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "缺少 task 参数".to_string())?;
+        crate::deskdive_mcp::run_task(&cfg, task)?
+    } else {
+        let short = name.strip_prefix("deskdive.").unwrap_or(name);
+        let timeout = std::time::Duration::from_secs(cfg.deskdive_mcp.timeout_secs.clamp(5, 600));
+        crate::deskdive_mcp::call_tool(&cfg, short, args, timeout)?
+    };
     let payload = crate::deskdive_mcp::result_payload(&result);
     if result.is_error {
         Err(payload
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("DeskDive MCP 工具执行失败")
+            .unwrap_or("DeskDive 工具执行失败")
             .to_string())
     } else {
         Ok(payload.get("data").cloned().unwrap_or(Value::Null))
