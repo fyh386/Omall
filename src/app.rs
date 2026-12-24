@@ -3955,6 +3955,59 @@ impl Omall {
         cx.notify();
     }
 
+    pub(crate) fn export_ai_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut content = String::from("# omall AI 对话
+
+");
+        for msg in &self.ai.messages {
+            match msg.role {
+                crate::ai::Role::User => {
+                    content.push_str("## 用户
+
+");
+                    content.push_str(&msg.content);
+                    content.push_str("
+
+");
+                }
+                crate::ai::Role::Assistant => {
+                    if !msg.content.trim().is_empty() {
+                        content.push_str("## AI
+
+");
+                        content.push_str(&msg.content);
+                        content.push_str("
+
+");
+                    }
+                }
+                _ => {}
+            }
+        }
+        crate::dialog::save_file(
+            window,
+            cx,
+            |dialog| {
+                dialog
+                    .add_filter("Markdown", &["md"])
+                    .set_file_name("omall-ai-chat.md")
+            },
+            move |picked, this, _window, cx| {
+                if let Some(path) = picked {
+                    match std::fs::write(&path, content.as_bytes()) {
+                        Ok(()) => {
+                            this.ai.notice = Some(format!("已导出会话：{}", path.display()));
+                        }
+                        Err(e) => {
+                            this.ai.error = Some(format!("导出失败：{e}"));
+                        }
+                    }
+                    cx.notify();
+                }
+            },
+        );
+    }
+
     pub(crate) fn focus_ai_dock(&mut self, cx: &mut Context<Self>) {
         if let Some(session) = &self.ai_dock {
             let handle = session.handle;
@@ -4010,6 +4063,19 @@ impl Omall {
                     self.ai.reset_conversation();
                     changed = true;
                 }
+                AiDockCommand::ToggleTool(id) => {
+                    if !self.ai.expanded_tools.remove(&id) {
+                        self.ai.expanded_tools.insert(id);
+                    }
+                    changed = true;
+                }
+                AiDockCommand::Regenerate => {
+                    self.ai.regenerate(cx);
+                    changed = true;
+                }
+                AiDockCommand::ExportChat => {
+                    self.export_ai_chat(window, cx);
+                }
                 AiDockCommand::Decide(decision) => {
                     self.decide_ai_tool(window, cx, decision);
                     changed = true;
@@ -4049,6 +4115,7 @@ impl Omall {
             error: self.ai.error.clone(),
             notice: self.ai.notice.clone(),
             pending_tool: self.ai.pending_tool.clone(),
+            expanded_tools: self.ai.expanded_tools.clone(),
             configured,
             format,
             model,

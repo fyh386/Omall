@@ -1,6 +1,7 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path as FsPath, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
@@ -17,6 +18,7 @@ use crate::assets::{self, Icon};
 use crate::prefs::Prefs;
 use crate::settings::SettingsTab;
 use crate::theme;
+use url::Url;
 
 /// 保留的最大消息条数（含界面展示与请求历史），超出时丢弃最旧消息。
 const MAX_MESSAGES: usize = 200;
@@ -40,6 +42,7 @@ pub struct AiState {
     pub scroll: ScrollHandle,
     pub file_name: String,
     pub pending_tool: Option<PendingToolApproval>,
+    pub expanded_tools: HashSet<String>,
     queued_calls: VecDeque<ToolCall>,
     session_allowed: HashSet<String>,
     tool_rounds: u32,
@@ -64,6 +67,7 @@ impl AiState {
             scroll: ScrollHandle::new(),
             file_name: "AI 对话".into(),
             pending_tool: None,
+            expanded_tools: HashSet::new(),
             queued_calls: VecDeque::new(),
             session_allowed: HashSet::new(),
             tool_rounds: 0,
@@ -169,6 +173,7 @@ impl AiState {
         self.cancel_stream();
         self.messages.clear();
         self.pending_tool = None;
+        self.expanded_tools.clear();
         self.queued_calls.clear();
         self.session_allowed.clear();
         self.tool_rounds = 0;
@@ -226,6 +231,7 @@ impl AiState {
         self.error = None;
         self.notice = None;
         self.pending_tool = None;
+        self.expanded_tools.clear();
         self.queued_calls.clear();
         self.tool_rounds = 0;
         self.needs_continue = false;
@@ -243,6 +249,47 @@ impl AiState {
     fn scroll_to_bottom(&self) {
         self.scroll.scroll_to_bottom();
     }
+
+    /// 仅当用户停留在接近底部时跟随新内容，主动上滑后不强制拉回。
+    fn follow_bottom_if_near(&self) {
+        let max = self.scroll.max_offset().y.as_f32();
+        let off = self.scroll.offset().y.as_f32();
+        if max <= 0.0 || max - off < 80.0 {
+            self.scroll.scroll_to_bottom();
+        }
+    }
+
+    pub fn regenerate(&mut self, cx: &mut App) {
+        if self.streaming || self.pending_tool.is_some() {
+            return;
+        }
+        let mut has_user = false;
+        while let Some(last) = self.messages.last() {
+            match last.role {
+                Role::Assistant => {
+                    self.messages.pop();
+                }
+                Role::Tool => {
+                    self.messages.pop();
+                }
+                Role::User => {
+                    has_user = true;
+                    break;
+                }
+                Role::System => break,
+            }
+        }
+        if !has_user {
+            return;
+        }
+        self.cancel_stream();
+        self.error = None;
+        self.notice = None;
+        self.tool_rounds = 0;
+        self.needs_continue = false;
+        self.queued_calls.clear();
+        self.begin_request(cx);
+    }
 }
 
 /// 右侧独立 AI 窗口使用的只读会话快照。
@@ -254,6 +301,7 @@ pub struct AiDockSnapshot {
     pub error: Option<String>,
     pub notice: Option<String>,
     pub pending_tool: Option<PendingToolApproval>,
+    pub expanded_tools: HashSet<String>,
     pub configured: bool,
     pub format: String,
     pub model: String,
@@ -265,6 +313,7 @@ pub trait AiPanelSource {
     fn error(&self) -> Option<&str>;
     fn notice(&self) -> Option<&str>;
     fn pending_tool(&self) -> Option<&PendingToolApproval>;
+    fn expanded_tools(&self) -> &HashSet<String>;
 }
 
 impl AiPanelSource for AiState {
@@ -282,6 +331,9 @@ impl AiPanelSource for AiState {
     }
     fn pending_tool(&self) -> Option<&PendingToolApproval> {
         self.pending_tool.as_ref()
+    }
+    fn expanded_tools(&self) -> &HashSet<String> {
+        &self.expanded_tools
     }
 }
 
@@ -301,6 +353,9 @@ impl AiPanelSource for AiDockSnapshot {
     fn pending_tool(&self) -> Option<&PendingToolApproval> {
         self.pending_tool.as_ref()
     }
+    fn expanded_tools(&self) -> &HashSet<String> {
+        &self.expanded_tools
+    }
 }
 
 /// 独立窗口向主窗体回传的操作。
@@ -308,6 +363,9 @@ pub enum AiDockCommand {
     Send(String),
     Stop,
     NewChat,
+    ToggleTool(String),
+    Regenerate,
+    ExportChat,
     Decide(AiToolDecision),
     OpenSettings,
     DockBack(String),
@@ -436,7 +494,7 @@ impl Omall {
             changed |= self.process_ai_tool_queue(window, cx);
         }
         if changed {
-            self.ai.scroll_to_bottom();
+            self.ai.follow_bottom_if_near();
             cx.notify();
         }
         changed
@@ -563,6 +621,10 @@ pub enum AiPanelAction {
     SendSuggestion(&'static str),
     Stop,
     NewChat,
+    ToggleTool(String),
+    Regenerate,
+    ExportChat,
+    OpenLink(String),
     OpenSettings,
     Detach,
     DockBack,
@@ -584,6 +646,668 @@ const AI_SUGGESTIONS: [(&str, &str); 3] = [
     ("查看当前页面", "现在 omall 打开了哪些标签和功能？"),
     ("总结文件夹", "帮我查看当前文件夹的文件并做简要总结"),
 ];
+
+
+static AI_LINKIFY_CACHE: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn open_ai_link(link: &str) -> Result<(), String> {
+    let link = link.trim();
+    if link.is_empty() {
+        return Err("链接为空".into());
+    }
+    let lower = link.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return crate::files::shell_execute_async("open", std::ffi::OsStr::new(link));
+    }
+    let path = if lower.starts_with("file://") {
+        Url::parse(link)
+            .ok()
+            .and_then(|u| u.to_file_path().ok())
+            .ok_or_else(|| "无效的文件链接".to_string())?
+    } else {
+        PathBuf::from(link)
+    };
+    if !path.exists() {
+        return Err(format!("路径不存在：{}", path.display()));
+    }
+    crate::files::open_with_system(&path)
+}
+
+fn file_url_for(path: &FsPath) -> Option<String> {
+    Url::from_file_path(path).ok().map(|u| u.to_string())
+}
+
+fn looks_like_path_start(chars: &[char], i: usize) -> Option<usize> {
+    // 返回路径前缀长度：盘符路径（3）或 UNC（2）
+    if i + 2 < chars.len()
+        && chars[i].is_ascii_alphabetic()
+        && chars[i + 1] == ':'
+        && (chars[i + 2] == '\\' || chars[i + 2] == '/')
+    {
+        return Some(3);
+    }
+    if i + 1 < chars.len() && chars[i] == '\\' && chars[i + 1] == '\\' {
+        return Some(2);
+    }
+    None
+}
+
+fn trim_path_suffix(mut candidate: &str) -> &str {
+    loop {
+        let trimmed = candidate.trim_end_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '。' | '，' | '、' | '；' | '：' | ',' | ';' | ':' | '.' | '!' | '?'
+                        | ')' | '）' | ']' | '】' | '}' | '>' | '”' | '’'
+                )
+        });
+        if trimmed == candidate {
+            return candidate;
+        }
+        candidate = trimmed;
+    }
+}
+
+fn linkify_local_paths(content: &str) -> String {
+    if let Ok(cache) = AI_LINKIFY_CACHE.lock()
+        && let Some(hit) = cache.get(content)
+    {
+        return hit.clone();
+    }
+    let mut out = String::with_capacity(content.len() + 32);
+    for line in content.split_inclusive('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0usize;
+        let mut in_backtick = false;
+        while i < chars.len() {
+            let ch = chars[i];
+            if ch == '`' {
+                in_backtick = !in_backtick;
+                out.push(ch);
+                i += 1;
+                continue;
+            }
+            if !in_backtick
+                && !(i > 0 && matches!(chars[i - 1], '(' | '[' | '\\'))
+                && let Some(prefix_len) = looks_like_path_start(&chars, i)
+            {
+                let max_end = (i..chars.len())
+                    .find(|&k| matches!(chars[k], '\n' | '\r' | '`' | '"' | '<' | '>' | '|' | '?' | '*'))
+                    .unwrap_or(chars.len());
+                let mut end = max_end;
+                let mut found: Option<(usize, String)> = None;
+                while end > i + prefix_len + 2 {
+                    let candidate: String = chars[i..end].iter().collect();
+                    let candidate = trim_path_suffix(&candidate).to_string();
+                    if candidate.chars().count() < 4 {
+                        break;
+                    }
+                    let path = FsPath::new(&candidate);
+                    if path.exists()
+                        && let Some(url) = file_url_for(path)
+                    {
+                        let label = candidate
+                            .replace('[', "\\[")
+                            .replace(']', "\\]");
+                        found = Some((i + candidate.chars().count(), format!("[{label}]({url})")));
+                        break;
+                    }
+                    // 逐步缩短到上一个分隔符或字符，尝试去掉句尾附加文字
+                    if end <= i + prefix_len + 2 {
+                        break;
+                    }
+                    end -= 1;
+                }
+                if let Some((next_i, link)) = found {
+                    out.push_str(&link);
+                    i = next_i;
+                    continue;
+                }
+            }
+            out.push(ch);
+            i += 1;
+        }
+    }
+    if let Ok(mut cache) = AI_LINKIFY_CACHE.lock() {
+        if cache.len() > 128 {
+            cache.clear();
+        }
+        cache.insert(content.to_string(), out.clone());
+    }
+    out
+}
+
+fn icon_for_path(name: &str, is_dir: bool) -> Icon {
+    if is_dir {
+        return Icon::Files;
+    }
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit('.').next().unwrap_or("");
+    match ext {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" => Icon::Image,
+        "mp3" | "wav" | "flac" | "mp4" | "mkv" | "avi" | "mov" | "webm" | "mpv" => Icon::Media,
+        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "zst" | "bz2" | "lz4" => Icon::Archive,
+        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "pdf" => Icon::Office,
+        "md" | "markdown" => Icon::Markdown,
+        "txt" | "log" | "json" | "toml" | "yaml" | "yml" | "rs" | "ts" | "js" | "py" => Icon::Text,
+        _ => Icon::File,
+    }
+}
+
+fn json_preview_text(data: &Value, limit: usize) -> String {
+    let text = match data {
+        Value::String(s) => s.clone(),
+        other => serde_json::to_string(other).unwrap_or_else(|_| other.to_string()),
+    };
+    text.chars().take(limit).collect()
+}
+
+fn tool_result_summary(tool: &str, result: Option<&ChatMessage>) -> (String, bool, Option<String>, Option<Value>) {
+    let Some(msg) = result else {
+        return ("执行中".to_string(), false, None, None);
+    };
+    let value: Value = serde_json::from_str(&msg.content).unwrap_or(Value::Null);
+    let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(true);
+    let err = value
+        .get("error")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string());
+    let data = value.get("data").cloned().or_else(|| {
+        if value.is_null() {
+            None
+        } else {
+            Some(value.clone())
+        }
+    });
+    let summary = if !ok {
+        err.clone().unwrap_or_else(|| "执行失败".into())
+    } else if let Some(data) = &data {
+        let arr = data
+            .get("entries")
+            .or_else(|| data.get("items"))
+            .or_else(|| data.get("tasks"))
+            .or_else(|| data.get("rows"))
+            .or_else(|| data.get("entries"))
+            .and_then(Value::as_array)
+            .or_else(|| data.as_array());
+        if let Some(arr) = arr {
+            format!("{} 项", arr.len())
+        } else if tool == "files.list" || tool == "files.search" {
+            "空结果".to_string()
+        } else if let Some(obj) = data.as_object() {
+            format!("{} 个字段", obj.len())
+        } else {
+            json_preview_text(data, 80)
+        }
+    } else {
+        String::new()
+    };
+    (summary, ok, err, data)
+}
+
+fn copy_chip(id: String, text: String, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .h(px(22.))
+        .px(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(5.))
+        .cursor_pointer()
+        .bg(theme::layer())
+        .border_1()
+        .border_color(theme::stroke().opacity(0.7))
+        .text_size(px(10.5))
+        .text_color(theme::ink2())
+        .hover(|s| s.bg(theme::hover_strong()))
+        .child(assets::icon(Icon::Copy, 10., theme::ink2()))
+        .child(crate::i18n::t(label))
+        .on_click(move |_ev: &ClickEvent, _window: &mut Window, _cx: &mut App| {
+            let _ = crate::files::set_clipboard_text(&text);
+        })
+}
+
+fn render_tool_file_rows(
+    data: &Value,
+    idp: &str,
+    actions: &AiActionHandler,
+    scale: f32,
+) -> Vec<AnyElement> {
+    let items: Vec<&Value> = data
+        .get("entries")
+        .or_else(|| data.get("items"))
+        .or_else(|| data.get("tasks"))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .or_else(|| data.as_array().map(|a| a.iter().collect()))
+        .unwrap_or_default();
+    let mut rows = Vec::new();
+    for (idx, item) in items.iter().take(80).enumerate() {
+        let path = item
+            .get("path")
+            .or_else(|| item.get("output_path"))
+            .or_else(|| item.get("save_dir"))
+            .or_else(|| item.get("original_path"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                FsPath::new(path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(path)
+            });
+        let is_dir = item.get("is_dir").and_then(Value::as_bool).unwrap_or(false);
+        let size = item
+            .get("size")
+            .or_else(|| item.get("total"))
+            .and_then(Value::as_u64);
+        let extra = item
+            .get("status")
+            .or_else(|| item.get("kind"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let handler = actions.clone();
+        let path_owned = path.to_string();
+        let can_open = !path.is_empty();
+        let mut row = div()
+            .id(SharedString::from(format!("{idp}-tf-{idx}")))
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(8. * scale))
+            .px(px(8. * scale))
+            .py(px(6. * scale))
+            .rounded(px(7. * scale))
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::stroke().opacity(0.6))
+            .when(can_open, |d| d.cursor_pointer().hover(|s| s.bg(theme::hover_strong())));
+        if can_open {
+            let path_for_click = path_owned.clone();
+            row = row.on_click(move |_ev: &ClickEvent, window: &mut Window, cx: &mut App| {
+                handler(AiPanelAction::OpenLink(path_for_click.clone()), window, cx);
+            });
+        }
+        row = row
+            .child(assets::icon(
+                icon_for_path(name, is_dir),
+                14. * scale,
+                if is_dir { theme::accent() } else { theme::ink2() },
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(
+                        div()
+                            .text_size(px(11.5 * scale))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::ink())
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(name.to_string()),
+                    )
+                    .when(!path.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(px(10.2 * scale))
+                                .text_color(theme::ink2())
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(path.to_string()),
+                        )
+                    }),
+            );
+        if let Some(size) = size {
+            row = row.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(10.5 * scale))
+                    .text_color(theme::ink2())
+                    .child(crate::views::format_size(size.min(usize::MAX as u64) as usize)),
+            );
+        }
+        if !extra.is_empty() {
+            row = row.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(10.2 * scale))
+                    .text_color(theme::accent())
+                    .child(extra.to_string()),
+            );
+        }
+        if can_open {
+            row = row.child(copy_chip(format!("{idp}-tfc-{idx}"), path_owned, "复制路径"));
+        }
+        rows.push(row.into_any_element());
+    }
+    if items.len() > 80 {
+        rows.push(
+            div()
+                .text_size(px(10.5 * scale))
+                .text_color(theme::ink2())
+                .child(format!("…… 其余 {} 项未显示", items.len() - 80))
+                .into_any_element(),
+        );
+    }
+    rows
+}
+
+fn render_tool_card(
+    call: &ToolCall,
+    result: Option<&ChatMessage>,
+    expanded: bool,
+    actions: &AiActionHandler,
+    idp: &str,
+    idx: usize,
+    scale: f32,
+) -> AnyElement {
+    let ink = theme::ink();
+    let muted = theme::ink2();
+    let accent = theme::accent();
+    let line = theme::stroke();
+    let surface = theme::card();
+    let canvas = theme::window_bg();
+    let (summary, ok, err, data) = tool_result_summary(&call.name, result);
+    let display_summary: String = summary.chars().take(80).collect();
+    let status_color = if result.is_none() {
+        accent
+    } else if ok {
+        theme::hex(0x1a7f37)
+    } else {
+        theme::danger()
+    };
+    let status_text = if result.is_none() {
+        crate::i18n::t("执行中")
+    } else if ok {
+        crate::i18n::t("成功")
+    } else {
+        crate::i18n::t("失败")
+    };
+    let toggle_handler = actions.clone();
+    let call_id = call.id.clone();
+    let toggle_btn = div()
+        .id(SharedString::from(format!("{idp}-tt-{idx}")))
+        .h(px(24. * scale))
+        .px(px(7. * scale))
+        .flex()
+        .items_center()
+        .gap(px(4. * scale))
+        .rounded(px(5. * scale))
+        .cursor_pointer()
+        .text_size(px(10.5 * scale))
+        .text_color(muted)
+        .hover(|s| s.bg(theme::hover_strong()))
+        .child(assets::icon(
+            if expanded { Icon::ChevronDown } else { Icon::ChevronRight },
+            10.,
+            muted,
+        ))
+        .child(crate::i18n::t(if expanded { "收起" } else { "展开" }))
+        .on_click(move |_ev: &ClickEvent, window: &mut Window, cx: &mut App| {
+            toggle_handler(AiPanelAction::ToggleTool(call_id.clone()), window, cx);
+        });
+
+    let args_text: String = call.arguments.chars().take(180).collect();
+    let mut card = div()
+        .w_full()
+        .rounded(px(9. * scale))
+        .border_1()
+        .border_color(line.opacity(0.75))
+        .bg(surface)
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6. * scale))
+                .px(px(9. * scale))
+                .py(px(6. * scale))
+                .bg(theme::panel_bg())
+                .child(assets::icon(Icon::Chip, 12., muted))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family(theme::FONT_MONO)
+                        .text_size(px(11. * scale))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ink)
+                        .child(call.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(5. * scale))
+                        .h(px(17. * scale))
+                        .flex()
+                        .items_center()
+                        .rounded(px(4. * scale))
+                        .bg(status_color.opacity(0.12))
+                        .text_size(px(10.))
+                        .text_color(status_color)
+                        .child(status_text),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(10.5 * scale))
+                        .text_color(muted)
+                        .child(if display_summary.is_empty() {
+                            args_text.clone()
+                        } else {
+                            format!("{display_summary} · {args_text}")
+                        }),
+                )
+                .child(toggle_btn),
+        );
+    if expanded {
+        let mut body = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6. * scale))
+            .p(px(8. * scale))
+            .bg(canvas);
+        if let Some(err) = &err {
+            body = body.child(
+                div()
+                    .text_size(px(11. * scale))
+                    .text_color(theme::danger())
+                    .child(err.clone()),
+            );
+        }
+        if let Some(data) = &data {
+            let rows = if matches!(call.name.as_str(), "archive.diff" | "archive.hash") {
+                Vec::new()
+            } else {
+                render_tool_file_rows(data, idp, actions, scale)
+            };
+            if !rows.is_empty() {
+                body = body.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4. * scale))
+                        .children(rows),
+                );
+            } else if let Some(hits) = data.get("hits").and_then(Value::as_array) {
+                for (hi, hit) in hits.iter().take(80).enumerate() {
+                    let name = hit.get("name").and_then(Value::as_str).unwrap_or_default();
+                    let line_no = hit
+                        .get("line")
+                        .and_then(Value::as_u64)
+                        .map(|n| format!(":{n}"))
+                        .unwrap_or_default();
+                    let text = hit.get("text").and_then(Value::as_str).unwrap_or_default();
+                    body = body.child(
+                        div()
+                            .id(SharedString::from(format!("{idp}-hit-{hi}")))
+                            .w_full()
+                            .flex()
+                            .items_start()
+                            .gap(px(6. * scale))
+                            .px(px(7. * scale))
+                            .py(px(5. * scale))
+                            .rounded(px(6. * scale))
+                            .bg(surface)
+                            .border_1()
+                            .border_color(theme::stroke().opacity(0.6))
+                            .text_size(px(11. * scale))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family(theme::FONT_MONO)
+                                    .text_color(accent)
+                                    .child(format!("{name}{line_no}")),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_color(ink)
+                                    .child(text.to_string()),
+                            ),
+                    );
+                }
+                if hits.len() > 80 {
+                    body = body.child(
+                        div()
+                            .text_size(px(10.5 * scale))
+                            .text_color(muted)
+                            .child(format!("…… 其余 {} 条命中未显示", hits.len() - 80)),
+                    );
+                }
+            } else if call.name == "archive.hash" {
+                if let Some(rows_arr) = data.get("rows").and_then(Value::as_array) {
+                    for (ri, r) in rows_arr.iter().take(60).enumerate() {
+                        let name = r.get("name").and_then(Value::as_str).unwrap_or_default();
+                        let digest = r.get("digest").and_then(Value::as_str).unwrap_or_default();
+                        body = body.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6. * scale))
+                                .text_size(px(10.5 * scale))
+                                .child(div().flex_1().min_w_0().text_color(ink).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string()))
+                                .child(copy_chip(format!("{idp}-th-{ri}"), digest.to_string(), "复制")),
+                        );
+                    }
+                }
+            } else if call.name == "archive.diff" {
+                if let Some(entries) = data.get("entries").and_then(Value::as_array) {
+                    for (di, ent) in entries.iter().enumerate() {
+                        let name = ent.get("name").and_then(Value::as_str).unwrap_or_default();
+                        let status = ent.get("status").and_then(Value::as_str).unwrap_or("");
+                        let status_color = match status {
+                            "added" => theme::hex(0x1a7f37),
+                            "removed" => theme::danger(),
+                            _ => theme::hex(0x9a6700),
+                        };
+                        body = body.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6. * scale))
+                                .text_size(px(11. * scale))
+                                .child(div().px(px(5.)).rounded(px(4.)).bg(status_color.opacity(0.12)).text_color(status_color).child(status.to_string()))
+                                .child(div().flex_1().min_w_0().text_color(ink).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string())),
+                        );
+                        if let Some(patch) = ent.get("patch").and_then(Value::as_str) {
+                            let mut lines = Vec::new();
+                            for line in patch.lines().take(120) {
+                                let color = if line.starts_with('+') {
+                                    theme::hex(0x1a7f37)
+                                } else if line.starts_with('-') {
+                                    theme::danger()
+                                } else if line.starts_with('@') {
+                                    accent
+                                } else {
+                                    muted
+                                };
+                                lines.push(
+                                    div()
+                                        .font_family(theme::FONT_MONO)
+                                        .text_size(px(10.2 * scale))
+                                        .text_color(color)
+                                        .whitespace_nowrap()
+                                        .child(line.to_string())
+                                        .into_any_element(),
+                                );
+                            }
+                            body = body.child(
+                                div()
+                                    .id(SharedString::from(format!("{idp}-diff-{di}")))
+                                    .w_full()
+                                    .max_h(px(220. * scale))
+                                    .overflow_y_scroll()
+                                    .p(px(6. * scale))
+                                    .rounded(px(6. * scale))
+                                    .bg(theme::layer())
+                                    .flex()
+                                    .flex_col()
+                                    .children(lines),
+                            );
+                        }
+                    }
+                }
+            } else if let Some(obj) = data.as_object() {
+                for (k, v) in obj.iter().take(40) {
+                    let val = match v {
+                        Value::String(s) => s.clone(),
+                        Value::Number(n) => n.to_string(),
+                        Value::Bool(b) => b.to_string(),
+                        other => json_preview_text(other, 160),
+                    };
+                    let val: String = val.chars().take(240).collect();
+                    body = body.child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(8. * scale))
+                            .text_size(px(11. * scale))
+                            .child(div().w(px(110. * scale)).flex_shrink_0().text_color(muted).child(k.clone()))
+                            .child(div().flex_1().min_w_0().text_color(ink).child(val)),
+                    );
+                }
+            } else {
+                body = body.child(
+                    div()
+                        .font_family(theme::FONT_MONO)
+                        .text_size(px(10.5 * scale))
+                        .text_color(ink)
+                        .child(serde_json::to_string_pretty(data).unwrap_or_else(|_| data.to_string())),
+                );
+            }
+            let copy_text = serde_json::to_string_pretty(data).unwrap_or_else(|_| data.to_string());
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6. * scale))
+                    .child(copy_chip(format!("{idp}-tjson-{idx}"), copy_text, "复制结果")),
+            );
+        }
+        card = card.child(body);
+    }
+    card.into_any_element()
+}
 
 fn render_ai_panel<S: AiPanelSource + ?Sized>(
     source: &S,
@@ -666,6 +1390,16 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
             Icon::Plus,
             "新对话",
             AiPanelAction::NewChat,
+            false,
+        )
+        .into_any_element(),
+    );
+    header_actions.push(
+        actions_btn(
+            format!("{idp}-export"),
+            Icon::Save,
+            "",
+            AiPanelAction::ExportChat,
             false,
         )
         .into_any_element(),
@@ -828,50 +1562,38 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
             );
             continue;
         }
-        let tool_names: Vec<String> = msg
-            .tool_calls
-            .iter()
-            .map(|c| format!("{} {}", c.name, c.arguments))
-            .collect();
-        let content: AnyElement = if msg.content.is_empty() && !msg.tool_calls.is_empty() {
+        let mut tool_cards: Vec<AnyElement> = Vec::new();
+        for (j, call) in msg.tool_calls.iter().enumerate() {
+            let result_msg = messages.iter().find(|m| {
+                m.role == Role::Tool && m.tool_call_id.as_deref() == Some(call.id.as_str())
+            });
+            let expanded = source.expanded_tools().contains(&call.id);
+            tool_cards.push(render_tool_card(
+                call,
+                result_msg,
+                expanded,
+                actions,
+                idp,
+                i * 100 + j,
+                scale,
+            ));
+        }
+        let content_body: AnyElement = if msg.content.is_empty() && !msg.tool_calls.is_empty() {
             div()
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(5. * scale))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(5. * scale))
-                        .text_size(px(ui_small))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(muted)
-                        .child(assets::icon(Icon::Chip, 12., muted))
-                        .child(crate::i18n::t("已请求工具")),
-                )
-                .children(tool_names.into_iter().map(|name| {
-                    div()
-                        .w_full()
-                        .px(px(8. * scale))
-                        .py(px(5. * scale))
-                        .rounded(px(6. * scale))
-                        .bg(soft)
-                        .border_1()
-                        .border_color(line.opacity(0.55))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .font_family(theme::FONT_MONO)
-                        .text_size(px(ui_small * 0.95))
-                        .text_color(muted)
-                        .child(name)
-                        .into_any_element()
-                }))
+                .gap(px(6. * scale))
+                .children(tool_cards)
                 .into_any_element()
         } else if msg.content.is_empty() {
             streaming_hint(if streaming { "正在生成" } else { "" })
         } else {
+            let display_content = linkify_local_paths(&msg.content);
+            let actions_regenerate = actions.clone();
+            let msg_id = i;
+            let raw_content = msg.content.clone();
+            let is_last = i == last_index;
             div()
                 .w_full()
                 .flex()
@@ -880,20 +1602,150 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                 .child(
                     TextView::markdown(
                         SharedString::from(format!("{idp}-msg-{i}")),
-                        msg.content.clone(),
+                        SharedString::from(display_content),
                     )
                     .selectable(true)
                     .style(text_style.clone())
                     .text_size(px(ui))
                     .line_height(relative(1.72))
                     .text_color(ink)
-                    .w_full(),
+                    .w_full()
+                    .on_link_click(move |url, _event, _window, _cx| {
+                        let _ = open_ai_link(url);
+                    })
+                    .image_source(|uri| {
+                        let text = uri.to_string();
+                        let maybe_path = if text.starts_with("file://") {
+                            Url::parse(&text).ok().and_then(|u| u.to_file_path().ok())
+                        } else {
+                            let p = PathBuf::from(&text);
+                            p.exists().then_some(p)
+                        };
+                        match maybe_path {
+                            Some(path) if path.is_file() => ImageSource::from(path),
+                            _ => ImageSource::from(uri.clone()),
+                        }
+                    })
+                    .code_block_actions(|code_block, _window, _cx| {
+                        let text = code_block.code().to_string();
+                        let lang = code_block.lang().map(|s| s.to_string());
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(theme::ink2())
+                                    .child(lang.unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .id("ai-code-copy")
+                                    .h(px(22.))
+                                    .px(px(7.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .rounded(px(5.))
+                                    .cursor_pointer()
+                                    .bg(theme::layer())
+                                    .border_1()
+                                    .border_color(theme::stroke().opacity(0.7))
+                                    .text_size(px(10.5))
+                                    .text_color(theme::ink2())
+                                    .hover(|s| s.bg(theme::hover_strong()))
+                                    .child(assets::icon(Icon::Copy, 10., theme::ink2()))
+                                    .child(crate::i18n::t("复制"))
+                                    .on_click(move |_ev: &ClickEvent, _window: &mut Window, _cx: &mut App| {
+                                        let _ = crate::files::set_clipboard_text(&text);
+                                    }),
+                            )
+                    })
+                    .table_actions(|table, _window, _cx| {
+                        let markdown = table.markdown.clone();
+                        div()
+                            .id("ai-table-copy")
+                            .h(px(22.))
+                            .px(px(7.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .bg(theme::layer())
+                            .border_1()
+                            .border_color(theme::stroke().opacity(0.7))
+                            .text_size(px(10.5))
+                            .text_color(theme::ink2())
+                            .hover(|s| s.bg(theme::hover_strong()))
+                            .child(assets::icon(Icon::Copy, 10., theme::ink2()))
+                            .child(crate::i18n::t("复制表格"))
+                            .on_click(move |_ev: &ClickEvent, _window: &mut Window, _cx: &mut App| {
+                                let _ = crate::files::set_clipboard_text(&markdown);
+                            })
+                    }),
                 )
-                .when(streaming && i == last_index, |d| {
-                    d.child(streaming_hint("生成中"))
+                .when(streaming && is_last, |d| d.child(streaming_hint("生成中")))
+                .when(!tool_cards.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6. * scale))
+                            .children(tool_cards),
+                    )
                 })
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6. * scale))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("{idp}-mc-{msg_id}")))
+                                .h(px(24. * scale))
+                                .px(px(7. * scale))
+                                .flex()
+                                .items_center()
+                                .gap(px(4. * scale))
+                                .rounded(px(5. * scale))
+                                .cursor_pointer()
+                                .text_size(px(10.5 * scale))
+                                .text_color(muted)
+                                .hover(|s| s.bg(theme::hover_strong()))
+                                .child(assets::icon(Icon::Copy, 10., muted))
+                                .child(crate::i18n::t("复制"))
+                                .on_click(move |_ev: &ClickEvent, _window: &mut Window, _cx: &mut App| {
+                                    let _ = crate::files::set_clipboard_text(&raw_content);
+                                }),
+                        )
+                        .when(is_last && !streaming, |d| {
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("{idp}-regen-{msg_id}")))
+                                    .h(px(24. * scale))
+                                    .px(px(7. * scale))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4. * scale))
+                                    .rounded(px(5. * scale))
+                                    .cursor_pointer()
+                                    .text_size(px(10.5 * scale))
+                                    .text_color(muted)
+                                    .hover(|s| s.bg(theme::hover_strong()))
+                                    .child(assets::icon(Icon::Refresh, 10., muted))
+                                    .child(crate::i18n::t("重新生成"))
+                                    .on_click(move |_ev: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                        actions_regenerate(AiPanelAction::Regenerate, window, cx);
+                                    }),
+                            )
+                        }),
+                )
                 .into_any_element()
         };
+        let content = content_body;
         message_els.push(
             div()
                 .w_full()
@@ -1399,6 +2251,22 @@ impl Omall {
                     this.ai.new_chat(window, cx);
                     cx.notify();
                 }
+                AiPanelAction::ToggleTool(id) => {
+                    if !this.ai.expanded_tools.remove(&id) {
+                        this.ai.expanded_tools.insert(id);
+                    }
+                    cx.notify();
+                }
+                AiPanelAction::Regenerate => {
+                    this.ai.regenerate(cx);
+                    cx.notify();
+                }
+                AiPanelAction::ExportChat => {
+                    this.export_ai_chat(window, cx);
+                }
+                AiPanelAction::OpenLink(url) => {
+                    let _ = open_ai_link(&url);
+                }
                 AiPanelAction::OpenSettings => {
                     this.open_settings(window, cx, SettingsTab::Ai);
                 }
@@ -1657,7 +2525,11 @@ impl Render for AiDockView {
             .unwrap_or_default();
         if snapshot.revision != self.last_revision {
             self.last_revision = snapshot.revision;
-            self.scroll.scroll_to_bottom();
+            let max = self.scroll.max_offset().y.as_f32();
+            let off = self.scroll.offset().y.as_f32();
+            if max <= 0.0 || max - off < 80.0 {
+                self.scroll.scroll_to_bottom();
+            }
         }
         let shared_cmd = self.shared.clone();
         let input_for_action = self.input.clone();
@@ -1677,6 +2549,12 @@ impl Render for AiDockView {
             AiPanelAction::NewChat => {
                 shared_cmd.push(AiDockCommand::NewChat);
                 input_for_action.update(cx, |state, cx| state.set_value("", window, cx));
+            }
+            AiPanelAction::ToggleTool(id) => shared_cmd.push(AiDockCommand::ToggleTool(id)),
+            AiPanelAction::Regenerate => shared_cmd.push(AiDockCommand::Regenerate),
+            AiPanelAction::ExportChat => shared_cmd.push(AiDockCommand::ExportChat),
+            AiPanelAction::OpenLink(url) => {
+                let _ = open_ai_link(&url);
             }
             AiPanelAction::OpenSettings => shared_cmd.push(AiDockCommand::OpenSettings),
             AiPanelAction::Detach => {}
@@ -1710,7 +2588,7 @@ impl Render for AiDockView {
 
 #[cfg(test)]
 mod tests {
-    use super::should_report_worker_exit;
+    use super::{linkify_local_paths, should_report_worker_exit};
 
     #[test]
     fn terminal_event_with_disconnected_channel_is_not_worker_exit() {
@@ -1719,4 +2597,20 @@ mod tests {
         assert!(!should_report_worker_exit(false, false));
         assert!(should_report_worker_exit(true, false));
     }
+    #[test]
+    fn linkifies_existing_local_paths() {
+        let dir = std::env::temp_dir().join("omall_ai_linkify_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("sample file.txt");
+        let _ = std::fs::write(&file, "x");
+        let path_text = file.to_string_lossy().to_string();
+        let src = format!("请看文件 {path_text} 谢谢");
+        let out = linkify_local_paths(&src);
+        assert!(out.contains("file://"), "linkified output missing file url: {out}");
+        assert!(out.contains("sample"));
+        let cached = linkify_local_paths(&src);
+        assert_eq!(out, cached);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
