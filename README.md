@@ -115,6 +115,52 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、浏览�
   </tr>
 </table>
 
+
+## AI 对话
+
+> 独立右侧停靠 · 工具调用与授权 · Markdown 富渲染 · 本地路径点击直开 · 会话导出
+
+AI 对话是 omall 的全局智能入口：既能以标签页形式留在主窗体中，也可以点击「停靠右侧」变成吸附在主窗体右侧的独立窗口，随主窗体移动与缩放；两种形态共享同一份会话、工具权限与流式输出，随时可通过「回到主窗体」收回并重新添加 AI 标签页。所有 omall 能力均已命令化开放给 AI，每个命令须在权限卡中由用户确认后执行。
+
+<table>
+  <tr>
+    <td width="64%"><img src="assets/screenshots/ai-dock-files.webp" alt="AI 对话吸附在主窗体右侧并返回结构化演示结果" /></td>
+    <td width="36%"><img src="assets/screenshots/ai-dock-side.webp" alt="AI 对话独立窗口详情：富文本、表格、代码复制与可点击路径" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>右侧吸附停靠</b> · 与文件管理并列运行，工具调用后返回可点击本地路径、表格与代码块</sub></td>
+    <td align="center"><sub><b>独立窗口详情</b> · 可折叠工具卡片、富文本渲染、表格 / 代码复制与路径直开</sub></td>
+  </tr>
+</table>
+
+### 能力图谱
+
+```mermaid
+flowchart LR
+    U["用户输入 / 快捷提问"] --> C["会话历史 · 流式输出"]
+    C --> M["模型接入<br/>OpenAI 兼容 / Anthropic / Gemini"]
+    M -->|文本 · 代码 · 图表| R["Markdown 富渲染<br/>代码高亮/复制 · 表格复制 · 链接与路径"]
+    M -->|工具调用| T["工具调用卡片<br/>执行中 / 成功 / 失败 · 可折叠"]
+    T --> P{"权限卡确认"}
+    P -->|允许一次 / 本会话 / 始终允许| X["主窗体执行命令<br/>文件 · 媒体 · 下载 · 笔记 · 桌面 · 系统"]
+    P -->|拒绝| D["返回拒绝结果并继续对话"]
+    X --> T
+    R --> V["主窗体 AI 标签页"]
+    R --> W["右侧吸附独立窗口<br/>随主窗体移动/缩放"]
+    W <-->|同一会话 · 回到主窗体新增标签| V
+```
+
+| 能力 | 说明 |
+| --- | --- |
+| **双窗口形态** | 主窗体标签页 / 右侧吸附独立窗口；独立窗口按外框跟随主窗体移动与缩放，可随时收回主窗体并恢复 AI 标签页 |
+| **模型与流式** | OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic、Gemini 三种主流格式，SSE 流式输出、停止生成与智能底部跟随 |
+| **工具调用** | 文件、图片/PDF、文本、Markdown、Office、压缩包、媒体、下载、笔记、剪贴板、桌面整理、浏览器、小程序、系统清理与设置等能力全部命令化；支持允许一次 / 本会话 / 始终允许 / 拒绝授权卡 |
+| **富文本渲染** | Markdown 标题、列表、引用、代码高亮、代码块复制、表格渲染与复制表格、Markdown 图片、任务列表等 |
+| **路径与链接** | 自动识别 HTTP/HTTPS 链接、本地绝对路径、UNC 网络路径与 file:// 链接；文件/目录路径渲染为可点击链接，点击交由系统默认程序或系统文件管理器打开，不存在路径保持普通文本 |
+| **工具结果卡片** | 工具调用默认折叠为一行摘要，展开后结构化展示文件/搜索列表（图标、大小、路径、点击打开、复制路径）、搜索命中、哈希清单、完整性测试、差异补丁（增删着色）与 JSON 结果 |
+| **会话操作** | 新对话、复制消息、复制工具结果、重新生成、导出当前会话为 Markdown；界面文案支持中英文 |
+| **配置与安全** | 服务地址、模型与 API Key 在 设置 → AI 对话 配置并支持测试连接；API Key 使用 Windows DPAPI 加密保存，不写入 settings.json；仅允许打开存在的本地路径与 http/https 链接 |
+
 ## 核心能力
 
 ### 文件与阅读
@@ -501,6 +547,52 @@ omall gathers the scattered image viewers, archive tools, document readers, text
     <td align="center"><sub><b>Feature toggles</b> · Independent switches and settings for every capability, applied instantly</sub></td>
   </tr>
 </table>
+
+
+## AI Chat
+
+> Attached right-side dock · Tool calling and approvals · Rich Markdown rendering · Clickable local paths · Chat export
+
+AI Chat is omall's global intelligent entry point. It can live as a tab in the main window, or click "Dock right" to become an attached separate window that follows the main window when moved or resized. Both forms share the same conversation, tool permissions and streaming output, and "Return to main window" brings the chat back as a tab at any time. Every omall capability is exposed as an AI command, and each command must be confirmed in a permission card before execution.
+
+<table>
+  <tr>
+    <td width="64%"><img src="assets/screenshots/ai-dock-files.webp" alt="AI Chat attached to the right of the main window returning structured demo results" /></td>
+    <td width="36%"><img src="assets/screenshots/ai-dock-side.webp" alt="AI Chat dock details: rich text, tables, code copy and clickable paths" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Right-side attached dock</b> · Runs beside the file manager and returns clickable local paths, tables and code blocks</sub></td>
+    <td align="center"><sub><b>Dock details</b> · Collapsible tool cards, rich Markdown, table / code copy and clickable paths</sub></td>
+  </tr>
+</table>
+
+### Capability map
+
+```mermaid
+flowchart LR
+    U["User input / quick prompts"] --> C["Conversation history · streaming"]
+    C --> M["Model providers<br/>OpenAI-compatible / Anthropic / Gemini"]
+    M -->|text · code · tables| R["Rich Markdown rendering<br/>code highlight/copy · table copy · links & paths"]
+    M -->|tool calls| T["Tool cards<br/>running / success / failed · collapsible"]
+    T --> P{"Permission card"}
+    P -->|allow once / session / always| X["Execute in main window<br/>files · media · downloads · notes · desktop · system"]
+    P -->|deny| D["Return denial and continue chat"]
+    X --> T
+    R --> V["Main-window AI tab"]
+    R --> W["Attached right-side window<br/>follows main move / resize"]
+    W <-->|same conversation · return adds tab| V
+```
+
+| Capability | Description |
+| --- | --- |
+| **Two window forms** | Main-window tab or attached right-side window; the side window follows the main window's outer bounds and can return to the main window as a tab at any time |
+| **Models and streaming** | OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini with SSE streaming, stop generation and smart bottom-follow scrolling |
+| **Tool calling** | File manager, images/PDF, text, Markdown, Office, archives, media, downloads, notes, clipboard, desktop organizer, browser, mini apps, system cleanup and settings are all commandized; permission card supports allow once / session / always / deny |
+| **Rich rendering** | Markdown headings, lists, quotes, code highlighting, code-block copy, table rendering and table copy, Markdown images and task lists |
+| **Links and paths** | Detects HTTP/HTTPS links, local absolute paths, UNC network paths and file:// links; existing file/directory paths render as clickable links and open with the system default app or Explorer; missing paths stay plain text |
+| **Tool result cards** | Tool calls collapse into a one-line summary; expanding shows structured file/search rows (icon, size, path, click to open, copy path), search hits, hash manifests, integrity tests, diff patches (colored additions/removals) and JSON results |
+| **Conversation actions** | New chat, copy message, copy tool result, regenerate and export the current conversation as Markdown; UI strings in Chinese and English |
+| **Configuration and security** | Endpoint, model and API key are configured in Settings → AI Chat with Test connection; the API key is encrypted with Windows DPAPI and never written to settings.json; only existing local paths and http/https links can be opened |
 
 ## Core capabilities
 
