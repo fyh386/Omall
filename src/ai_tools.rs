@@ -1172,8 +1172,11 @@ fn exec_media(
     match name {
         "media.open" => {
             let path = get_path(args, "path")?;
-            omall.show_tab_by_kind(crate::app::Tab::Media, window, cx);
-            omall.media.open(path.clone(), window);
+            if !path.is_file() {
+                return Err(format!("媒体文件不存在：{}", path.display()));
+            }
+            // 走统一文件路由：创建带路径的媒体标签并激活，媒体页才会拿到正确的 active 状态。
+            omall.route_path(path.clone(), window, cx);
             cx.notify();
             Ok(json!({"opened": path.to_string_lossy()}))
         }
