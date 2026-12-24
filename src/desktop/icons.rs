@@ -115,6 +115,63 @@ fn monitor_for_point(list: &[MonitorInfo], x: f32, y: f32) -> String {
         .unwrap_or_default()
 }
 
+const DESKTOP_OVERLAY_PROCESSES: &[(&str, &str)] = &[
+    ("360desktoplite64.exe", "360桌面助手"),
+    ("360desktoplite.exe", "360桌面助手"),
+];
+
+/// 检测当前是否有第三方桌面整理/桌面助手接管真实桌面图标显示层。
+#[cfg(windows)]
+pub fn desktop_overlay_layer() -> Option<String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::{EnumProcesses, GetModuleBaseNameW};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let mut pids = vec![0u32; 2048];
+    let mut needed = 0u32;
+    let ok = unsafe {
+        EnumProcesses(
+            pids.as_mut_ptr(),
+            (pids.len() * std::mem::size_of::<u32>()) as u32,
+            &mut needed,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let count = (needed as usize / std::mem::size_of::<u32>()).min(pids.len());
+    for &pid in &pids[..count] {
+        if pid == 0 {
+            continue;
+        }
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            continue;
+        }
+        let mut buf = [0u16; 260];
+        let len = unsafe {
+            GetModuleBaseNameW(handle, std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32)
+        };
+        unsafe { CloseHandle(handle) };
+        if len == 0 {
+            continue;
+        }
+        let exe = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+        if let Some((_, label)) = DESKTOP_OVERLAY_PROCESSES
+            .iter()
+            .find(|(name, _)| *name == exe)
+        {
+            return Some(format!("{label}（{exe}）"));
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+pub fn desktop_overlay_layer() -> Option<String> {
+    None
+}
+
 /// 读取真实桌面图标（只读）。同时返回显示器工作区，便于 AI 生成坐标。
 pub fn list_icons() -> Result<(Vec<DesktopIcon>, Vec<MonitorInfo>), String> {
     #[cfg(windows)]
@@ -662,6 +719,11 @@ fn apply_targets(
     use win::{DesktopListView, LVS_AUTOARRANGE, LVS_EX_SNAPTOGRID};
 
     if dry_run {
+        if let Some(layer) = desktop_overlay_layer() {
+            return Err(format!(
+                "检测到 {layer} 正在接管桌面图标：当前显示和拖动的图标由它管理，直接修改 Windows 原生桌面图标不会生效。请先退出该桌面整理工具（或关闭其桌面图标管理）后重试。"
+            ));
+        }
         return Ok(LayoutResult {
             applied: 0,
             failed: Vec::new(),
@@ -669,6 +731,11 @@ fn apply_targets(
             dry_run: true,
             backup: None,
         });
+    }
+    if let Some(layer) = desktop_overlay_layer() {
+        return Err(format!(
+            "检测到 {layer} 正在接管桌面图标：当前显示和拖动的图标由它管理，直接修改 Windows 原生桌面图标不会生效。请先退出该桌面整理工具（或关闭其桌面图标管理）后重试。"
+        ));
     }
     let lv = DesktopListView::open()?;
     let icons = lv.read_icons()?;
@@ -718,15 +785,22 @@ fn apply_targets(
             failed.push(format!("设置坐标失败：{}", t.name));
         }
     }
-    // 校验实际落点，捕捉桌面网格吸附或外部刷新导致的偏移
+    // 校验实际落点，捕捉桌面网格吸附或外部刷新导致的偏移，并返回真实坐标
+    let mut observed = targets.to_vec();
     if let Ok(after) = lv.read_icons() {
-        for t in targets {
+        for (idx, t) in targets.iter().enumerate() {
             if let Some(icon) = find_icon(&after, &t.name) {
+                observed[idx].screen_x = icon.screen_x;
+                observed[idx].screen_y = icon.screen_y;
+                observed[idx].work_x = icon.work_x;
+                observed[idx].work_y = icon.work_y;
                 if (icon.screen_x - t.screen_x).abs() > 4 || (icon.screen_y - t.screen_y).abs() > 4 {
                     if !failed.iter().any(|f| f.contains(&t.name)) {
                         failed.push(format!("{} 未精确到位（可能被桌面网格或自动排列调整）", t.name));
                     }
                 }
+            } else if !failed.iter().any(|f| f.contains(&t.name)) {
+                failed.push(format!("{} 移动后未找到图标", t.name));
             }
         }
     }
@@ -736,7 +810,7 @@ fn apply_targets(
     Ok(LayoutResult {
         applied,
         failed,
-        moved: targets.to_vec(),
+        moved: observed,
         dry_run: false,
         backup,
     })
@@ -796,6 +870,11 @@ mod win {
 
     impl DesktopListView {
         pub fn open() -> Result<Self, String> {
+            if let Some(layer) = super::desktop_overlay_layer() {
+                return Err(format!(
+                    "检测到 {layer} 正在接管桌面图标：当前显示和拖动的图标由它管理，直接修改 Windows 原生桌面图标不会生效。请先退出该桌面整理工具（或关闭其桌面图标管理）后重试。"
+                ));
+            }
             let hwnd = find_desktop_listview()?;
             let mut pt = POINT { x: 0, y: 0 };
             unsafe {
@@ -950,6 +1029,26 @@ mod win {
 
         fn read_rect(&self, idx: usize) -> Option<(i32, i32)> {
             let remote_rect = self.remote as *mut RECT;
+            // LVM_GETITEMRECT 要求 RECT.left 先写入 LVIR_BOUNDS(0)，否则复用的远程缓冲区会带上旧值
+            let bounds = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let mut written = 0usize;
+            let wr = unsafe {
+                WriteProcessMemory(
+                    self.proc,
+                    remote_rect as *mut c_void,
+                    &bounds as *const RECT as *const c_void,
+                    std::mem::size_of::<RECT>(),
+                    &mut written,
+                )
+            };
+            if wr == 0 {
+                return None;
+            }
             let ok = self.msg(LVM_GETITEMRECT, idx, remote_rect as isize);
             if ok == 0 {
                 return None;
