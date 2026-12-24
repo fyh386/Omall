@@ -312,7 +312,7 @@ impl AiState {
     fn follow_bottom_if_near(&self) {
         let max = self.scroll.max_offset().y.as_f32();
         let off = self.scroll.offset().y.as_f32();
-        if max <= 0.0 || max - off < 80.0 {
+        if near_scroll_bottom(max, off) {
             self.scroll.scroll_to_bottom();
         }
     }
@@ -446,6 +446,11 @@ impl AiDockShared {
             q.push_back(cmd);
         }
     }
+}
+
+/// GPUI 向下滚动时 offset.y 为负、max_offset.y 为正，距底部距离为 max + offset。
+fn near_scroll_bottom(max: f32, offset: f32) -> bool {
+    max <= 0.0 || max + offset < 80.0
 }
 
 fn should_report_worker_exit(disconnected: bool, terminal: bool) -> bool {
@@ -2631,7 +2636,7 @@ impl Render for AiDockView {
             self.last_revision = snapshot.revision;
             let max = self.scroll.max_offset().y.as_f32();
             let off = self.scroll.offset().y.as_f32();
-            if max <= 0.0 || max - off < 80.0 {
+            if near_scroll_bottom(max, off) {
                 self.scroll.scroll_to_bottom();
             }
         }
@@ -2692,6 +2697,16 @@ impl Render for AiDockView {
 
 #[cfg(test)]
 mod tests {
+    use super::near_scroll_bottom;
+
+    #[test]
+    fn near_scroll_bottom_uses_negative_gpui_offset() {
+        assert!(near_scroll_bottom(0.0, 0.0));
+        assert!(near_scroll_bottom(900.0, -900.0));
+        assert!(near_scroll_bottom(900.0, -860.0));
+        assert!(!near_scroll_bottom(900.0, -700.0));
+    }
+
     use super::{linkify_local_paths, should_report_worker_exit};
 
     #[test]
