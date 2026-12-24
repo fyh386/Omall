@@ -180,7 +180,10 @@ pub struct DesktopState {
     pub file_name: String,
     pub selected_fence: Option<u64>,
     pub new_title: Entity<InputState>,
+    pub icon_pattern: Entity<InputState>,
     pending_items: Option<std::sync::mpsc::Receiver<Option<Vec<DesktopItem>>>>,
+    pending_icon_layout:
+        Option<std::sync::mpsc::Receiver<Result<crate::desktop::icons::LayoutResult, String>>>,
     last_refresh: Instant,
     last_icon_check: Instant,
     snapshots: Vec<store::SnapshotInfo>,
@@ -192,6 +195,9 @@ impl DesktopState {
         let new_title = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("新栅栏名称（留空自动命名）"))
         });
+        let icon_pattern = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::i18n::t("文字图案（A-Z / 0-9）"))
+        });
         let runtime = Arc::new(Mutex::new(DesktopRuntime::new()));
         cx.set_global(DesktopHandle {
             runtime: runtime.clone(),
@@ -202,12 +208,63 @@ impl DesktopState {
             file_name: "桌面整理".into(),
             selected_fence: None,
             new_title,
+            icon_pattern,
             pending_items: None,
+            pending_icon_layout: None,
             last_refresh: Instant::now() - Duration::from_secs(5),
             last_icon_check: Instant::now() - Duration::from_secs(5),
             snapshots: Vec::new(),
             backups: Vec::new(),
         }
+    }
+
+    fn run_icon_layout<F>(&mut self, label: &str, job: F)
+    where
+        F: FnOnce() -> Result<crate::desktop::icons::LayoutResult, String>
+            + Send
+            + 'static,
+    {
+        if self.pending_icon_layout.is_some() {
+            self.notice = Some("正在排版桌面图标，请稍候…".into());
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending_icon_layout = Some(rx);
+        let name = label.to_string();
+        let spawned = std::thread::Builder::new()
+            .name("omall-desktop-icons".into())
+            .spawn(move || {
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+                    .unwrap_or_else(|_| Err(format!("{name} 执行异常")));
+                let _ = tx.send(res);
+            });
+        match spawned {
+            Ok(_) => self.notice = Some(format!("正在{label}…")),
+            Err(e) => {
+                self.pending_icon_layout = None;
+                self.notice = Some(format!("无法启动桌面图标排版任务：{e}"));
+            }
+        }
+    }
+
+    fn finish_icon_layout(&mut self, res: Result<crate::desktop::icons::LayoutResult, String>) {
+        self.notice = Some(match res {
+            Ok(r) => {
+                let mut msg = format!("已排版 {} 个桌面图标", r.applied);
+                if !r.failed.is_empty() {
+                    msg.push_str(&format!(
+                        "，{} 个未精确到位：{}",
+                        r.failed.len(),
+                        r.failed.join("；")
+                    ));
+                }
+                if r.backup.is_some() {
+                    msg.push_str("（已备份原布局，可恢复）");
+                }
+                msg
+            }
+            Err(e) => format!("桌面图标排版失败：{e}"),
+        });
     }
 
     pub fn ensure_loaded(&mut self) {
@@ -363,6 +420,22 @@ impl DesktopState {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.pending_items = None;
+                }
+            }
+        }
+
+        if let Some(rx) = &self.pending_icon_layout {
+            match rx.try_recv() {
+                Ok(res) => {
+                    self.pending_icon_layout = None;
+                    self.finish_icon_layout(res);
+                    changed = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.pending_icon_layout = None;
+                    self.notice = Some("桌面图标排版任务异常结束".into());
+                    changed = true;
                 }
             }
         }
@@ -4215,6 +4288,104 @@ impl Omall {
         }
         let snapshot_card = card("布局快照与备份", snap_children);
 
+        // ---- 桌面图标排版（真实 Windows 桌面）----
+        let pattern_input = self.desktop.icon_pattern.clone();
+        let pattern_input_text = self.desktop.icon_pattern.clone();
+        let grid_btn = action_btn("desktop-icons-grid".into(), "整理为网格", true).on_click(
+            cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.desktop.run_icon_layout("整理图标网格", || {
+                    crate::desktop::icons::apply_grid(&crate::desktop::icons::GridOptions::default())
+                });
+                cx.notify();
+            }),
+        );
+        let restore_btn = action_btn("desktop-icons-restore".into(), "恢复上次布局", false)
+            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.desktop
+                    .run_icon_layout("恢复桌面图标布局", crate::desktop::icons::restore_last_layout);
+                cx.notify();
+            }));
+        let mut pattern_btns: Vec<AnyElement> = Vec::new();
+        for (key, label) in [
+            ("heart", "心形"),
+            ("star", "星形"),
+            ("circle", "圆形"),
+            ("spiral", "螺旋"),
+            ("wave", "波浪"),
+        ] {
+            pattern_btns.push(
+                action_btn(format!("desktop-icons-pattern-{key}"), label, false)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        let key = key.to_string();
+                        this.desktop
+                            .run_icon_layout(&format!("{label}图案排版"), move || {
+                                crate::desktop::icons::apply_pattern(
+                                    &crate::desktop::icons::PatternOptions {
+                                        pattern: key,
+                                        ..Default::default()
+                                    },
+                                )
+                            });
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let text_pattern_btn = action_btn("desktop-icons-pattern-text".into(), "文字排版", false)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                let text = pattern_input_text.read(cx).value().trim().to_string();
+                this.desktop.run_icon_layout("文字图案排版", move || {
+                    crate::desktop::icons::apply_pattern(&crate::desktop::icons::PatternOptions {
+                        pattern: "text".into(),
+                        text: Some(text),
+                        ..Default::default()
+                    })
+                });
+                cx.notify();
+            }));
+        let icon_hint = if hidden_all || icons_hidden {
+            "当前真实桌面图标被栅栏隐藏，排版仍会写入桌面坐标，隐藏栅栏后即可看到结果。"
+        } else {
+            "对真实 Windows 桌面图标排版；若桌面开启了「自动排列图标」，请先在桌面右键 → 查看中取消勾选。排版前会自动备份原布局。"
+        };
+        let icon_children = vec![
+            div()
+                .text_size(px(11.))
+                .text_color(ink2)
+                .child(crate::i18n::t(icon_hint))
+                .into_any_element(),
+            row(
+                "网格 / 恢复",
+                vec![grid_btn.into_any_element(), restore_btn.into_any_element()],
+            ),
+            row("图案", pattern_btns),
+            row(
+                "文字图案",
+                vec![
+                    div()
+                        .w(px(200.))
+                        .h(px(30.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .bg(theme::window_bg())
+                        .child(
+                            Input::new(&pattern_input)
+                                .appearance(false)
+                                .bordered(false)
+                                .w_full()
+                                .text_size(px(11.5)),
+                        )
+                        .into_any_element(),
+                    text_pattern_btn.into_any_element(),
+                ],
+            ),
+        ];
+        let icon_card = card("桌面图标排版", icon_children);
+
         let notice_el = notice.map(|n| {
             div()
                 .text_size(px(11.5))
@@ -4237,6 +4408,7 @@ impl Omall {
             .child(fences_card)
             .child(smart_card)
             .child(rules_card)
+            .child(icon_card)
             .child(snapshot_card)
             .child(
                 div()

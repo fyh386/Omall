@@ -383,6 +383,33 @@ pub fn all_tools() -> Vec<ToolDef> {
         tool!("desktop.move_to_desktop", "移回桌面", "取消虚拟栅栏归属，固定归入桌面栅栏", Write,
             schema(json!({"paths": arr("文件路径列表")}), &["paths"])),
         tool!("desktop.apply_rules", "应用整理规则", "立即按规则整理桌面项", Write, schema(json!({}), &[])),
+        tool!("desktop.icons.list", "列出真实桌面图标", "读取 Windows 真实桌面图标名称、屏幕坐标、所在显示器与显示器工作区（不依赖栅栏）", Read, schema(json!({}), &[])),
+        tool!("desktop.icons.grid", "整理真实桌面图标为网格", "按网格重新排版 Windows 真实桌面图标，可按显示器分组、指定列数/间距/边距/排序", Write,
+            schema(json!({
+                "columns": {"type": "integer", "description": "可选列数"},
+                "spacing_x": {"type": "integer", "description": "横向间距像素"},
+                "spacing_y": {"type": "integer", "description": "纵向间距像素"},
+                "margin": {"type": "integer", "description": "工作区边距像素"},
+                "monitor": s("可选显示器 id / primary"),
+                "sort": {"type": "string", "enum": ["name", "kind", "current"]},
+                "dry_run": b("仅计算坐标不实际移动")
+            }), &[])),
+        tool!("desktop.icons.pattern", "真实桌面图标图案排版", "把 Windows 真实桌面图标排成 heart / star / circle / spiral / wave / text 图案", Write,
+            schema(json!({
+                "pattern": {"type": "string", "enum": ["heart", "star", "circle", "spiral", "wave", "text"]},
+                "text": s("pattern=text 时的内容（A-Z、0-9、空格）"),
+                "spacing_x": {"type": "integer", "description": "图标横向间距"},
+                "spacing_y": {"type": "integer", "description": "图标纵向间距"},
+                "margin": {"type": "integer", "description": "工作区边距"},
+                "monitor": s("目标显示器 id / primary，默认主显示器"),
+                "dry_run": b("仅计算坐标不实际移动")
+            }), &["pattern"])),
+        tool!("desktop.icons.apply", "按坐标排版真实桌面图标", "按 图标名 → 屏幕坐标 自定义布局 Windows 真实桌面图标（坐标单位为屏幕物理像素，与 list 返回的 screen_x/screen_y 一致）", Write,
+            schema(json!({
+                "positions": {"type": "array", "description": "坐标列表", "items": {"type": "object", "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["name", "x", "y"], "additionalProperties": false}},
+                "dry_run": b("仅校验不实际移动")
+            }), &["positions"])),
+        tool!("desktop.icons.restore", "恢复真实桌面图标布局", "恢复上一次排版前自动保存的 Windows 桌面图标布局", Write, schema(json!({}), &[])),
         tool!("desktop.list_rules", "列出整理规则", "列出自动整理规则", Read, schema(json!({}), &[])),
         tool!("desktop.add_rule", "新增整理规则", "新增按扩展名/类型/名称/大小匹配的规则", Write,
             schema(json!({
@@ -1755,6 +1782,64 @@ fn exec_desktop(
             let rt = lock_desktop(omall);
             let res = crate::desktop::store::daily_backup(&rt.config)?;
             Ok(json!({"created": res.is_some()}))
+        }
+        "desktop.icons.list" => {
+            let (icons, monitors) = crate::desktop::icons::list_icons()?;
+            let icons_hidden = lock_desktop(omall).icons_hidden;
+            Ok(json!({
+                "count": icons.len(),
+                "icons": icons,
+                "monitors": monitors,
+                "desktop_icons_hidden": icons_hidden,
+                "note": "positions 使用 screen_x/screen_y 屏幕物理像素坐标；work_x/work_y 相对所在显示器工作区"
+            }))
+        }
+        "desktop.icons.grid" => {
+            let opts = crate::desktop::icons::GridOptions {
+                columns: args.get("columns").and_then(Value::as_u64).map(|v| v as u32),
+                spacing_x: args.get("spacing_x").and_then(Value::as_i64).map(|v| v as i32),
+                spacing_y: args.get("spacing_y").and_then(Value::as_i64).map(|v| v as i32),
+                margin: args.get("margin").and_then(Value::as_i64).map(|v| v as i32),
+                monitor: args.get("monitor").and_then(Value::as_str).map(String::from),
+                sort: args.get("sort").and_then(Value::as_str).map(String::from),
+                dry_run: args.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+            };
+            let res = crate::desktop::icons::apply_grid(&opts)?;
+            let icons_hidden = lock_desktop(omall).icons_hidden;
+            Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
+        }
+        "desktop.icons.pattern" => {
+            let opts = crate::desktop::icons::PatternOptions {
+                pattern: args.get("pattern").and_then(Value::as_str).unwrap_or_default().to_string(),
+                text: args.get("text").and_then(Value::as_str).map(String::from),
+                spacing_x: args.get("spacing_x").and_then(Value::as_i64).map(|v| v as i32),
+                spacing_y: args.get("spacing_y").and_then(Value::as_i64).map(|v| v as i32),
+                margin: args.get("margin").and_then(Value::as_i64).map(|v| v as i32),
+                monitor: args.get("monitor").and_then(Value::as_str).map(String::from),
+                dry_run: args.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+            };
+            let res = crate::desktop::icons::apply_pattern(&opts)?;
+            let icons_hidden = lock_desktop(omall).icons_hidden;
+            Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
+        }
+        "desktop.icons.apply" => {
+            let arr = args.get("positions").and_then(Value::as_array).ok_or_else(|| "缺少 positions 数组".to_string())?;
+            let mut entries = Vec::new();
+            for (i, item) in arr.iter().enumerate() {
+                let name = item.get("name").and_then(Value::as_str).ok_or_else(|| format!("positions[{i}] 缺少 name"))?;
+                let x = item.get("x").and_then(Value::as_f64).ok_or_else(|| format!("positions[{i}] 缺少 x"))? as i32;
+                let y = item.get("y").and_then(Value::as_f64).ok_or_else(|| format!("positions[{i}] 缺少 y"))? as i32;
+                entries.push((name.to_string(), x, y));
+            }
+            let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+            let res = crate::desktop::icons::apply_positions(&entries, dry_run)?;
+            let icons_hidden = lock_desktop(omall).icons_hidden;
+            Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
+        }
+        "desktop.icons.restore" => {
+            let res = crate::desktop::icons::restore_last_layout()?;
+            let icons_hidden = lock_desktop(omall).icons_hidden;
+            Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
         }
         _ => Err(format!("未知工具：{name}")),
     }
