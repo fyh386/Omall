@@ -68,22 +68,62 @@ impl Drop for Client {
 
 static CLIENT: LazyLock<Mutex<Option<Client>>> = LazyLock::new(|| Mutex::new(None));
 
-fn resolve_command(cfg: &ToolConfig) -> (String, Vec<String>) {
-    let configured = cfg.deskdive_mcp.command.trim();
-    let program = if !configured.is_empty() {
-        configured.to_string()
-    } else if let Some(dir) = std::env::var_os("DESKDIVE_BIN").filter(|v| !v.is_empty()) {
-        dir.to_string_lossy().to_string()
-    } else {
-        let local = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .map(|p| p.join("DeskDive").join("bin").join("deskdive.exe"))
-            .filter(|p| p.is_file());
-        match local {
-            Some(path) => path.to_string_lossy().to_string(),
-            None => "deskdive".to_string(),
+fn find_in_path(exe: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(exe);
+        if candidate.is_file() {
+            return Some(candidate);
         }
-    };
+        #[cfg(windows)]
+        {
+            let with_ext = dir.join(format!("{exe}.exe"));
+            if with_ext.is_file() {
+                return Some(with_ext);
+            }
+        }
+    }
+    None
+}
+
+/// 在不启动进程的情况下探测 DeskDive 可执行文件位置。
+fn resolve_program(cfg: &ToolConfig) -> Result<String, String> {
+    let configured = cfg.deskdive_mcp.command.trim();
+    if !configured.is_empty() {
+        let path = PathBuf::from(configured);
+        if path.is_absolute() || path.components().count() > 1 {
+            if path.is_file() {
+                return Ok(path.to_string_lossy().to_string());
+            }
+            return Err(format!("未检测到 DeskDive 可执行文件：{configured}"));
+        }
+        return find_in_path(configured)
+            .map(|p| p.to_string_lossy().to_string())
+            .ok_or_else(|| format!("未在 PATH 中检测到 DeskDive：{configured}"));
+    }
+    if let Some(dir) = std::env::var_os("DESKDIVE_BIN").filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(dir);
+        if path.is_file() {
+            return Ok(path.to_string_lossy().to_string());
+        }
+        return Err(format!("DESKDIVE_BIN 指向的文件不存在：{}", path.display()));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|p| p.join("DeskDive").join("bin").join("deskdive.exe"))
+        .filter(|p| p.is_file())
+    {
+        return Ok(local.to_string_lossy().to_string());
+    }
+    find_in_path("deskdive")
+        .map(|p| p.to_string_lossy().to_string())
+        .ok_or_else(|| {
+            "未检测到 DeskDive（已检查 PATH 与 %LOCALAPPDATA%\\DeskDive\\bin）".to_string()
+        })
+}
+
+fn resolve_command(cfg: &ToolConfig) -> (String, Vec<String>) {
+    let program = resolve_program(cfg).unwrap_or_else(|_| "deskdive".to_string());
     let args = if cfg.deskdive_mcp.args.is_empty() {
         vec!["mcp".to_string()]
     } else {
@@ -99,7 +139,8 @@ fn signature(cfg: &ToolConfig) -> String {
 
 impl Client {
     fn start(cfg: &ToolConfig) -> Result<Self, String> {
-        let (program, args) = resolve_command(cfg);
+        let program = resolve_program(cfg)?;
+        let (_, args) = resolve_command(cfg);
         let mut command = Command::new(&program);
         command
             .args(&args)
@@ -251,7 +292,7 @@ fn with_client<T>(
 
 /// 读取 DeskDive MCP 工具清单；未启用或启动失败时返回空列表。
 pub fn list_tools(cfg: &ToolConfig) -> Vec<McpTool> {
-    if !cfg.deskdive_mcp.enabled {
+    if !cfg.deskdive_mcp.enabled || resolve_program(cfg).is_err() {
         return Vec::new();
     }
     with_client(cfg, |client| Ok(client.tools.clone())).unwrap_or_default()
@@ -359,6 +400,19 @@ mod tests {
         assert!(result.is_error);
         assert_eq!(result_payload(&result)["ok"], false);
         assert_eq!(result_payload(&result)["error"], "denied");
+    }
+
+    #[test]
+    fn missing_deskdive_is_not_spawned() {
+        let cfg = ToolConfig {
+            deskdive_mcp: super::super::ai_tools::DeskDiveMcpConfig {
+                command: "Z:\\definitely-missing-deskdive.exe".to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(list_tools(&cfg).is_empty());
+        assert!(call_tool(&cfg, "session_status", &json!({}), Duration::from_secs(1)).is_err());
     }
 
     #[test]
