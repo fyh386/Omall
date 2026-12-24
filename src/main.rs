@@ -19,6 +19,7 @@ mod assets;
 mod clean;
 mod clipboard;
 mod desktop;
+mod deskdive_mcp;
 mod history;
 mod hotkey;
 mod i18n;

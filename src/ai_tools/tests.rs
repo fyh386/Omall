@@ -5,7 +5,8 @@ use std::collections::HashSet;
     #[test]
     fn destructive_tools_hidden_until_manual_config_enabled() {
         let cfg = ToolConfig::default();
-        let names: Vec<&str> = available_tools(&cfg).iter().map(|t| t.name).collect();
+        let tools = available_tools(&cfg);
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         assert!(!names.contains(&"files.delete_permanent"));
         assert!(!names.contains(&"clean.run"));
         assert!(!names.contains(&"notes.delete"));
@@ -14,7 +15,8 @@ use std::collections::HashSet;
             allow_destructive: true,
             ..Default::default()
         };
-        let names: Vec<&str> = available_tools(&enabled).iter().map(|t| t.name).collect();
+        let tools = available_tools(&enabled);
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         assert!(names.contains(&"files.delete_permanent"));
         assert!(names.contains(&"clean.run"));
     }
@@ -48,7 +50,7 @@ use std::collections::HashSet;
             "settings",
         ];
         for t in &tools {
-            assert!(names.insert(t.name), "重复工具名：{}", t.name);
+            assert!(names.insert(t.name.as_ref()), "重复工具名：{}", t.name);
             let prefix = t.name.split('.').next().unwrap_or("");
             assert!(prefixes.contains(&prefix), "未知工具前缀：{}", t.name);
         }

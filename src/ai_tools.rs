@@ -3,6 +3,7 @@
 //! 工具定义采用 MCP 风格 JSON Schema；破坏性工具默认不暴露，只有用户在
 //! `%APPDATA%/omall/ai_tools.json` 中手动设置 `"allow_destructive": true` 后才可用。
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -42,9 +43,9 @@ impl Risk {
 
 #[derive(Clone, Debug)]
 pub struct ToolDef {
-    pub name: &'static str,
-    pub title: &'static str,
-    pub description: &'static str,
+    pub name: Cow<'static, str>,
+    pub title: Cow<'static, str>,
+    pub description: Cow<'static, str>,
     pub risk: Risk,
     pub schema: Value,
 }
@@ -60,6 +61,37 @@ impl ToolDef {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DeskDiveMcpConfig {
+    #[serde(default = "default_deskdive_mcp_enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default = "default_deskdive_mcp_timeout")]
+    pub timeout_secs: u64,
+}
+
+fn default_deskdive_mcp_enabled() -> bool {
+    true
+}
+
+fn default_deskdive_mcp_timeout() -> u64 {
+    120
+}
+
+impl Default for DeskDiveMcpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_deskdive_mcp_enabled(),
+            command: String::new(),
+            args: Vec::new(),
+            timeout_secs: default_deskdive_mcp_timeout(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ToolConfig {
     #[serde(default)]
     pub allow_destructive: bool,
@@ -69,6 +101,8 @@ pub struct ToolConfig {
     pub max_rounds: u32,
     #[serde(default)]
     pub disabled_tools: Vec<String>,
+    #[serde(default)]
+    pub deskdive_mcp: DeskDiveMcpConfig,
 }
 
 fn default_max_rounds() -> u32 {
@@ -82,6 +116,7 @@ impl Default for ToolConfig {
             auto_allow_readonly: false,
             max_rounds: default_max_rounds(),
             disabled_tools: Vec::new(),
+            deskdive_mcp: DeskDiveMcpConfig::default(),
         }
     }
 }
@@ -146,8 +181,8 @@ pub fn add_always_allowed(tool: &str) {
 #[derive(Clone)]
 pub struct PendingToolApproval {
     pub call: ToolCall,
-    pub title: &'static str,
-    pub description: &'static str,
+    pub title: String,
+    pub description: String,
     pub summary: String,
     pub risk: Risk,
 }
@@ -155,9 +190,9 @@ pub struct PendingToolApproval {
 macro_rules! tool {
     ($name:literal, $title:literal, $desc:literal, $risk:ident, $schema:expr) => {
         ToolDef {
-            name: $name,
-            title: $title,
-            description: $desc,
+            name: Cow::Borrowed($name),
+            title: Cow::Borrowed($title),
+            description: Cow::Borrowed($desc),
             risk: Risk::$risk,
             schema: $schema,
         }
@@ -483,17 +518,79 @@ pub fn available_tools(cfg: &ToolConfig) -> Vec<ToolDef> {
             if t.risk.requires_config() && !cfg.allow_destructive {
                 return false;
             }
-            !cfg.disabled_tools.iter().any(|d| d == t.name)
+            !cfg.disabled_tools.iter().any(|d| d == t.name.as_ref())
         })
         .collect()
 }
 
+fn mcp_tool_def(tool: crate::deskdive_mcp::McpTool) -> ToolDef {
+    let short = tool.name.as_str().to_string();
+    let title = match short.as_str() {
+        "desktop_observe" => "观察桌面".to_string(),
+        "desktop_act" => "执行桌面操作".to_string(),
+        "overlay_annotate" => "桌面标注".to_string(),
+        "session_status" => "桌面会话状态".to_string(),
+        "session_resume" => "桌面接管状态".to_string(),
+        "session_stop" => "停止桌面自动化".to_string(),
+        _ => short.clone(),
+    };
+    let risk = match short.as_str() {
+        "desktop_observe" | "session_status" | "session_resume" | "session_stop" => Risk::Read,
+        _ => Risk::Write,
+    };
+    let mut description = format!("DeskDive MCP：{}", tool.description.trim());
+    if short == "desktop_act" {
+        description.push_str("；调用前先用 deskdive.desktop_observe 获取屏幕与 envelope，并在 action 同级带上 envelope。");
+    }
+    ToolDef {
+        name: Cow::Owned(format!("deskdive.{short}")),
+        title: Cow::Owned(title),
+        description: Cow::Owned(description),
+        risk,
+        schema: tool.input_schema,
+    }
+}
+
+fn deskdive_tool_defs(cfg: &ToolConfig) -> Vec<ToolDef> {
+    if !cfg.deskdive_mcp.enabled {
+        return Vec::new();
+    }
+    crate::deskdive_mcp::list_tools(cfg)
+        .into_iter()
+        .map(mcp_tool_def)
+        .filter(|t| !cfg.disabled_tools.iter().any(|d| d == t.name.as_ref()))
+        .collect()
+}
+
 pub fn tool_specs(cfg: &ToolConfig) -> Vec<ToolSpec> {
-    available_tools(cfg).iter().map(ToolDef::spec).collect()
+    let mut defs = available_tools(cfg);
+    defs.extend(deskdive_tool_defs(cfg));
+    defs.iter().map(ToolDef::spec).collect()
 }
 
 pub fn find_tool(name: &str) -> Option<ToolDef> {
-    all_tools().into_iter().find(|t| t.name == name)
+    all_tools().into_iter().find(|t| t.name.as_ref() == name)
+}
+
+pub fn find_tool_with_config(name: &str, cfg: &ToolConfig) -> Option<ToolDef> {
+    if let Some(def) = find_tool(name) {
+        return Some(def);
+    }
+    if !name.starts_with("deskdive.") || !cfg.deskdive_mcp.enabled {
+        return None;
+    }
+    if cfg.disabled_tools.iter().any(|d| d == name) {
+        return None;
+    }
+    let short = name.strip_prefix("deskdive.")?;
+    crate::deskdive_mcp::list_tools(cfg)
+        .into_iter()
+        .find(|t| t.name == short)
+        .map(mcp_tool_def)
+}
+
+pub fn is_deskdive_mcp_tool(name: &str) -> bool {
+    name.starts_with("deskdive.")
 }
 
 pub fn can_auto_allow(
@@ -505,8 +602,8 @@ pub fn can_auto_allow(
     if def.risk == Risk::Destructive {
         return false;
     }
-    session.contains(def.name)
-        || always.contains(def.name)
+    session.contains(def.name.as_ref())
+        || always.contains(def.name.as_ref())
         || (cfg.auto_allow_readonly && def.risk == Risk::Read)
 }
 
@@ -525,7 +622,7 @@ pub fn summarize_call(def: &ToolDef, args: &Value) -> String {
     if parts.is_empty() {
         def.title.to_string()
     } else {
-        format!("{} · {}", def.title, parts.join(" · "))
+        format!("{} · {}", def.title.as_ref(), parts.join(" · "))
     }
 }
 
@@ -2129,7 +2226,25 @@ pub fn execute_tool(
         "clean" => exec_clean(omall, window, cx, name, args),
         "system" => exec_system(omall, window, cx, name, args),
         "settings" => exec_system(omall, window, cx, name, args),
+        "deskdive" => exec_deskdive(name, args),
         _ => Err(format!("未知工具：{name}")),
+    }
+}
+
+fn exec_deskdive(name: &str, args: &Value) -> Result<Value, String> {
+    let cfg = load_config();
+    let short = name.strip_prefix("deskdive.").unwrap_or(name);
+    let timeout = std::time::Duration::from_secs(cfg.deskdive_mcp.timeout_secs.clamp(5, 600));
+    let result = crate::deskdive_mcp::call_tool(&cfg, short, args, timeout)?;
+    let payload = crate::deskdive_mcp::result_payload(&result);
+    if result.is_error {
+        Err(payload
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("DeskDive MCP 工具执行失败")
+            .to_string())
+    } else {
+        Ok(payload.get("data").cloned().unwrap_or(Value::Null))
     }
 }
 

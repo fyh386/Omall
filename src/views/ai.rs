@@ -23,7 +23,7 @@ use url::Url;
 /// 保留的最大消息条数（含界面展示与请求历史），超出时丢弃最旧消息。
 const MAX_MESSAGES: usize = 200;
 
-const AI_SYSTEM_PROMPT: &str = "你是 omall 桌面工具的 AI 助手。需要操作本机文件、下载、笔记、剪贴板、桌面整理、浏览器、系统清理、截图录屏、查看器或设置时，必须调用提供的工具，不要声称已经完成未执行的操作。工具调用需要用户授权；被拒绝或失败时请解释原因或给出替代方案。用户给出路径时尽量使用其原始绝对路径，不要擅自改写。";
+const AI_SYSTEM_PROMPT: &str = "你是 omall 桌面工具的 AI 助手。需要操作本机文件、下载、笔记、剪贴板、桌面整理、浏览器、系统清理、截图录屏、查看器或设置时，必须调用提供的工具，不要声称已经完成未执行的操作。需要观察或操作真实桌面（截屏、点击、输入、快捷键、拖动、滚动）时，优先使用 deskdive.desktop_observe 获取当前屏幕和 envelope，再用 deskdive.desktop_act 执行单个动作，并带上 observe 返回的 envelope；桌面自动化停止用 deskdive.session_stop。工具调用需要用户授权；被拒绝或失败时请解释原因或给出替代方案。用户给出路径时尽量使用其原始绝对路径，不要擅自改写。";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AiToolDecision {
@@ -48,6 +48,7 @@ pub struct AiState {
     tool_rounds: u32,
     needs_continue: bool,
     pending: Option<Receiver<AiEvent>>,
+    pending_mcp: Option<(ToolCall, Receiver<Result<crate::deskdive_mcp::McpToolResult, String>>)>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -73,16 +74,17 @@ impl AiState {
             tool_rounds: 0,
             needs_continue: false,
             pending: None,
+            pending_mcp: None,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn is_active(&self) -> bool {
-        self.streaming || self.pending_tool.is_some()
+        self.streaming || self.pending_tool.is_some() || self.pending_mcp.is_some()
     }
 
     pub fn send(&mut self, window: &mut Window, cx: &mut App) {
-        if self.streaming || self.pending_tool.is_some() {
+        if self.is_active() {
             return;
         }
         let text = self.input.read(cx).value().trim().to_string();
@@ -96,7 +98,7 @@ impl AiState {
 
     /// 不依赖主窗口输入框地提交一条用户消息（供右侧独立窗口使用）。
     pub fn send_text(&mut self, text: String, cx: &mut App) {
-        if self.streaming || self.pending_tool.is_some() {
+        if self.is_active() {
             return;
         }
         let text = text.trim().to_string();
@@ -173,6 +175,7 @@ impl AiState {
         self.cancel_stream();
         self.messages.clear();
         self.pending_tool = None;
+        self.pending_mcp = None;
         self.expanded_tools.clear();
         self.queued_calls.clear();
         self.session_allowed.clear();
@@ -180,6 +183,7 @@ impl AiState {
         self.needs_continue = false;
         self.error = None;
         self.notice = None;
+        crate::deskdive_mcp::shutdown();
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
     }
@@ -193,6 +197,12 @@ impl AiState {
         if let Some(p) = self.pending_tool.take() {
             self.messages.push(ChatMessage::tool_result(
                 &p.call,
+                json!({"ok": false, "error": "cancelled"}).to_string(),
+            ));
+        }
+        if let Some((call, _)) = self.pending_mcp.take() {
+            self.messages.push(ChatMessage::tool_result(
+                &call,
                 json!({"ok": false, "error": "cancelled"}).to_string(),
             ));
         }
@@ -231,6 +241,7 @@ impl AiState {
         self.error = None;
         self.notice = None;
         self.pending_tool = None;
+        self.pending_mcp = None;
         self.expanded_tools.clear();
         self.queued_calls.clear();
         self.tool_rounds = 0;
@@ -243,6 +254,53 @@ impl AiState {
             call,
             json!({"ok": false, "error": error}).to_string(),
         ));
+        self.needs_continue = true;
+    }
+
+    fn start_deskdive_call(&mut self, call: ToolCall, args: Value) -> bool {
+        let cfg = ai_tools::load_config();
+        let mcp_name = call
+            .name
+            .strip_prefix("deskdive.")
+            .unwrap_or(&call.name)
+            .to_string();
+        let timeout = std::time::Duration::from_secs(cfg.deskdive_mcp.timeout_secs.clamp(5, 600));
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("omall-deskdive-mcp".into())
+            .spawn(move || {
+                let result = crate::deskdive_mcp::call_tool(&cfg, &mcp_name, &args, timeout);
+                let _ = tx.send(result);
+            });
+        match spawned {
+            Ok(_) => {
+                self.pending_mcp = Some((call, rx));
+                true
+            }
+            Err(e) => {
+                self.push_tool_error(&call, format!("启动 DeskDive MCP 调用失败：{e}"));
+                false
+            }
+        }
+    }
+
+    fn push_deskdive_result(&mut self, call: &ToolCall, result: crate::deskdive_mcp::McpToolResult) {
+        let payload = crate::deskdive_mcp::result_payload(&result);
+        let text = serde_json::to_string(&payload).unwrap_or_else(|_| {
+            json!({"ok": false, "error": "结果序列化失败"}).to_string()
+        });
+        let text: String = text.chars().take(120_000).collect();
+        let images = if result.is_error {
+            Vec::new()
+        } else {
+            result.images
+        };
+        let message = if images.is_empty() {
+            ChatMessage::tool_result(call, text)
+        } else {
+            ChatMessage::tool_result_with_images(call, text, images)
+        };
+        self.messages.push(message);
         self.needs_continue = true;
     }
 
@@ -260,7 +318,7 @@ impl AiState {
     }
 
     pub fn regenerate(&mut self, cx: &mut App) {
-        if self.streaming || self.pending_tool.is_some() {
+        if self.is_active() {
             return;
         }
         let mut has_user = false;
@@ -490,7 +548,29 @@ impl Omall {
             self.ai.error = Some(crate::i18n::t("AI 请求线程意外退出").to_string());
             changed = true;
         }
-        if !self.ai.streaming && self.ai.pending_tool.is_none() {
+        if let Some((call, rx)) = self.ai.pending_mcp.take() {
+            match rx.try_recv() {
+                Ok(Ok(result)) => {
+                    self.ai.push_deskdive_result(&call, result);
+                    changed = true;
+                }
+                Ok(Err(error)) => {
+                    self.ai.push_tool_error(&call, error);
+                    changed = true;
+                }
+                Err(TryRecvError::Empty) => {
+                    self.ai.pending_mcp = Some((call, rx));
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.ai.push_tool_error(&call, "DeskDive MCP 调用线程异常退出".into());
+                    changed = true;
+                }
+            }
+        }
+        if !self.ai.streaming
+            && self.ai.pending_tool.is_none()
+            && self.ai.pending_mcp.is_none()
+        {
             changed |= self.process_ai_tool_queue(window, cx);
         }
         if changed {
@@ -521,12 +601,15 @@ impl Omall {
     }
 
     fn process_ai_tool_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ai.pending_mcp.is_some() {
+            return false;
+        }
         let mut changed = false;
         let cfg: ToolConfig = ai_tools::load_config();
         let always = ai_tools::load_always_allowed();
         while let Some(call) = self.ai.queued_calls.pop_front() {
             changed = true;
-            let Some(def) = ai_tools::find_tool(&call.name) else {
+            let Some(def) = ai_tools::find_tool_with_config(&call.name, &cfg) else {
                 self.ai.push_tool_error(&call, format!("未知工具：{}", call.name));
                 continue;
             };
@@ -544,13 +627,19 @@ impl Omall {
                 continue;
             }
             if ai_tools::can_auto_allow(&def, &cfg, &always, &self.ai.session_allowed) {
+                if ai_tools::is_deskdive_mcp_tool(&call.name) {
+                    if self.ai.start_deskdive_call(call, args) {
+                        return true;
+                    }
+                    continue;
+                }
                 self.push_ai_tool_result(window, cx, &call, &args);
                 continue;
             }
             self.ai.pending_tool = Some(PendingToolApproval {
                 call,
-                title: def.title,
-                description: def.description,
+                title: def.title.to_string(),
+                description: def.description.to_string(),
                 summary: ai_tools::summarize_call(&def, &args),
                 risk: def.risk,
             });
@@ -599,7 +688,11 @@ impl Omall {
             } else {
                 let args: Value =
                     serde_json::from_str(&pending.call.arguments).unwrap_or(json!({}));
-                self.push_ai_tool_result(window, cx, &pending.call, &args);
+                if ai_tools::is_deskdive_mcp_tool(&pending.call.name) {
+                    self.ai.start_deskdive_call(pending.call.clone(), args);
+                } else {
+                    self.push_ai_tool_result(window, cx, &pending.call, &args);
+                }
             }
         } else {
             self.ai.push_tool_error(&pending.call, "user_denied".into());
@@ -2063,7 +2156,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                 div()
                     .text_size(px(ui_small))
                     .text_color(muted)
-                    .child(crate::i18n::s(pending.description)),
+                    .child(crate::i18n::s(&pending.description)),
             )
             .child(
                 div()
