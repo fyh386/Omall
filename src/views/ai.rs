@@ -717,7 +717,18 @@ fn linkify_local_paths(content: &str) -> String {
         return hit.clone();
     }
     let mut out = String::with_capacity(content.len() + 32);
+    let mut in_fence = false;
     for line in content.split_inclusive('\n') {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+        in_fence = !in_fence;
+        out.push_str(line);
+        continue;
+    }
+    if in_fence {
+        out.push_str(line);
+        continue;
+    }
         let chars: Vec<char> = line.chars().collect();
         let mut i = 0usize;
         let mut in_backtick = false;
