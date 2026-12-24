@@ -441,16 +441,54 @@ fn restore_window_foreground(window: &Window) {
 }
 
 
-fn ai_dock_target_bounds(main_bounds: Bounds<Pixels>, width: f32) -> Bounds<Pixels> {
+fn ai_dock_initial_bounds(main_bounds: Bounds<Pixels>, width: f32) -> Bounds<Pixels> {
     let mx = main_bounds.origin.x.as_f32();
     let my = main_bounds.origin.y.as_f32();
     let mw = main_bounds.size.width.as_f32();
     let mh = main_bounds.size.height.as_f32();
     let width = width.clamp(300.0, 560.0);
+    Bounds::new(point(px(mx + mw + 4.0), px(my)), size(px(width), px(mh)))
+}
+
+#[cfg(windows)]
+fn window_outer_rect(hwnd: isize) -> Option<(f32, f32, f32, f32)> {
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    if hwnd == 0 {
+        return None;
+    }
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd as HWND, &mut r) } == 0 {
+        return None;
+    }
+    Some((
+        r.left as f32,
+        r.top as f32,
+        (r.right - r.left) as f32,
+        (r.bottom - r.top) as f32,
+    ))
+}
+
+#[cfg(not(windows))]
+fn window_outer_rect(_hwnd: isize) -> Option<(f32, f32, f32, f32)> {
+    None
+}
+
+fn ai_dock_outer_target(
+    main_rect: (f32, f32, f32, f32),
+    side_width: f32,
+) -> (f32, f32, f32, f32) {
+    let (mx, my, mw, mh) = main_rect;
+    let width = side_width.clamp(300.0, 720.0);
     let gap = 4.0;
     let mut x = mx + mw + gap;
     let mut y = my;
-    let mut height = mh;
+    let height = mh;
     let monitors = crate::desktop::win::monitors();
     let center_x = mx + mw / 2.0;
     let center_y = my + mh / 2.0;
@@ -468,13 +506,14 @@ fn ai_dock_target_bounds(main_bounds: Bounds<Pixels>, width: f32) -> Bounds<Pixe
         if x + width > wx + ww {
             x = (wx + ww - width).max(wx);
         }
-        height = mh.min(wh);
-        y = my.clamp(wy, (wy + wh - height).max(wy));
+        let h = height.min(wh);
+        y = my.clamp(wy, (wy + wh - h).max(wy));
+        return (x, y, width, h);
     }
-    Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
+    (x, y, width, height)
 }
 
-fn apply_ai_dock_window(main_hwnd: isize, side_hwnd: isize, bounds: Bounds<Pixels>) {
+fn apply_ai_dock_window(main_hwnd: isize, side_hwnd: isize, rect: (f32, f32, f32, f32)) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::HWND;
@@ -485,25 +524,25 @@ fn apply_ai_dock_window(main_hwnd: isize, side_hwnd: isize, bounds: Bounds<Pixel
             return;
         }
         let h = side_hwnd as HWND;
+        let (x, y, w, hh) = rect;
         unsafe {
             if main_hwnd != 0 {
-                let owner = SetWindowLongPtrW(h, GWLP_HWNDPARENT, main_hwnd as isize);
-                let _ = owner;
+                let _ = SetWindowLongPtrW(h, GWLP_HWNDPARENT, main_hwnd as isize);
             }
             SetWindowPos(
                 h,
                 std::ptr::null_mut(),
-                bounds.origin.x.as_f32().round() as i32,
-                bounds.origin.y.as_f32().round() as i32,
-                bounds.size.width.as_f32().round() as i32,
-                bounds.size.height.as_f32().round() as i32,
+                x.round() as i32,
+                y.round() as i32,
+                w.round() as i32,
+                hh.round() as i32,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
         }
     }
     #[cfg(not(windows))]
     {
-        let _ = (main_hwnd, side_hwnd, bounds);
+        let _ = (main_hwnd, side_hwnd, rect);
     }
 }
 
@@ -722,10 +761,9 @@ impl Omall {
             },
         ));
 
-        subs.push(cx.observe_window_bounds(window, |this, window, cx| {
+        subs.push(cx.observe_window_bounds(window, |this, _window, cx| {
             if this.ai_dock.is_some() {
-                let bounds = window.bounds();
-                this.sync_ai_dock_geometry(bounds, cx);
+                this.sync_ai_dock_geometry(cx);
             }
         }));
         crate::startup::mark("omall.subs_done");
@@ -801,6 +839,7 @@ impl Omall {
                     }
                     if this.ai_dock.is_some() && !this.ai_dock_alive(cx) {
                         this.ai_dock = None;
+                        this.show_ai_tab(window, cx);
                         changed = true;
                     }
                     let mut ai_changed = false;
@@ -1566,6 +1605,10 @@ impl Omall {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if kind == Tab::Ai && self.ai_dock.is_some() {
+            self.focus_ai_dock(cx);
+            return;
+        }
         let label = match kind {
             Tab::Image => "图像查看",
             Tab::Text => "文本编辑器",
@@ -1597,6 +1640,10 @@ impl Omall {
     }
 
     pub(crate) fn show_ai_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ai_dock.is_some() {
+            self.focus_ai_dock(cx);
+            return;
+        }
         let id = self.ensure_app_tab(Tab::Ai, None, "AI 对话".into());
         self.activate_app_tab(id, window, cx);
     }
@@ -3814,9 +3861,11 @@ impl Omall {
         let draft = self.ai.input.read(cx).value().to_string();
         self.ai.input
             .update(cx, |state, cx| state.set_value("", window, cx));
+        // 停靠后会话由右侧独立窗口承载，主窗体不再保留重复的 AI 标签。
+        self.remove_ai_tab_for_dock(window, cx);
         let shared = std::sync::Arc::new(AiDockShared::new());
         let main_bounds = window.bounds();
-        let initial = ai_dock_target_bounds(
+        let initial = ai_dock_initial_bounds(
             main_bounds,
             420.0 * theme::ui_scale().clamp(0.85, 1.15),
         );
@@ -3847,16 +3896,35 @@ impl Omall {
                         shared,
                     });
                     this.sync_ai_dock(cx);
-                    if let Ok(main_bounds) =
-                        cx.update_window(this.main_window, |_, window, _| window.bounds())
-                    {
-                        this.sync_ai_dock_geometry(main_bounds, cx);
-                    }
+                    this.sync_ai_dock_geometry(cx);
                     cx.notify();
                 }
             });
         })
         .detach();
+    }
+
+    fn remove_ai_tab_for_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tabs.iter().position(|t| t.kind == Tab::Ai) else {
+            return;
+        };
+        let was_active = self.tabs[index].id == self.active_tab_id;
+        self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            let id = self.ensure_app_tab(Tab::Files, None, "文件管理".into());
+            self.active_tab_id = u64::MAX;
+            self.nav_suppress = true;
+            self.activate_app_tab(id, window, cx);
+            self.nav_suppress = false;
+        } else if was_active {
+            let target = index.saturating_sub(1).min(self.tabs.len() - 1);
+            let id = self.tabs[target].id;
+            self.active_tab_id = u64::MAX;
+            self.nav_suppress = true;
+            self.activate_app_tab(id, window, cx);
+            self.nav_suppress = false;
+        }
+        cx.notify();
     }
 
     pub(crate) fn dock_ai_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3991,23 +4059,24 @@ impl Omall {
         let _ = view.update(cx, |view, cx| view.on_external_update(cx));
     }
 
-    fn sync_ai_dock_geometry(&mut self, main_bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let Some((handle, side_hwnd, side_width)) = self.ai_dock.as_ref().map(|s| {
-            let handle = s.handle;
-            let info = cx
-                .update_window(handle, |_, window, _| {
-                    (crate::tray::window_hwnd(window), window.bounds().size.width.as_f32())
-                })
-                .unwrap_or((0, 420.0));
-            (handle, info.0, info.1)
-        }) else {
+    fn sync_ai_dock_geometry(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.ai_dock.as_ref().map(|s| s.handle) else {
             return;
         };
-        let _ = handle;
+        let side_hwnd = cx
+            .update_window(handle, |_, window, _| crate::tray::window_hwnd(window))
+            .unwrap_or(0);
         let main_hwnd = cx
             .update_window(self.main_window, |_, window, _| crate::tray::window_hwnd(window))
             .unwrap_or(0);
-        let target = ai_dock_target_bounds(main_bounds, side_width.clamp(320.0, 560.0));
+        let (Some(main_rect), Some(side_rect)) = (
+            window_outer_rect(main_hwnd),
+            window_outer_rect(side_hwnd),
+        ) else {
+            return;
+        };
+        // 用双方外框矩形对齐：顶边/底边与主窗体一致，宽度保留用户手动调整后的值。
+        let target = ai_dock_outer_target(main_rect, side_rect.2);
         apply_ai_dock_window(main_hwnd, side_hwnd, target);
     }
 
