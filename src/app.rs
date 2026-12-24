@@ -266,6 +266,7 @@ enum PasswordAction {
 
 pub(crate) struct AiDockSession {
     handle: AnyWindowHandle,
+    side_hwnd: isize,
     view: WeakEntity<AiDockView>,
     shared: std::sync::Arc<AiDockShared>,
 }
@@ -761,9 +762,12 @@ impl Omall {
             },
         ));
 
-        subs.push(cx.observe_window_bounds(window, |this, _window, cx| {
+        subs.push(cx.observe_window_bounds(window, |this, window, cx| {
             if this.ai_dock.is_some() {
-                this.sync_ai_dock_geometry(cx);
+                // 回调发生在主窗体 bounds 更新期间，不能再次用 update_window 重入借用主窗体，
+                // 直接使用回调传入的 window 取 HWND，否则会取到 0 导致停靠窗不跟随。
+                let main_hwnd = crate::tray::window_hwnd(window);
+                this.sync_ai_dock_geometry_with_main(main_hwnd, cx);
             }
         }));
         crate::startup::mark("omall.subs_done");
@@ -3890,8 +3894,12 @@ impl Omall {
             let _ = this.update(cx, |this: &mut Omall, cx| {
                 this.ai_dock_opening = false;
                 if let Ok((handle, view)) = result {
+                    let side_hwnd = cx
+                        .update_window(handle, |_, window, _| crate::tray::window_hwnd(window))
+                        .unwrap_or(0);
                     this.ai_dock = Some(AiDockSession {
                         handle,
+                        side_hwnd,
                         view: view.downgrade(),
                         shared,
                     });
@@ -4127,15 +4135,20 @@ impl Omall {
     }
 
     fn sync_ai_dock_geometry(&mut self, cx: &mut Context<Self>) {
-        let Some(handle) = self.ai_dock.as_ref().map(|s| s.handle) else {
-            return;
-        };
-        let side_hwnd = cx
-            .update_window(handle, |_, window, _| crate::tray::window_hwnd(window))
-            .unwrap_or(0);
         let main_hwnd = cx
             .update_window(self.main_window, |_, window, _| crate::tray::window_hwnd(window))
             .unwrap_or(0);
+        self.sync_ai_dock_geometry_with_main(main_hwnd, cx);
+    }
+
+    fn sync_ai_dock_geometry_with_main(&mut self, main_hwnd: isize, _cx: &mut Context<Self>) {
+        if main_hwnd == 0 {
+            return;
+        }
+        let Some(side_hwnd) = self.ai_dock.as_ref().map(|s| s.side_hwnd).filter(|h| *h != 0)
+        else {
+            return;
+        };
         let (Some(main_rect), Some(side_rect)) = (
             window_outer_rect(main_hwnd),
             window_outer_rect(side_hwnd),
