@@ -19,7 +19,7 @@ use crate::settings::{SettingsTab, SettingsView};
 use crate::taskbar_monitor::{MonitorConfig, TaskbarMonitor};
 use crate::theme;
 use crate::tray::{Tray, TrayEvent};
-use crate::views::ai::AiState;
+use crate::views::ai::{AiDockCommand, AiDockShared, AiDockSnapshot, AiDockView, AiState};
 use crate::views::archive::ArchiveState;
 use crate::views::clean::CleanState;
 use crate::views::download::DownloadState;
@@ -264,6 +264,12 @@ enum PasswordAction {
     },
 }
 
+pub(crate) struct AiDockSession {
+    handle: AnyWindowHandle,
+    view: WeakEntity<AiDockView>,
+    shared: std::sync::Arc<AiDockShared>,
+}
+
 struct PasswordPrompt {
     title: String,
     hint: String,
@@ -287,6 +293,9 @@ pub struct Omall {
     pub download: DownloadState,
     pub files: FilesState,
     pub ai: AiState,
+    pub(crate) ai_dock: Option<AiDockSession>,
+    ai_dock_opening: bool,
+    main_window: AnyWindowHandle,
     pub clean: CleanState,
     pub notes: NotesState,
     pub clipboard: crate::views::clipboard::ClipboardState,
@@ -428,6 +437,73 @@ fn restore_window_foreground(window: &Window) {
     #[cfg(not(windows))]
     {
         let _ = window;
+    }
+}
+
+
+fn ai_dock_target_bounds(main_bounds: Bounds<Pixels>, width: f32) -> Bounds<Pixels> {
+    let mx = main_bounds.origin.x.as_f32();
+    let my = main_bounds.origin.y.as_f32();
+    let mw = main_bounds.size.width.as_f32();
+    let mh = main_bounds.size.height.as_f32();
+    let width = width.clamp(300.0, 560.0);
+    let gap = 4.0;
+    let mut x = mx + mw + gap;
+    let mut y = my;
+    let mut height = mh;
+    let monitors = crate::desktop::win::monitors();
+    let center_x = mx + mw / 2.0;
+    let center_y = my + mh / 2.0;
+    let work = monitors
+        .iter()
+        .find(|m| {
+            center_x >= m.bounds.x
+                && center_x <= m.bounds.x + m.bounds.w
+                && center_y >= m.bounds.y
+                && center_y <= m.bounds.y + m.bounds.h
+        })
+        .or_else(|| monitors.first())
+        .map(|m| (m.work.x, m.work.y, m.work.w, m.work.h));
+    if let Some((wx, wy, ww, wh)) = work {
+        if x + width > wx + ww {
+            x = (wx + ww - width).max(wx);
+        }
+        height = mh.min(wh);
+        y = my.clamp(wy, (wy + wh - height).max(wy));
+    }
+    Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
+}
+
+fn apply_ai_dock_window(main_hwnd: isize, side_hwnd: isize, bounds: Bounds<Pixels>) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GWLP_HWNDPARENT, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+        };
+        if side_hwnd == 0 {
+            return;
+        }
+        let h = side_hwnd as HWND;
+        unsafe {
+            if main_hwnd != 0 {
+                let owner = SetWindowLongPtrW(h, GWLP_HWNDPARENT, main_hwnd as isize);
+                let _ = owner;
+            }
+            SetWindowPos(
+                h,
+                std::ptr::null_mut(),
+                bounds.origin.x.as_f32().round() as i32,
+                bounds.origin.y.as_f32().round() as i32,
+                bounds.size.width.as_f32().round() as i32,
+                bounds.size.height.as_f32().round() as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (main_hwnd, side_hwnd, bounds);
     }
 }
 
@@ -636,14 +712,22 @@ impl Omall {
         subs.push(cx.subscribe_in(
             &ai_input,
             window,
-            |this: &mut Omall, _input, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
+            |this: &mut Omall, _input, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { shift: false, .. } => {
                     this.ai.send(window, cx);
                     cx.notify();
                 }
+                _ => {}
             },
         ));
 
+        subs.push(cx.observe_window_bounds(window, |this, window, cx| {
+            if this.ai_dock.is_some() {
+                let bounds = window.bounds();
+                this.sync_ai_dock_geometry(bounds, cx);
+            }
+        }));
         crate::startup::mark("omall.subs_done");
         // 自适应轮询：播放中 16ms；文件后台操作 33ms；下载/预览/索引/压缩包 100ms；空闲 250ms。
         let media_tick = cx.spawn_in(window, async move |this, cx| {
@@ -715,8 +799,24 @@ impl Omall {
                     if layout.archive.enabled && this.archive.poll() {
                         changed = true;
                     }
-                    if layout.ai.enabled && this.poll_ai(window, cx) {
+                    if this.ai_dock.is_some() && !this.ai_dock_alive(cx) {
+                        this.ai_dock = None;
                         changed = true;
+                    }
+                    let mut ai_changed = false;
+                    if layout.ai.enabled {
+                        if this.poll_ai(window, cx) {
+                            ai_changed = true;
+                        }
+                        if this.process_ai_dock_commands(window, cx) {
+                            ai_changed = true;
+                        }
+                    }
+                    if ai_changed {
+                        changed = true;
+                        if this.ai_dock.is_some() {
+                            this.sync_ai_dock(cx);
+                        }
                     }
                     if layout.clean.enabled && this.clean.poll() {
                         changed = true;
@@ -752,6 +852,7 @@ impl Omall {
                                 changed = true;
                             }
                             TrayEvent::Quit => {
+                                this.close_ai_dock(cx);
                                 this.tray.stop();
                                 this.hotkey.stop();
                                 crate::record::shutdown();
@@ -934,6 +1035,9 @@ impl Omall {
             browser_pending_url: None,
             miniapp_home_window: None,
             miniapp_home_opening: false,
+            ai_dock: None,
+            ai_dock_opening: false,
+            main_window: window.window_handle(),
             _subs: subs,
             _media_tick: media_tick,
             _ipc_task: None,
@@ -1342,7 +1446,10 @@ impl Omall {
             Tab::Media => self.media.shutdown(window),
             Tab::Download => self.download.stop_all(),
             Tab::Files => self.files.release_background(cx),
-            Tab::Ai => self.ai.shutdown(window, cx),
+            Tab::Ai => {
+                self.close_ai_dock(cx);
+                self.ai.shutdown(window, cx);
+            }
             Tab::Clean => self.clean.cancel(),
             Tab::Notes => self.notes.shutdown(window, cx),
             Tab::Clipboard => self.clipboard.shutdown(window, cx),
@@ -1661,6 +1768,8 @@ impl Omall {
             33
         } else if self.ai.is_active() {
             60
+        } else if self.ai_dock.is_some() {
+            80
         } else if self.archive.is_busy()
             || self.image.is_busy()
             || self.text.is_indexing()
@@ -2034,6 +2143,7 @@ impl Omall {
         let action = cx.global::<Prefs>().close_action;
         match action {
             CloseAction::Exit => {
+                self.close_ai_dock(cx);
                 self.tray.stop();
                 self.hotkey.stop();
                 crate::record::shutdown();
@@ -3685,6 +3795,220 @@ impl Omall {
             });
         })
         .detach();
+    }
+
+
+    pub(crate) fn detach_ai_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = &self.ai_dock {
+            let handle = session.handle;
+            let _ = cx.update_window(handle, |_, window, _| window.activate_window());
+            return;
+        }
+        if self.ai_dock_opening {
+            return;
+        }
+        if !Tab::Ai.enabled_in(cx.global::<Prefs>()) {
+            return;
+        }
+        self.ai_dock_opening = true;
+        let draft = self.ai.input.read(cx).value().to_string();
+        self.ai.input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        let shared = std::sync::Arc::new(AiDockShared::new());
+        let main_bounds = window.bounds();
+        let initial = ai_dock_target_bounds(
+            main_bounds,
+            420.0 * theme::ui_scale().clamp(0.85, 1.15),
+        );
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(initial)),
+            titlebar: Some(TitlebarOptions {
+                title: Some(format!("omall · {}", crate::i18n::t("AI 对话")).into()),
+                appears_transparent: true,
+                ..Default::default()
+            }),
+            window_min_size: Some(size(px(320.), px(420.))),
+            window_background: WindowBackgroundAppearance::Opaque,
+            ..Default::default()
+        };
+        let shared_for_window = shared.clone();
+        let task = gpui_kit::open_window(options, cx, move |window, cx| {
+            apply_component_theme(window, cx);
+            cx.new(|cx| AiDockView::new(window, cx, shared_for_window, draft))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this: &mut Omall, cx| {
+                this.ai_dock_opening = false;
+                if let Ok((handle, view)) = result {
+                    this.ai_dock = Some(AiDockSession {
+                        handle,
+                        view: view.downgrade(),
+                        shared,
+                    });
+                    this.sync_ai_dock(cx);
+                    if let Ok(main_bounds) =
+                        cx.update_window(this.main_window, |_, window, _| window.bounds())
+                    {
+                        this.sync_ai_dock_geometry(main_bounds, cx);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn dock_ai_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock_ai_back_with_draft(window, cx, String::new(), true);
+    }
+
+    fn dock_ai_back_with_draft(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        draft: String,
+        focus_tab: bool,
+    ) {
+        let Some(session) = self.ai_dock.take() else {
+            return;
+        };
+        let _ = cx.update_window(session.handle, |_, window, _| {
+            window.remove_window();
+        });
+        if !draft.is_empty() {
+            self.ai
+                .input
+                .update(cx, |state, cx| state.set_value(draft, window, cx));
+        }
+        if focus_tab {
+            self.show_ai_tab(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn focus_ai_dock(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.ai_dock {
+            let handle = session.handle;
+            let _ = cx.update_window(handle, |_, window, _| window.activate_window());
+        }
+    }
+
+    pub(crate) fn close_ai_dock(&mut self, cx: &mut App) {
+        if let Some(session) = self.ai_dock.take() {
+            let _ = cx.update_window(session.handle, |_, window, _| {
+                window.remove_window();
+            });
+        }
+    }
+
+    fn ai_dock_alive(&self, cx: &mut Context<Self>) -> bool {
+        let Some(session) = &self.ai_dock else {
+            return false;
+        };
+        let handle = session.handle;
+        cx.update_window(handle, |_, _, _| {}).is_ok()
+    }
+
+    pub(crate) fn process_ai_dock_commands(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(session) = &self.ai_dock else {
+            return false;
+        };
+        let shared = session.shared.clone();
+        let cmds: Vec<AiDockCommand> = shared
+            .commands
+            .lock()
+            .map(|mut q| q.drain(..).collect())
+            .unwrap_or_default();
+        if cmds.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for cmd in cmds {
+            match cmd {
+                AiDockCommand::Send(text) => {
+                    self.ai.send_text(text, cx);
+                    changed = true;
+                }
+                AiDockCommand::Stop => {
+                    self.ai.stop();
+                    changed = true;
+                }
+                AiDockCommand::NewChat => {
+                    self.ai.reset_conversation();
+                    changed = true;
+                }
+                AiDockCommand::Decide(decision) => {
+                    self.decide_ai_tool(window, cx, decision);
+                    changed = true;
+                }
+                AiDockCommand::OpenSettings => {
+                    self.open_settings(window, cx, SettingsTab::Ai);
+                }
+                AiDockCommand::DockBack(draft) => {
+                    self.dock_ai_back_with_draft(window, cx, draft, true);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn sync_ai_dock(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = &self.ai_dock else {
+            return;
+        };
+        let shared = session.shared.clone();
+        let view = session.view.clone();
+        let prefs = cx.global::<Prefs>();
+        let configured =
+            !prefs.ai.base_url.trim().is_empty() && !prefs.ai.model.trim().is_empty();
+        let format = prefs.ai.format.label().to_string();
+        let model = prefs.ai.model.clone();
+        let revision = shared
+            .snapshot
+            .lock()
+            .map(|s| s.revision + 1)
+            .unwrap_or(1);
+        let snapshot = AiDockSnapshot {
+            revision,
+            messages: self.ai.messages.clone(),
+            streaming: self.ai.streaming,
+            error: self.ai.error.clone(),
+            notice: self.ai.notice.clone(),
+            pending_tool: self.ai.pending_tool.clone(),
+            configured,
+            format,
+            model,
+        };
+        if let Ok(mut slot) = shared.snapshot.lock() {
+            *slot = snapshot;
+        }
+        let _ = view.update(cx, |view, cx| view.on_external_update(cx));
+    }
+
+    fn sync_ai_dock_geometry(&mut self, main_bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let Some((handle, side_hwnd, side_width)) = self.ai_dock.as_ref().map(|s| {
+            let handle = s.handle;
+            let info = cx
+                .update_window(handle, |_, window, _| {
+                    (crate::tray::window_hwnd(window), window.bounds().size.width.as_f32())
+                })
+                .unwrap_or((0, 420.0));
+            (handle, info.0, info.1)
+        }) else {
+            return;
+        };
+        let _ = handle;
+        let main_hwnd = cx
+            .update_window(self.main_window, |_, window, _| crate::tray::window_hwnd(window))
+            .unwrap_or(0);
+        let target = ai_dock_target_bounds(main_bounds, side_width.clamp(320.0, 560.0));
+        apply_ai_dock_window(main_hwnd, side_hwnd, target);
     }
 
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
