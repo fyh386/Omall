@@ -133,7 +133,7 @@ impl SettingsView {
             PanelId::Text => "纯文本编辑 + 实时统计；达到阈值自动进入只读大文件极速模式（内存映射 + 稀疏行索引）",
             PanelId::Markdown => "大纲 + 阅读 / 编辑切换 + 衬线预览",
             PanelId::Office => "DOCX / XLSX / PPTX 内嵌预览；菜单栏「编辑」调用系统「打开方式」选择本机 Office 编辑软件（DOC / XLS / PPT 交给系统 Office）",
-            PanelId::Archive => "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 等）",
+            PanelId::Archive => "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / lz4 / iso / cab / deb / rpm / cpio 等），限额配置位于 %APPDATA%\\omall\\archive_limits.json",
             PanelId::Media => "基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式",
             PanelId::Download => "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头",
             PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 直达 / 回收站 / 磁盘容量 / 多标签、多视图与 DOCX 预览",

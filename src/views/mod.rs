@@ -34,8 +34,11 @@ pub mod text;
 pub const IMAGE_ASSET_MAX_SIDE: u32 = 1600;
 const IMAGE_ASSET_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-/// 把常见图片字节统一解码并转成缩略受限的 PNG。
-pub fn decode_image_png(bytes: &[u8], max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+/// 把常见图片字节统一解码并转成缩略受限的 PNG，返回 (png, 原宽, 原高, 输出宽, 输出高)。
+pub fn decode_image_thumbnail(
+    bytes: &[u8],
+    max_side: u32,
+) -> Option<(Vec<u8>, u32, u32, u32, u32)> {
     let img = ::image::load_from_memory(bytes).ok()?;
     let (w, h) = (img.width(), img.height());
     let img = if w.max(h) > max_side {
@@ -44,7 +47,12 @@ pub fn decode_image_png(bytes: &[u8], max_side: u32) -> Option<(Vec<u8>, u32, u3
         img
     };
     let (dw, dh) = (img.width(), img.height());
-    Some((crate::samples::encode_png(&img), dw, dh))
+    Some((crate::samples::encode_png(&img), w, h, dw, dh))
+}
+
+/// 把常见图片字节统一解码并转成缩略受限的 PNG。
+pub fn decode_image_png(bytes: &[u8], max_side: u32) -> Option<(Vec<u8>, u32, u32)> {
+    decode_image_thumbnail(bytes, max_side).map(|(png, _, _, dw, dh)| (png, dw, dh))
 }
 
 /// 按 key 缓存的 GPUI 图片句柄，供 Markdown / Office 内嵌图片复用。

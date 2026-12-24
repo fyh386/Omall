@@ -499,6 +499,88 @@ impl ArchiveState {
     }
 }
 
+const HEX_PREVIEW_COLS: usize = 16;
+
+fn format_hex_dump(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for (row, chunk) in bytes.chunks(HEX_PREVIEW_COLS).enumerate() {
+        let offset = row * HEX_PREVIEW_COLS;
+        out.push_str(&format!("{offset:08x}  "));
+        for i in 0..HEX_PREVIEW_COLS {
+            if let Some(b) = chunk.get(i) {
+                out.push_str(&format!("{b:02x} "));
+            } else {
+                out.push_str("   ");
+            }
+            if i == 7 {
+                out.push(' ');
+            }
+        }
+        out.push_str(" |");
+        for b in chunk {
+            let c = *b as char;
+            out.push(if c.is_ascii_graphic() || c == ' ' { c } else { '.' });
+        }
+        out.push_str("|
+");
+    }
+    out
+}
+
+fn find_first_file(dir: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            if let Some(found) = find_first_file(&p) {
+                return Some(found);
+            }
+        } else {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn load_nested_preview(path: &Path, entry: &archive::EntryInfo, password: Option<&str>) -> String {
+    let temp = std::env::temp_dir().join(format!(
+        "omall_nested_preview_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let result = (|| -> Result<String, String> {
+        std::fs::create_dir_all(&temp).map_err(|e| format!("创建临时目录失败：{e}"))?;
+        archive::extract_entry_with_password(path, &temp, &entry.name, password)?;
+        let Some(inner) = find_first_file(&temp) else {
+            return Err("嵌套压缩包为空".into());
+        };
+        let doc = archive::list(&inner, None)?;
+        let mut lines = vec![format!(
+            "嵌套压缩包（{}）：{} 项，解压后 {}", 
+            doc.format.label(),
+            doc.entries.len(),
+            views::format_size(doc.total_size.min(usize::MAX as u64) as usize)
+        )];
+        for e in doc.entries.iter().take(200) {
+            lines.push(format!(
+                "{}  {}",
+                if e.is_dir { "DIR " } else { "FILE" },
+                e.name
+            ));
+        }
+        if doc.entries.len() > 200 {
+            lines.push(format!("…… 其余 {} 项未显示", doc.entries.len() - 200));
+        }
+        Ok(lines.join("
+"))
+    })();
+    let _ = std::fs::remove_dir_all(&temp);
+    result.unwrap_or_else(|e| format!("嵌套压缩包预览失败：{e}"))
+}
+
 fn load_preview(
     path: &Path,
     entry: &archive::EntryInfo,
@@ -539,20 +621,11 @@ fn load_preview(
                 });
             }
             match archive::read_entry_capped(path, entry.index, archive::PREVIEW_IMAGE_BYTES, password) {
-                Ok(bytes) => match image::load_from_memory(&bytes) {
-                    Ok(img) => {
-                        let (w, h) = (img.width(), img.height());
-                        let shown = if w.max(h) > PREVIEW_IMAGE_MAX_SIDE {
-                            img.thumbnail(PREVIEW_IMAGE_MAX_SIDE, PREVIEW_IMAGE_MAX_SIDE)
-                        } else {
-                            img
-                        };
-                        let png = crate::samples::encode_png(&shown);
-                        Ok(PreviewLoaded::Image { name, png, w, h })
-                    }
-                    Err(e) => Ok(PreviewLoaded::Info {
+                Ok(bytes) => match views::decode_image_thumbnail(&bytes, PREVIEW_IMAGE_MAX_SIDE) {
+                    Some((png, w, h, _dw, _dh)) => Ok(PreviewLoaded::Image { name, png, w, h }),
+                    None => Ok(PreviewLoaded::Info {
                         name,
-                        text: format!("图片解码失败：{e}"),
+                        text: "图片解码失败".into(),
                     }),
                 },
                 Err(e) if archive::is_password_error(&e) => Err(e),
@@ -562,6 +635,28 @@ fn load_preview(
                 }),
             }
         }
+        PreviewKind::Hex => {
+            let limit = archive::ArchiveLimits::load().hex_preview_bytes;
+            match archive::read_entry_capped(path, entry.index, limit, password) {
+                Ok(bytes) => {
+                    let truncated = entry.size > bytes.len() as u64;
+                    Ok(PreviewLoaded::Text {
+                        name,
+                        text: format_hex_dump(&bytes),
+                        truncated,
+                    })
+                }
+                Err(e) if archive::is_password_error(&e) => Err(e),
+                Err(e) => Ok(PreviewLoaded::Info {
+                    name,
+                    text: format!("预览失败：{e}"),
+                }),
+            }
+        }
+        PreviewKind::Archive => Ok(PreviewLoaded::Info {
+            name: name.clone(),
+            text: load_nested_preview(path, entry, password),
+        }),
         PreviewKind::Other => Ok(PreviewLoaded::Info {
             name,
             text: format!(
@@ -712,7 +807,8 @@ impl Omall {
             } else {
                 match archive::preview_kind(&item.name) {
                     PreviewKind::Image => Icon::Image,
-                    PreviewKind::Text => Icon::Text,
+                    PreviewKind::Text | PreviewKind::Hex => Icon::Text,
+                    PreviewKind::Archive => Icon::Archive,
                     PreviewKind::Other => Icon::Brand,
                 }
             };
@@ -902,6 +998,58 @@ impl Omall {
                             .text_size(px(11.))
                             .text_color(muted)
                             .child(crate::i18n::archive_items(items.len())),
+                    )
+                    .child(div().w(px(1.)).h(px(16.)).bg(line))
+                    .child(
+                        div()
+                            .id("arc-test-btn")
+                            .h(px(24.))
+                            .px(px(7.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .text_color(ink)
+                            .hover(move |s| s.bg(softer_bg))
+                            .child(crate::i18n::t("测试"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                let Some(path) = this.archive.path.clone() else { return; };
+                                let pwd = this.archive.password.clone();
+                                this.archive.spawn_op(move |_| {
+                                    let report = archive::test_archive(&path, pwd.as_deref())?;
+                                    if report.ok {
+                                        Ok(format!("完整性校验通过：{} 个文件（{}）", report.files, views::format_size(report.bytes.min(usize::MAX as u64) as usize)))
+                                    } else {
+                                        Ok(format!("完整性校验失败：{}", report.errors.join("；")))
+                                    }
+                                });
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("arc-hash-btn")
+                            .h(px(24.))
+                            .px(px(7.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .text_color(ink)
+                            .hover(move |s| s.bg(softer_bg))
+                            .child(crate::i18n::t("哈希"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                let Some(path) = this.archive.path.clone() else { return; };
+                                let pwd = this.archive.password.clone();
+                                this.archive.spawn_op(move |_| {
+                                    let report = archive::hash_archive(&path, "sha256", pwd.as_deref())?;
+                                    let first = report.rows.first().map(|r| format!("{}  {}", r.digest, r.name)).unwrap_or_else(|| "空压缩包".into());
+                                    Ok(format!("SHA-256 计算完成：{} 个文件，{}", report.rows.len(), first))
+                                });
+                                cx.notify();
+                            })),
                     )
             })
             .child(

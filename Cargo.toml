@@ -20,13 +20,20 @@ encoding_rs = "0.8"
 chardetng = "1.0"
 rar-rs = "=0.22.1"
 time = { version = "0.3", features = ["formatting", "local-offset"] }
-zip = { version = "9", default-features = false, features = ["deflate-flate2", "aes-crypto"] }
-sevenz-rust2 = { version = "0.28", default-features = false, features = ["deflate", "aes256", "compress", "util"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "aes-crypto", "bzip2", "zstd", "lzma", "xz", "ppmd"] }
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["deflate", "aes256", "compress", "util", "bzip2", "lz4", "zstd", "ppmd"] }
 tar = "0.4"
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
-ruzstd = "0.9"
 bzip2-rs = "0.1"
+bzip2 = "0.6"
+zstd = { version = "0.13", features = ["zstdmt"] }
+lz4_flex = "0.11"
+sha2 = "0.10"
+sha1 = "0.10"
+crc32fast = "1"
+cab = "0.6"
+iso9660_simple = "0.3"
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_NetworkManagement_WNet", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_DataExchange", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Security_Cryptography", "Win32_Foundation", "Win32_Globalization"] }
 hayro = "0.10.0"
 libloading = "0.8"
@@ -54,3 +61,35 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+# 归档编解码热路径单独按速度优化，主程序仍保持体积优先
+[profile.release.package.zip]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.zlib-rs]
+opt-level = 3
+[profile.release.package.sevenz-rust2]
+opt-level = 3
+[profile.release.package.lzma-rust2]
+opt-level = 3
+[profile.release.package.rar-rs]
+opt-level = 3
+[profile.release.package.tar]
+opt-level = 3
+[profile.release.package.zstd]
+opt-level = 3
+[profile.release.package.zstd-safe]
+opt-level = 3
+[profile.release.package.zstd-sys]
+opt-level = 3
+[profile.release.package.lz4_flex]
+opt-level = 3
+[profile.release.package.bzip2]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.sha1]
+opt-level = 3

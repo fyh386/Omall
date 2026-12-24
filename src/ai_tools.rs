@@ -278,8 +278,24 @@ pub fn all_tools() -> Vec<ToolDef> {
             schema(json!({"path": s("压缩包路径"), "dest": s("解压目标目录")}), &["path", "dest"])),
         tool!("archive.extract_entry", "解压指定条目", "解压压缩包内指定条目到目标目录", Write,
             schema(json!({"path": s("压缩包路径"), "dest": s("目标目录"), "entry": s("条目名")}), &["path", "dest", "entry"])),
-        tool!("archive.create", "新建压缩包", "将多个文件/文件夹压缩为 ZIP 或 RAR（按输出扩展名）", Write,
-            schema(json!({"output": s("输出压缩包路径"), "sources": arr("源路径列表"), "password": s("可选密码")}), &["output", "sources"])),
+        tool!("archive.create", "新建压缩包", "将多个文件/文件夹压缩为 ZIP / RAR / 7Z / TAR 系列 / 单流压缩（按输出扩展名）", Write,
+            schema(json!({"output": s("输出压缩包路径"), "sources": arr("源路径列表"), "password": s("可选密码（仅 ZIP/RAR）")}), &["output", "sources"])),
+        tool!("archive.search", "包内搜索", "不解压全包，按文本内容搜索压缩包内条目", Read,
+            schema(json!({"path": s("压缩包路径"), "query": s("搜索文本"), "case_insensitive": b("是否忽略大小写"), "include": s("可选文件名通配符/子串过滤"), "password": s("可选密码")}), &["path", "query"])),
+        tool!("archive.test", "测试压缩包", "逐条目读取校验压缩包完整性", Read,
+            schema(json!({"path": s("压缩包路径"), "password": s("可选密码")}), &["path"])),
+        tool!("archive.hash", "压缩包哈希清单", "计算压缩包内每个文件的 SHA-256 / SHA-1 / CRC32", Read,
+            schema(json!({"path": s("压缩包路径"), "algorithm": s("sha256 | sha1 | crc32"), "password": s("可选密码")}), &["path"])),
+        tool!("archive.diff", "对比压缩包", "比较两个压缩包条目差异，文本条目附带基础 unified patch", Read,
+            schema(json!({"left": s("左侧压缩包路径"), "right": s("右侧压缩包路径"), "password": s("可选密码")}), &["left", "right"])),
+        tool!("archive.add", "向压缩包添加文件", "向已有压缩包追加文件或文件夹", Write,
+            schema(json!({"path": s("压缩包路径"), "sources": arr("待添加源路径列表"), "password": s("可选密码")}), &["path", "sources"])),
+        tool!("archive.remove", "删除压缩包内条目", "从压缩包移除指定文件/文件夹条目", Write,
+            schema(json!({"path": s("压缩包路径"), "entries": arr("要移除的条目名列表")}), &["path", "entries"])),
+        tool!("archive.rename", "重命名压缩包内条目", "重命名或移动压缩包内条目", Write,
+            schema(json!({"path": s("压缩包路径"), "from": s("原条目路径"), "to": s("新条目路径")}), &["path", "from", "to"])),
+        tool!("archive.convert", "转换压缩包格式", "把压缩包转换成由输出扩展名决定的新格式", Write,
+            schema(json!({"source": s("源压缩包路径"), "output": s("输出压缩包路径"), "password": s("输出 ZIP/RAR 可选密码")}), &["source", "output"])),
         // ---- 音视频 ----
         tool!("media.open", "打开媒体", "用内置播放器打开音视频文件", Read,
             schema(json!({"path": s("媒体文件路径")}), &["path"])),
@@ -1080,6 +1096,66 @@ fn exec_archive(
             let sources = paths_arg(args, "sources")?;
             let pwd = args.get("password").and_then(Value::as_str);
             let sum = crate::archive::create_archive(&output, &sources, pwd)?;
+            Ok(json!({"output": output.to_string_lossy(), "files": sum.files, "bytes": sum.bytes}))
+        }
+        "archive.search" => {
+            let path = get_path(args, "path")?;
+            let query = args.get("query").and_then(Value::as_str).unwrap_or_default();
+            let ci = args.get("case_insensitive").and_then(Value::as_bool).unwrap_or(false);
+            let include = args.get("include").and_then(Value::as_str);
+            let pwd = args.get("password").and_then(Value::as_str);
+            let report = crate::archive::grep_archive(&path, query, ci, include, pwd)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "archive.test" => {
+            let path = get_path(args, "path")?;
+            let pwd = args.get("password").and_then(Value::as_str);
+            let report = crate::archive::test_archive(&path, pwd)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "archive.hash" => {
+            let path = get_path(args, "path")?;
+            let algo = args.get("algorithm").and_then(Value::as_str).unwrap_or("sha256");
+            let pwd = args.get("password").and_then(Value::as_str);
+            let report = crate::archive::hash_archive(&path, algo, pwd)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "archive.diff" => {
+            let left = get_path(args, "left")?;
+            let right = get_path(args, "right")?;
+            let pwd = args.get("password").and_then(Value::as_str);
+            let report = crate::archive::diff_archives(&left, &right, pwd)?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        }
+        "archive.add" => {
+            let path = get_path(args, "path")?;
+            let sources = paths_arg(args, "sources")?;
+            let pwd = args.get("password").and_then(Value::as_str);
+            let sum = crate::archive::add_to_archive(&path, &sources, pwd)?;
+            Ok(json!({"files": sum.files, "bytes": sum.bytes}))
+        }
+        "archive.remove" => {
+            let path = get_path(args, "path")?;
+            let entries: Vec<String> = args
+                .get("entries")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default();
+            let removed = crate::archive::remove_from_archive(&path, &entries)?;
+            Ok(json!({"removed": removed}))
+        }
+        "archive.rename" => {
+            let path = get_path(args, "path")?;
+            let from = args.get("from").and_then(Value::as_str).unwrap_or_default();
+            let to = args.get("to").and_then(Value::as_str).unwrap_or_default();
+            let changed = crate::archive::rename_in_archive(&path, from, to)?;
+            Ok(json!({"changed": changed}))
+        }
+        "archive.convert" => {
+            let source = get_path(args, "source")?;
+            let output = get_path(args, "output")?;
+            let pwd = args.get("password").and_then(Value::as_str);
+            let sum = crate::archive::convert_archive(&source, &output, pwd)?;
             Ok(json!({"output": output.to_string_lossy(), "files": sum.files, "bytes": sum.bytes}))
         }
         _ => Err(format!("未知工具：{name}")),

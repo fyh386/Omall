@@ -2926,7 +2926,8 @@ impl Omall {
                             crate::i18n::t("压缩包"),
                             &[
                                 "zip", "7z", "rar", "tar", "tgz", "gz", "txz", "xz",
-                                "tzst", "zst", "tbz2", "bz2",
+                                "tzst", "zst", "tbz2", "bz2", "lz4", "iso", "cab",
+                                "deb", "rpm", "cpio", "jar", "apk", "whl", "epub",
                             ],
                         )
                     },
@@ -2965,6 +2966,8 @@ impl Omall {
                                 dialog
                                     .add_filter(crate::i18n::t("ZIP 压缩包"), &["zip"])
                                     .add_filter(crate::i18n::t("RAR 压缩包"), &["rar"])
+                                    .add_filter(crate::i18n::t("7Z 压缩包"), &["7z"])
+                                    .add_filter(crate::i18n::t("TAR / 压缩 TAR"), &["tar", "gz", "xz", "zst", "bz2", "lz4"])
                                     .set_file_name("archive.zip")
                             },
                             |picked_out, this, window, cx| {
@@ -2974,16 +2977,23 @@ impl Omall {
                                 if out.extension().is_none() {
                                     out.set_extension("zip");
                                 }
-                                let ext = out
-                                    .extension()
-                                    .and_then(|e| e.to_str())
-                                    .map(|e| e.to_ascii_lowercase())
+                                let lower = out
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().to_ascii_lowercase())
                                     .unwrap_or_default();
-                                if ext == "zip" || ext == "rar" {
+                                let creatable = [
+                                    ".zip", ".rar", ".7z", ".tar", ".tar.gz", ".tgz",
+                                    ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.bz2",
+                                    ".tbz2", ".tbz", ".tar.lz4", ".tlz4", ".gz", ".xz",
+                                    ".zst", ".bz2", ".lz4",
+                                ]
+                                .iter()
+                                .any(|suffix| lower.ends_with(suffix));
+                                if creatable {
                                     this.open_password_prompt(
                                         crate::i18n::t("创建压缩包"),
                                         crate::i18n::t(
-                                            "设置压缩密码（留空则不加密）：ZIP 使用 AES-256，RAR 使用 RAR5 AES-256",
+                                            "设置压缩密码（留空则不加密）：仅 ZIP 使用 AES-256、RAR 使用 RAR5 AES-256；其他格式请留空",
                                         ),
                                         "创建",
                                         PasswordAction::CreateArchive { out, files },
@@ -2994,7 +3004,7 @@ impl Omall {
                                     );
                                 } else {
                                     this.archive.notice = Some(format!(
-                                        "仅支持创建 .zip 或 .rar 压缩包（当前 .{ext}）"
+                                        "不支持的压缩创建格式：{lower}"
                                     ));
                                     cx.notify();
                                 }
