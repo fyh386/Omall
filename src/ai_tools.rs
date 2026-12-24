@@ -409,7 +409,11 @@ pub fn all_tools() -> Vec<ToolDef> {
                 "positions": {"type": "array", "description": "坐标列表", "items": {"type": "object", "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["name", "x", "y"], "additionalProperties": false}},
                 "dry_run": b("仅校验不实际移动")
             }), &["positions"])),
-        tool!("desktop.icons.restore", "恢复真实桌面图标布局", "恢复上一次排版前自动保存的 Windows 桌面图标布局", Write, schema(json!({}), &[])),
+        tool!("desktop.icons.history", "列出桌面图标布局历史", "列出每次排版前自动保存的 Windows 桌面图标布局历史快照（含 id、时间、操作和图标数）", Read, schema(json!({}), &[])),
+        tool!("desktop.icons.restore", "恢复真实桌面图标布局", "恢复上一次排版前保存的布局；传 snapshot 可恢复任意历史快照", Write,
+            schema(json!({
+                "snapshot": s("可选历史快照 id（先用 desktop.icons.history 获取），留空恢复上一次排版前布局")
+            }), &[])),
         tool!("desktop.list_rules", "列出整理规则", "列出自动整理规则", Read, schema(json!({}), &[])),
         tool!("desktop.add_rule", "新增整理规则", "新增按扩展名/类型/名称/大小匹配的规则", Write,
             schema(json!({
@@ -1836,8 +1840,13 @@ fn exec_desktop(
             let icons_hidden = lock_desktop(omall).icons_hidden;
             Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
         }
+        "desktop.icons.history" => {
+            let snapshots = crate::desktop::icons::list_history();
+            Ok(json!({"count": snapshots.len(), "snapshots": snapshots}))
+        }
         "desktop.icons.restore" => {
-            let res = crate::desktop::icons::restore_last_layout()?;
+            let snapshot = args.get("snapshot").and_then(Value::as_str);
+            let res = crate::desktop::icons::restore_layout(snapshot)?;
             let icons_hidden = lock_desktop(omall).icons_hidden;
             Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
         }

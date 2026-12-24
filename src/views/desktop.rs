@@ -3277,6 +3277,24 @@ fn action_btn(id: String, label: &str, primary: bool) -> Stateful<Div> {
         .child(label.to_string())
 }
 
+fn format_layout_time(secs: u64) -> String {
+    let Ok(t) = time::OffsetDateTime::from_unix_timestamp(secs as i64) else {
+        return secs.to_string();
+    };
+    let t = time::OffsetDateTime::now_local()
+        .map(|n| t.to_offset(n.offset()))
+        .unwrap_or(t);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second()
+    )
+}
+
 fn card(title: &'static str, children: Vec<AnyElement>) -> AnyElement {
     div()
         .w_full()
@@ -4348,7 +4366,7 @@ impl Omall {
         } else {
             "对真实 Windows 桌面图标排版；若桌面开启了「自动排列图标」，请先在桌面右键 → 查看中取消勾选。排版前会自动备份原布局。若 360桌面助手等工具接管了桌面图标，请先退出后再排版。"
         };
-        let icon_children = vec![
+        let mut icon_children = vec![
             div()
                 .text_size(px(11.))
                 .text_color(ink2)
@@ -4384,6 +4402,54 @@ impl Omall {
                 ],
             ),
         ];
+        let history = crate::desktop::icons::list_history();
+        if !history.is_empty() {
+            icon_children.push(row(
+                "历史备份",
+                vec![
+                    div()
+                        .text_size(px(11.))
+                        .text_color(ink2)
+                        .child(format!("共 {} 份，可恢复到任意一份（保留最近 50 份）", history.len()))
+                        .into_any_element(),
+                ],
+            ));
+            for snap in history.into_iter().take(6) {
+                let id = snap.id.clone();
+                let desc = format!(
+                    "{} · {} · {} 个图标",
+                    format_layout_time(snap.created),
+                    snap.label,
+                    snap.count
+                );
+                icon_children.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .min_h(px(28.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(11.))
+                                .text_color(ink2)
+                                .child(desc),
+                        )
+                        .child(
+                            action_btn(format!("desktop-icons-restore-snap-{}", snap.id), "恢复", false)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                    let id = id.clone();
+                                    this.desktop.run_icon_layout("恢复历史布局", move || {
+                                        crate::desktop::icons::restore_snapshot(&id)
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
         let icon_card = card("桌面图标排版", icon_children);
 
         let notice_el = notice.map(|n| {

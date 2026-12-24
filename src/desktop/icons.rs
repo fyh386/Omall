@@ -1,7 +1,7 @@
 //! 真实 Windows 桌面图标排版：通过 Explorer 桌面 ListView 读取图标并设置坐标。
 //! 兼容 Win10/Win11 的 Progman / WorkerW 两种桌面宿主结构；标准权限，不注入进程。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,8 @@ use super::model::Rect;
 use super::win::monitors;
 
 const BACKUP_FILE: &str = "icon_layout_backup.json";
+const HISTORY_DIR: &str = "icon_layout_history";
+const HISTORY_KEEP: usize = 50;
 const DEFAULT_GAP_X: i32 = 16;
 const DEFAULT_GAP_Y: i32 = 18;
 const DEFAULT_MARGIN: i32 = 24;
@@ -85,8 +87,152 @@ struct BackupEntry {
     y: i32,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LayoutSnapshotInfo {
+    pub id: String,
+    pub created: u64,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LayoutSnapshotFile {
+    id: String,
+    created: u64,
+    label: String,
+    entries: Vec<BackupEntry>,
+}
+
 fn backup_path() -> PathBuf {
     super::store::dir().join(BACKUP_FILE)
+}
+
+fn history_dir() -> PathBuf {
+    super::store::dir().join(HISTORY_DIR)
+}
+
+fn snapshot_entries(icons: &[DesktopIcon]) -> Vec<BackupEntry> {
+    icons
+        .iter()
+        .map(|i| BackupEntry {
+            name: i.name.clone(),
+            x: i.screen_x,
+            y: i.screen_y,
+        })
+        .collect()
+}
+
+fn prune_history(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(u64, PathBuf)> = read
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                return None;
+            }
+            let id = path.file_stem()?.to_str()?.parse::<u64>().ok()?;
+            Some((id, path))
+        })
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(HISTORY_KEEP) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn seed_legacy_history(dir: &Path) {
+    let has_history = std::fs::read_dir(dir)
+        .map(|mut it| {
+            it.any(|e| {
+                e.ok()
+                    .and_then(|e| e.path().extension().map(|s| s == "json"))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false);
+    if has_history {
+        return;
+    }
+    let path = backup_path();
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(entries) = serde_json::from_str::<Vec<BackupEntry>>(&text) else {
+        return;
+    };
+    let created = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or_else(super::store::now_secs);
+    let id = format!("{:013}0", created as u128 * 1000);
+    let snapshot = LayoutSnapshotFile {
+        id: id.clone(),
+        created,
+        label: "历史备份（升级前）".into(),
+        entries,
+    };
+    if let Ok(text) = serde_json::to_string_pretty(&snapshot) {
+        let _ = std::fs::write(dir.join(format!("{id}.json")), text);
+    }
+}
+
+fn save_history_snapshot(icons: &[DesktopIcon], label: &str) -> Option<String> {
+    let dir = history_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    seed_legacy_history(&dir);
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as u64;
+    let id = millis.to_string();
+    let snapshot = LayoutSnapshotFile {
+        id: id.clone(),
+        created: millis / 1000,
+        label: label.to_string(),
+        entries: snapshot_entries(icons),
+    };
+    let text = serde_json::to_string_pretty(&snapshot).ok()?;
+    std::fs::write(dir.join(format!("{id}.json")), text).ok()?;
+    prune_history(&dir);
+    Some(id)
+}
+
+/// 列出历史布局快照（新到旧）。
+pub fn list_history() -> Vec<LayoutSnapshotInfo> {
+    let dir = history_dir();
+    if dir.is_dir() {
+        seed_legacy_history(&dir);
+    }
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(snapshot) = serde_json::from_str::<LayoutSnapshotFile>(&text) else {
+            continue;
+        };
+        out.push(LayoutSnapshotInfo {
+            id: snapshot.id,
+            created: snapshot.created,
+            label: snapshot.label,
+            count: snapshot.entries.len(),
+        });
+    }
+    out.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)));
+    out.truncate(HISTORY_KEEP);
+    out
 }
 
 fn monitor_list() -> Vec<MonitorInfo> {
@@ -196,7 +342,7 @@ pub fn apply_grid(opts: &GridOptions) -> Result<LayoutResult, String> {
             return Err("桌面上没有可排版的图标".into());
         }
         let targets = plan_grid(&icons, &mons, opts)?;
-        apply_targets(&targets, opts.dry_run, true)
+        apply_targets(&targets, opts.dry_run, true, "网格整理")
     }
     #[cfg(not(windows))]
     {
@@ -214,7 +360,12 @@ pub fn apply_pattern(opts: &PatternOptions) -> Result<LayoutResult, String> {
             return Err("桌面上没有可排版的图标".into());
         }
         let targets = plan_pattern(&icons, &mons, opts)?;
-        apply_targets(&targets, opts.dry_run, true)
+        let label = if opts.pattern.trim().eq_ignore_ascii_case("text") {
+            format!("文字图案：{}", opts.text.as_deref().unwrap_or_default().trim())
+        } else {
+            format!("图案排版：{}", opts.pattern.trim())
+        };
+        apply_targets(&targets, opts.dry_run, true, &label)
     }
     #[cfg(not(windows))]
     {
@@ -225,13 +376,14 @@ pub fn apply_pattern(opts: &PatternOptions) -> Result<LayoutResult, String> {
 
 /// 自定义坐标：坐标为屏幕像素坐标（与 desktop.icons.list 的 screen_x/screen_y 一致）。
 pub fn apply_positions(entries: &[(String, i32, i32)], dry_run: bool) -> Result<LayoutResult, String> {
-    apply_positions_inner(entries, dry_run, true)
+    apply_positions_inner(entries, dry_run, true, "按坐标排版")
 }
 
 fn apply_positions_inner(
     entries: &[(String, i32, i32)],
     dry_run: bool,
     save_backup: bool,
+    label: &str,
 ) -> Result<LayoutResult, String> {
     #[cfg(windows)]
     {
@@ -268,27 +420,49 @@ fn apply_positions_inner(
                 work_y: *sy - work.work.y as i32,
             });
         }
-        apply_targets(&targets, dry_run, save_backup)
+        apply_targets(&targets, dry_run, save_backup, label)
     }
     #[cfg(not(windows))]
     {
-        let _ = (entries, dry_run, save_backup);
+        let _ = (entries, dry_run, save_backup, label);
         Err("仅支持 Windows 桌面".into())
     }
 }
 
-/// 应用最近一次排版前自动保存的桌面布局。
-pub fn restore_last_layout() -> Result<LayoutResult, String> {
-    let path = backup_path();
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("还没有桌面布局备份：{e}"))?;
-    let entries: Vec<BackupEntry> =
-        serde_json::from_str(&text).map_err(|e| format!("桌面布局备份损坏：{e}"))?;
-    let entries: Vec<(String, i32, i32)> = entries
+/// 恢复最近一次排版前保存的布局；也可指定历史快照 id 恢复任意历史版本。
+pub fn restore_layout(snapshot_id: Option<&str>) -> Result<LayoutResult, String> {
+    let entries = load_restore_entries(snapshot_id)?;
+    apply_positions_inner(&entries, false, false, "恢复前自动保存")
+}
+
+fn load_restore_entries(snapshot_id: Option<&str>) -> Result<Vec<(String, i32, i32)>, String> {
+    let entries: Vec<BackupEntry> = if let Some(id) = snapshot_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let path = history_dir().join(format!("{id}.json"));
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("未找到历史布局快照 {id}：{e}"))?;
+        let snapshot: LayoutSnapshotFile =
+            serde_json::from_str(&text).map_err(|e| format!("历史布局快照损坏：{e}"))?;
+        snapshot.entries
+    } else {
+        let path = backup_path();
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("还没有桌面布局备份：{e}"))?;
+        serde_json::from_str(&text).map_err(|e| format!("桌面布局备份损坏：{e}"))?
+    };
+    Ok(entries
         .into_iter()
         .map(|e| (e.name, e.x, e.y))
-        .collect();
-    apply_positions_inner(&entries, false, false)
+        .collect())
+}
+
+/// 应用最近一次排版前自动保存的桌面布局。
+pub fn restore_last_layout() -> Result<LayoutResult, String> {
+    restore_layout(None)
+}
+
+/// 恢复到指定历史快照。
+pub fn restore_snapshot(id: &str) -> Result<LayoutResult, String> {
+    restore_layout(Some(id))
 }
 
 fn find_icon<'a>(icons: &'a [DesktopIcon], name: &str) -> Option<&'a DesktopIcon> {
@@ -715,6 +889,7 @@ fn apply_targets(
     targets: &[IconTarget],
     dry_run: bool,
     save_backup: bool,
+    label: &str,
 ) -> Result<LayoutResult, String> {
     use win::{DesktopListView, LVS_AUTOARRANGE, LVS_EX_SNAPTOGRID};
 
@@ -745,20 +920,14 @@ fn apply_targets(
             "桌面已开启“自动排列图标”：请右键桌面 → 查看 → 取消勾选“自动排列图标”后重试".into(),
         );
     }
+    let _ = save_history_snapshot(&icons, label);
     let mut backup = None;
     if save_backup {
         let path = backup_path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let entries: Vec<BackupEntry> = icons
-            .iter()
-            .map(|i| BackupEntry {
-                name: i.name.clone(),
-                x: i.screen_x,
-                y: i.screen_y,
-            })
-            .collect();
+        let entries = snapshot_entries(&icons);
         if let Ok(text) = serde_json::to_string_pretty(&entries) {
             if std::fs::write(&path, text).is_ok() {
                 backup = Some(path.to_string_lossy().to_string());
@@ -821,6 +990,7 @@ fn apply_targets(
     _targets: &[IconTarget],
     dry_run: bool,
     _save_backup: bool,
+    _label: &str,
 ) -> Result<LayoutResult, String> {
     let _ = dry_run;
     Err("仅支持 Windows 桌面".into())
