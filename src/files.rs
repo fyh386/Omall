@@ -1974,6 +1974,38 @@ pub fn open_terminal(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 打开系统“属性”对话框。`ShellExecuteW("properties")` 不带 `SEE_MASK_INVOKEIDLIST`
+/// 会返回 SE_ERR_NOASSOC（31）且不弹窗，因此改用 `SHObjectProperties` 并传入所属窗口。
+#[cfg(windows)]
+pub fn show_properties(path: &Path, owner: isize) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Shell::{SHOP_FILEPATH, SHObjectProperties};
+    if path.as_os_str().is_empty() {
+        return Err("目标路径为空".to_string());
+    }
+    let target = wide_os_null(path.as_os_str());
+    let hwnd: HWND = if owner == 0 {
+        ptr::null_mut()
+    } else {
+        owner as HWND
+    };
+    let ok =
+        unsafe { SHObjectProperties(hwnd, SHOP_FILEPATH as u32, target.as_ptr(), ptr::null()) };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "打开属性窗口失败（错误码 {}）",
+            std::io::Error::last_os_error()
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show_properties(_path: &Path, _owner: isize) -> Result<(), String> {
+    Err("当前平台不支持系统属性窗口".into())
+}
+
 /// 在后台线程调用 ShellExecuteW 交给系统接管。
 /// 同步调用会进入嵌套消息泵，若发生在 GPUI 事件回调内会重入任务调度，
 /// 触发 App 借用 panic（0xc0000409），因此统一放到后台线程执行。

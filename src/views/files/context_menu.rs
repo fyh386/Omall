@@ -318,15 +318,6 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
-            rows.push(
-                item("files-ctx-move-new-folder", "移到新文件夹".into(), false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.files.context_menu = None;
-                        this.files.move_to_new_folder();
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
             if self.files.active_tab().panes.len() > 1 {
                 rows.push(
                     item("files-ctx-copy-other-pane", "复制到另一窗格".into(), false)
@@ -377,21 +368,12 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
-            rows.push(
-                item("files-ctx-copy-rel-path", "复制相对路径".into(), false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.files.context_menu = None;
-                        this.files.copy_relative_paths();
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
             if single.is_some() {
                 rows.push(
                     item("files-ctx-properties", "属性".into(), false)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.files.context_menu = None;
-                            this.files.open_entry_properties();
+                            this.files.open_entry_properties(window);
                             cx.notify();
                         }))
                         .into_any_element(),

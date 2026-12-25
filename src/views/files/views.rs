@@ -341,7 +341,7 @@ impl Omall {
             return true;
         }
         if alt && key == "enter" {
-            self.files.open_entry_properties();
+            self.files.open_entry_properties(window);
             return true;
         }
         if ctrl && shift {

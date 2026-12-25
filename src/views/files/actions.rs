@@ -604,58 +604,6 @@ impl FilesState {
         self.start_settled_transfer(d.scan, &d.choices);
     }
 
-    pub fn move_to_new_folder(&mut self) {
-        if self.reject_if_busy() {
-            return;
-        }
-        let Some(dir) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入一个文件夹".into());
-            return;
-        };
-        let targets: Vec<PathBuf> = self
-            .selected_entries()
-            .into_iter()
-            .filter(|e| !e.is_drive)
-            .map(|e| e.path)
-            .collect();
-        if targets.is_empty() {
-            self.notice = Some("请先选择要移动的项目".into());
-            return;
-        }
-        let folder = match files::plan_unique_folder(&dir, "新建文件夹") {
-            Ok(p) => p,
-            Err(e) => {
-                self.notice = Some(e);
-                return;
-            }
-        };
-        let mut actions = vec![files::FileAction::CreateDir(folder.clone())];
-        let mut count = 0usize;
-        for src in targets {
-            let Some(name) = src.file_name().map(|n| n.to_os_string()) else {
-                continue;
-            };
-            actions.push(files::FileAction::Move {
-                from: src,
-                to: folder.join(name),
-                overwrite: false,
-                expected: None,
-            });
-            count += 1;
-        }
-        let fname = folder
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        self.pending_after_op = Some(PendingAfterOp::SelectAndRename(folder));
-        self.run_actions(
-            "移到新文件夹",
-            format!("已移动 {count} 项到 {fname}"),
-            actions,
-            false,
-        );
-    }
-
     pub fn copy_move_to_other_pane(&mut self, cut: bool) {
         let tab = &self.tabs[self.active_tab];
         if tab.panes.len() < 2 {
@@ -713,21 +661,6 @@ impl FilesState {
     }
 
     /// 复制所选项目相对当前文件夹的路径（不在当前文件夹下的保留完整路径）。
-    pub(super) fn copy_relative_paths(&mut self) {
-        let base = self.active_pane().location.dir().cloned();
-        let paths: Vec<String> = self
-            .selected_entries()
-            .into_iter()
-            .map(
-                |e| match base.as_ref().and_then(|b| e.path.strip_prefix(b).ok()) {
-                    Some(rel) => rel.to_string_lossy().to_string(),
-                    None => e.path.to_string_lossy().to_string(),
-                },
-            )
-            .collect();
-        self.copy_path_text(paths, "相对路径");
-    }
-
     pub(super) fn copy_path_text(&mut self, paths: Vec<String>, label: &str) {
         if paths.is_empty() {
             self.notice = Some("请先选择项目".into());
@@ -835,12 +768,13 @@ impl FilesState {
         }
     }
 
-    pub fn open_entry_properties(&mut self) {
+    pub fn open_entry_properties(&mut self, window: &Window) {
         let Some(entry) = self.selected_entries().into_iter().next() else {
             self.notice = Some("请先选择一个项目".into());
             return;
         };
-        match files::shell_execute_async("properties", entry.path.as_os_str()) {
+        let owner = crate::tray::window_hwnd(window);
+        match files::show_properties(&entry.path, owner) {
             Ok(()) => self.notice = Some("已打开属性窗口".into()),
             Err(e) => self.notice = Some(e),
         }

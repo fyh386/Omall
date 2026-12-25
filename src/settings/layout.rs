@@ -11,7 +11,7 @@ const HISTORY_SCOPE_OPTIONS: [(&str, &str); 7] = [
     ("download", "下载"),
 ];
 
-const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
+const CONTEXT_MENU_OPTIONS: [(&str, &str); 25] = [
     ("files-ctx-open-dir", "打开文件夹"),
     ("files-ctx-omall-extract", "使用 omall 解压…"),
     ("files-ctx-system-open", "用系统默认程序打开"),
@@ -21,14 +21,12 @@ const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
     ("files-ctx-rename", "重命名"),
     ("files-ctx-delete", "删除到回收站"),
     ("files-ctx-delete-permanent", "永久删除"),
-    ("files-ctx-move-new-folder", "移到新文件夹"),
     ("files-ctx-copy-other-pane", "复制到另一窗格"),
     ("files-ctx-move-other-pane", "移到另一窗格"),
     ("files-ctx-compress-zip", "压缩为 ZIP"),
     ("files-ctx-favorite", "加入收藏夹"),
     ("files-ctx-reveal", "在资源管理器中显示"),
     ("files-ctx-copy-path", "复制路径"),
-    ("files-ctx-copy-rel-path", "复制相对路径"),
     ("files-ctx-properties", "属性"),
     ("files-ctx-new-folder", "新建文件夹"),
     ("files-ctx-new-text", "新建文本文档"),
