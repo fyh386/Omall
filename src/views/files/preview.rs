@@ -493,7 +493,6 @@ impl Omall {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let card = theme::card();
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let line = theme::stroke();
@@ -539,11 +538,28 @@ impl Omall {
                             .flex_col()
                             .items_center()
                             .justify_center()
-                            .gap(px(8.))
-                            .text_color(ink2)
-                            .text_size(px(12.))
-                            .child(assets::icon(Icon::File, 28., ink2))
-                            .child(crate::i18n::t("选择一个文件以预览"))
+                            .gap(px(12.))
+                            .pb(px(28.))
+                            .child(
+                                div()
+                                    .w(px(64.))
+                                    .h(px(64.))
+                                    .rounded(px(16.))
+                                    .bg(theme::panel_bg())
+                                    .border_1()
+                                    .border_color(line)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(assets::icon(Icon::File, 26., ink2)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(ink2)
+                                    .child(crate::i18n::t("选择一个文件以预览")),
+                            )
                             .into_any_element()
                     }
                 }
@@ -788,7 +804,7 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .bg(card)
+            .bg(theme::window_bg())
             .border_l_1()
             .border_color(line)
             .child(
@@ -798,7 +814,7 @@ impl Omall {
                     .min_h_0()
                     .when(image_preview, |d| d.flex().flex_col())
                     .when(!image_preview, |d| d.overflow_y_scroll())
-                    .p(px(10.))
+                    .p(px(12.))
                     .child(body),
             )
             .when_some(info, |d, i| d.child(i))

@@ -12,7 +12,6 @@ impl Omall {
         let accent = theme::accent();
         let line = theme::stroke();
         let soft = theme::hover_strong();
-        let layer = theme::layer();
 
         let loc = self.files.active_pane().location.clone();
         let can_up = !matches!(loc, Location::Home);
@@ -40,17 +39,17 @@ impl Omall {
             };
             div()
                 .id(id)
-                .w(px(28.))
-                .h(px(28.))
+                .w(px(32.))
+                .h(px(32.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(px(8.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(accent.opacity(0.14)))
+                .when(active, |d| d.bg(accent.opacity(0.12)))
                 .when(!enabled, |d| d.opacity(0.45))
                 .hover(move |s| s.bg(soft))
-                .child(assets::icon(icon, 15., fg))
+                .child(assets::icon(icon, 16., fg))
         };
 
         // 路径栏
@@ -58,22 +57,22 @@ impl Omall {
             div()
                 .flex_1()
                 .min_w_0()
-                .h(px(30.))
+                .h(px(34.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
-                .bg(layer)
+                .rounded(px(8.))
+                .bg(theme::window_bg())
                 .border_1()
                 .border_color(line)
-                .px(px(8.))
+                .px(px(10.))
                 .child(
                     Input::new(&path_input)
                         .appearance(false)
                         .bordered(false)
                         .w_full()
-                        .h(px(26.))
+                        .h(px(28.))
                         .px(px(2.))
-                        .text_size(px(12.5)),
+                        .text_size(px(13.)),
                 )
                 .into_any_element()
         } else {
@@ -88,12 +87,12 @@ impl Omall {
                     .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
                 let crumb_el = div()
                         .id(SharedString::from(format!("files-crumb-{si}")))
-                        .h(px(24.))
-                        .px(px(5.))
+                        .h(px(26.))
+                        .px(px(6.))
                         .flex()
                         .items_center()
-                        .rounded(px(5.))
-                        .text_size(px(12.5))
+                        .rounded(px(6.))
+                        .text_size(px(13.))
                         .when(is_last, |d| d.font_weight(FontWeight::SEMIBOLD))
                         .text_color(if is_last { ink } else { ink2 })
                         .child(label);
@@ -108,13 +107,15 @@ impl Omall {
                 .id("files-path-bar")
                 .flex_1()
                 .min_w_0()
-                .h(px(30.))
+                .h(px(34.))
                 .flex()
                 .items_center()
                 .gap(px(1.))
-                .rounded(px(7.))
-                .bg(layer)
-                .px(px(4.))
+                .rounded(px(8.))
+                .bg(theme::window_bg())
+                .border_1()
+                .border_color(line)
+                .px(px(5.))
                 .overflow_hidden()
                 .cursor(CursorStyle::IBeam)
                 .children(crumbs)
@@ -122,15 +123,15 @@ impl Omall {
                 .child(
                     div()
                         .id("files-path-menu-btn")
-                        .w(px(22.))
-                        .h(px(22.))
+                        .w(px(24.))
+                        .h(px(24.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(5.))
+                        .rounded(px(6.))
                         .cursor_pointer()
                         .hover(move |s| s.bg(soft))
-                        .child(assets::icon(Icon::ChevronDown, 12., ink2))
+                        .child(assets::icon(Icon::ChevronDown, 13., ink2))
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                             cx.stop_propagation();
                             this.files.path_menu_open = !this.files.path_menu_open;
@@ -148,25 +149,25 @@ impl Omall {
 
         // 搜索框
         let search_box = div()
-            .w(px(196.))
+            .w(px(228.))
             .flex_shrink_0()
-            .h(px(30.))
+            .h(px(34.))
             .flex()
             .items_center()
-            .gap(px(5.))
-            .px(px(8.))
-            .rounded(px(7.))
-            .bg(layer)
+            .gap(px(7.))
+            .px(px(10.))
+            .rounded(px(8.))
+            .bg(theme::window_bg())
             .border_1()
             .border_color(line)
-            .child(assets::icon(Icon::Search, 13., ink2))
+            .child(assets::icon(Icon::Search, 15., ink2))
             .child(
                 Input::new(&query_input)
                     .appearance(false)
                     .bordered(false)
                     .w_full()
-                    .h(px(26.))
-                    .text_size(px(12.)),
+                    .h(px(28.))
+                    .text_size(px(13.)),
             )
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
                 if ev.keystroke.key == "enter" && this.files.search_active() {
@@ -273,16 +274,16 @@ impl Omall {
             view_buttons.push(
                 div()
                     .id(id)
-                    .w(px(26.))
-                    .h(px(24.))
+                    .w(px(28.))
+                    .h(px(26.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(5.))
+                    .rounded(px(6.))
                     .cursor_pointer()
-                    .when(active, |d| d.bg(card).border_1().border_color(line))
+                    .when(active, |d| d.bg(theme::panel_bg()).border_1().border_color(line))
                     .when(!active, |d| d.hover(move |s| s.bg(soft)))
-                    .child(assets::icon(icon, 14., if active { ink } else { ink2 }))
+                    .child(assets::icon(icon, 15., if active { accent } else { ink2 }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                         this.files.set_view_mode(mode, cx);
                         cx.notify();
@@ -294,23 +295,25 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(1.))
-            .h(px(28.))
-            .px(px(2.))
-            .rounded(px(7.))
-            .bg(layer)
+            .h(px(30.))
+            .px(px(3.))
+            .rounded(px(8.))
+            .bg(theme::window_bg())
+            .border_1()
+            .border_color(line)
             .children(view_buttons)
             .child(
                 div()
                     .id("files-view-more")
-                    .w(px(20.))
-                    .h(px(24.))
+                    .w(px(22.))
+                    .h(px(26.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(5.))
+                    .rounded(px(6.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(soft))
-                    .child(assets::icon(Icon::ChevronDown, 11., ink2))
+                    .child(assets::icon(Icon::ChevronDown, 12., ink2))
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.files.cycle_view_mode(cx);
                         cx.notify();
@@ -331,15 +334,15 @@ impl Omall {
             .child(
                 div()
                     .id("files-sort-next")
-                    .w(px(16.))
-                    .h(px(28.))
+                    .w(px(18.))
+                    .h(px(32.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .rounded(px(5.))
+                    .rounded(px(6.))
                     .hover(move |s| s.bg(soft))
-                    .child(assets::icon(Icon::ChevronDown, 10., ink2))
+                    .child(assets::icon(Icon::ChevronDown, 11., ink2))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                         let next = match sort {
                             SortKey::Name => SortKey::Modified,
@@ -374,12 +377,12 @@ impl Omall {
             }));
 
         div()
-            .h(px(44.))
+            .h(px(54.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(5.))
-            .px(px(10.))
+            .gap(px(8.))
+            .px(px(14.))
             .bg(card)
             .border_b_1()
             .border_color(line)

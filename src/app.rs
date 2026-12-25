@@ -3502,26 +3502,26 @@ impl Omall {
         let menu_btn = div()
             .id("title-menu-btn")
             .w(px(34.))
-            .h(px(30.))
+            .h(px(32.))
             .mr(px(4.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(px(7.))
             .cursor_pointer()
             .when(self.menu_open, |d| d.bg(theme::hover_strong()))
             .hover(|s| s.bg(theme::hover_strong()))
-            .child(assets::icon(Icon::Menu, 15., menu_fg))
+            .child(assets::icon(Icon::Menu, 16., menu_fg))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.menu_open = !this.menu_open;
                 cx.notify();
             }));
         div()
-            .h(px(38.))
+            .h(px(44.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .pl(px(13.))
+            .pl(px(14.))
             .bg(theme::card())
             .border_b_1()
             .border_color(theme::stroke())
@@ -3529,11 +3529,11 @@ impl Omall {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .child(img(assets::brand_image()).w(px(19.)).h(px(19.)))
+                    .gap(px(9.))
+                    .child(img(assets::brand_image()).w(px(20.)).h(px(20.)))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child("omall"),
@@ -3542,8 +3542,8 @@ impl Omall {
             .child(
                 div()
                     .w(px(1.))
-                    .h(px(13.))
-                    .mx(px(10.))
+                    .h(px(14.))
+                    .mx(px(12.))
                     .bg(theme::stroke()),
             )
             .child(
@@ -3552,7 +3552,7 @@ impl Omall {
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_size(px(11.5))
+                    .text_size(px(12.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::s(&file_name)),
             )
@@ -4932,7 +4932,7 @@ pub(crate) fn caption_button(
     div()
         .id(id)
         .w(px(46.))
-        .h(px(38.))
+        .h(px(44.))
         .flex()
         .items_center()
         .justify_center()

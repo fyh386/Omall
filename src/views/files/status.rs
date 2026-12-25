@@ -51,12 +51,12 @@ impl Omall {
         }
         let notice = self.files.notice.clone();
         div()
-            .h(px(30.))
+            .h(px(32.))
             .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(14.))
-            .px(px(14.))
+            .px(px(16.))
             .bg(card)
             .border_t_1()
             .border_color(line)
@@ -71,6 +71,12 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
+                        .h(px(22.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .bg(accent.opacity(0.08))
                         .text_size(px(11.5))
                         .text_color(accent)
                         .overflow_hidden()

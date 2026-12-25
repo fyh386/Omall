@@ -907,7 +907,7 @@ fn default_clipboard_limit() -> usize {
 }
 
 fn default_files_preview_width() -> f32 {
-    420.0
+    292.0
 }
 
 fn default_text_threshold_kb() -> u32 {

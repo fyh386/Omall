@@ -716,11 +716,11 @@ impl Omall {
             }
             Some(
                 div()
-                    .h(px((28. * ui_scale).max(24.)))
+                    .h(px((34. * ui_scale).max(28.)))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .bg(theme::window_bg())
+                    .bg(theme::panel_bg())
                     .border_b_1()
                     .border_color(line)
                     .children(cells)
@@ -1102,8 +1102,8 @@ impl Omall {
                     .items_center()
                     .flex_shrink_0()
                     .cursor_pointer()
-                    .when(is_sel, |d| d.bg(accent.opacity(0.14)))
-                    .hover(move |s| s.bg(accent.opacity(0.08)))
+                    .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                    .hover(move |s| s.bg(accent.opacity(0.05)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -1129,7 +1129,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5 * s))
+                            .text_size(px(13.5 * s))
                             .text_color(ink)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -1142,7 +1142,7 @@ impl Omall {
                                 .w(px(112. * s))
                                 .flex_shrink_0()
                                 .pr(px(10. * s))
-                                .text_size(px(11.5 * s))
+                                .text_size(px(12. * s))
                                 .text_color(ink2)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1156,7 +1156,7 @@ impl Omall {
                                 .w(px(140. * s))
                                 .flex_shrink_0()
                                 .pr(px(10. * s))
-                                .text_size(px(11.5 * s))
+                                .text_size(px(12. * s))
                                 .text_color(ink2)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1170,7 +1170,7 @@ impl Omall {
                             .flex_shrink_0()
                             .pr(px(10. * s))
                             .flex()
-                            .text_size(px(11.5 * s))
+                            .text_size(px(12. * s))
                             .text_color(ink2)
                             .overflow_hidden()
                             .whitespace_nowrap()
@@ -1235,7 +1235,7 @@ impl Omall {
             for i in start..end {
                 let entry = entries[i - base].clone();
                 let is_sel = selected[i - base];
-                let icon_el = self.file_row_icon(&entry, 13. * s);
+                let icon_el = self.file_row_icon(&entry, 15. * s);
                 let entry_click = entry.clone();
                 let drag_payload = self.files.drag_for_row(tab_i, pane_idx, i);
                 let drop_hi = entry.is_dir
@@ -1247,18 +1247,18 @@ impl Omall {
                         .w_full()
                         .flex()
                         .items_center()
-                        .gap(px(6. * s))
-                        .px(px(6. * s))
-                        .rounded(px(4.))
+                        .gap(px(8. * s))
+                        .px(px(8. * s))
+                        .rounded(px(6.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
-                        .hover(move |s| s.bg(accent.opacity(0.08)))
+                        .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                        .hover(move |s| s.bg(accent.opacity(0.05)))
                         .child(icon_el)
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12. * s))
+                                .text_size(px(13. * s))
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -1364,13 +1364,13 @@ impl Omall {
                         .gap(px(5. * s))
                         .rounded(px(8.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
-                        .hover(move |s| s.bg(accent.opacity(0.08)))
+                        .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                        .hover(move |s| s.bg(accent.opacity(0.05)))
                         .child(icon_el)
                         .child(
                             div()
                                 .max_w(px(cell_w - 12. * s))
-                                .text_size(px(11.5 * s))
+                                .text_size(px(13. * s))
                                 .line_height(relative(1.25))
                                 .text_color(ink)
                                 .text_center()
@@ -1516,8 +1516,8 @@ impl Omall {
                         .p(px(6. * s))
                         .rounded(px(9.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.14)))
-                        .hover(move |s| s.bg(accent.opacity(0.08)))
+                        .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                        .hover(move |s| s.bg(accent.opacity(0.05)))
                         .child(
                             div()
                                 .w_full()
@@ -1620,7 +1620,7 @@ impl Omall {
                         .justify_center()
                         .border_r_1()
                         .border_color(line)
-                        .text_size(px(11.5 * s))
+                        .text_size(px(13. * s))
                         .text_color(ink2)
                         .child(crate::i18n::t("正在加载…"))
                         .into_any_element(),
@@ -1665,7 +1665,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12. * s))
+                                .text_size(px(13. * s))
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()

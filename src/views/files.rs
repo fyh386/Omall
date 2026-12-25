@@ -30,9 +30,9 @@ mod thumbs;
 mod topbar;
 pub(crate) mod views;
 
-const SIDEBAR_W: f32 = 224.0;
-const ROW_HEIGHT: f32 = 32.0;
-const LIST_ROW_HEIGHT: f32 = 24.0;
+const SIDEBAR_W: f32 = 230.0;
+const ROW_HEIGHT: f32 = 38.0;
+const LIST_ROW_HEIGHT: f32 = 28.0;
 const ICON_CELL_W: f32 = 104.0;
 const ICON_CELL_H: f32 = 100.0;
 const PHOTO_CELL_W: f32 = 150.0;
