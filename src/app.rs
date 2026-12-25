@@ -2549,7 +2549,7 @@ impl Omall {
     fn render_more_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let tile = |id: &'static str,
                     icon: Icon,
-                    _color: Hsla,
+                    color: Hsla,
                     label: &'static str,
                     target: &'static str,
                     cx: &mut Context<Self>| {
@@ -2557,27 +2557,25 @@ impl Omall {
             div()
                 .id(id)
                 .w_full()
-                .h(px(112.))
+                .h(px(118.))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(9.))
-                .rounded(px(12.))
+                .gap(px(10.))
+                .rounded(px(16.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(
                     div()
-                        .w(px(54.))
-                        .h(px(54.))
-                        .rounded(px(12.))
-                        .bg(theme::layer())
-                        .border_1()
-                        .border_color(theme::stroke())
+                        .w(px(62.))
+                        .h(px(62.))
+                        .rounded(px(16.))
+                        .bg(color.opacity(0.13))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(assets::icon(icon, 25., theme::ink2())),
+                        .child(assets::icon(icon, 31., color)),
                 )
                 .child(
                     div()

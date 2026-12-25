@@ -16,17 +16,148 @@ use serde::{Deserialize, Serialize};
 
 const SEARCH_PREFIX: &str = "https://www.bing.com/search?q=";
 const HISTORY_LIMIT: usize = 200;
-const START_PAGE_HTML: &str = r#"<!doctype html>
+const START_PAGE_TEMPLATE: &str = r##"<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>新标签页</title>
+<meta name="color-scheme" content="light dark">
 <style>
-html,body{height:100%;margin:0;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;background:#f6f7f9;color:#1f2328}
+:root{--bg:#f7f8fa;--surface:#ffffff;--line:#e7eaf0;--line-strong:#d8dde6;--ink:#1b2028;--ink2:#5f6875;--muted:#8a93a1;--accent:#2f6be6;--tile:#f7f8fa;--shadow:0 1px 2px rgba(0,0,0,.05),0 12px 30px rgba(0,0,0,.06)}
+body.dark{--bg:#12161c;--surface:#171c23;--line:#232b36;--line-strong:#2f3948;--ink:#e9eef5;--ink2:#9aa6b5;--muted:#8a96a8;--accent:#6f9fff;--tile:#1d242e;--shadow:0 1px 2px rgba(0,0,0,.3),0 12px 30px rgba(0,0,0,.35)}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0}
 html{scrollbar-width:none;-ms-overflow-style:none}
 ::-webkit-scrollbar{width:0;height:0;display:none}
-body{display:flex;align-items:center;justify-content:center}
-.box{text-align:center;padding:32px}
-h1{font-size:28px;margin:0 0 10px;font-weight:600}
-p{margin:0;color:#6b7280;font-size:14px}
-</style></head><body><div class="box"><h1>omall 浏览器</h1><p>在上方地址栏输入网址或搜索内容后按 Enter</p></div></body></html>"#;
+body{font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;background:var(--bg);color:var(--ink);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.page{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:52px 24px 40px}
+h1{font-size:20px;font-weight:650;letter-spacing:-.02em;margin:0 0 16px}
+.search{width:min(560px,92vw);height:42px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;align-items:center;gap:10px;padding:0 14px;margin-bottom:24px}
+.search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(47,107,230,.14),var(--shadow)}
+.search svg{width:16px;height:16px;stroke:var(--muted);stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+#omall-q{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:13.5px;color:var(--ink)}
+#omall-q::placeholder{color:var(--muted)}
+.kbd{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;background:var(--tile)}
+.grid{display:grid;grid-template-columns:repeat(4,138px);gap:10px;justify-content:center}
+.quick-card{height:78px;border-radius:10px;border:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;padding:0 12px;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.03);transition:border-color .12s ease,box-shadow .12s ease,transform .12s ease}
+.quick-card:hover{border-color:var(--line-strong);box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 20px rgba(0,0,0,.06);transform:translateY(-1px)}
+.quick-ico{width:26px;height:26px;border-radius:7px;background:var(--tile);display:grid;place-items:center;color:var(--ink2)}
+.quick-ico svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.quick-card b{font-size:12.5px;font-weight:550;line-height:1.35;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quick-host{font-size:10.5px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:680px){.grid{grid-template-columns:repeat(2,138px)}}
+</style></head><body__THEME_CLASS__><div class="page"><h1>omall 浏览器</h1><form class="search" id="omall-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="omall-q" autocomplete="off" spellcheck="false" placeholder="搜索或输入网址"><span class="kbd">Enter</span></form><div class="grid">__QUICK_CARDS__</div></div>
+<script>
+(function(){
+  var form = document.getElementById('omall-search');
+  var input = document.getElementById('omall-q');
+  if (!form || !input) return;
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var raw = input.value.trim();
+    if (!raw) return;
+    var target;
+    if (/^(https?:\/\/|file:\/\/)/i.test(raw)) {
+      target = raw;
+    } else if (/^[^\s]+\.[^\s]+$/.test(raw) || /^localhost(:\d+)?(\/|$)/i.test(raw) || /^127\./.test(raw)) {
+      target = (raw.indexOf('://') > 0 ? raw : 'https://' + raw);
+    } else {
+      target = 'https://www.bing.com/search?q=' + encodeURIComponent(raw);
+    }
+    window.location.href = target;
+  });
+})();
+</script></body></html>"##;
+
+const QUICK_ICONS: &[(&str, &str)] = &[
+    ("globe", r#"<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/>"#),
+    ("star", r#"<path d="m12 3 2.7 5.6 6.3.9-4.5 4.4 1 6.1-5.5-2.9-5.5 2.9 1-6.1L3 9.5l6.3-.9z"/>"#),
+    ("download", r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>"#),
+    ("doc", r#"<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>"#),
+    ("palette", r#"<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-2 0-.7-.3-1.3-.8-1.7-.4-.4-.6-.9-.6-1.4 0-1.2 1-2.1 2.2-2.1H17a4 4 0 0 0 4-4c0-3.9-4-7-9-7z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>"#),
+    ("image", r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/>"#),
+    ("code", r#"<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>"#),
+    ("search", r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>"#),
+];
+
+const QUICK_DEFAULTS: &[(&str, &str, &str, &str)] = &[
+    ("GitHub", "github.com", "https://github.com/", "globe"),
+    ("omall 仓库", "github.com/fyh386/Omall", "https://github.com/fyh386/Omall", "star"),
+    ("版本发布", "Releases · omall", "https://github.com/fyh386/Omall/releases/latest", "download"),
+    ("Rust 文档", "doc.rust-lang.org", "https://doc.rust-lang.org/", "doc"),
+    ("设计灵感", "dribbble.com", "https://dribbble.com/", "palette"),
+    ("图片压缩", "tinypng.com", "https://tinypng.com/", "image"),
+    ("开发者探索", "github.com/explore", "https://github.com/explore", "code"),
+    ("Bing 搜索", "bing.com", "https://www.bing.com/", "search"),
+];
+
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn quick_icon(name: &str) -> &'static str {
+    QUICK_ICONS
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|(_, svg)| *svg)
+        .unwrap_or(QUICK_ICONS[0].1)
+}
+
+fn host_label(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+        .unwrap_or_else(|| url.chars().take(32).collect())
+}
+
+fn start_page_html(favorites: &[BrowserEntry], dark: bool) -> String {
+    let cards: Vec<(String, String, String, &'static str)> = if favorites.is_empty() {
+        QUICK_DEFAULTS
+            .iter()
+            .map(|(title, host, url, icon)| {
+                (title.to_string(), host.to_string(), url.to_string(), *icon)
+            })
+            .collect()
+    } else {
+        favorites
+            .iter()
+            .take(8)
+            .map(|fav| {
+                let title = if fav.title.trim().is_empty() {
+                    display_title_for_url(&fav.url)
+                } else {
+                    fav.title.clone()
+                };
+                let host = host_label(&fav.url);
+                (title, host, fav.url.clone(), "star")
+            })
+            .collect()
+    };
+    let cards_html: String = cards
+        .iter()
+        .map(|(title, host, url, icon)| {
+            format!(
+                r#"<a class="quick-card" href="{}" title="{}"><span class="quick-ico"><svg viewBox="0 0 24 24">{}</svg></span><b>{}</b><span class="quick-host">{}</span></a>"#,
+                escape_html(url),
+                escape_html(&format!("{title} · {host}")),
+                quick_icon(icon),
+                escape_html(title),
+                escape_html(host),
+            )
+        })
+        .collect();
+    START_PAGE_TEMPLATE
+        .replace("__THEME_CLASS__", if dark { " class=\"dark\"" } else { "" })
+        .replace("__QUICK_CARDS__", &cards_html)
+}
 
 /// 默认隐藏网页滚动条（仍可正常滚动/滚轮/触控板操作）。
 const HIDDEN_SCROLLBAR_JS: &str = r#"(function(){
@@ -384,7 +515,8 @@ impl BrowserView {
             if let Some(wv) = &tab.webview {
                 let _ = wv.update(cx, |wv, _| {
                     let _ = wv.set_visible(true);
-                    let _ = wv.raw().load_html(START_PAGE_HTML);
+                    let html = start_page_html(&self.favorites, theme::is_dark());
+                    let _ = wv.raw().load_html(&html);
                     let _ = wv.focus();
                 });
             }
@@ -680,7 +812,8 @@ impl BrowserView {
                 wry::NewWindowResponse::Deny
             });
         if url.is_empty() {
-            builder = builder.with_html(START_PAGE_HTML);
+            let html = start_page_html(&self.favorites, theme::is_dark());
+            builder = builder.with_html(html);
         } else {
             builder = builder.with_url(url.to_string());
         }
@@ -868,7 +1001,7 @@ impl BrowserView {
             };
             let tab_el = div()
                 .id(SharedString::from(format!("browser-tab-{id}")))
-                .h(px(26.))
+                .h(px(28.))
                 .min_w(px(86.))
                 .max_w(px(180.))
                 .flex()
@@ -877,8 +1010,8 @@ impl BrowserView {
                 .px(px(9.))
                 .rounded(px(8.))
                 .cursor_pointer()
-                .bg(theme::hover_strong())
-                .hover(|s| s.bg(theme::press()))
+                .when(active, |d| d.bg(theme::card()).border_1().border_color(theme::stroke()))
+                .when(!active, |d| d.hover(|s| s.bg(theme::hover_strong())))
                 .child(
                     div()
                         .flex_1()
@@ -886,7 +1019,7 @@ impl BrowserView {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
@@ -930,8 +1063,8 @@ impl BrowserView {
         }
         let new_tab = div()
             .id("browser-new-tab")
-            .w(px(26.))
-            .h(px(26.))
+            .w(px(28.))
+            .h(px(28.))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -1000,8 +1133,8 @@ impl BrowserView {
                    action: fn(&mut BrowserView, &mut Context<BrowserView>)| {
             div()
                 .id(id)
-                .w(px(28.))
-                .h(px(28.))
+                .w(px(32.))
+                .h(px(32.))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -1009,7 +1142,7 @@ impl BrowserView {
                 .rounded(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::hover_strong()))
-                .child(assets::icon(icon, 14., theme::ink2()))
+                .child(assets::icon(icon, 16., theme::ink2()))
                 .on_click(cx.listener(move |view, _: &ClickEvent, _window, cx| {
                     action(view, cx);
                     cx.notify();
@@ -1019,12 +1152,12 @@ impl BrowserView {
         let starred = self.is_favorite(&current_url);
         let panel_open = self.panel.is_some();
         div()
-            .h(px(40.))
+            .h(px(46.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(4.))
-            .px(px(8.))
+            .gap(px(6.))
+            .px(px(12.))
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
@@ -1038,8 +1171,8 @@ impl BrowserView {
             .child(
                 div()
                     .id("browser-home")
-                    .w(px(28.))
-                    .h(px(28.))
+                    .w(px(32.))
+                    .h(px(32.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -1049,7 +1182,7 @@ impl BrowserView {
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(assets::icon(
                         Icon::Home,
-                        14.,
+                        16.,
                         if self.homepage.is_empty() {
                             theme::ink2()
                         } else {
@@ -1064,8 +1197,8 @@ impl BrowserView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(28.))
-                    .pl(px(9.))
+                    .h(px(32.))
+                    .pl(px(10.))
                     .pr(px(4.))
                     .flex()
                     .items_center()
@@ -1073,21 +1206,21 @@ impl BrowserView {
                     .rounded(px(8.))
                     .border_1()
                     .border_color(theme::stroke())
-                    .bg(theme::panel_bg())
+                    .bg(theme::layer())
                     .child(
                         div().flex_1().min_w_0().child(
                             Input::new(&self.address_input)
                                 .appearance(false)
                                 .bordered(false)
                                 .w_full()
-                                .text_size(px(12.5)),
+                                .text_size(px(13.5)),
                         ),
                     )
                     .child(
                         div()
                             .id("browser-star")
-                            .w(px(24.))
-                            .h(px(24.))
+                            .w(px(28.))
+                            .h(px(28.))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
@@ -1097,7 +1230,7 @@ impl BrowserView {
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(assets::icon(
                                 if starred { Icon::StarFilled } else { Icon::Star },
-                                14.,
+                                15.,
                                 if starred {
                                     theme::accent()
                                 } else {
@@ -1112,8 +1245,8 @@ impl BrowserView {
             .child(
                 div()
                     .id("browser-go")
-                    .w(px(28.))
-                    .h(px(28.))
+                    .w(px(32.))
+                    .h(px(32.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -1121,7 +1254,7 @@ impl BrowserView {
                     .rounded(px(8.))
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::hover_strong()))
-                    .child(assets::icon(Icon::ArrowRight, 14., theme::accent()))
+                    .child(assets::icon(Icon::ArrowRight, 16., theme::accent()))
                     .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
                         let value = view.address_input.read(cx).value().to_string();
                         view.submit_address(&value, cx);
@@ -1131,8 +1264,8 @@ impl BrowserView {
             .child(
                 div()
                     .id("browser-settings")
-                    .w(px(28.))
-                    .h(px(28.))
+                    .w(px(32.))
+                    .h(px(32.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -1618,7 +1751,24 @@ impl Render for BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use super::{BrowserStore, HIDDEN_SCROLLBAR_JS, detect_url, normalize_url};
+    use super::{
+        BrowserEntry, BrowserStore, HIDDEN_SCROLLBAR_JS, detect_url, normalize_url, start_page_html,
+    };
+
+    #[test]
+    fn start_page_uses_favorites_and_escapes_html() {
+        let fav = BrowserEntry {
+            url: "https://example.com/a?b=1&c=2".into(),
+            title: "A <B> & \"C\"".into(),
+        };
+        let html = start_page_html(&[fav], false);
+        assert!(html.contains("quick-card"));
+        assert!(html.contains("A &lt;B&gt; &amp; &quot;C&quot;"));
+        assert!(html.contains("https://example.com/a?b=1&amp;c=2"));
+        assert!(html.contains("example.com"));
+        assert!(!html.contains("GitHub</b>"));
+        assert!(start_page_html(&[], true).contains("class=\"dark\""));
+    }
 
     #[test]
     fn detects_urls_without_treating_files_or_queries_as_urls() {
