@@ -36,7 +36,7 @@
   <p>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#从源码构建"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.32.0"><img src="https://img.shields.io/badge/version-0.32.0-2ea44f" alt="v0.32.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.33.0"><img src="https://img.shields.io/badge/version-0.33.0-2ea44f" alt="v0.33.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
@@ -64,7 +64,8 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、浏览�
 | | |
 | --- | --- |
 | **一个入口** | 文件管理、图像 / PDF、文本、Markdown、Office、压缩包、媒体、下载、浏览器、小程序、剪贴板、桌面整理与软件推荐共享同一套窗口、标签与主题，按文件类型自动路由。 |
-| **原生轻量** | Rust + GPUI 自绘界面，不打包 Chromium / Electron；仅浏览器与小程序复用系统 WebView2。主程序约 27 MB，媒体能力按需加载 `libmpv-2.dll`。 |
+| **原生轻量** | Rust + GPUI 自绘界面，不打包 Chromium / Electron；仅浏览器与小程序复用系统 WebView2。主程序约 29 MB，媒体能力按需加载 `libmpv-2.dll`。 |
+| **Quiet Focus 界面** | 全页面统一 13.5px 正文、8pt 间距、低饱和中性色与单一强调色 `#2F6BE6`；标题栏、侧栏、工具栏、设置、弹窗与深浅主题共用同一套视觉语言，文件管理为 44px 标题栏 / 54px 工具栏 / 230px 侧栏 / 38px 文件行。 |
 | **本地优先** | 文件默认留在本机；主题、关联、历史与下载断点保存在本地，不采集遥测。 |
 | **声明式插件** | 每个功能的文件绑定、工具栏命令、状态栏字段与界面布局都在 `plugins/*/manifest.json` 中声明，宿主统一渲染。 |
 | **Everything 加速** | 本地存在 `Everything64.dll` / `Everything32.dll` 时，文件管理搜索自动调用 Everything SDK；缺失或不可用时回退内置遍历。 |
@@ -95,7 +96,7 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、浏览�
   </tr>
   <tr>
     <td align="center"><sub><b>Markdown</b> · 大纲、阅读 / 编辑 / 分栏实时预览，支持图片渲染</sub></td>
-    <td align="center"><sub><b>多主题</b> · 默认 GitHub Light，另有暖纸、Solarized 与 6 套深色预设</sub></td>
+    <td align="center"><sub><b>多主题</b> · 默认 Quiet Focus 浅色（GitHub Light 预设），另有暖纸、Solarized 与 6 套深色预设</sub></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/archive.webp" alt="压缩包浏览" /></td>
@@ -110,8 +111,16 @@ omall 把 Windows 上零碎的看图、解压、读文档、改文本、浏览�
     <td><img src="assets/screenshots/settings.webp" alt="功能开关" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>下载</b> · 种子文件可勾选部分下载，断点续传与限速</sub></td>
+    <td align="center"><sub><b>下载</b> · 断点续传、并发与限速，种子文件可勾选部分下载</sub></td>
     <td align="center"><sub><b>功能开关</b> · 每个能力独立开关与配置，修改即时生效</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/browser.webp" alt="浏览器起始页" /></td>
+    <td><img src="assets/screenshots/more-menu.webp" alt="更多功能" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>浏览器</b> · WebView2 多标签精简浏览器，Quiet Focus 起始页与快捷卡片</sub></td>
+    <td align="center"><sub><b>更多功能</b> · 下载 / 浏览器 / 小程序 / 剪贴板 / 桌面整理 / 软件推荐 / 记事本 / AI 对话 / 系统清理</sub></td>
   </tr>
 </table>
 
@@ -178,7 +187,7 @@ flowchart LR
 
 - **下载**：HTTP Range 分片、断点续传、磁力 / `.torrent`、m3u8 / HLS（AES-128 与 fMP4），全局限速，暂停 / 继续 / 移除 / 删文件；磁力 / 种子在元数据就绪后可勾选部分文件下载，已完成任务可双击定位到文件管理。入口位于文件管理左下角「更多功能」弹窗。
 - **更多功能**：文件管理侧栏「设置」上方提供「更多功能」入口，以固定网格弹窗集中展示下载、浏览器、小程序、剪贴板、桌面整理、软件推荐、记事本、AI 对话与系统清理等工具。
-- **浏览器**：基于系统 WebView2 的精简独立弹窗浏览器，支持多网页标签、地址栏输入网址或搜索、前进后退与刷新；可在浏览器设置中把当前页设为主页、打开主页或清除主页，新标签页自动进入主页；默认隐藏滚动条，标签页与最小化 / 最大化 / 关闭按钮集成在同一标题栏，标题栏可拖动。
+- **浏览器**：基于系统 WebView2 的精简独立弹窗浏览器，支持多网页标签、地址栏输入网址或搜索、前进后退与刷新；起始页采用 Quiet Focus 居中搜索框与 4×2 快捷卡片布局，优先展示收藏夹卡片，并随深浅主题切换；可在浏览器设置中把当前页设为主页、打开主页或清除主页，新标签页自动进入主页；默认隐藏滚动条，标签页与最小化 / 最大化 / 关闭按钮集成在同一标题栏，标题栏可拖动。
 - **小程序**：本质是静态 HTML + JS 小应用，复用系统 WebView2 作为内容区，并在标题栏右侧提供仿微信小程序的「⋯ / − / ◎」胶囊按钮与收起菜单。内置「编程工具集」共 21 项本地工具：JSON 校验 / 格式化 / 压缩 / 排序 / 转义、文本对比、Base64 / URL / HTML 实体 / Unicode / Hex 编解码、MD5 / SHA 哈希、HMAC 签名、AES-256-GCM 加解密、JWT 解码、ROT13 / 凯撒密码、摩斯电码、时间戳转换、UUID 生成、随机字符串 / 密码、正则测试、命名 / 大小写转换、文本统计、进制转换与颜色值转换；全部在本地执行，支持复制、清空与工具搜索。自定义小程序放入 `%APPDATA%\omall\miniapps\<名称>\index.html`（可选 `manifest.json`）即可出现在启动页。
 - **剪贴板**：本地剪贴板历史，自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式，历史与图片保存在 `%APPDATA%\omall\clipboard`；可在下载设置中开启剪贴板监听，自动识别可下载资源并弹出确认。
 - **软件推荐**：精选近期值得关注的轻量原生 Windows 软件清单（当前含 ibisOffice、Argus、LightC、DBX、Electerm、Arke），展示版本、许可证、Star 数与分类信息，支持一键打开项目主页或下载最新 Windows 安装包。
@@ -189,7 +198,7 @@ flowchart LR
 - **系统清理（插件）**：无需管理员权限的当前用户级清理，涵盖用户临时文件、崩溃转储、GPU 着色器缓存、浏览器缓存、AI 工具缓存（Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao 等）与社交软件缓存（微信 / QQ / 钉钉 / 飞书等）；仅按白名单目录名或临时目录内容扫描，二次确认后清理并报告失败项，分类规则外置在 `plugins/clean/rules.json`。
 - **任务栏监控**：在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数，支持独立开关、刷新间隔、字体与各项颜色配置；无需管理员权限，背景透明且鼠标穿透，右键监控区域可关闭，关闭后停止后台采样。
 - **截图与录屏**：系统级全局快捷键，默认 `Ctrl+Alt+A` 截图、`Ctrl+Alt+R` 录屏（被其他软件占用时自动改用备选组合并在设置页显示生效键），可在 设置 → 快捷键 修改热键、开关、保存目录、录制帧率与码率并查看注册状态。截图框选区域后支持矩形、箭头、文字、打码（马赛克）与涂黑标注，标注直接改写像素、原始细节不保留；回车或「完成」保存 PNG 并复制到剪贴板，`Esc` 取消、`Ctrl+Z` 撤销。录屏框选区域后 GDI 逐帧抓取，经 `windows-capture` 内置 Media Foundation 编码为 H.264 MP4（不依赖外部 FFmpeg），并在选区旁显示录制计时浮条，可点浮条「停止」或再次按热键停止，结束后短暂显示保存结果。文件默认保存到 `图片\omall`。
-- **设置中心**：双栏分组导航 + 搜索框 + 卡片式设置行 + 页级重置。常规页包含关闭行为、开机自启（写入当前用户 `Run` 项）、配置目录 / 文件历史 / 缩略图缓存清理、设置导出导入与全部恢复默认；外观页整合主题缩略预览（含跟随系统深浅）、强调色预设 / 自定义、系统字体搜索 / 字体文件 / 字号与预览、界面缩放 80%–125%、列表密度与文件管理背景图；快捷键页配置全局截图 / 录屏热键、保存目录与录制参数；主题支持全局自定义样式注入（JSON 覆盖全局样式 token）；功能开关页保留各功能独立开关、布局宽度、文件历史应用范围、右键菜单勾选与按功能样式注入。
+- **设置中心**：双栏分组导航 + 搜索框 + 卡片式设置行 + 页级重置。常规页包含关闭行为、开机自启（写入当前用户 `Run` 项）、配置目录 / 文件历史 / 缩略图缓存清理、设置导出导入与全部恢复默认；外观页整合主题缩略预览（默认 Quiet Focus 浅色 / 深色，含跟随系统深浅）、强调色预设 / 自定义、系统字体搜索 / 字体文件 / 字号与预览、界面缩放 80%–125%、列表密度与文件管理背景图；快捷键页配置全局截图 / 录屏热键、保存目录与录制参数；主题支持全局自定义样式注入（JSON 覆盖全局样式 token）；功能开关页保留各功能独立开关、布局宽度、文件历史应用范围、右键菜单勾选与按功能样式注入。
 - **界面语言**：支持简体中文、繁體中文、English 与「跟随系统」，切换后即时应用到所有窗口；繁体通过 Windows `LCMapStringEx` 转换，未收录的底层运行时错误保留原文兜底。
 - **检查更新**：关于与更新页通过 GitHub Releases API 检查新版本，支持立即检查、自动检查开关、6 / 24 / 72 小时频率、忽略版本、更新日志与打开发布页；不会静默替换程序。
 
@@ -197,7 +206,7 @@ flowchart LR
 
 ### 使用发布版
 
-1. 从 [Releases](https://github.com/fyh386/Omall/releases) 下载最新的 Windows 发布包并解压（文件名形如 `YYYYMMDD_omall-vX.Y.Z-win64.zip`）。
+1. 从 [Releases](https://github.com/fyh386/Omall/releases) 下载最新的 `omall.exe`（或 `YYYYMMDD_omall-vX.Y.Z-win64.zip` 发布包）并放到任意目录。
 2. 将 `libmpv-2.dll` 放在 `omall.exe` 同目录，或通过 `OMALL_MPV_DLL` 指定路径（不使用媒体播放时可跳过）。
 3. 双击 `omall.exe` 默认打开文件管理；`plugins/` 与界面资源已内嵌进 exe，无需额外复制。
 
@@ -325,7 +334,8 @@ omall/
 │  ├─ settings.rs           # 设置中心壳层（分组导航 / 搜索 / 页头 / 重置）
 │  ├─ settings/             # 常规、外观、语言、快捷键、功能开关、关联、AI、插件市场、关于与更新
 │  ├─ i18n.rs               # 简中 / 繁中 / English 与跟随系统
-│  ├─ theme.rs              # 主题预设、跟随系统深浅、样式与缩放状态
+│  ├─ theme.rs              # 主题预设、Quiet Focus 配色、语义色、样式与缩放状态
+│  ├─ window_frame.rs       # 自定义标题栏窗口边框处理（客户区铺满、去 Win10 黑边）
 │  ├─ style_fonts.rs        # 系统字体 / 字体文件加载与全局字体注册
 │  ├─ prefs.rs              # 设置持久化、布局、外观、语言、更新与右键菜单偏好
 │  ├─ search.rs             # 多范围文件搜索、查询语法与过滤规则
@@ -469,7 +479,7 @@ omall 完全免费开源。如果它帮到了你，欢迎请作者喝杯咖啡�
   <p>
     <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white" alt="Windows 10 / 11" /></a>
     <a href="#build-from-source"><img src="https://img.shields.io/badge/Rust-1.100%2B-orange?logo=rust" alt="Rust 1.100+" /></a>
-    <a href="https://github.com/fyh386/Omall/releases/tag/v0.32.0"><img src="https://img.shields.io/badge/version-0.32.0-2ea44f" alt="v0.32.0" /></a>
+    <a href="https://github.com/fyh386/Omall/releases/tag/v0.33.0"><img src="https://img.shields.io/badge/version-0.33.0-2ea44f" alt="v0.33.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License" /></a>
   </p>
 
@@ -497,7 +507,8 @@ omall gathers the scattered image viewers, archive tools, document readers, text
 | | |
 | --- | --- |
 | **One entry point** | File manager, images / PDF, text, Markdown, Office, archives, media, downloads, browser, mini apps, clipboard, desktop organizer and recommendations share the same window, tabs and theme, and are routed automatically by file type. |
-| **Native and lightweight** | Rust + GPUI self-drawn UI with no Chromium / Electron bundle; only the browser and mini apps reuse the system WebView2. The main program is about 27 MB, and media support loads `libmpv-2.dll` on demand. |
+| **Native and lightweight** | Rust + GPUI self-drawn UI with no Chromium / Electron bundle; only the browser and mini apps reuse the system WebView2. The main program is about 29 MB, and media support loads `libmpv-2.dll` on demand. |
+| **Quiet Focus UI** | Every page shares 13.5px body text, an 8pt spacing rhythm, low-saturation neutrals and a single accent `#2F6BE6`; title bar, sidebar, toolbar, settings, popups and light / dark themes share one visual language, with a 44px title bar / 54px toolbar / 230px sidebar / 38px file row file manager. |
 | **Local first** | Files stay on your machine by default. Theme, associations, history and download checkpoints are stored locally; no telemetry is collected. |
 | **Declarative plugins** | File bindings, toolbar commands, status-bar fields and UI layout for each feature are declared in `plugins/*/manifest.json`, and rendered by the host. |
 | **Everything acceleration** | When a matching `Everything64.dll` / `Everything32.dll` is available locally, file-manager search calls the Everything SDK automatically; otherwise it falls back to the built-in traversal. |
@@ -528,7 +539,7 @@ omall gathers the scattered image viewers, archive tools, document readers, text
   </tr>
   <tr>
     <td align="center"><sub><b>Markdown</b> · Outline, reading / editing / split live preview, image rendering</sub></td>
-    <td align="center"><sub><b>Multiple themes</b> · GitHub Light by default, plus warm paper, Solarized and six dark presets</sub></td>
+    <td align="center"><sub><b>Multiple themes</b> · Quiet Focus light by default (GitHub Light preset), plus warm paper, Solarized and six dark presets</sub></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/archive.webp" alt="Archive browser" /></td>
@@ -543,8 +554,16 @@ omall gathers the scattered image viewers, archive tools, document readers, text
     <td><img src="assets/screenshots/settings.webp" alt="Feature toggles" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Downloads</b> · Pick individual files from torrents, resume support and speed limits</sub></td>
+    <td align="center"><sub><b>Downloads</b> · Resume support, concurrency and speed limits; pick individual files from torrents</sub></td>
     <td align="center"><sub><b>Feature toggles</b> · Independent switches and settings for every capability, applied instantly</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/browser.webp" alt="Browser start page" /></td>
+    <td><img src="assets/screenshots/more-menu.webp" alt="More tools" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Browser</b> · Compact WebView2 multi-tab browser with a Quiet Focus start page and quick cards</sub></td>
+    <td align="center"><sub><b>More tools</b> · Downloads / Browser / Mini Apps / Clipboard / Desktop organizer / Recommendations / Notes / AI Chat / System cleanup</sub></td>
   </tr>
 </table>
 
@@ -611,7 +630,7 @@ flowchart LR
 
 - **Downloads**: HTTP Range chunks, resumable downloads, magnet / `.torrent`, m3u8 / HLS (AES-128 and fMP4), global speed limits, pause / resume / remove / delete files. After magnet / torrent metadata is ready, individual files can be selected for download; completed tasks can be double-clicked to jump to their location in the file manager. The entry lives in the More menu at the bottom-left of the file manager.
 - **More menu**: A More entry above Settings in the file-manager sidebar opens a fixed grid popup for Downloads, Browser, Mini Apps, Clipboard, Desktop Organizer, Recommendations, Notes, AI Chat and System cleanup.
-- **Browser**: A minimal standalone popup browser built on system WebView2, with multiple web tabs, an address bar for URLs or search, back / forward and refresh. Browser settings can set the current page as home, open home or clear home, and new tabs open home automatically; scrollbars are hidden by default, tabs and minimize / maximize / close buttons share one draggable title bar.
+- **Browser**: A minimal standalone popup browser built on system WebView2, with multiple web tabs, an address bar for URLs or search, back / forward and refresh. Its start page uses the Quiet Focus centred search box and 4×2 quick-card grid, prefers favorite cards when available and follows the light / dark theme. Browser settings can set the current page as home, open home or clear home, and new tabs open home automatically; scrollbars are hidden by default, tabs and minimize / maximize / close buttons share one draggable title bar.
 - **Mini Apps**: Static HTML + JS mini apps that reuse system WebView2 as their content area, with a WeChat-style `⋯ / − / ◎` capsule (menu / minimize / close) on the right of the title bar and a collapsible menu. The built-in Programmer Tools app bundles 21 local utilities: JSON validate / format / minify / sort / escape, text diff, Base64 / URL / HTML entity / Unicode / Hex codecs, MD5 / SHA hashes, HMAC signing, AES-256-GCM encryption and decryption, JWT decoding, ROT13 / Caesar cipher, Morse code, timestamp conversion, UUID generation, random strings / passwords, regex testing, naming / case conversion, text statistics, radix conversion and color conversion. Everything runs locally with copy, clear and tool search. Drop custom mini apps into `%APPDATA%\omall\miniapps\<name>\index.html` (optional `manifest.json`) and they appear on the launcher page.
 - **Clipboard**: Local clipboard history that records text, links, images and file lists, with search, pin, delete and one-click copy back to the clipboard; it respects Windows privacy exclusion formats and stores history and images under `%APPDATA%\omall\clipboard`. Download settings can enable clipboard watching to detect downloadable resources and ask for confirmation.
 - **Recommendations**: A curated list of lightweight native Windows apps worth a look (currently ibisOffice, Argus, LightC, DBX, Electerm and Arke), showing version, license, stars and category, with actions to open the project page or download the latest Windows installer in one click.
@@ -622,7 +641,7 @@ flowchart LR
 - **System cleanup (plugin)**: Current-user cleanup without administrator rights, covering user temp files, crash dumps, GPU shader caches, browser caches, AI tool caches (Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao, etc.) and social app caches (WeChat / QQ / DingTalk / Feishu, etc.). Only whitelisted directory names or the contents of temp directories are scanned; cleanup runs after a second confirmation and reports failures. Classification rules live outside the code in `plugins/clean/rules.json`.
 - **Taskbar monitor**: Shows live CPU / memory / network readings next to the notification area, with independent toggles, refresh interval, font and per-metric colors. No administrator rights are required; the background is transparent and mouse click-through, right-clicking the monitor closes it, and turning it off stops background sampling.
 - **Screenshot and screen recording**: System-wide global hotkeys, default `Ctrl+Alt+A` for screenshots and `Ctrl+Alt+R` for recording (occupied combinations automatically fall back to an alternative shown in Settings). Change hotkeys, toggles, save folder, frame rate, bitrate and registration status in Settings → Shortcuts. Screenshots let you drag-select a region and annotate with rectangles, arrows, text, mosaic and black-out; annotations rewrite pixels directly and discard the original detail. Enter or Done saves a PNG and copies it to the clipboard, Esc cancels and Ctrl+Z undoes. Recording captures the selected region frame by frame with GDI and encodes H.264 MP4 through the Media Foundation encoder bundled in `windows-capture` (no external FFmpeg); a floating timer bar next to the selection provides Stop, and the recording hotkey also stops it; the saved result is shown briefly. Files are saved to `Pictures\omall` by default.
-- **Settings center**: Two-column grouped navigation with a search box, card-style rows and a page-level reset button. General covers close behavior, auto-start (current-user `Run` entry), config folder / file history / thumbnail cache cleanup, settings export / import and full reset. Appearance combines theme previews (including Follow System), accent presets and custom color, system font search / font files / size and preview, UI scale 80%–125%, list density and file-manager background. The Shortcuts page configures global screenshot / recording hotkeys, save folder and recording options. Global custom style JSON overrides are supported; the Feature toggles page keeps per-feature switches, layout widths, file-history scope, context-menu toggles and per-feature style injection.
+- **Settings center**: Two-column grouped navigation with a search box, card-style rows and a page-level reset button. General covers close behavior, auto-start (current-user `Run` entry), config folder / file history / thumbnail cache cleanup, settings export / import and full reset. Appearance combines theme previews (Quiet Focus light / dark by default, including Follow System), accent presets and custom color, system font search / font files / size and preview, UI scale 80%–125%, list density and file-manager background. The Shortcuts page configures global screenshot / recording hotkeys, save folder and recording options. Global custom style JSON overrides are supported; the Feature toggles page keeps per-feature switches, layout widths, file-history scope, context-menu toggles and per-feature style injection.
 - **Interface language**: Simplified Chinese, Traditional Chinese, English and Follow System, applied to all windows immediately. Traditional Chinese is converted through Windows `LCMapStringEx`; uncatalogued low-level runtime error strings fall back to the source text.
 - **Update check**: The About & Updates page checks GitHub Releases, with Check now, automatic checking, 6 / 24 / 72 hour intervals, ignore this version, changelog and an Open release page action. It never silently replaces the executable.
 
@@ -630,7 +649,7 @@ flowchart LR
 
 ### Using a release
 
-1. Download and extract the latest Windows package from [Releases](https://github.com/fyh386/Omall/releases) (named like `YYYYMMDD_omall-vX.Y.Z-win64.zip`).
+1. Download the latest `omall.exe` (or the `YYYYMMDD_omall-vX.Y.Z-win64.zip` package) from [Releases](https://github.com/fyh386/Omall/releases) and place it in any folder.
 2. Put `libmpv-2.dll` next to `omall.exe`, or point to it with `OMALL_MPV_DLL` (skip if you do not use media playback).
 3. Double-click `omall.exe` to open the file manager by default. `plugins/` and UI assets are embedded in the executable and do not need to be copied separately.
 
