@@ -567,31 +567,31 @@ impl SettingsView {
                 .items_center()
                 .gap(px(9.))
                 .h(px(item_height))
-                .px(px(9.))
-                .rounded(px(6.))
+                .px(px(10.))
+                .rounded(px(8.))
                 .border_1()
                 .border_color(if active {
-                    theme::stroke()
+                    theme::accent().opacity(0.16)
                 } else {
                     theme::accent().opacity(0.0)
                 })
                 .cursor_pointer()
-                .text_size(px(12.5 * ui))
+                .text_size(px(13. * ui))
                 .font_weight(if active {
                     FontWeight::SEMIBOLD
                 } else {
                     FontWeight::NORMAL
                 })
-                .text_color(if active { theme::ink() } else { theme::ink2() })
-                .when(active, |d| d.bg(theme::panel_bg()))
+                .text_color(if active { theme::accent() } else { theme::ink() })
+                .when(active, |d| d.bg(theme::accent_soft()))
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(
                     icon,
-                    15.,
+                    16.,
                     if active {
                         theme::accent()
                     } else {
-                        theme::ink2().opacity(0.7)
+                        theme::ink2()
                     },
                 ))
                 .child(crate::i18n::t(title))
@@ -636,12 +636,12 @@ impl SettingsView {
             any_match = true;
             nav.push(
                 div()
-                    .pt(px(11.))
-                    .pb(px(4.))
-                    .px(px(8.))
-                    .text_size(px(11.))
+                    .pt(px(14.))
+                    .pb(px(6.))
+                    .px(px(10.))
+                    .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme::ink2().opacity(0.8))
+                    .text_color(theme::ink())
                     .child(crate::i18n::t(group))
                     .into_any_element(),
             );
@@ -671,28 +671,28 @@ impl SettingsView {
             .px(px(12.))
             .pt(px(16.))
             .pb(px(12.))
-            .bg(theme::card())
+            .bg(theme::window_bg())
             .border_r_1()
             .border_color(theme::stroke())
             .child(
                 div()
-                    .h(px((30.0 * ui).round()))
-                    .px(px(9.))
+                    .h(px((34.0 * ui).round()))
+                    .px(px(10.))
                     .flex()
                     .items_center()
                     .gap(px(7.))
-                    .rounded(px(6.))
-                    .bg(theme::panel_bg())
+                    .rounded(px(8.))
+                    .bg(theme::card())
                     .border_1()
                     .border_color(theme::stroke())
-                    .child(assets::icon(Icon::Search, 14., theme::ink2().opacity(0.7)))
+                    .child(assets::icon(Icon::Search, 15., theme::ink2().opacity(0.8)))
                     .child(
                         Input::new(&self.search_input)
                             .appearance(false)
                             .bordered(false)
                             .w_full()
-                            .h(px(26.))
-                            .text_size(px(12.)),
+                            .h(px(28.))
+                            .text_size(px(13.)),
                     ),
             )
             .child(
