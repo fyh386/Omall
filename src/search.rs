@@ -183,7 +183,8 @@ fn local_offset_secs() -> i64 {
 }
 
 fn local_day_bounds(y: i32, m: u32, d: u32) -> Option<(i64, i64)> {
-    let date = time::Date::from_calendar_date(y, time::Month::try_from(m as u8).ok()?, d as u8).ok()?;
+    let date =
+        time::Date::from_calendar_date(y, time::Month::try_from(m as u8).ok()?, d as u8).ok()?;
     let offset = local_offset_secs();
     let start = time::PrimitiveDateTime::new(date, time::Time::MIDNIGHT)
         .assume_offset(time::UtcOffset::from_whole_seconds(offset as i32).ok()?)
@@ -202,7 +203,10 @@ fn local_month_bounds(y: i32, m: u32) -> Option<(i64, i64)> {
 }
 
 fn local_year_bounds(y: i32) -> Option<(i64, i64)> {
-    Some((local_day_bounds(y, 1, 1)?.0, local_day_bounds(y + 1, 1, 1)?.0))
+    Some((
+        local_day_bounds(y, 1, 1)?.0,
+        local_day_bounds(y + 1, 1, 1)?.0,
+    ))
 }
 
 fn parse_date(s: &str) -> Option<(i64, i64)> {
@@ -210,7 +214,11 @@ fn parse_date(s: &str) -> Option<(i64, i64)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
     let offset = local_offset_secs();
     let local_now = time::OffsetDateTime::from_unix_timestamp(now + offset).ok()?;
-    let today = local_day_bounds(local_now.year(), u8::from(local_now.month()) as u32, local_now.day() as u32)?;
+    let today = local_day_bounds(
+        local_now.year(),
+        u8::from(local_now.month()) as u32,
+        local_now.day() as u32,
+    )?;
     let rel = |days: i64| -> Option<(i64, i64)> {
         let day = 86_400i64;
         Some((today.0 + days * day, today.0 + (days + 1) * day))
@@ -278,12 +286,26 @@ fn type_accepts(type_name: &str, ext: &str, is_dir: bool) -> bool {
     match t.as_str() {
         "document" | "documents" | "doc" | "docs" => matches!(
             ext,
-            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "rtf" | "csv" | "log"
+            "pdf"
+                | "doc"
+                | "docx"
+                | "xls"
+                | "xlsx"
+                | "ppt"
+                | "pptx"
+                | "txt"
+                | "md"
+                | "rtf"
+                | "csv"
+                | "log"
         ),
         "image" | "images" | "picture" | "pictures" | "pic" | "photo" => {
             crate::views::is_image_ext(ext)
         }
-        "audio" | "music" | "sound" => matches!(ext, "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "wma" | "opus"),
+        "audio" | "music" | "sound" => matches!(
+            ext,
+            "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "wma" | "opus"
+        ),
         "video" | "videos" | "movie" => crate::views::is_video_ext(ext),
         "archive" | "archives" | "zip" | "compressed" => matches!(
             ext,
@@ -291,7 +313,31 @@ fn type_accepts(type_name: &str, ext: &str, is_dir: bool) -> bool {
         ),
         "code" | "source" => matches!(
             ext,
-            "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "cs" | "java" | "go" | "rb" | "php" | "html" | "css" | "json" | "xml" | "yaml" | "yml" | "toml" | "sh" | "bat" | "cmd" | "ps1"
+            "rs" | "py"
+                | "js"
+                | "ts"
+                | "tsx"
+                | "jsx"
+                | "c"
+                | "h"
+                | "cpp"
+                | "hpp"
+                | "cs"
+                | "java"
+                | "go"
+                | "rb"
+                | "php"
+                | "html"
+                | "css"
+                | "json"
+                | "xml"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "sh"
+                | "bat"
+                | "cmd"
+                | "ps1"
         ),
         "app" | "apps" | "exe" | "program" | "executable" => {
             matches!(ext, "exe" | "msi" | "bat" | "cmd" | "com")
@@ -375,12 +421,14 @@ pub fn parse_query(input: &str) -> ParsedQuery {
             }
         }
         if token.contains('*') || token.contains('?') {
-            if let Some(ext) = token.strip_prefix("*.") {
-                if !ext.contains('*') && !ext.contains('?') && !ext.is_empty() {
-                    q.ext.push(ext.to_ascii_lowercase());
-                    q.has_filters = true;
-                    continue;
-                }
+            if let Some(ext) = token.strip_prefix("*.")
+                && !ext.contains('*')
+                && !ext.contains('?')
+                && !ext.is_empty()
+            {
+                q.ext.push(ext.to_ascii_lowercase());
+                q.has_filters = true;
+                continue;
             }
             q.globs.push(token.to_ascii_lowercase());
             q.has_filters = true;
@@ -389,16 +437,16 @@ pub fn parse_query(input: &str) -> ParsedQuery {
         text_parts.push(token);
     }
     q.text = text_parts.join(" ");
-    if let Some((folder_part, name_part)) = q.text.rsplit_once('\\') {
-        if !name_part.trim().is_empty() {
-            for seg in folder_part.split('\\') {
-                let seg = seg.trim();
-                if !seg.is_empty() {
-                    q.folder_words.push(seg.to_ascii_lowercase());
-                }
+    if let Some((folder_part, name_part)) = q.text.rsplit_once('\\')
+        && !name_part.trim().is_empty()
+    {
+        for seg in folder_part.split('\\') {
+            let seg = seg.trim();
+            if !seg.is_empty() {
+                q.folder_words.push(seg.to_ascii_lowercase());
             }
-            q.text = name_part.trim().to_string();
         }
+        q.text = name_part.trim().to_string();
     }
     q.words = q
         .text
@@ -540,15 +588,13 @@ fn entry_filters_pass(
     if parsed.kind_file && is_dir {
         return false;
     }
-    if !parsed.ext.is_empty() {
-        if is_dir || !parsed.ext.iter().any(|e| e == ext) {
-            return false;
-        }
+    if !parsed.ext.is_empty() && (is_dir || !parsed.ext.iter().any(|e| e == ext)) {
+        return false;
     }
-    if let Some((lo, hi)) = parsed.size {
-        if is_dir || size < lo || size > hi {
-            return false;
-        }
+    if let Some((lo, hi)) = parsed.size
+        && (is_dir || size < lo || size > hi)
+    {
+        return false;
     }
     if let Some((lo, hi)) = parsed.modified {
         let Some(m) = modified_secs else {
@@ -558,12 +604,7 @@ fn entry_filters_pass(
             return false;
         }
     }
-    if !parsed.types.is_empty()
-        && !parsed
-            .types
-            .iter()
-            .any(|t| type_accepts(t, ext, is_dir))
-    {
+    if !parsed.types.is_empty() && !parsed.types.iter().any(|t| type_accepts(t, ext, is_dir)) {
         return false;
     }
     for g in &parsed.globs {
@@ -582,7 +623,12 @@ fn entry_filters_pass(
     true
 }
 
-fn name_match(parsed: &ParsedQuery, name_lower: &str, path_lower: &str, scope: SearchScope) -> Option<bool> {
+fn name_match(
+    parsed: &ParsedQuery,
+    name_lower: &str,
+    path_lower: &str,
+    scope: SearchScope,
+) -> Option<bool> {
     for fw in &parsed.folder_words {
         if !path_lower.contains(fw.as_str()) {
             return None;
@@ -780,7 +826,11 @@ impl Walk {
             self.stop.store(true, Ordering::Relaxed);
             return;
         }
-        let slot = if hit.similar { &self.similar } else { &self.primary };
+        let slot = if hit.similar {
+            &self.similar
+        } else {
+            &self.primary
+        };
         slot.lock().unwrap_or_else(|e| e.into_inner()).push(hit);
         if self.count.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_RESULTS {
             self.stop.store(true, Ordering::Relaxed);
@@ -807,10 +857,7 @@ impl Walk {
                         self.cond.notify_all();
                         return;
                     }
-                    inner = self
-                        .cond
-                        .wait(inner)
-                        .unwrap_or_else(|e| e.into_inner());
+                    inner = self.cond.wait(inner).unwrap_or_else(|e| e.into_inner());
                 }
             };
             let Some((dir_path, depth)) = job else {
@@ -849,14 +896,8 @@ impl Walk {
     }
 
     fn into_results(self) -> (Vec<SearchHit>, Vec<SearchHit>) {
-        let primary = self
-            .primary
-            .into_inner()
-            .unwrap_or_else(|e| e.into_inner());
-        let similar = self
-            .similar
-            .into_inner()
-            .unwrap_or_else(|e| e.into_inner());
+        let primary = self.primary.into_inner().unwrap_or_else(|e| e.into_inner());
+        let similar = self.similar.into_inner().unwrap_or_else(|e| e.into_inner());
         (primary, similar)
     }
 }
@@ -935,7 +976,7 @@ fn finish_search(
         primary.sort_by(|a, b| b.modified.cmp(&a.modified));
         similar.sort_by(|a, b| b.modified.cmp(&a.modified));
     } else if scope != SearchScope::Current {
-        primary.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        primary.sort_by_key(|a| a.name.to_lowercase());
     }
     primary.extend(similar);
     primary
@@ -986,7 +1027,9 @@ fn everything_query(
 }
 
 fn path_key(path: &Path) -> String {
-    crate::files::path_key(path).trim_end_matches('\\').to_string()
+    crate::files::path_key(path)
+        .trim_end_matches('\\')
+        .to_string()
 }
 
 fn search_with_everything(
@@ -1088,7 +1131,9 @@ mod tests {
 
     #[test]
     fn parses_filters_and_path_qualifier() {
-        let q = parse_query("'rprt type:image;video ext:png;jpg size:>1kb dm:today folder: content:\"due date\"");
+        let q = parse_query(
+            "'rprt type:image;video ext:png;jpg size:>1kb dm:today folder: content:\"due date\"",
+        );
         assert!(q.exact);
         assert_eq!(q.words, vec!["rprt"]);
         assert_eq!(q.types, vec!["image", "video"]);
@@ -1100,8 +1145,14 @@ mod tests {
         let q = parse_query("docs\\report");
         assert_eq!(q.text, "report");
         assert_eq!(q.folder_words, vec!["docs"]);
-        assert_eq!(parse_size("1mb..10mb"), Some((1024 * 1024, 10 * 1024 * 1024)));
-        assert_eq!(parse_size("large"), Some((1024 * 1024 + 1, 16 * 1024 * 1024)));
+        assert_eq!(
+            parse_size("1mb..10mb"),
+            Some((1024 * 1024, 10 * 1024 * 1024))
+        );
+        assert_eq!(
+            parse_size("large"),
+            Some((1024 * 1024 + 1, 16 * 1024 * 1024))
+        );
         assert!(parse_date("2026-11").is_some());
         assert!(parse_date("7d").is_some());
     }

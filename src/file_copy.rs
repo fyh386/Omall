@@ -33,7 +33,10 @@ impl CopyOptions {
         #[cfg(test)]
         let (journal, journal_file) = (
             false,
-            std::env::temp_dir().join(format!("omall_copy_journal_test_{}.jsonl", std::process::id())),
+            std::env::temp_dir().join(format!(
+                "omall_copy_journal_test_{}.jsonl",
+                std::process::id()
+            )),
         );
         #[cfg(not(test))]
         let (journal, journal_file) = (
@@ -91,26 +94,24 @@ impl Journal {
             if let Some(hdr) = lines
                 .next()
                 .and_then(|l| serde_json::from_str::<JournalHeader>(l).ok())
+                && path_key(Path::new(&hdr.src)) == key_src
+                && path_key(Path::new(&hdr.dst)) == key_dst
             {
-                if path_key(Path::new(&hdr.src)) == key_src
-                    && path_key(Path::new(&hdr.dst)) == key_dst
-                {
-                    let mut complete = false;
-                    for line in lines {
-                        match serde_json::from_str::<JournalLine>(line) {
-                            Ok(JournalLine::Done { dst }) => {
-                                done.insert(dst.to_lowercase());
-                            }
-                            Ok(JournalLine::Complete) => {
-                                complete = true;
-                                break;
-                            }
-                            Err(_) => {}
+                let mut complete = false;
+                for line in lines {
+                    match serde_json::from_str::<JournalLine>(line) {
+                        Ok(JournalLine::Done { dst }) => {
+                            done.insert(dst.to_lowercase());
                         }
+                        Ok(JournalLine::Complete) => {
+                            complete = true;
+                            break;
+                        }
+                        Err(_) => {}
                     }
-                    if complete {
-                        done.clear();
-                    }
+                }
+                if complete {
+                    done.clear();
                 }
             }
         }
@@ -123,8 +124,8 @@ impl Journal {
             total,
             started_ms: now_ms(),
         };
-        let mut text = serde_json::to_string(&header)
-            .map_err(|e| format!("序列化复制日志失败：{e}"))?;
+        let mut text =
+            serde_json::to_string(&header).map_err(|e| format!("序列化复制日志失败：{e}"))?;
         text.push('\n');
         for d in &done {
             if let Ok(line) = serde_json::to_string(&JournalLine::Done { dst: d.clone() }) {
@@ -277,7 +278,8 @@ pub fn copy_path(src: &Path, dst: &Path, opts: &CopyOptions) -> Result<(), Strin
         fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
     if !meta.is_dir() {
         if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("创建目录 {} 失败：{e}", parent.display()))?;
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("创建目录 {} 失败：{e}", parent.display()))?;
         }
         let _journal = if opts.journal {
             Journal::open(&opts.journal_file, src, dst, 1).ok()
@@ -322,9 +324,7 @@ pub fn copy_path(src: &Path, dst: &Path, opts: &CopyOptions) -> Result<(), Strin
         remaining.push(task);
     }
     let tasks = order_tasks(remaining);
-    if let Err(e) = run_tasks(tasks, opts.verify, journal.as_ref()) {
-        return Err(e);
-    }
+    run_tasks(tasks, opts.verify, journal.as_ref())?;
     if let Some(j) = journal.as_ref() {
         j.finish();
     }
@@ -414,7 +414,7 @@ fn copy_one(src: &Path, dst: &Path, verify: bool, plain: bool) -> Result<(), Str
 
 fn copy_file2(src: &Path, dst: &Path) -> Result<(), i32> {
     use windows_sys::Win32::Storage::FileSystem::{
-        COPYFILE2_EXTENDED_PARAMETERS, COPY_FILE_NO_BUFFERING, CopyFile2,
+        COPY_FILE_NO_BUFFERING, COPYFILE2_EXTENDED_PARAMETERS, CopyFile2,
     };
     let src_w = crate::files::wide_long_null(src);
     let dst_w = crate::files::wide_long_null(dst);
@@ -493,7 +493,10 @@ mod tests {
         let o = opts(&root, true, true);
         copy_path(&src, &dst, &o).unwrap();
         assert_eq!(fs::read(dst.join("d3/f4.txt")).unwrap(), b"3-4");
-        assert_eq!(fs::read(dst.join("big.bin")).unwrap().len(), 9 * 1024 * 1024);
+        assert_eq!(
+            fs::read(dst.join("big.bin")).unwrap().len(),
+            9 * 1024 * 1024
+        );
         assert!(!o.journal_file.exists());
         let _ = fs::remove_dir_all(&root);
     }

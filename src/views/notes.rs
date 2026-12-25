@@ -71,11 +71,11 @@ impl Render for NotesDragGhost {
         div()
             .px(px(10.))
             .py(px(5.))
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::accent())
-            .text_size(px(12.5))
+            .text_size(theme::text_ui())
             .text_color(theme::ink())
             .child(self.label.clone())
     }
@@ -107,7 +107,8 @@ pub struct NotesState {
 impl NotesState {
     pub fn new(window: &mut Window, cx: &mut Context<Omall>) -> Self {
         let editor = cx.new(|cx| TextareaState::new(window, cx));
-        let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("新名称")));
+        let rename_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("新名称")));
         Self {
             root: Prefs::dir().join("notes"),
             selected: None,
@@ -437,7 +438,8 @@ impl NotesState {
                 .update(cx, |state, cx| state.set_value("", window, cx));
             self.file_name = "记事本".into();
         }
-        self.expanded.retain(|p| p != &target && !p.starts_with(&target));
+        self.expanded
+            .retain(|p| p != &target && !p.starts_with(&target));
         if self
             .selected
             .as_ref()
@@ -590,7 +592,6 @@ impl NotesState {
         self.outline_rev = self.outline_rev.wrapping_add(1);
         self.started = false;
     }
-
 }
 
 fn note_outline(md: &str) -> Vec<(usize, u8, SharedString)> {
@@ -601,13 +602,8 @@ fn note_outline(md: &str) -> Vec<(usize, u8, SharedString)> {
         let trimmed = raw.trim_start();
         let level = trimmed.chars().take_while(|c| *c == '#').count();
         let after = trimmed[level..].chars().next();
-        if level > 0
-            && level <= 6
-            && after.is_none_or(|c| c == ' ')
-        {
-            let text = trimmed[level..]
-                .trim_start_matches([' ', '#'])
-                .trim();
+        if level > 0 && level <= 6 && after.is_none_or(|c| c == ' ') {
+            let text = trimmed[level..].trim_start_matches([' ', '#']).trim();
             if !text.is_empty() {
                 out.push((offset, level as u8, SharedString::from(text)));
             }
@@ -663,7 +659,12 @@ fn collect_tree(dir: &Path, depth: usize, expanded: &HashSet<PathBuf>, out: &mut
     }
 }
 
-fn notes_button(id: &'static str, label: &'static str, enabled: bool, primary: bool) -> Stateful<Div> {
+fn notes_button(
+    id: &'static str,
+    label: &'static str,
+    enabled: bool,
+    primary: bool,
+) -> Stateful<Div> {
     let (bg, hover_bg, fg, border) = if !enabled {
         (
             theme::card(),
@@ -689,14 +690,14 @@ fn notes_button(id: &'static str, label: &'static str, enabled: bool, primary: b
     div()
         .id(id)
         .h(px(26.))
-        .px(px(8.))
+        .px(theme::space_sm())
         .flex()
         .items_center()
-        .rounded(px(6.))
+        .rounded(theme::radius_xs())
         .border_1()
         .border_color(border)
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
@@ -748,7 +749,7 @@ impl Omall {
                 .gap(px(5.))
                 .pl(px(6. + depth as f32 * 14.))
                 .pr(px(6.))
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
                 .when(is_sel, |d| d.bg(theme::accent_soft()))
                 .hover(move |s| s.bg(soft))
@@ -764,11 +765,7 @@ impl Omall {
                     ))
                 })
                 .child(assets::icon(
-                    if is_dir {
-                        Icon::Files
-                    } else {
-                        Icon::Markdown
-                    },
+                    if is_dir { Icon::Files } else { Icon::Markdown },
                     14.,
                     if is_sel { accent } else { ink2 },
                 ))
@@ -776,7 +773,7 @@ impl Omall {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(ink)
                         .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
                         .overflow_hidden()
@@ -788,9 +785,7 @@ impl Omall {
                 paths: vec![path.clone()],
                 name: label.clone(),
             };
-            item = item.on_drag(drag, |drag, _, _, cx| {
-                cx.new(|_| NotesDragGhost::new(drag))
-            });
+            item = item.on_drag(drag, |drag, _, _, cx| cx.new(|_| NotesDragGhost::new(drag)));
             if is_dir {
                 let drop_dir = path.clone();
                 item = item.on_drop(cx.listener(move |this, drag: &NotesDrag, _window, cx| {
@@ -813,8 +808,8 @@ impl Omall {
         if tree.is_empty() {
             tree.push(
                 div()
-                    .p(px(12.))
-                    .text_size(px(12.5))
+                    .p(theme::space_md())
+                    .text_size(theme::text_ui())
                     .text_color(ink2)
                     .child(crate::i18n::t("还没有笔记，点击「新建笔记」开始"))
                     .into_any_element(),
@@ -833,7 +828,7 @@ impl Omall {
             .child(
                 div()
                     .h(px(40.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .flex()
                     .items_center()
                     .gap(px(7.))
@@ -842,7 +837,7 @@ impl Omall {
                     .child(assets::icon(Icon::Markdown, 16., accent))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(theme::text_body())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ink)
                             .child(crate::i18n::t("记事本")),
@@ -850,7 +845,7 @@ impl Omall {
             )
             .child(
                 div()
-                    .px(px(8.))
+                    .px(theme::space_sm())
                     .py(px(7.))
                     .flex()
                     .items_center()
@@ -898,7 +893,7 @@ impl Omall {
         if rename_target.is_some() {
             sidebar = sidebar.child(
                 div()
-                    .px(px(8.))
+                    .px(theme::space_sm())
                     .py(px(6.))
                     .flex()
                     .items_center()
@@ -913,7 +908,7 @@ impl Omall {
                                 .w_full()
                                 .h(px(26.))
                                 .px(px(6.))
-                                .text_size(px(12.)),
+                                .text_size(theme::text_meta()),
                         ),
                     )
                     .child(
@@ -923,9 +918,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(accent)
                             .bg(accent.opacity(0.14))
                             .child(crate::i18n::t("确定"))
@@ -941,9 +936,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
                             .bg(soft)
                             .child(crate::i18n::t("取消"))
@@ -972,7 +967,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -986,9 +981,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(theme::hex(0xffffff))
                             .bg(theme::danger())
                             .child(crate::i18n::t("删除"))
@@ -1004,9 +999,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
                             .bg(soft)
                             .child(crate::i18n::t("取消"))
@@ -1026,7 +1021,7 @@ impl Omall {
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .px(px(4.))
+                .px(theme::space_xs())
                 .py(px(6.))
                 .on_drop(cx.listener(|this, drag: &NotesDrag, _window, cx| {
                     let root = this.notes.root.clone();
@@ -1068,18 +1063,14 @@ impl Omall {
                 .overflow_y_scroll()
                 .bg(card)
                 .px(px(30.))
-                .py(px(24.))
+                .py(theme::space_xl())
                 .child(
-                    div()
-                        .w_full()
-                        .max_w(px(820.))
-                        .mx_auto()
-                        .child(
-                            TextView::markdown(md_id, preview_text.clone())
-                                .selectable(true)
-                                .style(style)
-                                .w_full(),
-                        ),
+                    div().w_full().max_w(px(820.)).mx_auto().child(
+                        TextView::markdown(md_id, preview_text.clone())
+                            .selectable(true)
+                            .style(style)
+                            .w_full(),
+                    ),
                 )
                 .into_any_element()
         };
@@ -1090,7 +1081,7 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .bg(card)
                 .child(assets::icon(Icon::Markdown, 38., ink2.opacity(0.6)))
                 .child(
@@ -1102,7 +1093,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(ink2)
                         .child(crate::i18n::t("左侧目录树可新建笔记、文件夹、重命名与删除")),
                 )
@@ -1124,17 +1115,9 @@ impl Omall {
                             .border_color(line)
                             .child(render_editor()),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_hidden()
-                            .child(render_preview(
-                                "notes-preview-scroll-split",
-                                "notes-preview-split",
-                            )),
-                    )
+                    .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(
+                        render_preview("notes-preview-scroll-split", "notes-preview-split"),
+                    ))
                     .into_any_element(),
             }
         };
@@ -1163,9 +1146,9 @@ impl Omall {
                     .px(px(6.))
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink)
                     .hover(move |s| s.bg(soft))
                     .child(crate::i18n::s(label))
@@ -1193,9 +1176,9 @@ impl Omall {
                         .min_h(px(24.))
                         .flex()
                         .items_center()
-                        .px(px(8.))
+                        .px(theme::space_sm())
                         .pl(px(8. + (level.saturating_sub(1)) as f32 * 10.))
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .text_size(px(if level <= 2 { 12. } else { 11. }))
                         .text_color(if level <= 2 { ink } else { ink2 })
@@ -1223,13 +1206,12 @@ impl Omall {
                     .px(px(9.))
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(if active { accent } else { ink2 })
                     .when(active, |d| {
-                        d.bg(accent.opacity(0.14))
-                            .font_weight(FontWeight::MEDIUM)
+                        d.bg(accent.opacity(0.14)).font_weight(FontWeight::MEDIUM)
                     })
                     .hover(move |s| s.bg(soft))
                     .child(m.label())
@@ -1254,7 +1236,7 @@ impl Omall {
                     .px(px(14.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .bg(bg)
                     .border_b_1()
                     .border_color(line)
@@ -1263,7 +1245,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.5))
+                            .text_size(theme::text_body())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(ink)
                             .overflow_hidden()
@@ -1289,9 +1271,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(if show_outline { accent } else { ink2 })
                             .when(show_outline, |d| d.bg(accent.opacity(0.14)))
                             .hover(move |s| s.bg(soft))
@@ -1305,7 +1287,7 @@ impl Omall {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(if dirty { accent } else { ink2 })
                             .child(if current_file.is_none() {
                                 "".to_string()
@@ -1347,12 +1329,12 @@ impl Omall {
                 .child(
                     div()
                         .h(px(40.))
-                        .px(px(12.))
+                        .px(theme::space_md())
                         .flex()
                         .items_center()
                         .border_b_1()
                         .border_color(line)
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink2)
                         .child(crate::i18n::t("目录")),
@@ -1385,13 +1367,13 @@ impl Omall {
                     match event {
                         FileDropEvent::Entered { paths, .. } => {
                             let ps = paths.paths().to_vec();
-                            let _ = entity.update(cx, |this: &mut Omall, cx| {
+                            entity.update(cx, |this: &mut Omall, cx| {
                                 this.notes.external_drop_paths = Some(ps);
                                 cx.notify();
                             });
                         }
                         FileDropEvent::Submit { .. } => {
-                            let _ = entity.update(cx, |this: &mut Omall, cx| {
+                            entity.update(cx, |this: &mut Omall, cx| {
                                 if let Some(paths) = this.notes.external_drop_paths.take() {
                                     this.notes.import_external(paths);
                                     cx.notify();
@@ -1399,7 +1381,7 @@ impl Omall {
                             });
                         }
                         FileDropEvent::Exited | FileDropEvent::Ended => {
-                            let _ = entity.update(cx, |this: &mut Omall, cx| {
+                            entity.update(cx, |this: &mut Omall, cx| {
                                 if this.notes.external_drop_paths.take().is_some() {
                                     cx.notify();
                                 }
@@ -1444,12 +1426,12 @@ impl Omall {
                     .child(
                         div()
                             .px(px(18.))
-                            .py(px(12.))
-                            .rounded(px(10.))
+                            .py(theme::space_md())
+                            .rounded(theme::radius_md())
                             .bg(card)
                             .border_1()
                             .border_color(accent)
-                            .text_size(px(13.5))
+                            .text_size(theme::text_body())
                             .text_color(ink)
                             .child(hint),
                     ),
@@ -1461,13 +1443,13 @@ impl Omall {
                     .absolute()
                     .bottom(px(12.))
                     .right(px(16.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .py(px(6.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(card)
                     .border_1()
                     .border_color(line)
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(accent)
                     .child(msg),
             );

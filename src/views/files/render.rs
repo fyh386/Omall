@@ -45,19 +45,27 @@ impl Omall {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .when(pane_idx + 1 < pane_count, |d| d.border_r_1().border_color(line))
+                            .when(pane_idx + 1 < pane_count, |d| {
+                                d.border_r_1().border_color(line)
+                            })
                             .child(pane)
                             .into_any_element(),
                     );
                 }
-                div().flex_1().min_w_0().h_full().flex().children(els).into_any_element()
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .children(els)
+                    .into_any_element()
             } else {
                 self.render_files_pane(active_pane_idx, true, window, cx)
             }
         };
 
-        let show_preview =
-            self.files.preview_open && matches!(self.files.active_pane().location, Location::Dir(_));
+        let show_preview = self.files.preview_open
+            && matches!(self.files.active_pane().location, Location::Dir(_));
         let preview_el = if show_preview {
             Some(self.render_files_preview(window, cx))
         } else {
@@ -105,12 +113,12 @@ impl Omall {
                 .child(
                     div()
                         .px(px(18.))
-                        .py(px(12.))
-                        .rounded(px(10.))
+                        .py(theme::space_md())
+                        .rounded(theme::radius_md())
                         .bg(theme::panel_bg())
                         .border_1()
                         .border_color(theme::accent())
-                        .text_size(px(13.))
+                        .text_size(theme::text_label())
                         .text_color(theme::ink())
                         .child(crate::i18n::t("松开鼠标，将文件复制到当前文件夹")),
                 )
@@ -136,14 +144,14 @@ impl Omall {
                         match event {
                             FileDropEvent::Entered { paths, .. } => {
                                 let ps = paths.paths().to_vec();
-                                let _ = entity.update(cx, |this: &mut Omall, cx| {
+                                entity.update(cx, |this: &mut Omall, cx| {
                                     this.files.external_drop_paths = Some(ps);
                                     cx.notify();
                                 });
                             }
                             FileDropEvent::Pending { .. } => {}
                             FileDropEvent::Submit { .. } => {
-                                let _ = entity.update(cx, |this: &mut Omall, cx| {
+                                entity.update(cx, |this: &mut Omall, cx| {
                                     if let Some(paths) = this.files.external_drop_paths.take() {
                                         this.files.perform_external_drop(paths);
                                         cx.notify();
@@ -151,7 +159,7 @@ impl Omall {
                                 });
                             }
                             FileDropEvent::Exited | FileDropEvent::Ended => {
-                                let _ = entity.update(cx, |this: &mut Omall, cx| {
+                                entity.update(cx, |this: &mut Omall, cx| {
                                     if this.files.external_drop_paths.take().is_some() {
                                         cx.notify();
                                     }

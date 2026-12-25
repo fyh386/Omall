@@ -29,7 +29,8 @@ pub fn unique_target(dir: &Path, name: &str) -> PathBuf {
 }
 
 fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
+    let meta =
+        fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
     if meta.is_dir() {
         fs::create_dir_all(dst).map_err(|e| format!("创建目录失败：{e}"))?;
         for ent in fs::read_dir(src).map_err(|e| format!("读取目录失败：{e}"))? {
@@ -47,7 +48,8 @@ fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 fn remove_source(src: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
+    let meta =
+        fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
     if meta.is_dir() {
         fs::remove_dir_all(src).map_err(|e| format!("删除源目录失败：{e}"))
     } else {
@@ -88,7 +90,8 @@ mod tests {
     use super::*;
 
     fn tmp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("omall_desktop_ops_{tag}_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("omall_desktop_ops_{tag}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -123,7 +126,10 @@ mod tests {
 
         let moved_dir = move_into_dir(&src_dir.join("folder"), &dst_dir).unwrap();
         assert_eq!(moved_dir, dst_dir.join("folder"));
-        assert_eq!(fs::read(dst_dir.join("folder").join("x.txt")).unwrap(), b"x");
+        assert_eq!(
+            fs::read(dst_dir.join("folder").join("x.txt")).unwrap(),
+            b"x"
+        );
         assert!(!src_dir.join("folder").exists());
         let _ = fs::remove_dir_all(&base);
     }

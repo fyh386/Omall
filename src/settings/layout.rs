@@ -43,7 +43,9 @@ const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
 
 fn normalize_hex_color(raw: &str) -> Result<String, String> {
     let v = raw.trim();
-    let hex = v.strip_prefix('#').ok_or_else(|| format!("需要 #RRGGBB 颜色值：{v}"))?;
+    let hex = v
+        .strip_prefix('#')
+        .ok_or_else(|| format!("需要 #RRGGBB 颜色值：{v}"))?;
     if !(hex.len() == 3 || hex.len() == 6) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(format!("需要 #RRGGBB 颜色值：{v}"));
     }
@@ -59,27 +61,23 @@ fn labeled_input(label: &'static str, state: &Entity<InputState>) -> AnyElement 
     div()
         .flex()
         .flex_col()
-        .gap(px(4.))
+        .gap(theme::space_xs())
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(label)),
         )
         .child(
-            div()
-                .h(px(32.))
-                .flex()
-                .items_center()
-                .child(
-                    Input::new(state)
-                        .appearance(false)
-                        .bordered(true)
-                        .w_full()
-                        .h(px(32.))
-                        .px(px(9.))
-                        .text_size(px(12.5)),
-                ),
+            div().h(px(32.)).flex().items_center().child(
+                Input::new(state)
+                    .appearance(false)
+                    .bordered(true)
+                    .w_full()
+                    .h(px(32.))
+                    .px(px(9.))
+                    .text_size(theme::text_ui()),
+            ),
         )
         .into_any_element()
 }
@@ -92,12 +90,12 @@ fn action_btn(id: String, label: &'static str) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(theme::radius_xs())
         .cursor_pointer()
         .bg(theme::panel_bg())
         .border_1()
         .border_color(theme::stroke())
-        .text_size(px(12.))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::ink())
         .hover(|s| s.bg(theme::card()))
@@ -128,22 +126,52 @@ impl SettingsView {
 
     fn feature_desc(pid: PanelId) -> &'static str {
         match pid {
-            PanelId::History => "已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮",
-            PanelId::Image => "图片 / PDF 页面查看、同级目录缩略图、拖拽打开与壁纸；白天主题自动跟随浅色样式",
-            PanelId::Text => "纯文本编辑 + 实时统计；达到阈值自动进入只读大文件极速模式（内存映射 + 稀疏行索引）",
+            PanelId::History => {
+                "已打开文件的历史记录；数据保存在程序同级目录 history.json，可放在上 / 下 / 左 / 右四个方位，支持停靠或悬浮"
+            }
+            PanelId::Image => {
+                "图片 / PDF 页面查看、同级目录缩略图、拖拽打开与壁纸；白天主题自动跟随浅色样式"
+            }
+            PanelId::Text => {
+                "纯文本编辑 + 实时统计；达到阈值自动进入只读大文件极速模式（内存映射 + 稀疏行索引）"
+            }
             PanelId::Markdown => "大纲 + 阅读 / 编辑切换 + 衬线预览",
-            PanelId::Office => "DOCX / XLSX / PPTX 内嵌预览；菜单栏「编辑」调用系统「打开方式」选择本机 Office 编辑软件（DOC / XLS / PPT 交给系统 Office）",
-            PanelId::Archive => "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / lz4 / iso / cab / deb / rpm / cpio 等），限额配置位于 %APPDATA%\\omall\\archive_limits.json",
-            PanelId::Media => "基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式",
-            PanelId::Download => "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头",
-            PanelId::Files => "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 直达 / 回收站 / 磁盘容量 / 多标签、多视图与 DOCX 预览",
-            PanelId::Ai => "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置",
-            PanelId::Clean => "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储",
-            PanelId::Notes => "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存",
-            PanelId::Taskbar => "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭",
-            PanelId::Clipboard => "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式",
-            PanelId::Desktop => "原生复刻 PecoFence 的桌面整理：栅栏浮窗收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、标签页与布局快照备份；显示栅栏期间自动隐藏 Windows 桌面图标，退出或关闭功能时恢复",
-            PanelId::Recommend => "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、DBX、Electerm、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包",
+            PanelId::Office => {
+                "DOCX / XLSX / PPTX 内嵌预览；菜单栏「编辑」调用系统「打开方式」选择本机 Office 编辑软件（DOC / XLS / PPT 交给系统 Office）"
+            }
+            PanelId::Archive => {
+                "按目录层级查看 / 解压 / 新建压缩包（zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / lz4 / iso / cab / deb / rpm / cpio 等），限额配置位于 %APPDATA%\\omall\\archive_limits.json"
+            }
+            PanelId::Media => {
+                "基于 mpv / libmpv 的音视频播放；可在播放栏临时切换解码方式，此处设置新打开媒体时的默认解码方式"
+            }
+            PanelId::Download => {
+                "HTTP 多连接分片、磁力 / 种子（BT）与 m3u8 视频下载：断点续传、限速、暂停 / 继续 / 停止与文件删除；支持代理、Cookie 与自定义请求头"
+            }
+            PanelId::Files => {
+                "Arke 风格本地文件管理器（默认首页）：侧栏收藏 / 直达 / 回收站 / 磁盘容量 / 多标签、多视图与 DOCX 预览"
+            }
+            PanelId::Ai => {
+                "OpenAI 兼容 / Anthropic / Gemini 流式对话；服务地址、模型与 API Key 在左侧「AI 对话」页配置"
+            }
+            PanelId::Clean => {
+                "无需管理员权限的用户级系统清理：临时文件、浏览器 / AI 工具 / 社交软件缓存、GPU 着色器缓存与崩溃转储"
+            }
+            PanelId::Notes => {
+                "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存"
+            }
+            PanelId::Taskbar => {
+                "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭"
+            }
+            PanelId::Clipboard => {
+                "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式"
+            }
+            PanelId::Desktop => {
+                "原生复刻 PecoFence 的桌面整理：栅栏浮窗收纳桌面图标、文件夹门户、智能栅栏、自动整理规则、标签页与布局快照备份；显示栅栏期间自动隐藏 Windows 桌面图标，退出或关闭功能时恢复"
+            }
+            PanelId::Recommend => {
+                "精选近期值得关注的轻量原生 Windows 软件（ibisOffice、Argus、LightC、DBX、Electerm、Arke）及当前最新版，支持一键打开项目主页与下载最新安装包"
+            }
         }
     }
 
@@ -211,14 +239,10 @@ impl SettingsView {
     }
 
     fn detail_section(title: &'static str, children: Vec<AnyElement>) -> AnyElement {
-        div()
+        crate::ui::card()
             .w_full()
             .flex()
             .flex_col()
-            .rounded(px(10.))
-            .bg(theme::panel_bg())
-            .border_1()
-            .border_color(theme::stroke())
             .overflow_hidden()
             .child(
                 div()
@@ -228,7 +252,7 @@ impl SettingsView {
                     .bg(theme::card())
                     .border_b_1()
                     .border_color(theme::stroke())
-                    .text_size(px(13.5))
+                    .text_size(theme::text_body())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink())
                     .child(crate::i18n::t(title)),
@@ -238,7 +262,7 @@ impl SettingsView {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .px(px(20.))
                     .pt(px(2.))
                     .pb(px(6.))
@@ -286,9 +310,12 @@ impl SettingsView {
             let card_b = second.map(|pid| {
                 self.feature_card(cx, pid, Self::feature_name(pid), Self::feature_desc(pid))
             });
-            let mut row = div().w_full().flex().items_stretch().gap(px(12.)).child(
-                div().flex_1().min_w_0().child(card_a),
-            );
+            let mut row = div()
+                .w_full()
+                .flex()
+                .items_stretch()
+                .gap(theme::space_md())
+                .child(div().flex_1().min_w_0().child(card_a));
             if let Some(card_b) = card_b {
                 row = row.child(div().flex_1().min_w_0().child(card_b));
             } else {
@@ -299,7 +326,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(theme::space_md())
             .children(rows)
             .child(
                 div().pt(px(6.)).child(Self::detail_section(
@@ -319,7 +346,7 @@ impl SettingsView {
                         ),
                         div()
                             .pb(px(10.))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .line_height(relative(1.65))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。"))
@@ -329,7 +356,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。")),
@@ -363,10 +390,10 @@ impl SettingsView {
             .items_center()
             .gap(px(5.))
             .h(px(28.))
-            .px(px(8.))
-            .rounded(px(6.))
+            .px(theme::space_sm())
+            .rounded(theme::radius_xs())
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .text_color(theme::ink2())
             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
             .child(assets::icon(Icon::Prev, 12., theme::ink2()))
@@ -375,17 +402,20 @@ impl SettingsView {
                 this.close_feature_detail(cx);
             }));
         let toggle_btn = div()
-            .id(SharedString::from(format!("layout-detail-toggle-{}", pid.key())))
+            .id(SharedString::from(format!(
+                "layout-detail-toggle-{}",
+                pid.key()
+            )))
             .flex()
             .items_center()
             .justify_center()
             .h(px(30.))
             .px(px(13.))
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(t_border)
             .cursor_pointer()
-            .text_size(px(12.5))
+            .text_size(theme::text_ui())
             .font_weight(FontWeight::MEDIUM)
             .text_color(t_fg)
             .bg(t_bg)
@@ -413,7 +443,7 @@ impl SettingsView {
         if let Some(msg) = self.message.clone() {
             sections.push(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::accent())
                     .child(msg)
                     .into_any_element(),
@@ -428,7 +458,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(back_btn)
                     .child(div().flex_1())
                     .child(toggle_btn),
@@ -448,7 +478,7 @@ impl SettingsView {
                     .child(
                         div()
                             .max_w(px(720.))
-                            .text_size(px(12.5))
+                            .text_size(theme::text_ui())
                             .line_height(relative(1.6))
                             .text_color(theme::ink2())
                             .child(crate::i18n::s(desc)),
@@ -555,7 +585,7 @@ impl SettingsView {
                 ));
                 rows.push(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child(crate::i18n::s(&format!(
@@ -611,20 +641,18 @@ impl SettingsView {
                     };
                     scope.push(
                         Self::seg_btn(format!("layout-hist-scope-{key}"), &text, active)
-                            .on_click(cx.listener(
-                                move |this, _: &ClickEvent, _window, cx| {
-                                    this.apply_prefs_change(cx, move |p| {
-                                        p.toggle_history_scope(key);
-                                    });
-                                },
-                            ))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                this.apply_prefs_change(cx, move |p| {
+                                    p.toggle_history_scope(key);
+                                });
+                            }))
                             .into_any_element(),
                     );
                 }
                 rows.push(Self::setting_row("应用到", scope));
                 rows.push(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("点击切换；未勾选的功能不显示文件历史栏。文件管理、记事本、AI 对话与系统清理等工具页不参与。"))
@@ -730,10 +758,10 @@ impl SettingsView {
                 let path_input = div()
                     .w(px(360.))
                     .h(px(32.))
-                    .px(px(8.))
+                    .px(theme::space_sm())
                     .flex()
                     .items_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::window_bg())
@@ -742,7 +770,7 @@ impl SettingsView {
                             .appearance(false)
                             .bordered(false)
                             .w_full()
-                            .text_size(px(12.)),
+                            .text_size(theme::text_meta()),
                     );
                 let pick_btn = action_btn("layout-media-mpv-pick".into(), "选择 DLL").on_click(
                     cx.listener(|_this, _: &ClickEvent, window, cx| {
@@ -771,17 +799,8 @@ impl SettingsView {
                 );
                 let save_btn = action_btn("layout-media-mpv-save".into(), "保存路径").on_click(
                     cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        let raw = this
-                            .media_mpv_path
-                            .read(cx)
-                            .value()
-                            .trim()
-                            .to_string();
-                        let stored = if raw.is_empty() {
-                            None
-                        } else {
-                            Some(raw)
-                        };
+                        let raw = this.media_mpv_path.read(cx).value().trim().to_string();
+                        let stored = if raw.is_empty() { None } else { Some(raw) };
                         this.apply_prefs_change(cx, move |p| {
                             p.media_libmpv_path = stored;
                         });
@@ -812,7 +831,7 @@ impl SettingsView {
                 ));
                 rows.push(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child("可指定 libmpv-2.dll 文件或其所在目录；留空时依次查找 OMALL_MPV_DLL、程序同目录与 mpv 子目录。修改后对后续加载生效。")
@@ -841,20 +860,18 @@ impl SettingsView {
                     };
                     menu_controls.push(
                         Self::seg_btn(format!("layout-ctx-{id}"), &text, enabled)
-                            .on_click(cx.listener(
-                                move |this, _: &ClickEvent, _window, cx| {
-                                    this.apply_prefs_change(cx, move |p| {
-                                        p.toggle_context_menu_item(id);
-                                    });
-                                },
-                            ))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                this.apply_prefs_change(cx, move |p| {
+                                    p.toggle_context_menu_item(id);
+                                });
+                            }))
                             .into_any_element(),
                     );
                 }
                 rows.push(Self::setting_row("右键菜单", menu_controls));
                 rows.push(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child("点击切换；未勾选的项目不会出现在文件管理右键菜单中。")
@@ -877,7 +894,12 @@ impl SettingsView {
                     "最大保留条数",
                     "layout-clipboard-limit",
                     prefs.clipboard_history_limit,
-                    &[(50usize, "50 条"), (100, "100 条"), (200, "200 条"), (500, "500 条")],
+                    &[
+                        (50usize, "50 条"),
+                        (100, "100 条"),
+                        (200, "200 条"),
+                        (500, "500 条"),
+                    ],
                     |p, v| p.clipboard_history_limit = v,
                 ),
                 Self::choice_row(
@@ -1018,7 +1040,7 @@ impl SettingsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(theme::space_sm())
                         .child(save_btn.into_any_element())
                         .child(reset_btn.into_any_element())
                         .into_any_element(),
@@ -1026,13 +1048,14 @@ impl SettingsView {
                 rows
             }
             PanelId::Ai => {
-                let btn = action_btn("layout-ai-open-config".into(), "打开 AI 对话配置")
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                let btn = action_btn("layout-ai-open-config".into(), "打开 AI 对话配置").on_click(
+                    cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.tab = SettingsTab::Ai;
                         this.feature_detail = None;
                         this.message = None;
                         cx.notify();
-                    }));
+                    }),
+                );
                 vec![Self::setting_row("服务配置", vec![btn.into_any_element()])]
             }
         }
@@ -1059,11 +1082,7 @@ impl SettingsView {
                     "预览栏宽度",
                     "layout-files-preview-width",
                     prefs.files_preview_width(),
-                    &[
-                        (320.0f32, "窄 320"),
-                        (420.0, "标准 420"),
-                        (520.0, "宽 520"),
-                    ],
+                    &[(320.0f32, "窄 320"), (420.0, "标准 420"), (520.0, "宽 520")],
                     |p, v| p.files_preview_width = v,
                 ),
                 Self::choice_row(
@@ -1119,8 +1138,7 @@ impl SettingsView {
                         };
                         let text = dir.to_string_lossy().to_string();
                         this.apply_prefs_change(cx, |p| p.download_dir = Some(text));
-                        this.message =
-                            Some(format!("默认下载保存目录已更新：{}", dir.display()));
+                        this.message = Some(format!("默认下载保存目录已更新：{}", dir.display()));
                         cx.notify();
                     },
                 );
@@ -1130,11 +1148,11 @@ impl SettingsView {
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .min_w(px(0.))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .flex_shrink_0()
                         .child(crate::i18n::t("默认保存目录")),
@@ -1143,7 +1161,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -1159,27 +1177,23 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(theme::space_xs())
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("下载代理（HTTP / HLS；留空使用系统代理）")),
                 )
                 .child(
-                    div()
-                        .h(px(32.))
-                        .flex()
-                        .items_center()
-                        .child(
-                            Input::new(&proxy_state)
-                                .appearance(false)
-                                .bordered(true)
-                                .w_full()
-                                .h(px(32.))
-                                .px(px(9.))
-                                .text_size(px(12.5)),
-                        ),
+                    div().h(px(32.)).flex().items_center().child(
+                        Input::new(&proxy_state)
+                            .appearance(false)
+                            .bordered(true)
+                            .w_full()
+                            .h(px(32.))
+                            .px(px(9.))
+                            .text_size(theme::text_ui()),
+                    ),
                 )
                 .into_any_element(),
         );
@@ -1187,10 +1201,10 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(theme::space_xs())
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("附加请求头 / Cookie（每行一个 Key: Value）")),
                 )
@@ -1203,7 +1217,7 @@ impl SettingsView {
                         .max_h(px(120.))
                         .px(px(9.))
                         .py(px(6.))
-                        .text_size(px(12.5)),
+                        .text_size(theme::text_ui()),
                 )
                 .into_any_element(),
         );
@@ -1246,7 +1260,7 @@ impl SettingsView {
         ));
         out.push(
             div()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .line_height(relative(1.65))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(
@@ -1264,10 +1278,10 @@ impl SettingsView {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .child(crate::i18n::t("下载引擎设置")),
@@ -1284,10 +1298,10 @@ impl SettingsView {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
+                        .gap(theme::space_xs())
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t(
                                     "BT Tracker 列表（每行一个 http / https / udp 地址）",
@@ -1302,7 +1316,7 @@ impl SettingsView {
                                 .max_h(px(120.))
                                 .px(px(9.))
                                 .py(px(6.))
-                                .text_size(px(12.5)),
+                                .text_size(theme::text_ui()),
                         ),
                 )
                 .child(labeled_input("BT 监听端口（重启后生效）", &bt_port_state))
@@ -1406,64 +1420,59 @@ impl SettingsView {
 
     fn style_section(&mut self, pid: PanelId, cx: &mut Context<Self>) -> AnyElement {
         let editor = self.style_editor.clone();
-        let save_btn = action_btn(
-            format!("layout-style-save-{}", pid.key()),
-            "保存样式",
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-            let raw = this.style_editor.read(cx).value().trim().to_string();
-            let parsed = if raw.is_empty() {
-                Ok(None)
-            } else {
-                serde_json::from_str::<StyleOverride>(&raw).map(Some)
-            };
-            let parsed = match parsed {
-                Ok(v) => v,
-                Err(e) => {
-                    this.message = Some(format!("样式 JSON 无效：{e}"));
-                    cx.notify();
-                    return;
-                }
-            };
-            if let Some(ov) = &parsed {
-                if let Err(e) = ov.validate() {
+        let save_btn = action_btn(format!("layout-style-save-{}", pid.key()), "保存样式").on_click(
+            cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                let raw = this.style_editor.read(cx).value().trim().to_string();
+                let parsed = if raw.is_empty() {
+                    Ok(None)
+                } else {
+                    serde_json::from_str::<StyleOverride>(&raw).map(Some)
+                };
+                let parsed = match parsed {
+                    Ok(v) => v,
+                    Err(e) => {
+                        this.message = Some(format!("样式 JSON 无效：{e}"));
+                        cx.notify();
+                        return;
+                    }
+                };
+                if let Some(ov) = &parsed
+                    && let Err(e) = ov.validate()
+                {
                     this.message = Some(e);
                     cx.notify();
                     return;
                 }
-            }
-            let key = pid.key().to_string();
-            this.apply_prefs_change(cx, move |p| match parsed {
-                Some(ov) if !ov.is_empty() => {
-                    p.feature_styles.insert(key, ov);
-                }
-                _ => {
+                let key = pid.key().to_string();
+                this.apply_prefs_change(cx, move |p| match parsed {
+                    Some(ov) if !ov.is_empty() => {
+                        p.feature_styles.insert(key, ov);
+                    }
+                    _ => {
+                        p.feature_styles.remove(&key);
+                    }
+                });
+                this.message = Some("样式覆盖已保存，立即生效".into());
+                cx.notify();
+            }),
+        );
+        let clear_btn = action_btn(format!("layout-style-clear-{}", pid.key()), "恢复默认")
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.style_editor
+                    .update(cx, |state, cx| state.set_value("", window, cx));
+                let key = pid.key().to_string();
+                this.apply_prefs_change(cx, move |p| {
                     p.feature_styles.remove(&key);
-                }
-            });
-            this.message = Some("样式覆盖已保存，立即生效".into());
-            cx.notify();
-        }));
-        let clear_btn = action_btn(
-            format!("layout-style-clear-{}", pid.key()),
-            "恢复默认",
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            this.style_editor
-                .update(cx, |state, cx| state.set_value("", window, cx));
-            let key = pid.key().to_string();
-            this.apply_prefs_change(cx, move |p| {
-                p.feature_styles.remove(&key);
-            });
-            this.message = Some("已恢复该功能的默认样式".into());
-            cx.notify();
-        }));
+                });
+                this.message = Some("已恢复该功能的默认样式".into());
+                cx.notify();
+            }));
         let hint = "使用 JSON 覆盖当前功能的样式 token，例如：\n{ \"accent\": \"#ff8800\", \"canvas\": \"#101418\", \"preview_font\": \"Microsoft YaHei\" }\n可用键：surface（dark / paper）、canvas、paper、toolbar、panel、ink、muted、accent、line、preview_font、editor_font；留空保存即恢复默认。";
         Self::detail_section(
             "样式注入",
             vec![
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.65))
                     .text_color(theme::ink2())
                     .child(hint)
@@ -1481,13 +1490,13 @@ impl SettingsView {
                             .min_h(px(96.))
                             .px(px(9.))
                             .py(px(6.))
-                            .text_size(px(12.5)),
+                            .text_size(theme::text_ui()),
                     )
                     .into_any_element(),
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(save_btn.into_any_element())
                     .child(clear_btn.into_any_element())
                     .into_any_element(),

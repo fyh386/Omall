@@ -12,14 +12,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
 use cbc::Decryptor;
-use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ListenerOptions, ManagedTorrent, Session,
     SessionOptions, TorrentStatsState,
 };
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, HeaderMap, HeaderName, HeaderValue, RANGE};
+use reqwest::header::{
+    CONTENT_DISPOSITION, CONTENT_RANGE, HeaderMap, HeaderName, HeaderValue, RANGE,
+};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
@@ -354,7 +356,6 @@ impl TaskRec {
     }
 }
 
-
 struct Shared {
     tasks: Vec<TaskRec>,
     pending_selection: HashMap<u64, Vec<usize>>,
@@ -387,7 +388,12 @@ pub struct DownloadManager {
 
 impl Drop for DownloadManager {
     fn drop(&mut self) {
-        if let Some(rt) = self.runtime.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(rt) = self
+            .runtime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             rt.shutdown_background();
         }
     }
@@ -445,7 +451,6 @@ pub(crate) fn classify_source(src: &str) -> Result<(TaskKind, String, Option<Vec
     Err("无法识别的下载源：请输入 http(s) / m3u8 / magnet 链接，或选择 .torrent 种子文件".into())
 }
 
-
 fn build_client(proxy: Option<&str>, headers: &[String]) -> Client {
     let mut builder = Client::builder()
         .user_agent(USER_AGENT)
@@ -501,8 +506,7 @@ fn sanitize_filename(name: &str) -> String {
     let mut s: String = name
         .chars()
         .map(|c| {
-            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-            {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
                 '_'
             } else {
                 c
@@ -551,10 +555,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 fn url_basename(u: &Url) -> Option<String> {
-    let seg = u
-        .path_segments()?
-        .filter(|s| !s.is_empty())
-        .last()?;
+    let seg = u.path_segments()?.rfind(|s| !s.is_empty())?;
     let decoded = percent_decode(seg);
     let cleaned = sanitize_filename(&decoded);
     if cleaned.is_empty() || cleaned == "download" {
@@ -629,10 +630,9 @@ fn ensure_in_save_dir(path: &Path, save_dir: &Path) -> Result<(), String> {
     if path.file_name().is_none() {
         return Err(format!("下载路径无效：{}", path.display()));
     }
-    let dir = resolve_path(save_dir)
-        .ok_or_else(|| format!("保存目录无效：{}", save_dir.display()))?;
-    let real = resolve_path(path)
-        .ok_or_else(|| format!("下载路径无效：{}", path.display()))?;
+    let dir =
+        resolve_path(save_dir).ok_or_else(|| format!("保存目录无效：{}", save_dir.display()))?;
+    let real = resolve_path(path).ok_or_else(|| format!("下载路径无效：{}", path.display()))?;
     if real == dir || !real.starts_with(&dir) {
         return Err(format!("拒绝访问保存目录之外的路径：{}", path.display()));
     }
@@ -1134,7 +1134,13 @@ impl DownloadManager {
             }
         };
         match start {
-            Start::Http { source, save_dir, output, progress, connections } => {
+            Start::Http {
+                source,
+                save_dir,
+                output,
+                progress,
+                connections,
+            } => {
                 let shared = self.shared.clone();
                 let limiter = self.limiter.clone();
                 let client = self.client();
@@ -1162,7 +1168,13 @@ impl DownloadManager {
                     abort.abort();
                 }
             }
-            Start::Hls { source, save_dir, output, progress, connections } => {
+            Start::Hls {
+                source,
+                save_dir,
+                output,
+                progress,
+                connections,
+            } => {
                 let shared = self.shared.clone();
                 let limiter = self.limiter.clone();
                 let client = self.client();
@@ -1429,7 +1441,9 @@ impl DownloadManager {
             None
         } else {
             let out = PathBuf::from(&task.output_path);
-            ensure_in_save_dir(&out, &save_dir).ok().map(|_| sidecar_path(&out))
+            ensure_in_save_dir(&out, &save_dir)
+                .ok()
+                .map(|_| sidecar_path(&out))
         };
         match &control {
             Some(Control::Abort(h)) => {
@@ -1468,9 +1482,7 @@ impl DownloadManager {
                 if let Some(session) = session {
                     let spawned = self.with_runtime(move |rt| {
                         rt.spawn(async move {
-                            let _ = session
-                                .delete(TorrentIdOrHash::Id(tid), delete_files)
-                                .await;
+                            let _ = session.delete(TorrentIdOrHash::Id(tid), delete_files).await;
                         });
                     });
                     if spawned.is_some() {
@@ -1517,7 +1529,6 @@ impl DownloadManager {
 // HTTP 多连接分片下载
 // ---------------------------------------------------------------------------
 
-
 fn finish_download(shared: &Arc<Mutex<Shared>>, id: u64, result: Result<(), String>) {
     let mut s = lock(shared);
     let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) else {
@@ -1552,11 +1563,9 @@ fn finish_download(shared: &Arc<Mutex<Shared>>, id: u64, result: Result<(), Stri
 // HLS / m3u8 并发分片 + AES-128 解密
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // BT / 磁力（librqbit）
 // ---------------------------------------------------------------------------
-
 
 #[cfg(test)]
 mod tests {
@@ -1757,7 +1766,11 @@ mod tests {
     /// 分片请求先发 206 响应头再等待闸门打开，用于验证有效连接数与排队调度。
     fn spawn_gated_server(
         data: Vec<u8>,
-    ) -> (String, Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
+    ) -> (
+        String,
+        Arc<std::sync::atomic::AtomicBool>,
+        std::thread::JoinHandle<()>,
+    ) {
         use std::sync::atomic::AtomicBool;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1781,11 +1794,9 @@ mod tests {
                         if let Some(v) = low.strip_prefix("range: bytes=") {
                             let v = v.trim();
                             let mut parts = v.split('-');
-                            if let Some(s0) = parts.next().and_then(|x| x.parse::<usize>().ok())
-                            {
+                            if let Some(s0) = parts.next().and_then(|x| x.parse::<usize>().ok()) {
                                 range_start = s0.min(data.len().saturating_sub(1));
-                                if let Some(s1) =
-                                    parts.next().and_then(|x| x.parse::<usize>().ok())
+                                if let Some(s1) = parts.next().and_then(|x| x.parse::<usize>().ok())
                                 {
                                     range_end = s1.min(data.len().saturating_sub(1));
                                 }
@@ -1905,7 +1916,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("omall_dl_http_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let data: Vec<u8> = (0..3 * 1024 * 1024 + 12345).map(|i| (i % 251) as u8).collect();
+        let data: Vec<u8> = (0..3 * 1024 * 1024 + 12345)
+            .map(|i| (i % 251) as u8)
+            .collect();
         let (url, srv) = spawn_test_server(data.clone(), true);
         let mut manager = isolated_manager(&dir);
         let out_dir = dir.join("out");
@@ -2137,7 +2150,11 @@ mod tests {
         let outside = dir.join("outside.txt");
         fs::write(&outside, b"keep").unwrap();
         // 父目录存在：.. 解析后越界
-        let escape = save_dir.join("sub").join("..").join("..").join("outside.txt");
+        let escape = save_dir
+            .join("sub")
+            .join("..")
+            .join("..")
+            .join("outside.txt");
         assert!(ensure_in_save_dir(&escape, &save_dir).is_err());
         // 父目录不存在：带 .. 的词法路径不再放行
         let missing = save_dir.join("missing").join("..").join("evil.txt");
@@ -2148,7 +2165,12 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn sample_persisted(id: u64, save_dir: &Path, output: String, files: Vec<String>) -> PersistedTask {
+    fn sample_persisted(
+        id: u64,
+        save_dir: &Path,
+        output: String,
+        files: Vec<String>,
+    ) -> PersistedTask {
         PersistedTask {
             id,
             kind: TaskKind::Http,

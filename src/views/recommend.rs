@@ -94,7 +94,7 @@ impl Omall {
             .child(
                 div()
                     .font_family(theme::FONT_MONO)
-                    .text_size(px(11.5))
+                    .text_size(theme::text_caption())
                     .text_color(muted)
                     .child(rec.version),
             )
@@ -104,7 +104,7 @@ impl Omall {
                     .py(px(2.))
                     .rounded_full()
                     .bg(theme::accent_soft())
-                    .text_size(px(11.5))
+                    .text_size(theme::text_caption())
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(accent)
                     .child(crate::i18n::t(rec.category)),
@@ -121,7 +121,7 @@ impl Omall {
                     .py(px(1.))
                     .rounded(px(4.))
                     .bg(theme::card())
-                    .text_size(px(11.))
+                    .text_size(theme::text_micro())
                     .text_color(muted)
                     .child(format!("GitHub ★ {}", rec.stars)),
             )
@@ -131,7 +131,7 @@ impl Omall {
                     .py(px(1.))
                     .rounded(px(4.))
                     .bg(theme::card())
-                    .text_size(px(11.))
+                    .text_size(theme::text_micro())
                     .text_color(muted)
                     .child(rec.license),
             )
@@ -141,7 +141,7 @@ impl Omall {
                     .py(px(1.))
                     .rounded(px(4.))
                     .bg(theme::card())
-                    .text_size(px(11.))
+                    .text_size(theme::text_micro())
                     .text_color(muted)
                     .child(rec.updated),
             );
@@ -166,7 +166,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .line_height(relative(1.6))
                             .text_color(muted)
                             .child(crate::i18n::s(item)),
@@ -183,12 +183,12 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(line)
             .cursor_pointer()
             .bg(paper)
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
             .hover(move |s| s.bg(theme::card()))
@@ -200,16 +200,19 @@ impl Omall {
             }));
         let download_url = rec.download_url;
         let dl_btn = div()
-            .id(SharedString::from(format!("recommend-download-{}", rec.key)))
+            .id(SharedString::from(format!(
+                "recommend-download-{}",
+                rec.key
+            )))
             .h(px(28.))
             .px(px(11.))
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .cursor_pointer()
             .bg(theme::success())
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::hex(0xffffff))
             .hover(|s| s.bg(theme::success_press()))
@@ -225,7 +228,7 @@ impl Omall {
             .w_full()
             .flex()
             .items_start()
-            .gap(px(24.))
+            .gap(theme::space_xl())
             .py(px(22.))
             .border_b_1()
             .border_color(line)
@@ -233,9 +236,9 @@ impl Omall {
                 div()
                     .w(px(42.))
                     .flex_shrink_0()
-                    .pt(px(4.))
+                    .pt(theme::space_xs())
                     .font_family(theme::FONT_MONO)
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted.opacity(0.7))
                     .child(format!("{:02}", index + 1)),
             )
@@ -249,26 +252,33 @@ impl Omall {
                     .child(
                         div()
                             .mt(px(6.))
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .line_height(relative(1.65))
                             .text_color(ink.opacity(0.78))
                             .child(crate::i18n::s(rec.tagline)),
                     )
-                    .child(div().mt(px(9.)).flex().flex_col().gap(px(4.)).children(bullets))
-                    .child(div().mt(px(12.)).child(meta))
+                    .child(
+                        div()
+                            .mt(px(9.))
+                            .flex()
+                            .flex_col()
+                            .gap(theme::space_xs())
+                            .children(bullets),
+                    )
+                    .child(div().mt(theme::space_md()).child(meta))
                     .child(
                         div()
                             .mt(px(13.))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .child(repo_btn)
                             .child(dl_btn),
                     )
                     .child(
                         div()
                             .mt(px(6.))
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(muted)
                             .child(crate::i18n::s(rec.download_label)),
                     ),
@@ -279,7 +289,9 @@ impl Omall {
 
     pub fn render_recommend(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let manifest = &self.manifests.recommend;
-        let style = cx.global::<Prefs>().style_for("recommend", manifest.style());
+        let style = cx
+            .global::<Prefs>()
+            .style_for("recommend", manifest.style());
         let colors = theme::content_colors(&style);
         let paper = colors.paper;
         let ink = colors.ink;
@@ -303,7 +315,7 @@ impl Omall {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(muted.opacity(0.8))
                             .child("SELECTED NATIVE SOFTWARE"),
@@ -320,7 +332,7 @@ impl Omall {
                         div()
                             .mt(px(7.))
                             .max_w(px(560.))
-                            .text_size(px(12.5))
+                            .text_size(theme::text_ui())
                             .line_height(relative(1.65))
                             .text_color(muted)
                             .child(crate::i18n::t(
@@ -330,13 +342,13 @@ impl Omall {
             )
             .child(
                 div()
-                    .px(px(8.))
+                    .px(theme::space_sm())
                     .py(px(3.))
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .border_1()
                     .border_color(line)
                     .bg(paper)
-                    .text_size(px(11.5))
+                    .text_size(theme::text_caption())
                     .text_color(muted)
                     .child(format!(
                         "{} {} · {}",
@@ -352,24 +364,20 @@ impl Omall {
                 rec, i, paper, line, ink, muted, accent, cx,
             ));
         }
-        let list = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .children(cards);
+        let list = div().w_full().flex().flex_col().children(cards);
 
         let mut inner: Vec<AnyElement> = vec![header.into_any_element()];
         if let Some(msg) = notice {
             inner.push(
                 div()
-                    .mt(px(12.))
+                    .mt(theme::space_md())
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .border_1()
                     .border_color(line)
                     .bg(theme::card())
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -382,7 +390,7 @@ impl Omall {
         inner.push(
             div()
                 .py(px(18.))
-                .text_size(px(11.5))
+                .text_size(theme::text_caption())
                 .text_color(muted)
                 .child(crate::i18n::t(
                     "推荐信息与版本号来自各项目 GitHub Releases（2026-12-22 快照）；点击「下载最新版」将打开对应发布文件，细节以项目发布页为准。",

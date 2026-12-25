@@ -17,7 +17,10 @@ fn result_slot() -> &'static Mutex<Option<String>> {
 
 /// 最近一次录制结束结果（用于录制浮条在停止后展示）。
 pub fn last_result() -> Option<String> {
-    result_slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
+    result_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 pub fn is_recording() -> bool {
@@ -268,4 +271,3 @@ fn run_recording(
 ) -> Result<(), String> {
     Err("仅支持 Windows".into())
 }
-

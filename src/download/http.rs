@@ -108,8 +108,7 @@ pub(super) fn save_http_sidecar(
         chunk_size,
         done: done.to_vec(),
     };
-    let text = serde_json::to_string(&data)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    let text = serde_json::to_string(&data).map_err(std::io::Error::other)?;
     fs::write(&tmp, text)?;
     let _ = fs::remove_file(path);
     fs::rename(&tmp, path)
@@ -268,12 +267,13 @@ pub(super) async fn run_chunked_http(
             let i = idx as usize;
             if i < n_chunks && !done[i] {
                 done[i] = true;
-                existing_done += (total.min((idx + 1) * chunk_size) - idx * chunk_size).max(0);
+                existing_done += total.min((idx + 1) * chunk_size) - idx * chunk_size;
             }
         }
     }
     let file = tokio::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(output)
@@ -341,13 +341,20 @@ pub(super) async fn run_single_http(
 ) -> Result<(), String> {
     let mut last_err = String::new();
     for attempt in 0..=RETRIES {
-        let existing = tokio::fs::metadata(output).await.map(|m| m.len()).unwrap_or(0);
+        let existing = tokio::fs::metadata(output)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
         if total > 0 && existing >= total {
             progress.set_total(total);
             progress.set_done(total);
             return Ok(());
         }
-        let start = if total > 0 { existing.min(total) } else { existing };
+        let start = if total > 0 {
+            existing.min(total)
+        } else {
+            existing
+        };
         let mut req = client.get(url);
         if start > 0 {
             req = req.header(RANGE, format!("bytes={start}-"));
@@ -462,17 +469,16 @@ pub(super) async fn run_http_task(
             .unwrap_or_else(|| "下载文件".into());
         {
             let mut s = lock(&shared);
-            if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
-                if t.output_path != output.to_string_lossy()
+            if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id)
+                && (t.output_path != output.to_string_lossy()
                     || t.name != name
-                    || t.progress.total() != total
-                {
-                    t.name = name;
-                    t.output_path = output.to_string_lossy().to_string();
-                    t.files = vec![output.to_string_lossy().to_string()];
-                    t.progress.set_total(total);
-                    s.persist_version += 1;
-                }
+                    || t.progress.total() != total)
+            {
+                t.name = name;
+                t.output_path = output.to_string_lossy().to_string();
+                t.files = vec![output.to_string_lossy().to_string()];
+                t.progress.set_total(total);
+                s.persist_version += 1;
             }
         }
         if accept_ranges && total > 0 {
@@ -493,4 +499,3 @@ pub(super) async fn run_http_task(
     .await;
     finish_download(&shared, id, result);
 }
-

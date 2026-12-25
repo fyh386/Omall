@@ -23,7 +23,11 @@ fn format_monitor_time(ms: u64) -> String {
 }
 
 impl SettingsView {
-    pub(super) fn general_action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
+    pub(super) fn general_action(
+        id: &'static str,
+        label: &'static str,
+        primary: bool,
+    ) -> Stateful<Div> {
         let danger = !primary && (label.contains("删除") || label.contains("恢复默认"));
         let (bg, hover_bg, fg, border) = if primary {
             (
@@ -55,11 +59,11 @@ impl SettingsView {
             .items_center()
             .justify_center()
             .gap(px(5.))
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(border)
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
             .bg(bg)
@@ -94,19 +98,13 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(theme::ink2())
-                            .child(
-                                div()
-                                    .w(px(5.))
-                                    .h(px(5.))
-                                    .rounded_full()
-                                    .bg(if auto_start {
-                                        theme::success_press()
-                                    } else {
-                                        theme::ink2().opacity(0.5)
-                                    }),
-                            )
+                            .child(div().w(px(5.)).h(px(5.)).rounded_full().bg(if auto_start {
+                                theme::success_press()
+                            } else {
+                                theme::ink2().opacity(0.5)
+                            }))
                             .child(if auto_start {
                                 crate::i18n::t("已写入当前用户启动项")
                             } else {
@@ -188,7 +186,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -197,7 +195,11 @@ impl SettingsView {
                         .into_any_element(),
                     Self::general_action(
                         "general-view-log",
-                        if log_open { "收起日志" } else { "查看日志" },
+                        if log_open {
+                            "收起日志"
+                        } else {
+                            "查看日志"
+                        },
                         false,
                     )
                     .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -210,8 +212,7 @@ impl SettingsView {
                             match crate::logging::clear() {
                                 Ok(true) => {
                                     this.log_view_open = false;
-                                    this.message =
-                                        Some(crate::i18n::t("已删除日志").to_string());
+                                    this.message = Some(crate::i18n::t("已删除日志").to_string());
                                 }
                                 Ok(false) => {
                                     this.log_view_open = false;
@@ -240,12 +241,12 @@ impl SettingsView {
                     .max_h(px(280.))
                     .overflow_y_scroll()
                     .p(px(10.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(theme::layer())
                     .border_1()
                     .border_color(theme::stroke())
                     .font_family(theme::FONT_MONO)
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.55))
                     .text_color(theme::ink())
                     .child(shown)
@@ -282,14 +283,11 @@ impl SettingsView {
                                     match serde_json::to_string_pretty(&prefs)
                                         .map_err(|e| e.to_string())
                                         .and_then(|text| {
-                                            std::fs::write(&path, text)
-                                                .map_err(|e| e.to_string())
+                                            std::fs::write(&path, text).map_err(|e| e.to_string())
                                         }) {
                                         Ok(()) => {
-                                            this.message = Some(format!(
-                                                "设置已导出：{}",
-                                                path.display()
-                                            ));
+                                            this.message =
+                                                Some(format!("设置已导出：{}", path.display()));
                                         }
                                         Err(err) => {
                                             this.message = Some(format!("导出失败：{err}"));
@@ -344,18 +342,20 @@ impl SettingsView {
                             let prefs = Prefs::default();
                             this.style_font_picker = None;
                             this.font_search_text.clear();
-                            this.accent_input.update(cx, |st, cx| {
-                                st.set_value("", window, cx)
-                            });
+                            this.accent_input
+                                .update(cx, |st, cx| st.set_value("", window, cx));
                             this.apply_full_prefs(prefs, window, cx, "已将全部设置恢复默认");
                         }))
                         .into_any_element(),
                 ],
-            )]);
+            )],
+        );
 
         let _ = config_dir;
         let monitor_path = crate::self_monitor::file_path();
-        let monitor_size = std::fs::metadata(&monitor_path).map(|m| m.len()).unwrap_or(0);
+        let monitor_size = std::fs::metadata(&monitor_path)
+            .map(|m| m.len())
+            .unwrap_or(0);
         let monitor_on = self.prefs.self_monitor_enabled;
         let monitor_view = self.monitor_view_open;
         let mut monitor_children: Vec<AnyElement> = vec![
@@ -373,7 +373,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .line_height(relative(1.6))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t(
@@ -388,7 +388,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -440,7 +440,7 @@ impl SettingsView {
             if self.monitor_samples.is_empty() {
                 monitor_children.push(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .child(crate::i18n::t(
                             "暂无监控记录：开启监控并等待采样后点击“查看记录”刷新。",
@@ -453,12 +453,12 @@ impl SettingsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(theme::space_sm())
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink())
                                 .child(crate::i18n::monitor_summary(
                                     sum.count,
@@ -472,30 +472,30 @@ impl SettingsView {
                                 )),
                         )
                         .child(
-                            Self::general_action(
-                                "general-self-monitor-refresh",
-                                "刷新记录",
-                                false,
-                            )
-                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                this.monitor_samples = crate::self_monitor::load_recent(
-                                    crate::self_monitor::VIEW_RECENT_LIMIT,
-                                );
-                                cx.notify();
-                            })),
+                            Self::general_action("general-self-monitor-refresh", "刷新记录", false)
+                                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                    this.monitor_samples = crate::self_monitor::load_recent(
+                                        crate::self_monitor::VIEW_RECENT_LIMIT,
+                                    );
+                                    cx.notify();
+                                })),
                         )
                         .into_any_element(),
                 );
                 let headers = ["时间", "CPU", "内存", "私有", "下行", "上行"];
                 let widths = [76f32, 64., 92., 92., 92., 92.];
                 let mut table: Vec<AnyElement> = Vec::new();
-                let mut header_row = div().flex().items_center().gap(px(8.)).h(px(20.));
+                let mut header_row = div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::space_sm())
+                    .h(px(20.));
                 for (i, label) in headers.iter().enumerate() {
                     header_row = header_row.child(
                         div()
                             .w(px(widths[i]))
                             .flex_shrink_0()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(label)),
@@ -511,13 +511,17 @@ impl SettingsView {
                         format_monitor_rate(s.rx_bps),
                         format_monitor_rate(s.tx_bps),
                     ];
-                    let mut row = div().flex().items_center().gap(px(8.)).h(px(19.));
+                    let mut row = div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::space_sm())
+                        .h(px(19.));
                     for (i, text) in cells.iter().enumerate() {
                         row = row.child(
                             div()
                                 .w(px(widths[i]))
                                 .flex_shrink_0()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink())
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -530,7 +534,7 @@ impl SettingsView {
                 if self.monitor_samples.len() > 60 {
                     monitor_children.push(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(
                                 "仅展示最近 60 条，较早记录已保存到记录文件。",
@@ -545,7 +549,7 @@ impl SettingsView {
                         .max_h(px(260.))
                         .overflow_y_scroll()
                         .p(px(10.))
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .bg(theme::layer())
                         .border_1()
                         .border_color(theme::stroke())

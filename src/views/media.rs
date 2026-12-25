@@ -192,11 +192,11 @@ impl MediaState {
                 }
             }
         }
-        if let Some(p) = driver_progress {
-            if self.driver_progress != Some(p) {
-                self.driver_progress = Some(p);
-                changed = true;
-            }
+        if let Some(p) = driver_progress
+            && self.driver_progress != Some(p)
+        {
+            self.driver_progress = Some(p);
+            changed = true;
         }
         if let Some(result) = driver_done {
             self.driver_download = None;
@@ -285,7 +285,8 @@ impl MediaState {
             Ok(_) => {
                 self.driver_download = Some(rx);
                 self.driver_progress = Some((0, 0));
-                self.error = Some("未找到 libmpv-2.dll，正在从公网开源渠道下载播放引擎驱动…".into());
+                self.error =
+                    Some("未找到 libmpv-2.dll，正在从公网开源渠道下载播放引擎驱动…".into());
             }
             Err(e) => {
                 self.error = Some(format!("启动驱动下载线程失败：{e}"));
@@ -335,7 +336,9 @@ impl MediaState {
             let _ = window.drop_image(old);
         }
         let expected = frame.width as usize * frame.height as usize * 4;
-        if frame.width > 0 && frame.height > 0 && frame.bgra.len() == expected
+        if frame.width > 0
+            && frame.height > 0
+            && frame.bgra.len() == expected
             && let Some(image) = RgbaImage::from_raw(frame.width, frame.height, frame.bgra)
         {
             self.frame_image = Some(Arc::new(RenderImage::new(vec![Frame::new(image)])));
@@ -551,7 +554,7 @@ impl Omall {
             .filter_map(|f| field_value(f))
             .map(|v| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -562,14 +565,19 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .px(px(14.))
             .bg(panel_bg)
             .border_t_1()
             .border_color(line)
             .children(status_fields)
             .when_some(notice, |d, n| {
-                d.child(div().text_size(px(12.)).text_color(accent).child(n))
+                d.child(
+                    div()
+                        .text_size(theme::text_meta())
+                        .text_color(accent)
+                        .child(n),
+                )
             })
             .child(div().flex_1());
 
@@ -583,15 +591,15 @@ impl Omall {
             };
             let open_btn = div()
                 .id("media-error-open")
-                .mt(px(4.))
+                .mt(theme::space_xs())
                 .h(px(32.))
                 .px(px(14.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
                 .bg(theme::success())
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::hex(0xffffff))
                 .when(downloading, |s| s.opacity(0.55))
@@ -617,7 +625,7 @@ impl Omall {
                 .items_center()
                 .justify_center()
                 .gap(px(10.))
-                .px(px(24.))
+                .px(theme::space_xl())
                 .bg(canvas_bg)
                 .child(assets::icon(Icon::Media, 34., muted))
                 .child(
@@ -630,7 +638,7 @@ impl Omall {
                 .child(
                     div()
                         .max_w(px(640.))
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .line_height(relative(1.6))
                         .text_color(muted)
                         .child(err),
@@ -647,7 +655,7 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .bg(canvas_bg)
                 .child(assets::icon(Icon::Media, 36., muted))
                 .child(
@@ -659,7 +667,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(muted)
                         .child(crate::i18n::t("支持 MP4 / MKV / MOV / AVI / WebM 与 MP3 / FLAC / WAV / AAC 等常见格式")),
                 )
@@ -671,10 +679,10 @@ impl Omall {
                         .px(px(14.))
                         .flex()
                         .items_center()
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .cursor_pointer()
                         .bg(accent.opacity(0.14))
-                        .text_size(px(13.))
+                        .text_size(theme::text_label())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(accent)
                         .hover(move |s| s.bg(accent.opacity(0.22)))
@@ -753,7 +761,7 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(12.))
+                .gap(theme::space_md())
                 .child(
                     div()
                         .w(px(88.))
@@ -776,14 +784,14 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(theme::text_label())
                         .text_color(muted)
                         .child(headline),
                 )
                 .when(!detail.is_empty(), |d| {
                     d.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(muted.opacity(0.85))
                             .child(detail),
                     )
@@ -800,7 +808,7 @@ impl Omall {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
                 .child(assets::icon(icon, 17., color))
@@ -835,10 +843,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
-            .text_size(px(13.5))
+            .text_size(theme::text_body())
             .text_color(muted)
             .child("−")
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -852,10 +860,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
-            .text_size(px(13.5))
+            .text_size(theme::text_body())
             .text_color(muted)
             .child("+")
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -868,10 +876,7 @@ impl Omall {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, _, _| {
-                    pb.set(Some((
-                        bounds.origin.x.as_f32(),
-                        bounds.size.width.as_f32(),
-                    )));
+                    pb.set(Some((bounds.origin.x.as_f32(), bounds.size.width.as_f32())));
                 },
             )
             .absolute()
@@ -933,11 +938,11 @@ impl Omall {
             .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .border_1()
             .border_color(line)
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(if (self.media.speed - 1.0).abs() > 0.01 {
                 accent
@@ -956,7 +961,7 @@ impl Omall {
             .px(px(10.))
             .flex()
             .items_center()
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .border_1()
             .border_color(if hw_active {
@@ -964,7 +969,7 @@ impl Omall {
             } else {
                 line
             })
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(if hw_active { accent } else { muted })
             .when(hw_active, |d| d.bg(theme::accent_soft()))
@@ -974,18 +979,17 @@ impl Omall {
                 this.media.toggle_hw();
                 cx.notify();
             }));
-        let fullscreen_btn =
-            ctrl_btn("media-btn-fullscreen", Icon::Fullscreen, ink).on_click(cx.listener(
-                |_this, _: &ClickEvent, window, cx| {
-                    crate::fullscreen::toggle(window);
-                    cx.notify();
-                },
-            ));
+        let fullscreen_btn = ctrl_btn("media-btn-fullscreen", Icon::Fullscreen, ink).on_click(
+            cx.listener(|_this, _: &ClickEvent, window, cx| {
+                crate::fullscreen::toggle(window);
+                cx.notify();
+            }),
+        );
 
         let time_text = |v: String| {
             div()
                 .flex_shrink_0()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(muted)
                 .child(v)
         };
@@ -995,7 +999,7 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(6.))
-            .px(px(12.))
+            .px(theme::space_md())
             .bg(panel_bg)
             .border_t_1()
             .border_color(line)

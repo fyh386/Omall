@@ -40,7 +40,12 @@ fn today_stamp() -> String {
     let days = secs / 86_400;
     // 以本地日期命名，失败回退 Unix 日序号
     if let Ok(now) = time::OffsetDateTime::now_local() {
-        return format!("{:04}{:02}{:02}", now.year(), u8::from(now.month()), now.day());
+        return format!(
+            "{:04}{:02}{:02}",
+            now.year(),
+            u8::from(now.month()),
+            now.day()
+        );
     }
     format!("day{days}")
 }
@@ -66,7 +71,8 @@ pub fn load() -> DesktopConfig {
 /// 原子保存配置（临时文件 + 重命名），失败时保留旧文件。
 pub fn save_to(dir: &Path, config: &DesktopConfig) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("创建桌面配置目录失败：{e}"))?;
-    let text = serde_json::to_string_pretty(config).map_err(|e| format!("序列化桌面配置失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(config).map_err(|e| format!("序列化桌面配置失败：{e}"))?;
     let file = config_path(dir);
     let tmp = file.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|e| format!("写入桌面配置失败：{e}"))?;
@@ -190,7 +196,11 @@ fn new_snapshot_id(dir: &Path) -> String {
     id
 }
 
-pub fn save_snapshot_to(dir: &Path, config: &DesktopConfig, name: &str) -> Result<SnapshotInfo, String> {
+pub fn save_snapshot_to(
+    dir: &Path,
+    config: &DesktopConfig,
+    name: &str,
+) -> Result<SnapshotInfo, String> {
     let sdir = snapshots_dir(dir);
     fs::create_dir_all(&sdir).map_err(|e| format!("创建快照目录失败：{e}"))?;
     let id = new_snapshot_id(dir);
@@ -215,7 +225,9 @@ pub fn list_snapshots_in(dir: &Path) -> Vec<SnapshotInfo> {
         .into_iter()
         .filter_map(|(_, path)| {
             let text = fs::read_to_string(&path).ok()?;
-            serde_json::from_str::<Snapshot>(&text).ok().map(|s| s.info())
+            serde_json::from_str::<Snapshot>(&text)
+                .ok()
+                .map(|s| s.info())
         })
         .collect();
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -268,10 +280,7 @@ mod tests {
     use crate::desktop::model::{Fence, FenceKind, Rect, Rule};
 
     fn tmp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "omall_desktop_{tag}_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("omall_desktop_{tag}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -290,7 +299,11 @@ mod tests {
         assert_eq!(cfg.fences.len(), 4);
         assert_eq!(cfg.rules.len(), 3);
         assert!(cfg.fences.iter().all(|f| f.id > 0));
-        assert!(cfg.rules.iter().all(|r| cfg.fence(r.target_fence).is_some()));
+        assert!(
+            cfg.rules
+                .iter()
+                .all(|r| cfg.fence(r.target_fence).is_some())
+        );
         assert_eq!(cfg.fences[0].kind, FenceKind::Desktop);
         // 再次 seed 不会重复创建
         cfg.seed_defaults(Rect::new(0.0, 0.0, 1920.0, 1080.0));

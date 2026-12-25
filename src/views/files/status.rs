@@ -2,16 +2,17 @@ use super::*;
 
 impl Omall {
     pub(super) fn render_files_status_bar(&self) -> AnyElement {
-        let card = theme::card();
-        let ink2 = theme::ink2();
         let accent = theme::accent();
-        let line = theme::stroke();
         let pane = self.files.active_pane();
         let mut parts: Vec<String> = Vec::new();
         match &pane.location {
             Location::Home => parts.push(crate::i18n::t("主页").to_string()),
             Location::RecycleBin => {
-                parts.push(format!("{} · {}", crate::i18n::t("回收站"), crate::i18n::items(pane.entries.len())));
+                parts.push(format!(
+                    "{} · {}",
+                    crate::i18n::t("回收站"),
+                    crate::i18n::items(pane.entries.len())
+                ));
             }
             Location::Dir(_) => {
                 if pane.loading {
@@ -41,43 +42,37 @@ impl Omall {
             if selected.len() == 1 {
                 let e = &selected[0];
                 if let Some(m) = e.modified {
-                    line_text.push_str(&format!(" · {}", crate::i18n::modified_at(&format_relative_time(Some(m)))));
+                    line_text.push_str(&format!(
+                        " · {}",
+                        crate::i18n::modified_at(&format_relative_time(Some(m)))
+                    ));
                 }
                 if let Some(c) = e.created {
-                    line_text.push_str(&format!(" · {}", crate::i18n::created_at(&format_relative_time(Some(c)))));
+                    line_text.push_str(&format!(
+                        " · {}",
+                        crate::i18n::created_at(&format_relative_time(Some(c)))
+                    ));
                 }
             }
             parts.push(line_text);
         }
         let notice = self.files.notice.clone();
-        div()
-            .h(px(32.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .px(px(16.))
-            .bg(card)
-            .border_t_1()
-            .border_color(line)
-            .children(parts.into_iter().map(|p| {
-                div()
-                    .text_size(px(11.5))
-                    .text_color(ink2)
-                    .whitespace_nowrap()
-                    .child(p)
-                    .into_any_element()
-            }))
+        crate::ui::status_bar()
+            .children(
+                parts
+                    .into_iter()
+                    .map(|p| crate::ui::status_text(p).into_any_element()),
+            )
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
                         .h(px(22.))
-                        .px(px(8.))
+                        .px(theme::space_sm())
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .bg(theme::accent_soft())
-                        .text_size(px(11.5))
+                        .text_size(theme::text_caption())
                         .text_color(accent)
                         .overflow_hidden()
                         .text_ellipsis()

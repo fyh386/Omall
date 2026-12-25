@@ -24,12 +24,18 @@ impl Omall {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
-                .text_size(px(11.5))
-                .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .text_size(theme::text_caption())
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
                 .when(active, |d| d.bg(accent.opacity(0.16)).text_color(accent))
-                .when(!active, |d| d.text_color(muted).hover(move |st| st.bg(soft)))
+                .when(!active, |d| {
+                    d.text_color(muted).hover(move |st| st.bg(soft))
+                })
                 .child(s.label())
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                     this.files.set_search_scope(s);
@@ -72,12 +78,18 @@ impl Omall {
             crate::i18n::found_results(count)
         };
         let mut info_children: Vec<AnyElement> = vec![
-            div().text_size(px(11.5)).text_color(ink).child(count_text).into_any_element(),
+            div()
+                .text_size(theme::text_caption())
+                .text_color(ink)
+                .child(count_text)
+                .into_any_element(),
             div().flex_1().into_any_element(),
             div()
-                .text_size(px(10.5))
+                .text_size(theme::text_micro())
                 .text_color(muted)
-                .child(crate::i18n::t("支持 type: ext: size: dm: file: folder: content:  * ?  folder\\name"))
+                .child(crate::i18n::t(
+                    "支持 type: ext: size: dm: file: folder: content:  * ?  folder\\name",
+                ))
                 .into_any_element(),
         ];
         if !filters_summary.is_empty() {
@@ -86,9 +98,9 @@ impl Omall {
                 div()
                     .px(px(6.))
                     .py(px(1.))
-                    .rounded(px(5.))
+                    .rounded(theme::radius_xs())
                     .bg(theme::accent_soft())
-                    .text_size(px(10.5))
+                    .text_size(theme::text_micro())
                     .text_color(accent)
                     .child(filters_summary)
                     .into_any_element(),
@@ -101,7 +113,7 @@ impl Omall {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .px(px(12.))
+            .px(theme::space_md())
             .py(px(7.))
             .bg(card)
             .border_b_1()
@@ -110,8 +122,13 @@ impl Omall {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.))
-                    .child(div().text_size(px(11.5)).text_color(muted).child(crate::i18n::t("范围")))
+                    .gap(theme::space_xs())
+                    .child(
+                        div()
+                            .text_size(theme::text_caption())
+                            .text_color(muted)
+                            .child(crate::i18n::t("范围")),
+                    )
                     .child(scope_btn(crate::search::SearchScope::Current))
                     .child(scope_btn(crate::search::SearchScope::Subfolders))
                     .child(scope_btn(crate::search::SearchScope::Computer)),
@@ -120,7 +137,7 @@ impl Omall {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .children(info_children),
             )
             .into_any_element()
@@ -158,7 +175,7 @@ impl Omall {
                     .items_center()
                     .justify_center()
                     .pt(px(40.))
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(ink2)
                     .child(msg.to_string())
                     .into_any_element(),
@@ -171,8 +188,8 @@ impl Omall {
                     div()
                         .mt(px(6.))
                         .px(px(10.))
-                        .py(px(4.))
-                        .text_size(px(11.))
+                        .py(theme::space_xs())
+                        .text_size(theme::text_micro())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink2)
                         .child(crate::i18n::t("相似结果"))
@@ -206,13 +223,17 @@ impl Omall {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .px(px(10.))
-                    .rounded(px(5.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
                     .when(is_sel, |d| d.bg(accent.opacity(0.14)))
                     .hover(move |s| s.bg(theme::accent_soft()))
-                    .child(assets::icon(icon, 15., if hit.is_dir { accent } else { ink2 }))
+                    .child(assets::icon(
+                        icon,
+                        15.,
+                        if hit.is_dir { accent } else { ink2 },
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -222,7 +243,7 @@ impl Omall {
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .text_color(ink)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -231,7 +252,7 @@ impl Omall {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(theme::text_micro())
                                     .text_color(ink2)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -243,7 +264,7 @@ impl Omall {
                         div()
                             .w(px(96.))
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .text_color(ink2)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -254,7 +275,7 @@ impl Omall {
                         div()
                             .w(px(110.))
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .text_color(ink2)
                             .child(modified),
                     )
@@ -262,7 +283,7 @@ impl Omall {
                         div()
                             .w(px(80.))
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .text_color(ink2)
                             .text_right()
                             .child(size_text),
@@ -291,18 +312,48 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(theme::space_sm())
             .px(px(10.))
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(line)
-            .child(div().flex_1().pl(px(23.)).text_size(px(11.5)).text_color(ink2).child(crate::i18n::t("名称 / 位置")))
-            .child(div().w(px(96.)).text_size(px(11.5)).text_color(ink2).child(crate::i18n::t("类型")))
-            .child(div().w(px(110.)).text_size(px(11.5)).text_color(ink2).child(crate::i18n::t("修改时间")))
-            .child(div().w(px(80.)).pr(px(0.)).text_size(px(11.5)).text_color(ink2).text_right().child(crate::i18n::t("大小")));
+            .child(
+                div()
+                    .flex_1()
+                    .pl(px(23.))
+                    .text_size(theme::text_caption())
+                    .text_color(ink2)
+                    .child(crate::i18n::t("名称 / 位置")),
+            )
+            .child(
+                div()
+                    .w(px(96.))
+                    .text_size(theme::text_caption())
+                    .text_color(ink2)
+                    .child(crate::i18n::t("类型")),
+            )
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_size(theme::text_caption())
+                    .text_color(ink2)
+                    .child(crate::i18n::t("修改时间")),
+            )
+            .child(
+                div()
+                    .w(px(80.))
+                    .pr(px(0.))
+                    .text_size(theme::text_caption())
+                    .text_color(ink2)
+                    .text_right()
+                    .child(crate::i18n::t("大小")),
+            );
         let _ = (&soft, &query);
         div()
-            .id(format!("files-search-results-{}", self.files.active_pane_index()))
+            .id(format!(
+                "files-search-results-{}",
+                self.files.active_pane_index()
+            ))
             .size_full()
             .flex()
             .flex_col()
@@ -314,7 +365,7 @@ impl Omall {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .py(px(4.))
+                    .py(theme::space_xs())
                     .children(rows)
                     .overflow_y_scrollbar(),
             )

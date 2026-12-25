@@ -42,7 +42,10 @@ impl DesktopItem {
 
     pub fn age_days(&self) -> Option<f64> {
         let modified = self.modified?;
-        let age = SystemTime::now().duration_since(modified).ok()?.as_secs_f64();
+        let age = SystemTime::now()
+            .duration_since(modified)
+            .ok()?
+            .as_secs_f64();
         Some(age / 86_400.0)
     }
 }
@@ -386,7 +389,10 @@ impl DesktopConfig {
         };
         let mut members: Vec<u64> = vec![a, b];
         for f in &self.fences {
-            if f.tab_group == ga && ga.is_some() || f.tab_group == gb && gb.is_some() || f.tab_group == Some(group) {
+            if f.tab_group == ga && ga.is_some()
+                || f.tab_group == gb && gb.is_some()
+                || f.tab_group == Some(group)
+            {
                 members.push(f.id);
             }
         }
@@ -492,7 +498,14 @@ impl DesktopConfig {
             id: rule_programs,
             name: "程序".into(),
             enabled: true,
-            ext: vec!["exe".into(), "lnk".into(), "url".into(), "msi".into(), "bat".into(), "cmd".into()],
+            ext: vec![
+                "exe".into(),
+                "lnk".into(),
+                "url".into(),
+                "msi".into(),
+                "bat".into(),
+                "cmd".into(),
+            ],
             target_fence: programs_id,
             ..Default::default()
         });
@@ -509,8 +522,16 @@ impl DesktopConfig {
             name: "文档".into(),
             enabled: true,
             ext: vec![
-                "doc".into(), "docx".into(), "xls".into(), "xlsx".into(), "ppt".into(), "pptx".into(),
-                "pdf".into(), "txt".into(), "md".into(), "rtf".into(),
+                "doc".into(),
+                "docx".into(),
+                "xls".into(),
+                "xlsx".into(),
+                "ppt".into(),
+                "pptx".into(),
+                "pdf".into(),
+                "txt".into(),
+                "md".into(),
+                "rtf".into(),
             ],
             target_fence: docs_id,
             ..Default::default()
@@ -574,8 +595,10 @@ impl DesktopConfig {
                 r.id = max_id;
             }
         }
-        self.rules.retain(|r| r.target_fence == 0 || fence_ids.contains(&r.target_fence));
-        self.assignments.retain(|_, target| fence_ids.contains(target));
+        self.rules
+            .retain(|r| r.target_fence == 0 || fence_ids.contains(&r.target_fence));
+        self.assignments
+            .retain(|_, target| fence_ids.contains(target));
         self.next_id = max_id + 1;
     }
 }
@@ -587,9 +610,18 @@ mod tests {
     #[test]
     fn merge_and_detach_tabs() {
         let mut cfg = DesktopConfig::default();
-        let a = cfg.add_fence(Fence { title: "A".into(), ..Default::default() });
-        let b = cfg.add_fence(Fence { title: "B".into(), ..Default::default() });
-        let c = cfg.add_fence(Fence { title: "C".into(), ..Default::default() });
+        let a = cfg.add_fence(Fence {
+            title: "A".into(),
+            ..Default::default()
+        });
+        let b = cfg.add_fence(Fence {
+            title: "B".into(),
+            ..Default::default()
+        });
+        let c = cfg.add_fence(Fence {
+            title: "C".into(),
+            ..Default::default()
+        });
         assert!(cfg.merge_tabs(a, b));
         let g = a.min(b);
         assert_eq!(cfg.fence(a).unwrap().tab_group, Some(g));
@@ -608,9 +640,18 @@ mod tests {
     #[test]
     fn reorder_tabs_in_group() {
         let mut cfg = DesktopConfig::default();
-        let a = cfg.add_fence(Fence { title: "A".into(), ..Default::default() });
-        let b = cfg.add_fence(Fence { title: "B".into(), ..Default::default() });
-        let c = cfg.add_fence(Fence { title: "C".into(), ..Default::default() });
+        let a = cfg.add_fence(Fence {
+            title: "A".into(),
+            ..Default::default()
+        });
+        let b = cfg.add_fence(Fence {
+            title: "B".into(),
+            ..Default::default()
+        });
+        let c = cfg.add_fence(Fence {
+            title: "C".into(),
+            ..Default::default()
+        });
         assert!(cfg.merge_tabs(a, b));
         assert!(cfg.merge_tabs(b, c));
         assert!(cfg.move_tab_to(c, a));

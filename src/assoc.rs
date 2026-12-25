@@ -100,10 +100,7 @@ pub fn feature(key: &str) -> Option<&'static FeatureAssoc> {
 
 /// 校验并规范化扩展名：去掉前导点、转小写、仅允许字母数字与 `- _`。
 pub fn normalize_ext(input: &str) -> Result<String, String> {
-    let t = input
-        .trim()
-        .trim_start_matches('.')
-        .to_ascii_lowercase();
+    let t = input.trim().trim_start_matches('.').to_ascii_lowercase();
     if t.is_empty() || t.len() > 32 {
         return Err("扩展名长度需在 1–32 个字符之间".into());
     }
@@ -277,7 +274,8 @@ fn migrate_legacy_progid_in(
             }
         }
         None => {
-            let _ = hkcu.delete_subkey_all(format!("{CLASSES_BASE}\\OneSoft.{suffix}\\DefaultIcon"));
+            let _ =
+                hkcu.delete_subkey_all(format!("{CLASSES_BASE}\\OneSoft.{suffix}\\DefaultIcon"));
         }
     }
     if let Ok(cmd) = key.open_subkey_with_flags("shell\\open\\command", KEY_WRITE) {
@@ -349,17 +347,13 @@ fn restore_ext_in(
     if let Ok(ext_key) = hkcu.open_subkey_with_flags(&ext_path, KEY_READ | KEY_WRITE) {
         let current = ext_key.get_value::<String, _>("").ok();
         if current.as_deref() == Some(feature.prog_id) {
-            if let Some(prev) = previous.remove(ext) {
-                match prev {
-                    Some(v) => {
-                        let _ = ext_key.set_value("", &v);
-                    }
-                    None => {
-                        let _ = ext_key.delete_value("");
-                    }
+            match previous.remove(ext) {
+                Some(Some(v)) => {
+                    let _ = ext_key.set_value("", &v);
                 }
-            } else {
-                let _ = ext_key.delete_value("");
+                Some(None) | None => {
+                    let _ = ext_key.delete_value("");
+                }
             }
         }
         if let Ok(owp) = ext_key.open_subkey_with_flags("OpenWithProgids", KEY_SET_VALUE) {
@@ -451,7 +445,8 @@ pub fn is_ext_associated(feature: &FeatureAssoc, ext: &str) -> bool {
     if !registered {
         return false;
     }
-    if let Ok(uc) = hkcu.open_subkey_with_flags(format!("{FILE_EXTS}\\.{ext}\\UserChoice"), KEY_READ)
+    if let Ok(uc) =
+        hkcu.open_subkey_with_flags(format!("{FILE_EXTS}\\.{ext}\\UserChoice"), KEY_READ)
         && let Ok(pid) = uc.get_value::<String, _>("ProgId")
         && pid != feature.prog_id
     {
@@ -509,9 +504,7 @@ fn write_context_menu_in(
             exe_display,
         )?;
     } else {
-        let _ = hkcu.delete_subkey_all(format!(
-            "{base}\\.{ext}\\shell\\omallExtract"
-        ));
+        let _ = hkcu.delete_subkey_all(format!("{base}\\.{ext}\\shell\\omallExtract"));
     }
     Ok(())
 }
@@ -612,13 +605,7 @@ pub fn refresh_capabilities(rules: &[AssocRule]) -> Result<(), String> {
     }
     for rule in rules {
         if let Some(f) = feature(&rule.feature) {
-            let _ = write_context_menu_in(
-                SYSTEM_FILE_ASSOC,
-                &hkcu,
-                &rule.ext,
-                f.key,
-                &exe_display,
-            );
+            let _ = write_context_menu_in(SYSTEM_FILE_ASSOC, &hkcu, &rule.ext, f.key, &exe_display);
         }
     }
     if let Ok((app_key, _)) = hkcu.create_subkey(APP_REG_KEY) {
@@ -654,7 +641,8 @@ mod tests {
         let (old, _) = hkcu
             .create_subkey(format!("{base}\\omall.Image\\DefaultIcon"))
             .unwrap();
-        old.set_value("", &"\"C:\\x\\omall.exe\",0".to_string()).unwrap();
+        old.set_value("", &"\"C:\\x\\omall.exe\",0".to_string())
+            .unwrap();
         write_progid_in(base, image, exe, cmd).unwrap();
         assert!(
             hkcu.open_subkey(format!("{base}\\omall.Image\\DefaultIcon"))
@@ -700,8 +688,14 @@ mod tests {
         assert!(cleared);
         let k = hkcu.open_subkey(format!("{base}\\.ospntest")).unwrap();
         assert_eq!(k.get_value::<String, _>("").unwrap(), "omall.Test");
-        assert!(hkcu.open_subkey(format!("{uc}\\.ospntest\\UserChoice")).is_err());
-        assert_eq!(previous.get("ospntest").cloned().flatten().as_deref(), Some("Other.App"));
+        assert!(
+            hkcu.open_subkey(format!("{uc}\\.ospntest\\UserChoice"))
+                .is_err()
+        );
+        assert_eq!(
+            previous.get("ospntest").cloned().flatten().as_deref(),
+            Some("Other.App")
+        );
         let cmd_key = hkcu
             .open_subkey(format!("{base}\\omall.Test\\shell\\open\\command"))
             .unwrap();
@@ -747,7 +741,9 @@ mod tests {
         )
         .unwrap();
         assert!(!cleared);
-        let uc_key = hkcu.open_subkey(format!("{uc}\\.ospx\\UserChoice")).unwrap();
+        let uc_key = hkcu
+            .open_subkey(format!("{uc}\\.ospx\\UserChoice"))
+            .unwrap();
         assert_eq!(
             uc_key.get_value::<String, _>("ProgId").unwrap(),
             "AppX123456"
@@ -767,9 +763,7 @@ mod tests {
 
         write_context_menu_in(root, &hkcu, "zip", "archive", "C:\\x\\omall.exe").unwrap();
         let extract_cmd: String = hkcu
-            .open_subkey(format!(
-                "{root}\\.zip\\shell\\omallExtract\\command"
-            ))
+            .open_subkey(format!("{root}\\.zip\\shell\\omallExtract\\command"))
             .unwrap()
             .get_value("")
             .unwrap();

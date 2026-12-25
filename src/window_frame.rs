@@ -10,8 +10,8 @@ mod imp {
         CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT,
         HTBOTTOMRIGHT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT,
         HTTOPRIGHT, IsZoomed, NCCALCSIZE_PARAMS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WM_NCACTIVATE,
-        WM_NCCALCSIZE, WM_NCHITTEST, WM_NCPAINT, WM_NCDESTROY, WNDPROC,
+        SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WM_NCACTIVATE, WM_NCCALCSIZE,
+        WM_NCDESTROY, WM_NCHITTEST, WM_NCPAINT, WNDPROC,
     };
 
     struct FrameState {
@@ -122,11 +122,7 @@ mod imp {
         }
         let edge = edge.max(4);
         let prev = unsafe {
-            SetWindowLongPtrW(
-                hwnd as HWND,
-                GWLP_WNDPROC,
-                frame_proc as *const () as isize,
-            )
+            SetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC, frame_proc as *const () as isize)
         };
         if prev == 0 {
             return;

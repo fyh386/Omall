@@ -167,10 +167,10 @@ pub fn save_api_key(key: &str) -> Result<(), String> {
 
 #[cfg(windows)]
 fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
-    use windows_sys::Win32::Security::Cryptography::{
-        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB, CryptProtectData,
-    };
     use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
+    };
 
     unsafe {
         let input = CRYPT_INTEGER_BLOB {
@@ -196,8 +196,7 @@ fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
                 std::io::Error::last_os_error()
             ));
         }
-        let bytes =
-            std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         LocalFree(output.pbData as *mut core::ffi::c_void);
         Ok(bytes)
     }
@@ -205,10 +204,10 @@ fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(windows)]
 fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
-    use windows_sys::Win32::Security::Cryptography::{
-        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB, CryptUnprotectData,
-    };
     use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
+    };
 
     unsafe {
         let input = CRYPT_INTEGER_BLOB {
@@ -234,8 +233,7 @@ fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
                 std::io::Error::last_os_error()
             ));
         }
-        let bytes =
-            std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         LocalFree(output.pbData as *mut core::ffi::c_void);
         Ok(bytes)
     }
@@ -503,11 +501,16 @@ fn request_body(
                 body["system"] = json!(system);
             }
             if !tools.is_empty() {
-                body["tools"] = json!(tools.iter().map(|t| json!({
-                    "name": wire_tool_name(&t.name),
-                    "description": t.description,
-                    "input_schema": t.parameters,
-                })).collect::<Vec<_>>());
+                body["tools"] = json!(
+                    tools
+                        .iter()
+                        .map(|t| json!({
+                            "name": wire_tool_name(&t.name),
+                            "description": t.description,
+                            "input_schema": t.parameters,
+                        }))
+                        .collect::<Vec<_>>()
+                );
             }
             body
         }
@@ -590,14 +593,12 @@ fn run_chat(
                     req.bearer_auth(key)
                 }
             }
-            AiFormat::Anthropic => {
-                if key.is_empty() {
-                    req
-                } else {
-                    req.header("x-api-key", key)
-                }
-                .header("anthropic-version", ANTHROPIC_VERSION)
+            AiFormat::Anthropic => if key.is_empty() {
+                req
+            } else {
+                req.header("x-api-key", key)
             }
+            .header("anthropic-version", ANTHROPIC_VERSION),
             AiFormat::Gemini => {
                 if key.is_empty() {
                     req
@@ -741,7 +742,11 @@ fn finish_tool_slots(format: AiFormat, slots: Vec<ToolSlot>) -> Vec<ToolCall> {
         } else {
             arguments
         };
-        out.push(ToolCall { id, name, arguments });
+        out.push(ToolCall {
+            id,
+            name,
+            arguments,
+        });
     }
     out
 }
@@ -811,8 +816,7 @@ fn accumulate_tool_delta(format: AiFormat, value: &Value, slots: &mut Vec<ToolSl
                 }
                 Some("content_block_delta") => {
                     if let Some(delta) = value.get("delta")
-                        && delta.get("type").and_then(Value::as_str)
-                            == Some("input_json_delta")
+                        && delta.get("type").and_then(Value::as_str) == Some("input_json_delta")
                         && let Some(partial) = delta.get("partial_json").and_then(Value::as_str)
                     {
                         let slot = ensure_slot(slots, idx);
@@ -893,12 +897,10 @@ fn handle_sse_line(
             .and_then(Value::as_str)
             .is_some_and(|r| r == "tool_calls"),
         AiFormat::Anthropic => value.get("type").and_then(Value::as_str) == Some("message_stop"),
-        AiFormat::Gemini => {
-            value
-                .pointer("/candidates/0/finishReason")
-                .and_then(Value::as_str)
-                .is_some_and(|r| !r.is_empty())
-        }
+        AiFormat::Gemini => value
+            .pointer("/candidates/0/finishReason")
+            .and_then(Value::as_str)
+            .is_some_and(|r| !r.is_empty()),
     };
     Ok(stop)
 }
@@ -952,9 +954,7 @@ fn full_tool_calls(format: AiFormat, body: &str) -> Vec<ToolCall> {
                         continue;
                     }
                     let name = internal_tool_name(
-                        p.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
+                        p.get("name").and_then(Value::as_str).unwrap_or_default(),
                     );
                     if name.is_empty() {
                         continue;
@@ -989,9 +989,7 @@ fn full_tool_calls(format: AiFormat, body: &str) -> Vec<ToolCall> {
                         continue;
                     };
                     let name = internal_tool_name(
-                        fc.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
+                        fc.get("name").and_then(Value::as_str).unwrap_or_default(),
                     );
                     if name.is_empty() {
                         continue;
@@ -1069,7 +1067,10 @@ mod tests {
     #[test]
     fn parses_openai_anthropic_gemini_stream_deltas() {
         let openai = json!({"choices":[{"delta":{"content":"hello"}}]});
-        assert_eq!(delta_text(AiFormat::OpenAi, &openai).as_deref(), Some("hello"));
+        assert_eq!(
+            delta_text(AiFormat::OpenAi, &openai).as_deref(),
+            Some("hello")
+        );
         let anthropic =
             json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"世界"}});
         assert_eq!(
@@ -1085,17 +1086,17 @@ mod tests {
         let openai = r#"{"choices":[{"message":{"content":"ok"}}]}"#;
         assert_eq!(full_text(AiFormat::OpenAi, openai).as_deref(), Some("ok"));
         let anthropic = r#"{"content":[{"type":"text","text":"hi"}]}"#;
-        assert_eq!(full_text(AiFormat::Anthropic, anthropic).as_deref(), Some("hi"));
+        assert_eq!(
+            full_text(AiFormat::Anthropic, anthropic).as_deref(),
+            Some("hi")
+        );
         let gemini = r#"{"candidates":[{"content":{"parts":[{"text":"yo"}]}}]}"#;
         assert_eq!(full_text(AiFormat::Gemini, gemini).as_deref(), Some("yo"));
     }
 
     #[test]
     fn request_bodies_match_provider_shapes() {
-        let msgs = vec![
-            ChatMessage::user("hi"),
-            ChatMessage::assistant("yo"),
-        ];
+        let msgs = vec![ChatMessage::user("hi"), ChatMessage::assistant("yo")];
         let openai = request_body(AiFormat::OpenAi, "m", &msgs, &[]);
         assert_eq!(openai["messages"][0]["role"], "user");
         assert_eq!(openai["stream"], true);
@@ -1114,7 +1115,11 @@ mod tests {
             "https://api.openai.com/v1/chat/completions"
         );
         assert_eq!(
-            endpoint(AiFormat::OpenAi, "https://api.deepseek.com/chat/completions", "m"),
+            endpoint(
+                AiFormat::OpenAi,
+                "https://api.deepseek.com/chat/completions",
+                "m"
+            ),
             "https://api.deepseek.com/chat/completions"
         );
         assert_eq!(
@@ -1135,8 +1140,8 @@ mod tests {
     fn streams_openai_sse_from_local_server() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::sync::mpsc::channel;
         use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc::channel;
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1231,7 +1236,8 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut buf = [0u8; 8192];
             let _ = stream.read(&mut buf);
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            let head =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
             let _ = stream.write_all(head.as_bytes());
             let line = "data: {\"choices\":[{\"delta\":{\"content\":\"中文测试\"}}]}\n";
             let bytes = line.as_bytes();
@@ -1289,21 +1295,49 @@ mod tests {
         ];
         let openai = request_body(AiFormat::OpenAi, "m", &msgs, &specs);
         assert_eq!(openai["tools"][0]["function"]["name"], "files__list");
-        assert_eq!(openai["messages"][2]["tool_calls"][0]["function"]["name"], "files__list");
-        assert_eq!(openai["messages"][2]["tool_calls"][0]["function"]["arguments"], "{\"path\":\"C:/\"}");
+        assert_eq!(
+            openai["messages"][2]["tool_calls"][0]["function"]["name"],
+            "files__list"
+        );
+        assert_eq!(
+            openai["messages"][2]["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"C:/\"}"
+        );
         assert_eq!(openai["messages"][3]["role"], "tool");
         let anthropic = request_body(AiFormat::Anthropic, "m", &msgs, &specs);
         assert_eq!(anthropic["system"], "system prompt");
         assert_eq!(anthropic["tools"][0]["name"], "files__list");
-        assert_eq!(anthropic["messages"][1]["content"][0]["name"], "files__list");
+        assert_eq!(
+            anthropic["messages"][1]["content"][0]["name"],
+            "files__list"
+        );
         assert_eq!(anthropic["tools"][0]["input_schema"]["required"][0], "path");
-        assert_eq!(anthropic["messages"][2]["content"][0]["type"], "tool_result");
+        assert_eq!(
+            anthropic["messages"][2]["content"][0]["type"],
+            "tool_result"
+        );
         let gemini = request_body(AiFormat::Gemini, "m", &msgs, &specs);
-        assert_eq!(gemini["systemInstruction"]["parts"][0]["text"], "system prompt");
-        assert_eq!(gemini["tools"][0]["functionDeclarations"][0]["name"], "files__list");
-        assert_eq!(gemini["contents"][1]["parts"][0]["functionCall"]["name"], "files__list");
-        assert_eq!(gemini["contents"][2]["parts"][0]["functionResponse"]["name"], "files__list");
-        assert!(gemini["tools"][0]["functionDeclarations"][0]["parameters"].get("additionalProperties").is_none());
+        assert_eq!(
+            gemini["systemInstruction"]["parts"][0]["text"],
+            "system prompt"
+        );
+        assert_eq!(
+            gemini["tools"][0]["functionDeclarations"][0]["name"],
+            "files__list"
+        );
+        assert_eq!(
+            gemini["contents"][1]["parts"][0]["functionCall"]["name"],
+            "files__list"
+        );
+        assert_eq!(
+            gemini["contents"][2]["parts"][0]["functionResponse"]["name"],
+            "files__list"
+        );
+        assert!(
+            gemini["tools"][0]["functionDeclarations"][0]["parameters"]
+                .get("additionalProperties")
+                .is_none()
+        );
     }
 
     #[test]
@@ -1422,14 +1456,12 @@ pub fn test_connection(config: AiConfig) -> Result<String, String> {
                     req.bearer_auth(key)
                 }
             }
-            AiFormat::Anthropic => {
-                if key.is_empty() {
-                    req
-                } else {
-                    req.header("x-api-key", key)
-                }
-                .header("anthropic-version", ANTHROPIC_VERSION)
+            AiFormat::Anthropic => if key.is_empty() {
+                req
+            } else {
+                req.header("x-api-key", key)
             }
+            .header("anthropic-version", ANTHROPIC_VERSION),
             AiFormat::Gemini => {
                 if key.is_empty() {
                     req

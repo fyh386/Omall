@@ -327,7 +327,10 @@ impl ArchiveState {
     }
 
     /// 后台执行解压等耗时操作，完成后更新 notice；取消标记置位或发起新操作会中止上一次解压。
-    pub fn spawn_op(&mut self, f: impl FnOnce(Arc<AtomicBool>) -> Result<String, String> + Send + 'static) {
+    pub fn spawn_op(
+        &mut self,
+        f: impl FnOnce(Arc<AtomicBool>) -> Result<String, String> + Send + 'static,
+    ) {
         self.op_cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.op_cancel = cancel.clone();
@@ -389,7 +392,8 @@ impl ArchiveState {
                         Err(e) => {
                             if archive::is_password_error(&e) {
                                 let path = self.path.clone().unwrap_or_default();
-                                self.password_failure = Some(PasswordFailure::Open { path, error: e });
+                                self.password_failure =
+                                    Some(PasswordFailure::Open { path, error: e });
                                 self.error = Some("该压缩包已加密，需要输入密码".into());
                             } else {
                                 self.error = Some(e);
@@ -400,15 +404,13 @@ impl ArchiveState {
                 }
             }
             Some(Err(TryRecvError::Empty)) => {}
-            Some(Err(TryRecvError::Disconnected)) => {
-                if self.loading {
-                    self.pending = None;
-                    self.loading = false;
-                    self.error = Some("压缩包读取线程意外退出".into());
-                    changed = true;
-                }
+            Some(Err(TryRecvError::Disconnected)) if self.loading => {
+                self.pending = None;
+                self.loading = false;
+                self.error = Some("压缩包读取线程意外退出".into());
+                changed = true;
             }
-            None => {}
+            Some(Err(TryRecvError::Disconnected)) | None => {}
         }
         let preview = self.preview_pending.as_ref().map(|rx| rx.try_recv());
         match preview {
@@ -519,10 +521,16 @@ fn format_hex_dump(bytes: &[u8]) -> String {
         out.push_str(" |");
         for b in chunk {
             let c = *b as char;
-            out.push(if c.is_ascii_graphic() || c == ' ' { c } else { '.' });
+            out.push(if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '.'
+            });
         }
-        out.push_str("|
-");
+        out.push_str(
+            "|
+",
+        );
     }
     out
 }
@@ -559,7 +567,7 @@ fn load_nested_preview(path: &Path, entry: &archive::EntryInfo, password: Option
         };
         let doc = archive::list(&inner, None)?;
         let mut lines = vec![format!(
-            "嵌套压缩包（{}）：{} 项，解压后 {}", 
+            "嵌套压缩包（{}）：{} 项，解压后 {}",
             doc.format.label(),
             doc.entries.len(),
             views::format_size(doc.total_size.min(usize::MAX as u64) as usize)
@@ -574,8 +582,10 @@ fn load_nested_preview(path: &Path, entry: &archive::EntryInfo, password: Option
         if doc.entries.len() > 200 {
             lines.push(format!("…… 其余 {} 项未显示", doc.entries.len() - 200));
         }
-        Ok(lines.join("
-"))
+        Ok(lines.join(
+            "
+",
+        ))
     })();
     let _ = std::fs::remove_dir_all(&temp);
     result.unwrap_or_else(|e| format!("嵌套压缩包预览失败：{e}"))
@@ -620,7 +630,12 @@ fn load_preview(
                     ),
                 });
             }
-            match archive::read_entry_capped(path, entry.index, archive::PREVIEW_IMAGE_BYTES, password) {
+            match archive::read_entry_capped(
+                path,
+                entry.index,
+                archive::PREVIEW_IMAGE_BYTES,
+                password,
+            ) {
                 Ok(bytes) => match views::decode_image_thumbnail(&bytes, PREVIEW_IMAGE_MAX_SIDE) {
                     Some((png, w, h, _dw, _dh)) => Ok(PreviewLoaded::Image { name, png, w, h }),
                     None => Ok(PreviewLoaded::Info {
@@ -720,12 +735,13 @@ impl Omall {
                 .child(
                     div()
                         .max_w(px(520.))
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .line_height(relative(1.6))
                         .text_color(muted)
                         .child(e),
                 );
-            let status = fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
+            let status =
+                fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
             return card.child(inner).child(status).into_any_element();
         }
 
@@ -738,17 +754,18 @@ impl Omall {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .bg(paper)
                     .child(assets::icon(Icon::Archive, 30., muted))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(theme::text_body())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(ink)
                             .child(crate::i18n::t("正在读取压缩包…")),
                     );
-                let status = fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
+                let status =
+                    fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
                 return card.child(loading).child(status).into_any_element();
             }
             let empty = div()
@@ -758,7 +775,7 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .bg(paper)
                 .child(assets::icon(Icon::Archive, 34., muted))
                 .child(
@@ -770,7 +787,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(muted)
                         .child(crate::i18n::t("支持 zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2")),
                 )
@@ -782,10 +799,10 @@ impl Omall {
                         .px(px(14.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .bg(theme::success())
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::hex(0xffffff))
                         .hover(|s| s.bg(theme::success_press()))
@@ -794,7 +811,8 @@ impl Omall {
                             this.handle_command("archive.open", window, cx);
                         })),
                 );
-            let status = fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
+            let status =
+                fields_status(&fields, None, None, notice, line, toolbar_bg, muted, accent);
             return card.child(empty).child(status).into_any_element();
         };
 
@@ -833,11 +851,11 @@ impl Omall {
                     .id(SharedString::from(format!("arc-row-{pos}")))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .h(px(30.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .cursor_pointer()
-                    .text_size(px(13.))
+                    .text_size(theme::text_label())
                     .text_color(ink)
                     .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(softer_bg))
@@ -854,7 +872,7 @@ impl Omall {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(muted)
                             .child(size_text),
                     )
@@ -874,10 +892,8 @@ impl Omall {
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
                             this.archive.select_item(&item_right);
-                            this.archive.context_menu = Some((
-                                ev.position.x.as_f32(),
-                                ev.position.y.as_f32(),
-                            ));
+                            this.archive.context_menu =
+                                Some((ev.position.x.as_f32(), ev.position.y.as_f32()));
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -906,9 +922,9 @@ impl Omall {
                         .px(px(6.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .when(root_active, |d| d.font_weight(FontWeight::MEDIUM))
                         .text_color(if root_active { ink } else { muted })
                         .hover(move |s| s.bg(softer_bg))
@@ -933,9 +949,9 @@ impl Omall {
                             .px(px(6.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .when(last, |d| d.font_weight(FontWeight::MEDIUM))
                             .text_color(if last { ink } else { muted })
                             .hover(move |s| s.bg(softer_bg))
@@ -952,7 +968,7 @@ impl Omall {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .px(px(10.))
                     .bg(toolbar_bg)
                     .border_b_1()
@@ -961,18 +977,22 @@ impl Omall {
                         div()
                             .id("arc-up")
                             .h(px(26.))
-                            .px(px(8.))
+                            .px(theme::space_sm())
                             .flex()
                             .items_center()
-                            .gap(px(4.))
-                            .rounded(px(6.))
+                            .gap(theme::space_xs())
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
                             .when(at_root, |d| d.opacity(0.35))
                             .hover(move |s| s.bg(softer_bg))
-                            .child(assets::icon(Icon::Up, 13., if at_root { muted } else { ink }))
+                            .child(assets::icon(
+                                Icon::Up,
+                                13.,
+                                if at_root { muted } else { ink },
+                            ))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(theme::text_meta())
                                     .text_color(if at_root { muted } else { ink })
                                     .child(crate::i18n::t("上一级")),
                             )
@@ -995,7 +1015,7 @@ impl Omall {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(muted)
                             .child(crate::i18n::archive_items(items.len())),
                     )
@@ -1007,19 +1027,27 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink)
                             .hover(move |s| s.bg(softer_bg))
                             .child(crate::i18n::t("测试"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                let Some(path) = this.archive.path.clone() else { return; };
+                                let Some(path) = this.archive.path.clone() else {
+                                    return;
+                                };
                                 let pwd = this.archive.password.clone();
                                 this.archive.spawn_op(move |_| {
                                     let report = archive::test_archive(&path, pwd.as_deref())?;
                                     if report.ok {
-                                        Ok(format!("完整性校验通过：{} 个文件（{}）", report.files, views::format_size(report.bytes.min(usize::MAX as u64) as usize)))
+                                        Ok(format!(
+                                            "完整性校验通过：{} 个文件（{}）",
+                                            report.files,
+                                            views::format_size(
+                                                report.bytes.min(usize::MAX as u64) as usize
+                                            )
+                                        ))
                                     } else {
                                         Ok(format!("完整性校验失败：{}", report.errors.join("；")))
                                     }
@@ -1034,19 +1062,30 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink)
                             .hover(move |s| s.bg(softer_bg))
                             .child(crate::i18n::t("哈希"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                                let Some(path) = this.archive.path.clone() else { return; };
+                                let Some(path) = this.archive.path.clone() else {
+                                    return;
+                                };
                                 let pwd = this.archive.password.clone();
                                 this.archive.spawn_op(move |_| {
-                                    let report = archive::hash_archive(&path, "sha256", pwd.as_deref())?;
-                                    let first = report.rows.first().map(|r| format!("{}  {}", r.digest, r.name)).unwrap_or_else(|| "空压缩包".into());
-                                    Ok(format!("SHA-256 计算完成：{} 个文件，{}", report.rows.len(), first))
+                                    let report =
+                                        archive::hash_archive(&path, "sha256", pwd.as_deref())?;
+                                    let first = report
+                                        .rows
+                                        .first()
+                                        .map(|r| format!("{}  {}", r.digest, r.name))
+                                        .unwrap_or_else(|| "空压缩包".into());
+                                    Ok(format!(
+                                        "SHA-256 计算完成：{} 个文件，{}",
+                                        report.rows.len(),
+                                        first
+                                    ))
                                 });
                                 cx.notify();
                             })),
@@ -1065,7 +1104,7 @@ impl Omall {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .text_color(muted)
                                 .child(crate::i18n::t("当前文件夹为空")),
                         )
@@ -1080,7 +1119,7 @@ impl Omall {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.5))
+                .text_size(theme::text_ui())
                 .text_color(muted)
                 .child(crate::i18n::t("选择左侧条目预览"))
                 .into_any_element(),
@@ -1094,7 +1133,7 @@ impl Omall {
                         .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .px(px(12.))
+                        .px(theme::space_md())
                         .bg(toolbar_bg)
                         .border_b_1()
                         .border_color(line)
@@ -1104,7 +1143,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
@@ -1117,7 +1156,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(muted)
                         .child(crate::i18n::t("正在生成预览…")),
                 )
@@ -1136,8 +1175,8 @@ impl Omall {
                         .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .px(px(12.))
+                        .gap(theme::space_sm())
+                        .px(theme::space_md())
                         .bg(toolbar_bg)
                         .border_b_1()
                         .border_color(line)
@@ -1148,7 +1187,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
@@ -1156,7 +1195,7 @@ impl Omall {
                         .when(*truncated, |d| {
                             d.child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .text_color(muted)
                                     .child(crate::i18n::t("已截断预览")),
                             )
@@ -1172,19 +1211,14 @@ impl Omall {
                         .child(
                             div()
                                 .font_family(theme::FONT_MONO)
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .line_height(relative(1.65))
                                 .text_color(ink)
                                 .child(text.clone()),
                         ),
                 )
                 .into_any_element(),
-            Preview::Image {
-                name,
-                image,
-                w,
-                h,
-            } => div()
+            Preview::Image { name, image, w, h } => div()
                 .size_full()
                 .flex()
                 .flex_col()
@@ -1194,8 +1228,8 @@ impl Omall {
                         .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .px(px(12.))
+                        .gap(theme::space_sm())
+                        .px(theme::space_md())
                         .bg(toolbar_bg)
                         .border_b_1()
                         .border_color(line)
@@ -1206,14 +1240,14 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(theme::text_caption())
                                 .text_color(muted)
                                 .child(format!("{w} × {h}")),
                         ),
@@ -1230,7 +1264,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .p(px(12.))
+                        .p(theme::space_md())
                         .child(
                             img(image.clone())
                                 .max_w_full()
@@ -1249,7 +1283,7 @@ impl Omall {
                         .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .px(px(12.))
+                        .px(theme::space_md())
                         .bg(toolbar_bg)
                         .border_b_1()
                         .border_color(line)
@@ -1259,7 +1293,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
@@ -1273,12 +1307,12 @@ impl Omall {
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .gap(px(8.))
-                        .p(px(16.))
+                        .gap(theme::space_sm())
+                        .p(theme::space_lg())
                         .child(assets::icon(Icon::Brand, 26., muted))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .text_color(muted)
                                 .child(text.clone()),
                         ),
@@ -1302,7 +1336,16 @@ impl Omall {
             .child(list)
             .when(show_preview, |d| d.child(preview));
 
-        let status = fields_status(&fields, Some(doc.as_ref()), selected, notice, line, toolbar_bg, muted, accent);
+        let status = fields_status(
+            &fields,
+            Some(doc.as_ref()),
+            selected,
+            notice,
+            line,
+            toolbar_bg,
+            muted,
+            accent,
+        );
         card.child(split).child(status).into_any_element()
     }
 }
@@ -1335,7 +1378,7 @@ fn fields_status(
         if let Some(t) = text {
             items.push(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -1350,7 +1393,7 @@ fn fields_status(
         .flex_shrink_0()
         .flex()
         .items_center()
-        .gap(px(16.))
+        .gap(theme::space_lg())
         .px(px(14.))
         .bg(toolbar_bg)
         .border_t_1()
@@ -1360,7 +1403,7 @@ fn fields_status(
         .when_some(notice, |d, n| {
             d.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(accent)
                     .child(n),
             )
@@ -1403,9 +1446,9 @@ impl Omall {
                     .items_center()
                     .h(px(30.))
                     .px(px(9.))
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(ink)
                     .hover(move |s| s.bg(soft))
                     .child(label)
@@ -1438,7 +1481,7 @@ impl Omall {
                     .top(px(top))
                     .w(px(CONTEXT_MENU_W))
                     .p(px(5.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(card)
                     .border_1()
                     .border_color(line)
@@ -1474,10 +1517,7 @@ mod tests {
 
     #[test]
     fn async_open_and_preview_text_entry() {
-        let dir = std::env::temp_dir().join(format!(
-            "omall_archive_view_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("omall_archive_view_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("hello.txt");
@@ -1490,7 +1530,11 @@ mod tests {
         assert!(view.loading);
         let mut view = wait_until(view, |v| !v.loading && v.doc.is_some());
         let items = view.current_items();
-        let item = items.iter().find(|i| i.name == "hello.txt").cloned().unwrap();
+        let item = items
+            .iter()
+            .find(|i| i.name == "hello.txt")
+            .cloned()
+            .unwrap();
         view.select_item(&item);
         assert!(matches!(view.preview, Preview::Loading { .. }));
         let view = wait_until(view, |v| matches!(v.preview, Preview::Text { .. }));
@@ -1505,10 +1549,7 @@ mod tests {
 
     #[test]
     fn async_open_reports_invalid_archive_error() {
-        let dir = std::env::temp_dir().join(format!(
-            "omall_archive_bad_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("omall_archive_bad_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let bad = dir.join("bad.zip");

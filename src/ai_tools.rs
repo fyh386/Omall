@@ -193,285 +193,1138 @@ fn arr(desc: &str) -> Value {
 pub fn all_tools() -> Vec<ToolDef> {
     vec![
         // ---- 应用与窗口 ----
-        tool!("app.get_state", "获取应用状态", "返回当前标签、文件及功能开关状态", Read,
-            schema(json!({}), &[])),
-        tool!("app.open_path", "打开路径", "用 omall 打开文件或进入目录", Read,
-            schema(json!({"path": s("文件或目录绝对路径")}), &["path"])),
-        tool!("app.open_url", "打开外部链接", "使用系统默认浏览器打开 URL", External,
-            schema(json!({"url": s("完整 URL")}), &["url"])),
-        tool!("app.show_tab", "切换功能页", "切换到指定功能页面", Read,
-            schema(json!({"tab": {"type": "string", "enum": ["files","download","ai","clean","notes","clipboard","desktop","recommend","browser","settings","image","text","markdown","office","archive","media"]}}), &["tab"])),
-        tool!("app.minimize_window", "最小化主窗口", "最小化 omall 主窗口", Write,
-            schema(json!({}), &[])),
-        tool!("app.quit", "退出应用", "退出 omall（请先确保无未保存操作）", Write,
-            schema(json!({}), &[])),
-        tool!("app.get_history", "读取文件历史", "返回最近打开的文件历史记录", Read,
-            schema(json!({"limit": {"type": "integer", "description": "最多返回条数，默认 30"}}), &[])),
+        tool!(
+            "app.get_state",
+            "获取应用状态",
+            "返回当前标签、文件及功能开关状态",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "app.open_path",
+            "打开路径",
+            "用 omall 打开文件或进入目录",
+            Read,
+            schema(json!({"path": s("文件或目录绝对路径")}), &["path"])
+        ),
+        tool!(
+            "app.open_url",
+            "打开外部链接",
+            "使用系统默认浏览器打开 URL",
+            External,
+            schema(json!({"url": s("完整 URL")}), &["url"])
+        ),
+        tool!(
+            "app.show_tab",
+            "切换功能页",
+            "切换到指定功能页面",
+            Read,
+            schema(
+                json!({"tab": {"type": "string", "enum": ["files","download","ai","clean","notes","clipboard","desktop","recommend","browser","settings","image","text","markdown","office","archive","media"]}}),
+                &["tab"]
+            )
+        ),
+        tool!(
+            "app.minimize_window",
+            "最小化主窗口",
+            "最小化 omall 主窗口",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "app.quit",
+            "退出应用",
+            "退出 omall（请先确保无未保存操作）",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "app.get_history",
+            "读取文件历史",
+            "返回最近打开的文件历史记录",
+            Read,
+            schema(
+                json!({"limit": {"type": "integer", "description": "最多返回条数，默认 30"}}),
+                &[]
+            )
+        ),
         // ---- 文件管理 ----
-        tool!("files.list", "列出目录", "列出目录中的文件与文件夹", Read,
-            schema(json!({"path": s("目录路径"), "show_hidden": b("是否显示隐藏文件")}), &["path"])),
-        tool!("files.stat", "文件属性", "读取路径元数据（存在、大小、是否目录、修改时间）", Read,
-            schema(json!({"path": s("路径")}), &["path"])),
-        tool!("files.search", "搜索文件", "按文件名/扩展名/类型/大小/内容等条件递归搜索目录", Read,
-            schema(json!({"dir": s("搜索根目录"), "query": s("搜索表达式"), "show_hidden": b("是否包含隐藏项"), "limit": {"type": "integer", "description": "最多返回条数，默认 50"}}), &["dir", "query"])),
-        tool!("files.mkdir", "新建文件夹", "在指定目录下新建文件夹", Write,
-            schema(json!({"dir": s("父目录"), "name": s("新文件夹名称")}), &["dir", "name"])),
-        tool!("files.rename", "单文件重命名", "重命名单个文件或文件夹", Write,
-            schema(json!({"path": s("原路径"), "new_name": s("新名称（不含路径）")}), &["path", "new_name"])),
-        tool!("files.rename_batch", "批量重命名", "按给定映射批量重命名多个文件；支持 dry_run 预览", Write,
-            schema(json!({"items": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "new_name": {"type": "string"}}, "required": ["path", "new_name"], "additionalProperties": false}}, "dry_run": b("仅预览不执行")}), &["items"])),
-        tool!("files.copy", "复制文件", "将文件/文件夹复制到目标目录", Write,
-            schema(json!({"sources": arr("源路径列表"), "dest_dir": s("目标目录")}), &["sources", "dest_dir"])),
-        tool!("files.move", "移动文件", "将文件/文件夹移动到目标目录", Write,
-            schema(json!({"sources": arr("源路径列表"), "dest_dir": s("目标目录")}), &["sources", "dest_dir"])),
-        tool!("files.delete", "删除到回收站", "将路径移入回收站（可恢复）", Write,
-            schema(json!({"paths": arr("待删除路径列表")}), &["paths"])),
-        tool!("files.delete_permanent", "永久删除", "永久删除文件/文件夹（不可恢复，需配置文件开启破坏性工具）", Destructive,
-            schema(json!({"paths": arr("待永久删除路径列表")}), &["paths"])),
-        tool!("files.recycle_list", "列出回收站", "列出当前回收站项目", Read,
-            schema(json!({}), &[])),
-        tool!("files.recycle_restore", "还原回收站项", "按 original_path 或 name 还原回收站项目", Write,
-            schema(json!({"name": s("原文件名/路径匹配关键字")}), &["name"])),
-        tool!("files.recycle_empty", "清空回收站", "永久清空回收站（需配置文件开启破坏性工具）", Destructive,
-            schema(json!({}), &[])),
-        tool!("files.favorite_list", "列出收藏夹", "读取文件管理收藏夹", Read,
-            schema(json!({}), &[])),
-        tool!("files.favorite_add", "加入收藏夹", "将目录加入文件管理收藏夹", Write,
-            schema(json!({"path": s("目录路径")}), &["path"])),
-        tool!("files.favorite_remove", "移出收藏夹", "从收藏夹移除目录", Write,
-            schema(json!({"path": s("目录路径")}), &["path"])),
-        tool!("files.reveal", "在资源管理器显示", "打开资源管理器并选中路径", External,
-            schema(json!({"path": s("路径")}), &["path"])),
-        tool!("files.open_terminal", "在终端打开目录", "在目录中打开系统终端", External,
-            schema(json!({"dir": s("目录路径")}), &["dir"])),
+        tool!(
+            "files.list",
+            "列出目录",
+            "列出目录中的文件与文件夹",
+            Read,
+            schema(
+                json!({"path": s("目录路径"), "show_hidden": b("是否显示隐藏文件")}),
+                &["path"]
+            )
+        ),
+        tool!(
+            "files.stat",
+            "文件属性",
+            "读取路径元数据（存在、大小、是否目录、修改时间）",
+            Read,
+            schema(json!({"path": s("路径")}), &["path"])
+        ),
+        tool!(
+            "files.search",
+            "搜索文件",
+            "按文件名/扩展名/类型/大小/内容等条件递归搜索目录",
+            Read,
+            schema(
+                json!({"dir": s("搜索根目录"), "query": s("搜索表达式"), "show_hidden": b("是否包含隐藏项"), "limit": {"type": "integer", "description": "最多返回条数，默认 50"}}),
+                &["dir", "query"]
+            )
+        ),
+        tool!(
+            "files.mkdir",
+            "新建文件夹",
+            "在指定目录下新建文件夹",
+            Write,
+            schema(
+                json!({"dir": s("父目录"), "name": s("新文件夹名称")}),
+                &["dir", "name"]
+            )
+        ),
+        tool!(
+            "files.rename",
+            "单文件重命名",
+            "重命名单个文件或文件夹",
+            Write,
+            schema(
+                json!({"path": s("原路径"), "new_name": s("新名称（不含路径）")}),
+                &["path", "new_name"]
+            )
+        ),
+        tool!(
+            "files.rename_batch",
+            "批量重命名",
+            "按给定映射批量重命名多个文件；支持 dry_run 预览",
+            Write,
+            schema(
+                json!({"items": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "new_name": {"type": "string"}}, "required": ["path", "new_name"], "additionalProperties": false}}, "dry_run": b("仅预览不执行")}),
+                &["items"]
+            )
+        ),
+        tool!(
+            "files.copy",
+            "复制文件",
+            "将文件/文件夹复制到目标目录",
+            Write,
+            schema(
+                json!({"sources": arr("源路径列表"), "dest_dir": s("目标目录")}),
+                &["sources", "dest_dir"]
+            )
+        ),
+        tool!(
+            "files.move",
+            "移动文件",
+            "将文件/文件夹移动到目标目录",
+            Write,
+            schema(
+                json!({"sources": arr("源路径列表"), "dest_dir": s("目标目录")}),
+                &["sources", "dest_dir"]
+            )
+        ),
+        tool!(
+            "files.delete",
+            "删除到回收站",
+            "将路径移入回收站（可恢复）",
+            Write,
+            schema(json!({"paths": arr("待删除路径列表")}), &["paths"])
+        ),
+        tool!(
+            "files.delete_permanent",
+            "永久删除",
+            "永久删除文件/文件夹（不可恢复，需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({"paths": arr("待永久删除路径列表")}), &["paths"])
+        ),
+        tool!(
+            "files.recycle_list",
+            "列出回收站",
+            "列出当前回收站项目",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "files.recycle_restore",
+            "还原回收站项",
+            "按 original_path 或 name 还原回收站项目",
+            Write,
+            schema(json!({"name": s("原文件名/路径匹配关键字")}), &["name"])
+        ),
+        tool!(
+            "files.recycle_empty",
+            "清空回收站",
+            "永久清空回收站（需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "files.favorite_list",
+            "列出收藏夹",
+            "读取文件管理收藏夹",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "files.favorite_add",
+            "加入收藏夹",
+            "将目录加入文件管理收藏夹",
+            Write,
+            schema(json!({"path": s("目录路径")}), &["path"])
+        ),
+        tool!(
+            "files.favorite_remove",
+            "移出收藏夹",
+            "从收藏夹移除目录",
+            Write,
+            schema(json!({"path": s("目录路径")}), &["path"])
+        ),
+        tool!(
+            "files.reveal",
+            "在资源管理器显示",
+            "打开资源管理器并选中路径",
+            External,
+            schema(json!({"path": s("路径")}), &["path"])
+        ),
+        tool!(
+            "files.open_terminal",
+            "在终端打开目录",
+            "在目录中打开系统终端",
+            External,
+            schema(json!({"dir": s("目录路径")}), &["dir"])
+        ),
         // ---- 图像 / PDF ----
-        tool!("image.open", "打开图片/PDF", "打开图片或 PDF 文件并切换到图像视图", Read,
-            schema(json!({"path": s("文件路径")}), &["path"])),
-        tool!("image.prev", "上一张", "查看同级目录上一张图片/PDF 页", Read, schema(json!({}), &[])),
-        tool!("image.next", "下一张", "查看同级目录下一张图片/PDF 页", Read, schema(json!({}), &[])),
-        tool!("image.zoom_in", "放大图片", "放大当前图片/PDF 显示", Read, schema(json!({}), &[])),
-        tool!("image.zoom_out", "缩小图片", "缩小当前图片/PDF 显示", Read, schema(json!({}), &[])),
-        tool!("image.fit", "适应窗口", "当前图片/PDF 适应窗口大小", Read, schema(json!({}), &[])),
-        tool!("image.rotate", "旋转图片", "顺时针旋转当前图片", Read, schema(json!({}), &[])),
-        tool!("image.set_wallpaper", "设为桌面壁纸", "将当前图片设为 Windows 桌面壁纸", External, schema(json!({}), &[])),
+        tool!(
+            "image.open",
+            "打开图片/PDF",
+            "打开图片或 PDF 文件并切换到图像视图",
+            Read,
+            schema(json!({"path": s("文件路径")}), &["path"])
+        ),
+        tool!(
+            "image.prev",
+            "上一张",
+            "查看同级目录上一张图片/PDF 页",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "image.next",
+            "下一张",
+            "查看同级目录下一张图片/PDF 页",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "image.zoom_in",
+            "放大图片",
+            "放大当前图片/PDF 显示",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "image.zoom_out",
+            "缩小图片",
+            "缩小当前图片/PDF 显示",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "image.fit",
+            "适应窗口",
+            "当前图片/PDF 适应窗口大小",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "image.rotate",
+            "旋转图片",
+            "顺时针旋转当前图片",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "image.set_wallpaper",
+            "设为桌面壁纸",
+            "将当前图片设为 Windows 桌面壁纸",
+            External,
+            schema(json!({}), &[])
+        ),
         // ---- 文本 / Markdown / Office ----
-        tool!("text.open", "打开文本", "用文本查看器打开文件", Read,
-            schema(json!({"path": s("文本文件路径")}), &["path"])),
-        tool!("text.read", "读取文本", "读取文本文件内容（限制返回长度）", Read,
-            schema(json!({"path": s("文件路径"), "max_chars": {"type": "integer", "description": "最多字符数，默认 200000"}}), &["path"])),
-        tool!("text.write", "写入文本", "覆盖写入文本文件", Write,
-            schema(json!({"path": s("文件路径"), "content": s("完整文本内容")}), &["path", "content"])),
-        tool!("text.save", "保存当前文本", "保存当前已打开的文本编辑器文件", Write, schema(json!({}), &[])),
-        tool!("markdown.open", "打开 Markdown", "用 Markdown 视图打开文件", Read,
-            schema(json!({"path": s("Markdown 文件路径")}), &["path"])),
-        tool!("markdown.read", "读取 Markdown", "读取 Markdown 源文本", Read,
-            schema(json!({"path": s("文件路径")}), &["path"])),
-        tool!("markdown.write", "写入 Markdown", "覆盖写入 Markdown 文件", Write,
-            schema(json!({"path": s("Markdown 路径"), "content": s("完整 Markdown 内容")}), &["path", "content"])),
-        tool!("markdown.save", "保存当前 Markdown", "保存当前已打开的 Markdown 文件", Write, schema(json!({}), &[])),
-        tool!("office.open", "打开 Office 预览", "打开 DOCX/XLSX/PPTX 预览", Read,
-            schema(json!({"path": s("Office 文件路径")}), &["path"])),
+        tool!(
+            "text.open",
+            "打开文本",
+            "用文本查看器打开文件",
+            Read,
+            schema(json!({"path": s("文本文件路径")}), &["path"])
+        ),
+        tool!(
+            "text.read",
+            "读取文本",
+            "读取文本文件内容（限制返回长度）",
+            Read,
+            schema(
+                json!({"path": s("文件路径"), "max_chars": {"type": "integer", "description": "最多字符数，默认 200000"}}),
+                &["path"]
+            )
+        ),
+        tool!(
+            "text.write",
+            "写入文本",
+            "覆盖写入文本文件",
+            Write,
+            schema(
+                json!({"path": s("文件路径"), "content": s("完整文本内容")}),
+                &["path", "content"]
+            )
+        ),
+        tool!(
+            "text.save",
+            "保存当前文本",
+            "保存当前已打开的文本编辑器文件",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "markdown.open",
+            "打开 Markdown",
+            "用 Markdown 视图打开文件",
+            Read,
+            schema(json!({"path": s("Markdown 文件路径")}), &["path"])
+        ),
+        tool!(
+            "markdown.read",
+            "读取 Markdown",
+            "读取 Markdown 源文本",
+            Read,
+            schema(json!({"path": s("文件路径")}), &["path"])
+        ),
+        tool!(
+            "markdown.write",
+            "写入 Markdown",
+            "覆盖写入 Markdown 文件",
+            Write,
+            schema(
+                json!({"path": s("Markdown 路径"), "content": s("完整 Markdown 内容")}),
+                &["path", "content"]
+            )
+        ),
+        tool!(
+            "markdown.save",
+            "保存当前 Markdown",
+            "保存当前已打开的 Markdown 文件",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "office.open",
+            "打开 Office 预览",
+            "打开 DOCX/XLSX/PPTX 预览",
+            Read,
+            schema(json!({"path": s("Office 文件路径")}), &["path"])
+        ),
         // ---- 压缩包 ----
-        tool!("archive.list", "列出压缩包", "列出压缩包内条目", Read,
-            schema(json!({"path": s("压缩包路径"), "password": s("可选密码")}), &["path"])),
-        tool!("archive.extract_all", "解压全部", "解压压缩包全部内容到目标目录", Write,
-            schema(json!({"path": s("压缩包路径"), "dest": s("解压目标目录")}), &["path", "dest"])),
-        tool!("archive.extract_entry", "解压指定条目", "解压压缩包内指定条目到目标目录", Write,
-            schema(json!({"path": s("压缩包路径"), "dest": s("目标目录"), "entry": s("条目名")}), &["path", "dest", "entry"])),
-        tool!("archive.create", "新建压缩包", "将多个文件/文件夹压缩为 ZIP / RAR / 7Z / TAR 系列 / 单流压缩（按输出扩展名）", Write,
-            schema(json!({"output": s("输出压缩包路径"), "sources": arr("源路径列表"), "password": s("可选密码（仅 ZIP/RAR）")}), &["output", "sources"])),
-        tool!("archive.search", "包内搜索", "不解压全包，按文本内容搜索压缩包内条目", Read,
-            schema(json!({"path": s("压缩包路径"), "query": s("搜索文本"), "case_insensitive": b("是否忽略大小写"), "include": s("可选文件名通配符/子串过滤"), "password": s("可选密码")}), &["path", "query"])),
-        tool!("archive.test", "测试压缩包", "逐条目读取校验压缩包完整性", Read,
-            schema(json!({"path": s("压缩包路径"), "password": s("可选密码")}), &["path"])),
-        tool!("archive.hash", "压缩包哈希清单", "计算压缩包内每个文件的 SHA-256 / SHA-1 / CRC32", Read,
-            schema(json!({"path": s("压缩包路径"), "algorithm": s("sha256 | sha1 | crc32"), "password": s("可选密码")}), &["path"])),
-        tool!("archive.diff", "对比压缩包", "比较两个压缩包条目差异，文本条目附带基础 unified patch", Read,
-            schema(json!({"left": s("左侧压缩包路径"), "right": s("右侧压缩包路径"), "password": s("可选密码")}), &["left", "right"])),
-        tool!("archive.add", "向压缩包添加文件", "向已有压缩包追加文件或文件夹", Write,
-            schema(json!({"path": s("压缩包路径"), "sources": arr("待添加源路径列表"), "password": s("可选密码")}), &["path", "sources"])),
-        tool!("archive.remove", "删除压缩包内条目", "从压缩包移除指定文件/文件夹条目", Write,
-            schema(json!({"path": s("压缩包路径"), "entries": arr("要移除的条目名列表")}), &["path", "entries"])),
-        tool!("archive.rename", "重命名压缩包内条目", "重命名或移动压缩包内条目", Write,
-            schema(json!({"path": s("压缩包路径"), "from": s("原条目路径"), "to": s("新条目路径")}), &["path", "from", "to"])),
-        tool!("archive.convert", "转换压缩包格式", "把压缩包转换成由输出扩展名决定的新格式", Write,
-            schema(json!({"source": s("源压缩包路径"), "output": s("输出压缩包路径"), "password": s("输出 ZIP/RAR 可选密码")}), &["source", "output"])),
+        tool!(
+            "archive.list",
+            "列出压缩包",
+            "列出压缩包内条目",
+            Read,
+            schema(
+                json!({"path": s("压缩包路径"), "password": s("可选密码")}),
+                &["path"]
+            )
+        ),
+        tool!(
+            "archive.extract_all",
+            "解压全部",
+            "解压压缩包全部内容到目标目录",
+            Write,
+            schema(
+                json!({"path": s("压缩包路径"), "dest": s("解压目标目录")}),
+                &["path", "dest"]
+            )
+        ),
+        tool!(
+            "archive.extract_entry",
+            "解压指定条目",
+            "解压压缩包内指定条目到目标目录",
+            Write,
+            schema(
+                json!({"path": s("压缩包路径"), "dest": s("目标目录"), "entry": s("条目名")}),
+                &["path", "dest", "entry"]
+            )
+        ),
+        tool!(
+            "archive.create",
+            "新建压缩包",
+            "将多个文件/文件夹压缩为 ZIP / RAR / 7Z / TAR 系列 / 单流压缩（按输出扩展名）",
+            Write,
+            schema(
+                json!({"output": s("输出压缩包路径"), "sources": arr("源路径列表"), "password": s("可选密码（仅 ZIP/RAR）")}),
+                &["output", "sources"]
+            )
+        ),
+        tool!(
+            "archive.search",
+            "包内搜索",
+            "不解压全包，按文本内容搜索压缩包内条目",
+            Read,
+            schema(
+                json!({"path": s("压缩包路径"), "query": s("搜索文本"), "case_insensitive": b("是否忽略大小写"), "include": s("可选文件名通配符/子串过滤"), "password": s("可选密码")}),
+                &["path", "query"]
+            )
+        ),
+        tool!(
+            "archive.test",
+            "测试压缩包",
+            "逐条目读取校验压缩包完整性",
+            Read,
+            schema(
+                json!({"path": s("压缩包路径"), "password": s("可选密码")}),
+                &["path"]
+            )
+        ),
+        tool!(
+            "archive.hash",
+            "压缩包哈希清单",
+            "计算压缩包内每个文件的 SHA-256 / SHA-1 / CRC32",
+            Read,
+            schema(
+                json!({"path": s("压缩包路径"), "algorithm": s("sha256 | sha1 | crc32"), "password": s("可选密码")}),
+                &["path"]
+            )
+        ),
+        tool!(
+            "archive.diff",
+            "对比压缩包",
+            "比较两个压缩包条目差异，文本条目附带基础 unified patch",
+            Read,
+            schema(
+                json!({"left": s("左侧压缩包路径"), "right": s("右侧压缩包路径"), "password": s("可选密码")}),
+                &["left", "right"]
+            )
+        ),
+        tool!(
+            "archive.add",
+            "向压缩包添加文件",
+            "向已有压缩包追加文件或文件夹",
+            Write,
+            schema(
+                json!({"path": s("压缩包路径"), "sources": arr("待添加源路径列表"), "password": s("可选密码")}),
+                &["path", "sources"]
+            )
+        ),
+        tool!(
+            "archive.remove",
+            "删除压缩包内条目",
+            "从压缩包移除指定文件/文件夹条目",
+            Write,
+            schema(
+                json!({"path": s("压缩包路径"), "entries": arr("要移除的条目名列表")}),
+                &["path", "entries"]
+            )
+        ),
+        tool!(
+            "archive.rename",
+            "重命名压缩包内条目",
+            "重命名或移动压缩包内条目",
+            Write,
+            schema(
+                json!({"path": s("压缩包路径"), "from": s("原条目路径"), "to": s("新条目路径")}),
+                &["path", "from", "to"]
+            )
+        ),
+        tool!(
+            "archive.convert",
+            "转换压缩包格式",
+            "把压缩包转换成由输出扩展名决定的新格式",
+            Write,
+            schema(
+                json!({"source": s("源压缩包路径"), "output": s("输出压缩包路径"), "password": s("输出 ZIP/RAR 可选密码")}),
+                &["source", "output"]
+            )
+        ),
         // ---- 音视频 ----
-        tool!("media.open", "打开媒体", "用内置播放器打开音视频文件", Read,
-            schema(json!({"path": s("媒体文件路径")}), &["path"])),
-        tool!("media.toggle_play", "播放/暂停", "切换媒体播放状态", Read, schema(json!({}), &[])),
-        tool!("media.stop", "停止播放", "停止当前媒体", Read, schema(json!({}), &[])),
-        tool!("media.set_volume", "设置音量", "设置媒体音量（0-100）", Write,
-            schema(json!({"volume": n("音量 0-100")}), &["volume"])),
-        tool!("media.set_speed", "设置倍速", "设置播放倍速（0.5-2.0）", Write,
-            schema(json!({"speed": n("倍速 0.5-2.0")}), &["speed"])),
-        tool!("media.load_subtitle", "加载字幕", "为当前媒体加载外挂字幕文件", Read,
-            schema(json!({"path": s("字幕文件路径")}), &["path"])),
+        tool!(
+            "media.open",
+            "打开媒体",
+            "用内置播放器打开音视频文件",
+            Read,
+            schema(json!({"path": s("媒体文件路径")}), &["path"])
+        ),
+        tool!(
+            "media.toggle_play",
+            "播放/暂停",
+            "切换媒体播放状态",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "media.stop",
+            "停止播放",
+            "停止当前媒体",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "media.set_volume",
+            "设置音量",
+            "设置媒体音量（0-100）",
+            Write,
+            schema(json!({"volume": n("音量 0-100")}), &["volume"])
+        ),
+        tool!(
+            "media.set_speed",
+            "设置倍速",
+            "设置播放倍速（0.5-2.0）",
+            Write,
+            schema(json!({"speed": n("倍速 0.5-2.0")}), &["speed"])
+        ),
+        tool!(
+            "media.load_subtitle",
+            "加载字幕",
+            "为当前媒体加载外挂字幕文件",
+            Read,
+            schema(json!({"path": s("字幕文件路径")}), &["path"])
+        ),
         // ---- 下载 ----
-        tool!("download.list", "列出下载任务", "返回下载任务列表与进度", Read, schema(json!({}), &[])),
-        tool!("download.add_url", "添加下载", "添加 HTTP/HLS/m3u8/磁力/种子路径下载任务", External,
-            schema(json!({"source": s("下载链接或 .torrent 路径"), "save_dir": s("可选保存目录")}), &["source"])),
-        tool!("download.pause", "暂停下载", "暂停指定任务", Write,
-            schema(json!({"id": {"type": "integer", "description": "任务 ID"}}), &["id"])),
-        tool!("download.resume", "继续下载", "继续指定任务", Write,
-            schema(json!({"id": {"type": "integer", "description": "任务 ID"}}), &["id"])),
-        tool!("download.stop", "停止下载", "停止指定任务", Write,
-            schema(json!({"id": {"type": "integer", "description": "任务 ID"}}), &["id"])),
-        tool!("download.remove", "移除任务", "从列表移除指定任务（保留已下载文件）", Write,
-            schema(json!({"id": {"type": "integer", "description": "任务 ID"}}), &["id"])),
-        tool!("download.delete_files", "删除任务及文件", "删除任务并删除已下载文件（需配置文件开启破坏性工具）", Destructive,
-            schema(json!({"id": {"type": "integer", "description": "任务 ID"}}), &["id"])),
-        tool!("download.pause_all", "全部暂停", "暂停全部下载任务", Write, schema(json!({}), &[])),
-        tool!("download.resume_all", "全部继续", "继续全部下载任务", Write, schema(json!({}), &[])),
-        tool!("download.set_speed_limit", "设置限速", "设置全局限速；0 表示不限速", Write,
-            schema(json!({"bytes_per_sec": {"type": "integer", "description": "每秒字节数，0 不限速"}}), &["bytes_per_sec"])),
+        tool!(
+            "download.list",
+            "列出下载任务",
+            "返回下载任务列表与进度",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "download.add_url",
+            "添加下载",
+            "添加 HTTP/HLS/m3u8/磁力/种子路径下载任务",
+            External,
+            schema(
+                json!({"source": s("下载链接或 .torrent 路径"), "save_dir": s("可选保存目录")}),
+                &["source"]
+            )
+        ),
+        tool!(
+            "download.pause",
+            "暂停下载",
+            "暂停指定任务",
+            Write,
+            schema(
+                json!({"id": {"type": "integer", "description": "任务 ID"}}),
+                &["id"]
+            )
+        ),
+        tool!(
+            "download.resume",
+            "继续下载",
+            "继续指定任务",
+            Write,
+            schema(
+                json!({"id": {"type": "integer", "description": "任务 ID"}}),
+                &["id"]
+            )
+        ),
+        tool!(
+            "download.stop",
+            "停止下载",
+            "停止指定任务",
+            Write,
+            schema(
+                json!({"id": {"type": "integer", "description": "任务 ID"}}),
+                &["id"]
+            )
+        ),
+        tool!(
+            "download.remove",
+            "移除任务",
+            "从列表移除指定任务（保留已下载文件）",
+            Write,
+            schema(
+                json!({"id": {"type": "integer", "description": "任务 ID"}}),
+                &["id"]
+            )
+        ),
+        tool!(
+            "download.delete_files",
+            "删除任务及文件",
+            "删除任务并删除已下载文件（需配置文件开启破坏性工具）",
+            Destructive,
+            schema(
+                json!({"id": {"type": "integer", "description": "任务 ID"}}),
+                &["id"]
+            )
+        ),
+        tool!(
+            "download.pause_all",
+            "全部暂停",
+            "暂停全部下载任务",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "download.resume_all",
+            "全部继续",
+            "继续全部下载任务",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "download.set_speed_limit",
+            "设置限速",
+            "设置全局限速；0 表示不限速",
+            Write,
+            schema(
+                json!({"bytes_per_sec": {"type": "integer", "description": "每秒字节数，0 不限速"}}),
+                &["bytes_per_sec"]
+            )
+        ),
         // ---- 记事本 ----
-        tool!("notes.list", "列出笔记", "递归列出记事本目录文件", Read, schema(json!({}), &[])),
-        tool!("notes.read", "读取笔记", "读取笔记文件内容", Read,
-            schema(json!({"path": s("笔记相对路径或绝对路径")}), &["path"])),
-        tool!("notes.create", "新建笔记", "在记事本目录新建 Markdown 笔记", Write,
-            schema(json!({"name": s("文件名（可省略 .md）"), "content": s("初始内容")}), &["name"])),
-        tool!("notes.write", "写入笔记", "覆盖写入笔记文件", Write,
-            schema(json!({"path": s("笔记相对/绝对路径"), "content": s("完整内容")}), &["path", "content"])),
-        tool!("notes.append", "追加笔记", "向笔记文件追加内容", Write,
-            schema(json!({"path": s("笔记路径"), "content": s("追加内容")}), &["path", "content"])),
-        tool!("notes.rename", "重命名笔记", "重命名/移动笔记文件或文件夹", Write,
-            schema(json!({"path": s("原路径"), "new_name": s("新名称")}), &["path", "new_name"])),
-        tool!("notes.mkdir", "新建笔记文件夹", "在笔记目录创建子文件夹", Write,
-            schema(json!({"name": s("文件夹相对路径")}), &["name"])),
-        tool!("notes.delete", "删除笔记", "删除笔记文件或文件夹（不可恢复，需配置文件开启破坏性工具）", Destructive,
-            schema(json!({"path": s("笔记路径")}), &["path"])),
+        tool!(
+            "notes.list",
+            "列出笔记",
+            "递归列出记事本目录文件",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "notes.read",
+            "读取笔记",
+            "读取笔记文件内容",
+            Read,
+            schema(json!({"path": s("笔记相对路径或绝对路径")}), &["path"])
+        ),
+        tool!(
+            "notes.create",
+            "新建笔记",
+            "在记事本目录新建 Markdown 笔记",
+            Write,
+            schema(
+                json!({"name": s("文件名（可省略 .md）"), "content": s("初始内容")}),
+                &["name"]
+            )
+        ),
+        tool!(
+            "notes.write",
+            "写入笔记",
+            "覆盖写入笔记文件",
+            Write,
+            schema(
+                json!({"path": s("笔记相对/绝对路径"), "content": s("完整内容")}),
+                &["path", "content"]
+            )
+        ),
+        tool!(
+            "notes.append",
+            "追加笔记",
+            "向笔记文件追加内容",
+            Write,
+            schema(
+                json!({"path": s("笔记路径"), "content": s("追加内容")}),
+                &["path", "content"]
+            )
+        ),
+        tool!(
+            "notes.rename",
+            "重命名笔记",
+            "重命名/移动笔记文件或文件夹",
+            Write,
+            schema(
+                json!({"path": s("原路径"), "new_name": s("新名称")}),
+                &["path", "new_name"]
+            )
+        ),
+        tool!(
+            "notes.mkdir",
+            "新建笔记文件夹",
+            "在笔记目录创建子文件夹",
+            Write,
+            schema(json!({"name": s("文件夹相对路径")}), &["name"])
+        ),
+        tool!(
+            "notes.delete",
+            "删除笔记",
+            "删除笔记文件或文件夹（不可恢复，需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({"path": s("笔记路径")}), &["path"])
+        ),
         // ---- 剪贴板 ----
-        tool!("clipboard.list", "列出剪贴板", "返回剪贴板历史条目", Read,
-            schema(json!({"limit": {"type": "integer", "description": "最多条数，默认 50"}}), &[])),
-        tool!("clipboard.get", "读取剪贴板条目", "按 hash 获取剪贴板条目详情", Read,
-            schema(json!({"hash": s("条目 hash")}), &["hash"])),
-        tool!("clipboard.copy", "复制剪贴板条目", "将指定历史条目写回系统剪贴板", Write,
-            schema(json!({"hash": s("条目 hash")}), &["hash"])),
-        tool!("clipboard.pin", "置顶/取消置顶", "置顶或取消置顶剪贴板条目", Write,
-            schema(json!({"hash": s("条目 hash"), "pinned": b("是否置顶")}), &["hash", "pinned"])),
-        tool!("clipboard.delete", "删除剪贴板条目", "删除指定剪贴板历史条目", Write,
-            schema(json!({"hash": s("条目 hash")}), &["hash"])),
-        tool!("clipboard.clear", "清空剪贴板历史", "清空全部剪贴板历史（需配置文件开启破坏性工具）", Destructive,
-            schema(json!({}), &[])),
-        tool!("clipboard.pause", "暂停剪贴板监听", "暂停剪贴板监听", Write, schema(json!({}), &[])),
-        tool!("clipboard.resume", "恢复剪贴板监听", "恢复剪贴板监听", Write, schema(json!({}), &[])),
+        tool!(
+            "clipboard.list",
+            "列出剪贴板",
+            "返回剪贴板历史条目",
+            Read,
+            schema(
+                json!({"limit": {"type": "integer", "description": "最多条数，默认 50"}}),
+                &[]
+            )
+        ),
+        tool!(
+            "clipboard.get",
+            "读取剪贴板条目",
+            "按 hash 获取剪贴板条目详情",
+            Read,
+            schema(json!({"hash": s("条目 hash")}), &["hash"])
+        ),
+        tool!(
+            "clipboard.copy",
+            "复制剪贴板条目",
+            "将指定历史条目写回系统剪贴板",
+            Write,
+            schema(json!({"hash": s("条目 hash")}), &["hash"])
+        ),
+        tool!(
+            "clipboard.pin",
+            "置顶/取消置顶",
+            "置顶或取消置顶剪贴板条目",
+            Write,
+            schema(
+                json!({"hash": s("条目 hash"), "pinned": b("是否置顶")}),
+                &["hash", "pinned"]
+            )
+        ),
+        tool!(
+            "clipboard.delete",
+            "删除剪贴板条目",
+            "删除指定剪贴板历史条目",
+            Write,
+            schema(json!({"hash": s("条目 hash")}), &["hash"])
+        ),
+        tool!(
+            "clipboard.clear",
+            "清空剪贴板历史",
+            "清空全部剪贴板历史（需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clipboard.pause",
+            "暂停剪贴板监听",
+            "暂停剪贴板监听",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clipboard.resume",
+            "恢复剪贴板监听",
+            "恢复剪贴板监听",
+            Write,
+            schema(json!({}), &[])
+        ),
         // ---- 桌面整理 ----
-        tool!("desktop.status", "桌面整理状态", "返回桌面整理配置、栅栏与图标状态", Read, schema(json!({}), &[])),
-        tool!("desktop.list_fences", "列出栅栏", "列出所有栅栏配置", Read, schema(json!({}), &[])),
-        tool!("desktop.create_fence", "新建栅栏", "创建虚拟/文件夹/智能栅栏", Write,
-            schema(json!({
-                "title": s("标题"),
-                "kind": {"type": "string", "enum": ["virtual","folder","smart","desktop"]},
-                "folder": s("文件夹门户目录（kind=folder 时）"),
-                "x": n("X"), "y": n("Y"), "w": n("宽"), "h": n("高")
-            }), &["title"])),
-        tool!("desktop.update_fence", "修改栅栏", "修改栅栏标题、位置尺寸、视图、透明度、锁定、收起、可见等", Write,
-            schema(json!({
-                "id": {"type": "integer"},
-                "title": s("标题"), "visible": b("显示"), "rolled": b("收起"), "locked": b("锁定"),
-                "x": n("X"), "y": n("Y"), "w": n("宽"), "h": n("高"),
-                "view": {"type": "string", "enum": ["list","icons","details"]},
-                "sort": {"type": "string", "enum": ["name","modified","size","kind"]},
-                "ascending": b("升序"), "opacity": n("0.2-1.0"), "icon_size": {"type": "integer"},
-                "color": s("可选 #rrggbb"), "folder": s("文件夹门户目录")
-            }), &["id"])),
-        tool!("desktop.delete_fence", "删除栅栏", "删除指定栅栏（需配置文件开启破坏性工具）", Destructive,
-            schema(json!({"id": {"type": "integer"}}), &["id"])),
-        tool!("desktop.move_items", "移入栅栏", "把桌面项移动并归属到指定虚拟栅栏", Write,
-            schema(json!({"paths": arr("文件路径列表"), "fence_id": {"type": "integer"}}), &["paths", "fence_id"])),
-        tool!("desktop.move_to_desktop", "移回桌面", "取消虚拟栅栏归属，固定归入桌面栅栏", Write,
-            schema(json!({"paths": arr("文件路径列表")}), &["paths"])),
-        tool!("desktop.apply_rules", "应用整理规则", "立即按规则整理桌面项", Write, schema(json!({}), &[])),
-        tool!("desktop.icons.list", "列出真实桌面图标", "读取 Windows 真实桌面图标名称、屏幕坐标、所在显示器与显示器工作区（不依赖栅栏）", Read, schema(json!({}), &[])),
-        tool!("desktop.icons.grid", "整理真实桌面图标为网格", "按网格重新排版 Windows 真实桌面图标，可按显示器分组、指定列数/间距/边距/排序", Write,
-            schema(json!({
-                "columns": {"type": "integer", "description": "可选列数"},
-                "spacing_x": {"type": "integer", "description": "横向间距像素"},
-                "spacing_y": {"type": "integer", "description": "纵向间距像素"},
-                "margin": {"type": "integer", "description": "工作区边距像素"},
-                "monitor": s("可选显示器 id / primary"),
-                "sort": {"type": "string", "enum": ["name", "kind", "current"]},
-                "dry_run": b("仅计算坐标不实际移动")
-            }), &[])),
-        tool!("desktop.icons.pattern", "真实桌面图标图案排版", "把 Windows 真实桌面图标排成 heart / star / circle / spiral / wave / text 图案", Write,
-            schema(json!({
-                "pattern": {"type": "string", "enum": ["heart", "star", "circle", "spiral", "wave", "text"]},
-                "text": s("pattern=text 时的内容（A-Z、0-9、空格）"),
-                "spacing_x": {"type": "integer", "description": "图标横向间距"},
-                "spacing_y": {"type": "integer", "description": "图标纵向间距"},
-                "margin": {"type": "integer", "description": "工作区边距"},
-                "monitor": s("目标显示器 id / primary，默认主显示器"),
-                "dry_run": b("仅计算坐标不实际移动")
-            }), &["pattern"])),
-        tool!("desktop.icons.apply", "按坐标排版真实桌面图标", "按 图标名 → 屏幕坐标 自定义布局 Windows 真实桌面图标（坐标单位为屏幕物理像素，与 list 返回的 screen_x/screen_y 一致）", Write,
-            schema(json!({
-                "positions": {"type": "array", "description": "坐标列表", "items": {"type": "object", "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["name", "x", "y"], "additionalProperties": false}},
-                "dry_run": b("仅校验不实际移动")
-            }), &["positions"])),
-        tool!("desktop.icons.history", "列出桌面图标布局历史", "列出每次排版前自动保存的 Windows 桌面图标布局历史快照（含 id、时间、操作和图标数）", Read, schema(json!({}), &[])),
-        tool!("desktop.icons.restore", "恢复真实桌面图标布局", "恢复上一次排版前保存的布局；传 snapshot 可恢复任意历史快照", Write,
-            schema(json!({
-                "snapshot": s("可选历史快照 id（先用 desktop.icons.history 获取），留空恢复上一次排版前布局")
-            }), &[])),
-        tool!("desktop.list_rules", "列出整理规则", "列出自动整理规则", Read, schema(json!({}), &[])),
-        tool!("desktop.add_rule", "新增整理规则", "新增按扩展名/类型/名称/大小匹配的规则", Write,
-            schema(json!({
-                "name": s("规则名"), "target_fence": {"type": "integer"},
-                "ext": arr("扩展名列表"), "kinds": arr("类型列表"),
-                "name_contains": s("名称包含"), "name_glob": s("名称通配符"),
-                "min_size_mb": n("最小 MB"), "max_size_mb": n("最大 MB"),
-                "modified_within_days": {"type": "integer"}
-            }), &["name", "target_fence"])),
-        tool!("desktop.delete_rule", "删除整理规则", "删除指定规则", Write,
-            schema(json!({"id": {"type": "integer"}}), &["id"])),
-        tool!("desktop.merge_tabs", "合并栅栏为标签页", "合并两个栅栏到同一标签组", Write,
-            schema(json!({"a": {"type": "integer"}, "b": {"type": "integer"}}), &["a", "b"])),
-        tool!("desktop.detach_tab", "拆出标签页", "把栅栏从标签组拆为独立栅栏", Write,
-            schema(json!({"id": {"type": "integer"}}), &["id"])),
-        tool!("desktop.reorder_tabs", "调整标签页顺序", "在同一标签组内移动栅栏顺序", Write,
-            schema(json!({"dragged": {"type": "integer"}, "target": {"type": "integer"}}), &["dragged", "target"])),
-        tool!("desktop.show_all", "显示全部栅栏", "恢复显示所有已配置栅栏", Write, schema(json!({}), &[])),
-        tool!("desktop.hide_all", "隐藏全部栅栏", "临时隐藏全部桌面栅栏并恢复桌面图标", Write, schema(json!({}), &[])),
-        tool!("desktop.snapshot_save", "保存布局快照", "保存当前栅栏与归属布局快照", Write,
-            schema(json!({"name": s("快照名称")}), &["name"])),
-        tool!("desktop.snapshot_list", "列出布局快照", "列出已保存布局快照", Read, schema(json!({}), &[])),
-        tool!("desktop.snapshot_restore", "恢复布局快照", "恢复到指定快照的栅栏与归属", Write,
-            schema(json!({"id": s("快照 ID")}), &["id"])),
-        tool!("desktop.backup_now", "立即备份", "生成当日桌面配置备份", Write, schema(json!({}), &[])),
+        tool!(
+            "desktop.status",
+            "桌面整理状态",
+            "返回桌面整理配置、栅栏与图标状态",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.list_fences",
+            "列出栅栏",
+            "列出所有栅栏配置",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.create_fence",
+            "新建栅栏",
+            "创建虚拟/文件夹/智能栅栏",
+            Write,
+            schema(
+                json!({
+                    "title": s("标题"),
+                    "kind": {"type": "string", "enum": ["virtual","folder","smart","desktop"]},
+                    "folder": s("文件夹门户目录（kind=folder 时）"),
+                    "x": n("X"), "y": n("Y"), "w": n("宽"), "h": n("高")
+                }),
+                &["title"]
+            )
+        ),
+        tool!(
+            "desktop.update_fence",
+            "修改栅栏",
+            "修改栅栏标题、位置尺寸、视图、透明度、锁定、收起、可见等",
+            Write,
+            schema(
+                json!({
+                    "id": {"type": "integer"},
+                    "title": s("标题"), "visible": b("显示"), "rolled": b("收起"), "locked": b("锁定"),
+                    "x": n("X"), "y": n("Y"), "w": n("宽"), "h": n("高"),
+                    "view": {"type": "string", "enum": ["list","icons","details"]},
+                    "sort": {"type": "string", "enum": ["name","modified","size","kind"]},
+                    "ascending": b("升序"), "opacity": n("0.2-1.0"), "icon_size": {"type": "integer"},
+                    "color": s("可选 #rrggbb"), "folder": s("文件夹门户目录")
+                }),
+                &["id"]
+            )
+        ),
+        tool!(
+            "desktop.delete_fence",
+            "删除栅栏",
+            "删除指定栅栏（需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({"id": {"type": "integer"}}), &["id"])
+        ),
+        tool!(
+            "desktop.move_items",
+            "移入栅栏",
+            "把桌面项移动并归属到指定虚拟栅栏",
+            Write,
+            schema(
+                json!({"paths": arr("文件路径列表"), "fence_id": {"type": "integer"}}),
+                &["paths", "fence_id"]
+            )
+        ),
+        tool!(
+            "desktop.move_to_desktop",
+            "移回桌面",
+            "取消虚拟栅栏归属，固定归入桌面栅栏",
+            Write,
+            schema(json!({"paths": arr("文件路径列表")}), &["paths"])
+        ),
+        tool!(
+            "desktop.apply_rules",
+            "应用整理规则",
+            "立即按规则整理桌面项",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.icons.list",
+            "列出真实桌面图标",
+            "读取 Windows 真实桌面图标名称、屏幕坐标、所在显示器与显示器工作区（不依赖栅栏）",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.icons.grid",
+            "整理真实桌面图标为网格",
+            "按网格重新排版 Windows 真实桌面图标，可按显示器分组、指定列数/间距/边距/排序",
+            Write,
+            schema(
+                json!({
+                    "columns": {"type": "integer", "description": "可选列数"},
+                    "spacing_x": {"type": "integer", "description": "横向间距像素"},
+                    "spacing_y": {"type": "integer", "description": "纵向间距像素"},
+                    "margin": {"type": "integer", "description": "工作区边距像素"},
+                    "monitor": s("可选显示器 id / primary"),
+                    "sort": {"type": "string", "enum": ["name", "kind", "current"]},
+                    "dry_run": b("仅计算坐标不实际移动")
+                }),
+                &[]
+            )
+        ),
+        tool!(
+            "desktop.icons.pattern",
+            "真实桌面图标图案排版",
+            "把 Windows 真实桌面图标排成 heart / star / circle / spiral / wave / text 图案",
+            Write,
+            schema(
+                json!({
+                    "pattern": {"type": "string", "enum": ["heart", "star", "circle", "spiral", "wave", "text"]},
+                    "text": s("pattern=text 时的内容（A-Z、0-9、空格）"),
+                    "spacing_x": {"type": "integer", "description": "图标横向间距"},
+                    "spacing_y": {"type": "integer", "description": "图标纵向间距"},
+                    "margin": {"type": "integer", "description": "工作区边距"},
+                    "monitor": s("目标显示器 id / primary，默认主显示器"),
+                    "dry_run": b("仅计算坐标不实际移动")
+                }),
+                &["pattern"]
+            )
+        ),
+        tool!(
+            "desktop.icons.apply",
+            "按坐标排版真实桌面图标",
+            "按 图标名 → 屏幕坐标 自定义布局 Windows 真实桌面图标（坐标单位为屏幕物理像素，与 list 返回的 screen_x/screen_y 一致）",
+            Write,
+            schema(
+                json!({
+                    "positions": {"type": "array", "description": "坐标列表", "items": {"type": "object", "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["name", "x", "y"], "additionalProperties": false}},
+                    "dry_run": b("仅校验不实际移动")
+                }),
+                &["positions"]
+            )
+        ),
+        tool!(
+            "desktop.icons.history",
+            "列出桌面图标布局历史",
+            "列出每次排版前自动保存的 Windows 桌面图标布局历史快照（含 id、时间、操作和图标数）",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.icons.restore",
+            "恢复真实桌面图标布局",
+            "恢复上一次排版前保存的布局；传 snapshot 可恢复任意历史快照",
+            Write,
+            schema(
+                json!({
+                    "snapshot": s("可选历史快照 id（先用 desktop.icons.history 获取），留空恢复上一次排版前布局")
+                }),
+                &[]
+            )
+        ),
+        tool!(
+            "desktop.list_rules",
+            "列出整理规则",
+            "列出自动整理规则",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.add_rule",
+            "新增整理规则",
+            "新增按扩展名/类型/名称/大小匹配的规则",
+            Write,
+            schema(
+                json!({
+                    "name": s("规则名"), "target_fence": {"type": "integer"},
+                    "ext": arr("扩展名列表"), "kinds": arr("类型列表"),
+                    "name_contains": s("名称包含"), "name_glob": s("名称通配符"),
+                    "min_size_mb": n("最小 MB"), "max_size_mb": n("最大 MB"),
+                    "modified_within_days": {"type": "integer"}
+                }),
+                &["name", "target_fence"]
+            )
+        ),
+        tool!(
+            "desktop.delete_rule",
+            "删除整理规则",
+            "删除指定规则",
+            Write,
+            schema(json!({"id": {"type": "integer"}}), &["id"])
+        ),
+        tool!(
+            "desktop.merge_tabs",
+            "合并栅栏为标签页",
+            "合并两个栅栏到同一标签组",
+            Write,
+            schema(
+                json!({"a": {"type": "integer"}, "b": {"type": "integer"}}),
+                &["a", "b"]
+            )
+        ),
+        tool!(
+            "desktop.detach_tab",
+            "拆出标签页",
+            "把栅栏从标签组拆为独立栅栏",
+            Write,
+            schema(json!({"id": {"type": "integer"}}), &["id"])
+        ),
+        tool!(
+            "desktop.reorder_tabs",
+            "调整标签页顺序",
+            "在同一标签组内移动栅栏顺序",
+            Write,
+            schema(
+                json!({"dragged": {"type": "integer"}, "target": {"type": "integer"}}),
+                &["dragged", "target"]
+            )
+        ),
+        tool!(
+            "desktop.show_all",
+            "显示全部栅栏",
+            "恢复显示所有已配置栅栏",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.hide_all",
+            "隐藏全部栅栏",
+            "临时隐藏全部桌面栅栏并恢复桌面图标",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.snapshot_save",
+            "保存布局快照",
+            "保存当前栅栏与归属布局快照",
+            Write,
+            schema(json!({"name": s("快照名称")}), &["name"])
+        ),
+        tool!(
+            "desktop.snapshot_list",
+            "列出布局快照",
+            "列出已保存布局快照",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "desktop.snapshot_restore",
+            "恢复布局快照",
+            "恢复到指定快照的栅栏与归属",
+            Write,
+            schema(json!({"id": s("快照 ID")}), &["id"])
+        ),
+        tool!(
+            "desktop.backup_now",
+            "立即备份",
+            "生成当日桌面配置备份",
+            Write,
+            schema(json!({}), &[])
+        ),
         // ---- 浏览器 / 小程序 ----
-        tool!("browser.open", "打开浏览器弹窗", "打开或激活内置独立浏览器弹窗", Read, schema(json!({}), &[])),
-        tool!("miniapp.open", "打开小程序中心", "打开或激活小程序中心（含内置编程工具集与本地静态 HTML 小程序）", Read, schema(json!({}), &[])),
+        tool!(
+            "browser.open",
+            "打开浏览器弹窗",
+            "打开或激活内置独立浏览器弹窗",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "miniapp.open",
+            "打开小程序中心",
+            "打开或激活小程序中心（含内置编程工具集与本地静态 HTML 小程序）",
+            Read,
+            schema(json!({}), &[])
+        ),
         // ---- 系统清理 ----
-        tool!("clean.categories", "清理分类", "列出系统清理分类与当前扫描结果", Read, schema(json!({}), &[])),
-        tool!("clean.scan", "开始扫描垃圾", "启动系统清理扫描", Read, schema(json!({}), &[])),
-        tool!("clean.select", "选择清理分类", "按分类 key 设置选中状态", Write,
-            schema(json!({"keys": arr("分类 key 列表"), "selected": b("是否选中")}), &["keys", "selected"])),
-        tool!("clean.run", "执行清理", "执行已选分类清理（不可恢复，需配置文件开启破坏性工具）", Destructive,
-            schema(json!({}), &[])),
-        tool!("clean.cancel", "取消清理/扫描", "取消正在进行的清理或扫描", Write, schema(json!({}), &[])),
+        tool!(
+            "clean.categories",
+            "清理分类",
+            "列出系统清理分类与当前扫描结果",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.scan",
+            "开始扫描垃圾",
+            "启动系统清理扫描",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.select",
+            "选择清理分类",
+            "按分类 key 设置选中状态",
+            Write,
+            schema(
+                json!({"keys": arr("分类 key 列表"), "selected": b("是否选中")}),
+                &["keys", "selected"]
+            )
+        ),
+        tool!(
+            "clean.run",
+            "执行清理",
+            "执行已选分类清理（不可恢复，需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.cancel",
+            "取消清理/扫描",
+            "取消正在进行的清理或扫描",
+            Write,
+            schema(json!({}), &[])
+        ),
         // ---- 系统 / 监控 / 更新 / 推荐 / 截图录屏 / 设置 ----
-        tool!("system.monitor_samples", "读取自身监控", "读取最近自身 CPU/内存/网络监控样本", Read,
-            schema(json!({"limit": {"type": "integer", "description": "条数，默认 60"}}), &[])),
-        tool!("system.monitor_clear", "清空自身监控", "清空运行监控记录（需配置文件开启破坏性工具）", Destructive,
-            schema(json!({}), &[])),
-        tool!("system.check_update", "检查更新", "访问 GitHub Releases 检查新版本", External, schema(json!({}), &[])),
-        tool!("system.recommend_list", "软件推荐列表", "返回内置软件推荐列表", Read, schema(json!({}), &[])),
-        tool!("system.recommend_open", "打开推荐下载页", "用系统浏览器打开推荐软件最新版下载页", External,
-            schema(json!({"key": s("推荐项 key，如 ibisoffice/argus/lightc/arke")}), &["key"])),
-        tool!("system.screenshot", "全屏截图", "截取当前虚拟屏幕并保存 PNG", Write,
-            schema(json!({"dir": s("可选保存目录，默认配置目录 screenshots")}), &[])),
-        tool!("system.record_start", "开始录屏", "开始录制指定物理屏幕区域到 MP4", Write,
-            schema(json!({"x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"}, "fps": {"type": "integer"}, "bitrate_kbps": {"type": "integer"}, "dir": s("保存目录")}), &[])),
-        tool!("system.record_stop", "停止录屏", "停止当前屏幕录制", Write, schema(json!({}), &[])),
-        tool!("system.record_status", "录屏状态", "返回是否正在录制及最近结果", Read, schema(json!({}), &[])),
-        tool!("settings.get", "读取设置", "返回常用设置项", Read, schema(json!({}), &[])),
-        tool!("settings.set_theme", "设置主题", "切换主题预设（light/dark/system/github-light/one-dark/dracula/nord/tokyo-night/monokai/solarized-light）", Write,
-            schema(json!({"theme": s("主题标识")}), &["theme"])),
-        tool!("settings.set_language", "设置语言", "切换界面语言（system/zh-cn/zh-tw/en）", Write,
-            schema(json!({"language": s("语言标识")}), &["language"])),
-        tool!("settings.clear_cache", "清理缓存", "清理文件历史与缩略图缓存（需配置文件开启破坏性工具）", Destructive,
-            schema(json!({}), &[])),
+        tool!(
+            "system.monitor_samples",
+            "读取自身监控",
+            "读取最近自身 CPU/内存/网络监控样本",
+            Read,
+            schema(
+                json!({"limit": {"type": "integer", "description": "条数，默认 60"}}),
+                &[]
+            )
+        ),
+        tool!(
+            "system.monitor_clear",
+            "清空自身监控",
+            "清空运行监控记录（需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "system.check_update",
+            "检查更新",
+            "访问 GitHub Releases 检查新版本",
+            External,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "system.recommend_list",
+            "软件推荐列表",
+            "返回内置软件推荐列表",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "system.recommend_open",
+            "打开推荐下载页",
+            "用系统浏览器打开推荐软件最新版下载页",
+            External,
+            schema(
+                json!({"key": s("推荐项 key，如 ibisoffice/argus/lightc/arke")}),
+                &["key"]
+            )
+        ),
+        tool!(
+            "system.screenshot",
+            "全屏截图",
+            "截取当前虚拟屏幕并保存 PNG",
+            Write,
+            schema(
+                json!({"dir": s("可选保存目录，默认配置目录 screenshots")}),
+                &[]
+            )
+        ),
+        tool!(
+            "system.record_start",
+            "开始录屏",
+            "开始录制指定物理屏幕区域到 MP4",
+            Write,
+            schema(
+                json!({"x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"}, "fps": {"type": "integer"}, "bitrate_kbps": {"type": "integer"}, "dir": s("保存目录")}),
+                &[]
+            )
+        ),
+        tool!(
+            "system.record_stop",
+            "停止录屏",
+            "停止当前屏幕录制",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "system.record_status",
+            "录屏状态",
+            "返回是否正在录制及最近结果",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "settings.get",
+            "读取设置",
+            "返回常用设置项",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "settings.set_theme",
+            "设置主题",
+            "切换主题预设（light/dark/system/github-light/one-dark/dracula/nord/tokyo-night/monokai/solarized-light）",
+            Write,
+            schema(json!({"theme": s("主题标识")}), &["theme"])
+        ),
+        tool!(
+            "settings.set_language",
+            "设置语言",
+            "切换界面语言（system/zh-cn/zh-tw/en）",
+            Write,
+            schema(json!({"language": s("语言标识")}), &["language"])
+        ),
+        tool!(
+            "settings.clear_cache",
+            "清理缓存",
+            "清理文件历史与缩略图缓存（需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({}), &[])
+        ),
     ]
 }
 
@@ -634,18 +1487,16 @@ fn note_path(omall: &Omall, raw: &str) -> Result<PathBuf, String> {
         omall.notes.root.join(p)
     };
     let root = omall.notes.root.clone();
-    let normalized = path
-        .components()
-        .fold(PathBuf::new(), |mut acc, c| {
-            match c {
-                std::path::Component::ParentDir => {
-                    acc.pop();
-                }
-                std::path::Component::CurDir => {}
-                other => acc.push(other.as_os_str()),
+    let normalized = path.components().fold(PathBuf::new(), |mut acc, c| {
+        match c {
+            std::path::Component::ParentDir => {
+                acc.pop();
             }
-            acc
-        });
+            std::path::Component::CurDir => {}
+            other => acc.push(other.as_os_str()),
+        }
+        acc
+    });
     if !normalized.starts_with(&root) {
         return Err("笔记路径必须位于记事本目录内".into());
     }
@@ -701,7 +1552,11 @@ fn exec_app(
             }
         }
         "app.open_url" => {
-            let url = args.get("url").and_then(Value::as_str).unwrap_or_default().trim();
+            let url = args
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return Err("仅支持 http/https URL".into());
             }
@@ -720,7 +1575,9 @@ fn exec_app(
                 "desktop" => omall.show_desktop_tab(window, cx),
                 "recommend" => omall.show_recommend_tab(window, cx),
                 "browser" => omall.open_browser_window(window, cx),
-                "settings" => omall.open_settings(window, cx, crate::settings::SettingsTab::General),
+                "settings" => {
+                    omall.open_settings(window, cx, crate::settings::SettingsTab::General)
+                }
                 "image" | "text" | "markdown" | "office" | "archive" | "media" => {
                     let Some(kind) = crate::app::Tab::from_key(tab) else {
                         return Err("未知标签".into());
@@ -770,7 +1627,10 @@ fn exec_files(
     match name {
         "files.list" => {
             let path = get_path(args, "path")?;
-            let show_hidden = args.get("show_hidden").and_then(Value::as_bool).unwrap_or(false);
+            let show_hidden = args
+                .get("show_hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let entries = crate::files::list_dir(&path, show_hidden)?;
             Ok(json!({
                 "path": path.to_string_lossy(),
@@ -792,8 +1652,14 @@ fn exec_files(
         }
         "files.search" => {
             let dir = get_path(args, "dir")?;
-            let query = args.get("query").and_then(Value::as_str).unwrap_or_default();
-            let show_hidden = args.get("show_hidden").and_then(Value::as_bool).unwrap_or(false);
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let show_hidden = args
+                .get("show_hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
             let cancel = AtomicBool::new(false);
             let hits = crate::search::search(
@@ -823,7 +1689,10 @@ fn exec_files(
         }
         "files.rename" => {
             let path = get_path(args, "path")?;
-            let new_name = args.get("new_name").and_then(Value::as_str).unwrap_or_default();
+            let new_name = args
+                .get("new_name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let newp = crate::files::rename_entry(&path, new_name)?;
             Ok(json!({"from": path.to_string_lossy(), "to": newp.to_string_lossy()}))
         }
@@ -832,7 +1701,10 @@ fn exec_files(
                 .get("items")
                 .and_then(Value::as_array)
                 .ok_or_else(|| "缺少 items".to_string())?;
-            let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let mut done = Vec::new();
             let mut errors = Vec::new();
             for item in items {
@@ -898,12 +1770,19 @@ fn exec_files(
             Ok(json!({"items": items}))
         }
         "files.recycle_restore" => {
-            let key = args.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+            let key = args
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_lowercase();
             let entry = crate::files::list_recycle_bin()
                 .into_iter()
                 .find(|r| {
                     r.name.to_lowercase().contains(&key)
-                        || r.original_path.to_string_lossy().to_lowercase().contains(&key)
+                        || r.original_path
+                            .to_string_lossy()
+                            .to_lowercase()
+                            .contains(&key)
                 })
                 .ok_or_else(|| "未找到匹配的回收站项目".to_string())?;
             let restored = crate::files::restore_recycle_item(&entry)?;
@@ -929,11 +1808,17 @@ fn exec_files(
             let path = get_path(args, "path")?.to_string_lossy().to_string();
             let mut prefs = cx.global::<Prefs>().clone();
             if name == "files.favorite_add" {
-                if !prefs.files_favorites.iter().any(|f| f.eq_ignore_ascii_case(&path)) {
+                if !prefs
+                    .files_favorites
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&path))
+                {
                     prefs.files_favorites.push(path);
                 }
             } else {
-                prefs.files_favorites.retain(|f| !f.eq_ignore_ascii_case(&path));
+                prefs
+                    .files_favorites
+                    .retain(|f| !f.eq_ignore_ascii_case(&path));
             }
             crate::settings::commit_prefs(cx, &prefs);
             Ok(json!({"favorites": prefs.files_favorites}))
@@ -1022,16 +1907,24 @@ fn exec_text(
         }
         "text.read" => {
             let path = get_path(args, "path")?;
-            let max_chars = args.get("max_chars").and_then(Value::as_u64).unwrap_or(200_000) as usize;
+            let max_chars = args
+                .get("max_chars")
+                .and_then(Value::as_u64)
+                .unwrap_or(200_000) as usize;
             let bytes = std::fs::read(&path).map_err(|e| format!("读取失败：{e}"))?;
             let text = crate::encoding::decode_text(&bytes);
             let truncated = text.chars().count() > max_chars;
             let content: String = text.chars().take(max_chars).collect();
-            Ok(json!({"path": path.to_string_lossy(), "content": content, "truncated": truncated, "bytes": bytes.len()}))
+            Ok(
+                json!({"path": path.to_string_lossy(), "content": content, "truncated": truncated, "bytes": bytes.len()}),
+            )
         }
         "text.write" => {
             let path = get_path(args, "path")?;
-            let content = args.get("content").and_then(Value::as_str).unwrap_or_default();
+            let content = args
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
@@ -1061,7 +1954,10 @@ fn exec_text(
         }
         "markdown.write" => {
             let path = get_path(args, "path")?;
-            let content = args.get("content").and_then(Value::as_str).unwrap_or_default();
+            let content = args
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
@@ -1105,7 +2001,9 @@ fn exec_archive(
                 .take(1000)
                 .map(|e| json!({"name": e.name, "size": e.size, "is_dir": e.is_dir}))
                 .collect();
-            Ok(json!({"encrypted": doc.encrypted, "total_size": doc.total_size, "entries": entries}))
+            Ok(
+                json!({"encrypted": doc.encrypted, "total_size": doc.total_size, "entries": entries}),
+            )
         }
         "archive.extract_all" => {
             let path = get_path(args, "path")?;
@@ -1117,7 +2015,10 @@ fn exec_archive(
         "archive.extract_entry" => {
             let path = get_path(args, "path")?;
             let dest = get_path(args, "dest")?;
-            let entry = args.get("entry").and_then(Value::as_str).unwrap_or_default();
+            let entry = args
+                .get("entry")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             std::fs::create_dir_all(&dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
             let sum = crate::archive::extract_entry(&path, &dest, entry)?;
             Ok(json!({"files": sum.files, "bytes": sum.bytes}))
@@ -1131,8 +2032,14 @@ fn exec_archive(
         }
         "archive.search" => {
             let path = get_path(args, "path")?;
-            let query = args.get("query").and_then(Value::as_str).unwrap_or_default();
-            let ci = args.get("case_insensitive").and_then(Value::as_bool).unwrap_or(false);
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let ci = args
+                .get("case_insensitive")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let include = args.get("include").and_then(Value::as_str);
             let pwd = args.get("password").and_then(Value::as_str);
             let report = crate::archive::grep_archive(&path, query, ci, include, pwd)?;
@@ -1146,7 +2053,10 @@ fn exec_archive(
         }
         "archive.hash" => {
             let path = get_path(args, "path")?;
-            let algo = args.get("algorithm").and_then(Value::as_str).unwrap_or("sha256");
+            let algo = args
+                .get("algorithm")
+                .and_then(Value::as_str)
+                .unwrap_or("sha256");
             let pwd = args.get("password").and_then(Value::as_str);
             let report = crate::archive::hash_archive(&path, algo, pwd)?;
             serde_json::to_value(report).map_err(|e| e.to_string())
@@ -1170,7 +2080,12 @@ fn exec_archive(
             let entries: Vec<String> = args
                 .get("entries")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(String::from)
+                        .collect()
+                })
                 .unwrap_or_default();
             let removed = crate::archive::remove_from_archive(&path, &entries)?;
             Ok(json!({"removed": removed}))
@@ -1222,14 +2137,22 @@ fn exec_media(
             Ok(json!({"ok": true}))
         }
         "media.set_volume" => {
-            let target = args.get("volume").and_then(Value::as_f64).unwrap_or(100.0).clamp(0.0, 100.0);
+            let target = args
+                .get("volume")
+                .and_then(Value::as_f64)
+                .unwrap_or(100.0)
+                .clamp(0.0, 100.0);
             let cur = cx.global::<Prefs>().media_volume;
             omall.media.volume_step(target - cur, cx);
             cx.notify();
             Ok(json!({"volume": target}))
         }
         "media.set_speed" => {
-            let speed = args.get("speed").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.5, 2.0);
+            let speed = args
+                .get("speed")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0)
+                .clamp(0.5, 2.0);
             omall.media.set_speed(speed);
             cx.notify();
             Ok(json!({"speed": speed}))
@@ -1270,7 +2193,11 @@ fn exec_download(
             Ok(json!({"tasks": tasks, "save_dir": omall.download.save_dir.to_string_lossy()}))
         }
         "download.add_url" => {
-            let source = args.get("source").and_then(Value::as_str).unwrap_or_default().trim();
+            let source = args
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
             if source.is_empty() {
                 return Err("缺少下载链接或种子路径".into());
             }
@@ -1285,8 +2212,15 @@ fn exec_download(
             cx.notify();
             Ok(json!({"id": id, "save_dir": dir.to_string_lossy()}))
         }
-        "download.pause" | "download.resume" | "download.stop" | "download.remove" | "download.delete_files" => {
-            let id = args.get("id").and_then(Value::as_u64).ok_or_else(|| "缺少任务 id".to_string())?;
+        "download.pause"
+        | "download.resume"
+        | "download.stop"
+        | "download.remove"
+        | "download.delete_files" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "缺少任务 id".to_string())?;
             match name {
                 "download.pause" => omall.download.manager.pause(id),
                 "download.resume" => omall.download.manager.resume(id),
@@ -1309,7 +2243,10 @@ fn exec_download(
             Ok(json!({"ok": true}))
         }
         "download.set_speed_limit" => {
-            let bps = args.get("bytes_per_sec").and_then(Value::as_u64).unwrap_or(0);
+            let bps = args
+                .get("bytes_per_sec")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             omall
                 .download
                 .manager
@@ -1335,7 +2272,9 @@ fn exec_notes(
                 if depth > 8 || out.len() >= 1000 {
                     return;
                 }
-                let Ok(rd) = std::fs::read_dir(dir) else { return };
+                let Ok(rd) = std::fs::read_dir(dir) else {
+                    return;
+                };
                 for e in rd.flatten() {
                     let p = e.path();
                     let is_dir = p.is_dir();
@@ -1358,12 +2297,22 @@ fn exec_notes(
             Ok(json!({"root": root.to_string_lossy(), "items": items}))
         }
         "notes.read" => {
-            let path = note_path(omall, args.get("path").and_then(Value::as_str).unwrap_or_default())?;
+            let path = note_path(
+                omall,
+                args.get("path").and_then(Value::as_str).unwrap_or_default(),
+            )?;
             let bytes = std::fs::read(&path).map_err(|e| format!("读取笔记失败：{e}"))?;
-            Ok(json!({"path": path.to_string_lossy(), "content": crate::encoding::decode_text(&bytes)}))
+            Ok(
+                json!({"path": path.to_string_lossy(), "content": crate::encoding::decode_text(&bytes)}),
+            )
         }
         "notes.create" => {
-            let mut name = args.get("name").and_then(Value::as_str).unwrap_or("未命名").trim().to_string();
+            let mut name = args
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("未命名")
+                .trim()
+                .to_string();
             if !name.to_lowercase().ends_with(".md") {
                 name.push_str(".md");
             }
@@ -1376,13 +2325,19 @@ fn exec_notes(
             }
             let content = args.get("content").and_then(Value::as_str).unwrap_or("");
             std::fs::write(&path, content.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
-            let _ = omall.notes.open_note(&path, window, cx);
+            omall.notes.open_note(&path, window, cx);
             cx.notify();
             Ok(json!({"path": path.to_string_lossy()}))
         }
         "notes.write" | "notes.append" => {
-            let path = note_path(omall, args.get("path").and_then(Value::as_str).unwrap_or_default())?;
-            let content = args.get("content").and_then(Value::as_str).unwrap_or_default();
+            let path = note_path(
+                omall,
+                args.get("path").and_then(Value::as_str).unwrap_or_default(),
+            )?;
+            let content = args
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
             }
@@ -1393,19 +2348,27 @@ fn exec_notes(
                     .append(true)
                     .open(&path)
                     .map_err(|e| format!("打开笔记失败：{e}"))?;
-                f.write_all(content.as_bytes()).map_err(|e| format!("追加失败：{e}"))?;
+                f.write_all(content.as_bytes())
+                    .map_err(|e| format!("追加失败：{e}"))?;
             } else {
                 std::fs::write(&path, content.as_bytes()).map_err(|e| format!("写入失败：{e}"))?;
             }
             if omall.notes.current_file.as_deref() == Some(path.as_path()) {
-                let _ = omall.notes.open_note(&path, window, cx);
+                omall.notes.open_note(&path, window, cx);
             }
             cx.notify();
             Ok(json!({"path": path.to_string_lossy(), "bytes": content.len()}))
         }
         "notes.rename" => {
-            let path = note_path(omall, args.get("path").and_then(Value::as_str).unwrap_or_default())?;
-            let new_name = args.get("new_name").and_then(Value::as_str).unwrap_or_default().trim();
+            let path = note_path(
+                omall,
+                args.get("path").and_then(Value::as_str).unwrap_or_default(),
+            )?;
+            let new_name = args
+                .get("new_name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
             if new_name.is_empty() || new_name.contains(['/', '\\']) || new_name == ".." {
                 return Err("新名称不能包含路径分隔符".into());
             }
@@ -1416,18 +2379,24 @@ fn exec_notes(
             }
             std::fs::rename(&path, &dest).map_err(|e| format!("重命名失败：{e}"))?;
             if omall.notes.current_file.as_deref() == Some(path.as_path()) {
-                let _ = omall.notes.open_note(&dest, window, cx);
+                omall.notes.open_note(&dest, window, cx);
             }
             cx.notify();
             Ok(json!({"from": path.to_string_lossy(), "to": dest.to_string_lossy()}))
         }
         "notes.mkdir" => {
-            let dir = note_path(omall, args.get("name").and_then(Value::as_str).unwrap_or_default())?;
+            let dir = note_path(
+                omall,
+                args.get("name").and_then(Value::as_str).unwrap_or_default(),
+            )?;
             std::fs::create_dir_all(&dir).map_err(|e| format!("创建文件夹失败：{e}"))?;
             Ok(json!({"path": dir.to_string_lossy()}))
         }
         "notes.delete" => {
-            let path = note_path(omall, args.get("path").and_then(Value::as_str).unwrap_or_default())?;
+            let path = note_path(
+                omall,
+                args.get("path").and_then(Value::as_str).unwrap_or_default(),
+            )?;
             if path == omall.notes.root {
                 return Err("不允许删除记事本根目录".into());
             }
@@ -1437,7 +2406,12 @@ fn exec_notes(
                 std::fs::remove_file(&path)
             };
             res.map_err(|e| format!("删除失败：{e}"))?;
-            if omall.notes.current_file.as_ref().is_some_and(|p| p == &path || p.starts_with(&path)) {
+            if omall
+                .notes
+                .current_file
+                .as_ref()
+                .is_some_and(|p| p == &path || p.starts_with(&path))
+            {
                 omall.notes.current_file = None;
                 omall.notes.file_name = "记事本".into();
             }
@@ -1550,8 +2524,16 @@ fn exec_desktop(
             Ok(json!({"fences": rt.config.fences.iter().map(fence_value).collect::<Vec<_>>()}))
         }
         "desktop.create_fence" => {
-            let title = args.get("title").and_then(Value::as_str).unwrap_or("栅栏").to_string();
-            let kind = match args.get("kind").and_then(Value::as_str).unwrap_or("virtual") {
+            let title = args
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("栅栏")
+                .to_string();
+            let kind = match args
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("virtual")
+            {
                 "folder" => crate::desktop::model::FenceKind::Folder,
                 "smart" => crate::desktop::model::FenceKind::Smart,
                 "desktop" => crate::desktop::model::FenceKind::Desktop,
@@ -1562,11 +2544,30 @@ fn exec_desktop(
             let mut f = crate::desktop::model::Fence {
                 title,
                 kind,
-                x: args.get("x").and_then(Value::as_f64).map(|v| v as f32).unwrap_or(base.x + 80.0),
-                y: args.get("y").and_then(Value::as_f64).map(|v| v as f32).unwrap_or(base.y + 80.0),
-                w: args.get("w").and_then(Value::as_f64).map(|v| v as f32).unwrap_or(340.0),
-                h: args.get("h").and_then(Value::as_f64).map(|v| v as f32).unwrap_or(380.0),
-                folder: args.get("folder").and_then(Value::as_str).map(str::to_string),
+                x: args
+                    .get("x")
+                    .and_then(Value::as_f64)
+                    .map(|v| v as f32)
+                    .unwrap_or(base.x + 80.0),
+                y: args
+                    .get("y")
+                    .and_then(Value::as_f64)
+                    .map(|v| v as f32)
+                    .unwrap_or(base.y + 80.0),
+                w: args
+                    .get("w")
+                    .and_then(Value::as_f64)
+                    .map(|v| v as f32)
+                    .unwrap_or(340.0),
+                h: args
+                    .get("h")
+                    .and_then(Value::as_f64)
+                    .map(|v| v as f32)
+                    .unwrap_or(380.0),
+                folder: args
+                    .get("folder")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
                 ..Default::default()
             };
             if f.kind == crate::desktop::model::FenceKind::Smart && f.smart.is_none() {
@@ -1578,7 +2579,10 @@ fn exec_desktop(
             Ok(json!({"id": id}))
         }
         "desktop.update_fence" => {
-            let id = args.get("id").and_then(Value::as_u64).ok_or_else(|| "缺少栅栏 id".to_string())?;
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "缺少栅栏 id".to_string())?;
             let mut rt = lock_desktop(omall);
             let Some(f) = rt.config.fence_mut(id) else {
                 return Err("栅栏不存在".into());
@@ -1601,14 +2605,30 @@ fn exec_desktop(
                     }
                 }
             }
-            if let Some(v) = args.get("x").and_then(Value::as_f64) { f.x = v as f32; }
-            if let Some(v) = args.get("y").and_then(Value::as_f64) { f.y = v as f32; }
-            if let Some(v) = args.get("w").and_then(Value::as_f64) { f.w = v as f32; }
-            if let Some(v) = args.get("h").and_then(Value::as_f64) { f.h = v as f32; }
-            if let Some(v) = args.get("opacity").and_then(Value::as_f64) { f.opacity = (v as f32).clamp(0.2, 1.0); }
-            if let Some(v) = args.get("icon_size").and_then(Value::as_u64) { f.icon_size = v as u32; }
-            if let Some(v) = args.get("color").and_then(Value::as_str) { f.color = Some(v.to_string()); }
-            if let Some(v) = args.get("folder").and_then(Value::as_str) { f.folder = Some(v.to_string()); }
+            if let Some(v) = args.get("x").and_then(Value::as_f64) {
+                f.x = v as f32;
+            }
+            if let Some(v) = args.get("y").and_then(Value::as_f64) {
+                f.y = v as f32;
+            }
+            if let Some(v) = args.get("w").and_then(Value::as_f64) {
+                f.w = v as f32;
+            }
+            if let Some(v) = args.get("h").and_then(Value::as_f64) {
+                f.h = v as f32;
+            }
+            if let Some(v) = args.get("opacity").and_then(Value::as_f64) {
+                f.opacity = (v as f32).clamp(0.2, 1.0);
+            }
+            if let Some(v) = args.get("icon_size").and_then(Value::as_u64) {
+                f.icon_size = v as u32;
+            }
+            if let Some(v) = args.get("color").and_then(Value::as_str) {
+                f.color = Some(v.to_string());
+            }
+            if let Some(v) = args.get("folder").and_then(Value::as_str) {
+                f.folder = Some(v.to_string());
+            }
             if let Some(v) = args.get("view").and_then(Value::as_str) {
                 f.view = match v {
                     "icons" => crate::desktop::model::DesktopViewMode::Icons,
@@ -1629,7 +2649,10 @@ fn exec_desktop(
             Ok(json!({"id": id}))
         }
         "desktop.delete_fence" => {
-            let id = args.get("id").and_then(Value::as_u64).ok_or_else(|| "缺少栅栏 id".to_string())?;
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "缺少栅栏 id".to_string())?;
             let mut rt = lock_desktop(omall);
             if !rt.config.remove_fence(id) {
                 return Err("栅栏不存在".into());
@@ -1640,7 +2663,10 @@ fn exec_desktop(
         }
         "desktop.move_items" => {
             let paths = paths_arg(args, "paths")?;
-            let fence_id = args.get("fence_id").and_then(Value::as_u64).ok_or_else(|| "缺少 fence_id".to_string())?;
+            let fence_id = args
+                .get("fence_id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "缺少 fence_id".to_string())?;
             let mut rt = lock_desktop(omall);
             let Some(kind) = rt.config.fence(fence_id).map(|f| f.kind) else {
                 return Err("目标栅栏不存在".into());
@@ -1664,7 +2690,12 @@ fn exec_desktop(
         "desktop.move_to_desktop" => {
             let paths = paths_arg(args, "paths")?;
             let mut rt = lock_desktop(omall);
-            let desktop_id = rt.config.fences.iter().find(|f| f.kind == crate::desktop::model::FenceKind::Desktop).map(|f| f.id);
+            let desktop_id = rt
+                .config
+                .fences
+                .iter()
+                .find(|f| f.kind == crate::desktop::model::FenceKind::Desktop)
+                .map(|f| f.id);
             let mut moved = Vec::new();
             for p in paths {
                 let key = crate::desktop::model::path_key(&p);
@@ -1694,15 +2725,51 @@ fn exec_desktop(
         "desktop.add_rule" => {
             let mut rt = lock_desktop(omall);
             let mut r = crate::desktop::model::Rule {
-                name: args.get("name").and_then(Value::as_str).unwrap_or("规则").to_string(),
-                target_fence: args.get("target_fence").and_then(Value::as_u64).unwrap_or(0),
-                ext: args.get("ext").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim_start_matches('.').to_lowercase()).collect()).unwrap_or_default(),
-                kinds: args.get("kinds").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-                name_contains: args.get("name_contains").and_then(Value::as_str).unwrap_or_default().to_string(),
-                name_glob: args.get("name_glob").and_then(Value::as_str).unwrap_or_default().to_string(),
+                name: args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("规则")
+                    .to_string(),
+                target_fence: args
+                    .get("target_fence")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+                ext: args
+                    .get("ext")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(|s| s.trim_start_matches('.').to_lowercase())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                kinds: args
+                    .get("kinds")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                name_contains: args
+                    .get("name_contains")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                name_glob: args
+                    .get("name_glob")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
                 min_size_mb: args.get("min_size_mb").and_then(Value::as_u64),
                 max_size_mb: args.get("max_size_mb").and_then(Value::as_u64),
-                modified_within_days: args.get("modified_within_days").and_then(Value::as_u64).map(|v| v as u32),
+                modified_within_days: args
+                    .get("modified_within_days")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32),
                 ..Default::default()
             };
             if r.target_fence == 0 {
@@ -1715,7 +2782,10 @@ fn exec_desktop(
             Ok(json!({"id": id}))
         }
         "desktop.delete_rule" => {
-            let id = args.get("id").and_then(Value::as_u64).ok_or_else(|| "缺少规则 id".to_string())?;
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "缺少规则 id".to_string())?;
             let mut rt = lock_desktop(omall);
             if !rt.config.remove_rule(id) {
                 return Err("规则不存在".into());
@@ -1800,13 +2870,28 @@ fn exec_desktop(
         }
         "desktop.icons.grid" => {
             let opts = crate::desktop::icons::GridOptions {
-                columns: args.get("columns").and_then(Value::as_u64).map(|v| v as u32),
-                spacing_x: args.get("spacing_x").and_then(Value::as_i64).map(|v| v as i32),
-                spacing_y: args.get("spacing_y").and_then(Value::as_i64).map(|v| v as i32),
+                columns: args
+                    .get("columns")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32),
+                spacing_x: args
+                    .get("spacing_x")
+                    .and_then(Value::as_i64)
+                    .map(|v| v as i32),
+                spacing_y: args
+                    .get("spacing_y")
+                    .and_then(Value::as_i64)
+                    .map(|v| v as i32),
                 margin: args.get("margin").and_then(Value::as_i64).map(|v| v as i32),
-                monitor: args.get("monitor").and_then(Value::as_str).map(String::from),
+                monitor: args
+                    .get("monitor")
+                    .and_then(Value::as_str)
+                    .map(String::from),
                 sort: args.get("sort").and_then(Value::as_str).map(String::from),
-                dry_run: args.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+                dry_run: args
+                    .get("dry_run")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             };
             let res = crate::desktop::icons::apply_grid(&opts)?;
             let icons_hidden = lock_desktop(omall).icons_hidden;
@@ -1814,28 +2899,61 @@ fn exec_desktop(
         }
         "desktop.icons.pattern" => {
             let opts = crate::desktop::icons::PatternOptions {
-                pattern: args.get("pattern").and_then(Value::as_str).unwrap_or_default().to_string(),
+                pattern: args
+                    .get("pattern")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
                 text: args.get("text").and_then(Value::as_str).map(String::from),
-                spacing_x: args.get("spacing_x").and_then(Value::as_i64).map(|v| v as i32),
-                spacing_y: args.get("spacing_y").and_then(Value::as_i64).map(|v| v as i32),
+                spacing_x: args
+                    .get("spacing_x")
+                    .and_then(Value::as_i64)
+                    .map(|v| v as i32),
+                spacing_y: args
+                    .get("spacing_y")
+                    .and_then(Value::as_i64)
+                    .map(|v| v as i32),
                 margin: args.get("margin").and_then(Value::as_i64).map(|v| v as i32),
-                monitor: args.get("monitor").and_then(Value::as_str).map(String::from),
-                dry_run: args.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+                monitor: args
+                    .get("monitor")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                dry_run: args
+                    .get("dry_run")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             };
             let res = crate::desktop::icons::apply_pattern(&opts)?;
             let icons_hidden = lock_desktop(omall).icons_hidden;
             Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
         }
         "desktop.icons.apply" => {
-            let arr = args.get("positions").and_then(Value::as_array).ok_or_else(|| "缺少 positions 数组".to_string())?;
+            let arr = args
+                .get("positions")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "缺少 positions 数组".to_string())?;
             let mut entries = Vec::new();
             for (i, item) in arr.iter().enumerate() {
-                let name = item.get("name").and_then(Value::as_str).ok_or_else(|| format!("positions[{i}] 缺少 name"))?;
-                let x = item.get("x").and_then(Value::as_f64).ok_or_else(|| format!("positions[{i}] 缺少 x"))? as i32;
-                let y = item.get("y").and_then(Value::as_f64).ok_or_else(|| format!("positions[{i}] 缺少 y"))? as i32;
+                let name = item
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("positions[{i}] 缺少 name"))?;
+                let x = item
+                    .get("x")
+                    .and_then(Value::as_f64)
+                    .ok_or_else(|| format!("positions[{i}] 缺少 x"))?
+                    as i32;
+                let y = item
+                    .get("y")
+                    .and_then(Value::as_f64)
+                    .ok_or_else(|| format!("positions[{i}] 缺少 y"))?
+                    as i32;
                 entries.push((name.to_string(), x, y));
             }
-            let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let res = crate::desktop::icons::apply_positions(&entries, dry_run)?;
             let icons_hidden = lock_desktop(omall).icons_hidden;
             Ok(json!({"result": res, "desktop_icons_hidden": icons_hidden}))
@@ -1911,7 +3029,9 @@ fn exec_clean(
                 .iter()
                 .map(|c| json!({"key": c.key, "name": c.name, "description": c.description, "risk": c.risk}))
                 .collect();
-            Ok(json!({"categories": cats, "results": results, "scanning": omall.clean.scanning, "cleaning": omall.clean.cleaning}))
+            Ok(
+                json!({"categories": cats, "results": results, "scanning": omall.clean.scanning, "cleaning": omall.clean.cleaning}),
+            )
         }
         "clean.scan" => {
             omall.clean.start_scan();
@@ -1919,8 +3039,15 @@ fn exec_clean(
             Ok(json!({"scanning": true}))
         }
         "clean.select" => {
-            let keys = args.get("keys").and_then(Value::as_array).cloned().unwrap_or_default();
-            let selected = args.get("selected").and_then(Value::as_bool).unwrap_or(true);
+            let keys = args
+                .get("keys")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let selected = args
+                .get("selected")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             for k in keys.iter().filter_map(Value::as_str) {
                 let has = omall.clean.selected.contains(k);
                 if has != selected {
@@ -1982,11 +3109,13 @@ fn exec_system(
         "system.recommend_list" => {
             let items: Vec<Value> = crate::recommend::SOFTWARE
                 .iter()
-                .map(|r| json!({
-                    "key": r.key, "name": r.name, "version": r.version,
-                    "category": r.category, "repo_url": r.repo_url,
-                    "download_url": r.download_url,
-                }))
+                .map(|r| {
+                    json!({
+                        "key": r.key, "name": r.name, "version": r.version,
+                        "category": r.category, "repo_url": r.repo_url,
+                        "download_url": r.download_url,
+                    })
+                })
                 .collect();
             Ok(json!({"items": items}))
         }
@@ -2014,13 +3143,28 @@ fn exec_system(
         "system.record_start" => {
             let base = crate::desktop::win::primary_work_area();
             let rect = crate::screenshot::PRect {
-                x: args.get("x").and_then(Value::as_i64).unwrap_or(base.x as i64) as i32,
-                y: args.get("y").and_then(Value::as_i64).unwrap_or(base.y as i64) as i32,
-                w: args.get("w").and_then(Value::as_i64).unwrap_or(base.w as i64) as i32,
-                h: args.get("h").and_then(Value::as_i64).unwrap_or(base.h as i64) as i32,
+                x: args
+                    .get("x")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(base.x as i64) as i32,
+                y: args
+                    .get("y")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(base.y as i64) as i32,
+                w: args
+                    .get("w")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(base.w as i64) as i32,
+                h: args
+                    .get("h")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(base.h as i64) as i32,
             };
             let fps = args.get("fps").and_then(Value::as_u64).unwrap_or(30) as u32;
-            let bitrate = args.get("bitrate_kbps").and_then(Value::as_u64).unwrap_or(6000) as u32;
+            let bitrate = args
+                .get("bitrate_kbps")
+                .and_then(Value::as_u64)
+                .unwrap_or(6000) as u32;
             let dir = args
                 .get("dir")
                 .and_then(Value::as_str)
@@ -2062,7 +3206,10 @@ fn exec_system(
             }))
         }
         "settings.set_theme" => {
-            let theme = args.get("theme").and_then(Value::as_str).unwrap_or_default();
+            let theme = args
+                .get("theme")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let parsed = match theme {
                 "light" => crate::prefs::ThemePref::Light,
                 "dark" => crate::prefs::ThemePref::Dark,
@@ -2082,7 +3229,10 @@ fn exec_system(
             Ok(json!({"theme": theme}))
         }
         "settings.set_language" => {
-            let lang = args.get("language").and_then(Value::as_str).unwrap_or_default();
+            let lang = args
+                .get("language")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let parsed = match lang {
                 "system" => crate::i18n::LanguagePref::System,
                 "zh-cn" => crate::i18n::LanguagePref::ZhCn,
@@ -2132,7 +3282,6 @@ pub fn execute_tool(
         _ => Err(format!("未知工具：{name}")),
     }
 }
-
 
 #[cfg(test)]
 mod tests;

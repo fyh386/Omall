@@ -17,17 +17,13 @@ const ACCENT_PRESETS: [(&str, u32); 12] = [
 ];
 
 impl SettingsView {
-    fn appearance_row(
-        title: &'static str,
-        desc: &'static str,
-        control: AnyElement,
-    ) -> AnyElement {
+    fn appearance_row(title: &'static str, desc: &'static str, control: AnyElement) -> AnyElement {
         div()
             .w_full()
             .flex()
             .items_center()
-            .gap(px(24.))
-            .py(px(12.))
+            .gap(theme::space_xl())
+            .py(theme::space_md())
             .min_h(px(46.))
             .border_b_1()
             .border_color(theme::stroke())
@@ -40,14 +36,14 @@ impl SettingsView {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(title)),
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .line_height(relative(1.5))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(desc)),
@@ -71,12 +67,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn apply_accent_color(
-        &mut self,
-        raw: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_accent_color(&mut self, raw: &str, window: &mut Window, cx: &mut Context<Self>) {
         let color = raw.trim();
         let probe = ThemeOverride {
             accent: Some(color.to_string()),
@@ -92,9 +83,8 @@ impl SettingsView {
         let mut prefs = cx.global::<Prefs>().clone();
         prefs.theme_override.accent = Some(normalized.clone());
         prefs.theme_override.content_accent = Some(normalized);
-        self.accent_input.update(cx, |st, cx| {
-            st.set_value(color, window, cx)
-        });
+        self.accent_input
+            .update(cx, |st, cx| st.set_value(color, window, cx));
         self.apply_appearance_prefs(prefs, window, cx, "强调色已更新");
     }
 
@@ -140,7 +130,7 @@ impl SettingsView {
             .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(theme::stroke())
             .bg(theme::panel_bg())
@@ -149,21 +139,24 @@ impl SettingsView {
                     .appearance(false)
                     .bordered(false)
                     .w_full()
-                    .text_size(px(12.5)),
+                    .text_size(theme::text_ui()),
             );
-        let accent_apply = Self::general_action("accent-apply-custom", "应用", true)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+        let accent_apply = Self::general_action("accent-apply-custom", "应用", true).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| {
                 let raw = this.accent_input.read(cx).value().trim().to_string();
                 this.apply_accent_color(&raw, window, cx);
-            }));
-        let accent_reset = Self::general_action("accent-reset", "恢复主题默认", false)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            }),
+        );
+        let accent_reset = Self::general_action("accent-reset", "恢复主题默认", false).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| {
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.theme_override.accent = None;
                 prefs.theme_override.content_accent = None;
-                this.accent_input.update(cx, |st, cx| st.set_value("", window, cx));
+                this.accent_input
+                    .update(cx, |st, cx| st.set_value("", window, cx));
                 this.apply_appearance_prefs(prefs, window, cx, "已恢复主题默认强调色");
-            }));
+            }),
+        );
         extra.push(Self::settings_card(
             "强调色",
             "用于选中项、焦点与主要按钮；可选择预设或输入 #RRGGBB 自定义颜色。",
@@ -178,7 +171,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(accent_input_el)
                     .child(accent_apply)
                     .child(accent_reset)
@@ -191,18 +184,22 @@ impl SettingsView {
         for percent in [80u16, 90, 100, 110, 125] {
             let active = self.prefs.ui_scale_percent() == percent;
             scale_btns.push(
-                Self::seg_btn(format!("ui-scale-{percent}"), &format!("{percent}%"), active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        let mut prefs = cx.global::<Prefs>().clone();
-                        prefs.ui_scale_percent = percent;
-                        this.apply_appearance_prefs(
-                            prefs,
-                            window,
-                            cx,
-                            &format!("界面缩放已设为 {percent}%"),
-                        );
-                    }))
-                    .into_any_element(),
+                Self::seg_btn(
+                    format!("ui-scale-{percent}"),
+                    &format!("{percent}%"),
+                    active,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let mut prefs = cx.global::<Prefs>().clone();
+                    prefs.ui_scale_percent = percent;
+                    this.apply_appearance_prefs(
+                        prefs,
+                        window,
+                        cx,
+                        &format!("界面缩放已设为 {percent}%"),
+                    );
+                }))
+                .into_any_element(),
             );
         }
         let mut density_btns: Vec<AnyElement> = Vec::new();
@@ -258,8 +255,8 @@ impl SettingsView {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| bg_path.clone())
         };
-        let choose_bg = Self::general_action("appearance-bg-choose", "选择图片", false)
-            .on_click(cx.listener(|_this, _: &ClickEvent, window, cx| {
+        let choose_bg = Self::general_action("appearance-bg-choose", "选择图片", false).on_click(
+            cx.listener(|_this, _: &ClickEvent, window, cx| {
                 crate::dialog::pick_file(
                     window,
                     cx,
@@ -274,23 +271,19 @@ impl SettingsView {
                             return;
                         };
                         let mut prefs = cx.global::<Prefs>().clone();
-                        prefs.files_background_image =
-                            Some(path.to_string_lossy().to_string());
-                        this.apply_appearance_prefs(
-                            prefs,
-                            window,
-                            cx,
-                            "文件管理背景图片已更新",
-                        );
+                        prefs.files_background_image = Some(path.to_string_lossy().to_string());
+                        this.apply_appearance_prefs(prefs, window, cx, "文件管理背景图片已更新");
                     },
                 );
-            }));
-        let clear_bg = Self::general_action("appearance-bg-clear", "清除", false)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            }),
+        );
+        let clear_bg = Self::general_action("appearance-bg-clear", "清除", false).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| {
                 let mut prefs = cx.global::<Prefs>().clone();
                 prefs.files_background_image = None;
                 this.apply_appearance_prefs(prefs, window, cx, "已清除文件管理背景图片");
-            }));
+            }),
+        );
         let mut opacity_btns: Vec<AnyElement> = Vec::new();
         for opacity in [0.15f32, 0.25, 0.40, 0.60] {
             let active = (self.prefs.files_background_opacity() - opacity).abs() < 0.02;
@@ -323,14 +316,14 @@ impl SettingsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(theme::space_sm())
                         .child(
                             div()
                                 .max_w(px(230.))
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink2())
                                 .child(bg_label),
                         )
@@ -353,7 +346,7 @@ impl SettingsView {
                 div()
                     .w_full()
                     .p(px(14.))
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .bg(theme::card())
                     .border_1()
                     .border_color(theme::stroke())
@@ -362,7 +355,9 @@ impl SettingsView {
                             .font_family(theme::ui_font_family())
                             .text_size(px(theme::ui_font_size()))
                             .text_color(theme::ink())
-                            .child(crate::i18n::t("Aa 字体预览 · 文件管理 · Markdown 0123456789")),
+                            .child(crate::i18n::t(
+                                "Aa 字体预览 · 文件管理 · Markdown 0123456789",
+                            )),
                     )
                     .into_any_element(),
             ],

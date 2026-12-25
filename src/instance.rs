@@ -116,11 +116,13 @@ fn path_to_bytes(path: &Path) -> Vec<u8> {
 fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let wide: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     Some(PathBuf::from(OsString::from_wide(&wide)))
@@ -209,10 +211,10 @@ mod imp {
             let req = read_request(handle);
             let ack = [u8::from(req.is_some())];
             let written = unsafe { write_all(handle, &ack) };
-            if let Some(req) = req {
-                if tx.send(req).is_err() {
-                    break;
-                }
+            if let Some(req) = req
+                && tx.send(req).is_err()
+            {
+                break;
             }
             unsafe { DisconnectNamedPipe(handle) };
             if !written {

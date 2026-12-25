@@ -16,8 +16,15 @@ pub enum PreviewData {
     Loading,
     Message(SharedString),
     Docx(Arc<Vec<Block>>),
-    Text { text: SharedString, mono: bool },
-    Image { handle: Arc<Image>, width: u32, height: u32 },
+    Text {
+        text: SharedString,
+        mono: bool,
+    },
+    Image {
+        handle: Arc<Image>,
+        width: u32,
+        height: u32,
+    },
     Folder,
 }
 
@@ -45,8 +52,15 @@ pub enum PreviewMsg {
 
 pub enum PreviewLoaded {
     Docx(Vec<Block>),
-    Text { text: String, mono: bool },
-    ImagePng { png: Vec<u8>, width: u32, height: u32 },
+    Text {
+        text: String,
+        mono: bool,
+    },
+    ImagePng {
+        png: Vec<u8>,
+        width: u32,
+        height: u32,
+    },
     Message(String),
     None,
 }
@@ -261,11 +275,7 @@ impl FilesState {
                         text: text.into(),
                         mono,
                     },
-                    PreviewLoaded::ImagePng {
-                        png,
-                        width,
-                        height,
-                    } => PreviewData::Image {
+                    PreviewLoaded::ImagePng { png, width, height } => PreviewData::Image {
                         handle: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
                         width,
                         height,
@@ -353,7 +363,12 @@ pub(crate) fn render_docx(
                 els.push(
                     div()
                         .pt(px(mt * font_scale))
-                        .child(rich_text(&full_spans, size * font_scale, ink, family.clone()))
+                        .child(rich_text(
+                            &full_spans,
+                            size * font_scale,
+                            ink,
+                            family.clone(),
+                        ))
                         .into_any_element(),
                 );
             }
@@ -374,17 +389,17 @@ pub(crate) fn render_docx(
                         .pl(px(6. + *depth as f32 * 14.))
                         .child(
                             div()
-                                .text_size(px(12.5 * font_scale))
+                                .text_size(px(theme::TEXT_UI * font_scale))
                                 .line_height(relative(1.65))
                                 .text_color(ink2)
                                 .child("•"),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(rich_text(spans, 12.5 * font_scale, ink, family.clone())),
-                        )
+                        .child(div().flex_1().min_w_0().child(rich_text(
+                            spans,
+                            12.5 * font_scale,
+                            ink,
+                            family.clone(),
+                        )))
                         .into_any_element(),
                 );
             }
@@ -434,13 +449,13 @@ pub(crate) fn render_docx(
                 };
                 els.push(
                     div()
-                        .px(px(8.))
+                        .px(theme::space_sm())
                         .py(px(5.))
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .bg(card)
                         .border_1()
                         .border_color(line)
-                        .text_size(px(11.5 * font_scale))
+                        .text_size(px(theme::TEXT_CAPTION * font_scale))
                         .text_color(ink2)
                         .child(label)
                         .into_any_element(),
@@ -450,14 +465,14 @@ pub(crate) fn render_docx(
     }
     if els.is_empty() {
         return div()
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .text_color(ink2)
             .child(crate::i18n::t("空文档"))
             .into_any_element();
     }
     div()
         .p(px(14.))
-        .rounded(px(8.))
+        .rounded(theme::radius_sm())
         .bg(card)
         .border_1()
         .border_color(line)
@@ -468,12 +483,7 @@ pub(crate) fn render_docx(
         .into_any_element()
 }
 
-fn preview_icon_btn(
-    id: SharedString,
-    icon: Icon,
-    color: Hsla,
-    hover: Hsla,
-) -> Stateful<Div> {
+fn preview_icon_btn(id: SharedString, icon: Icon, color: Hsla, hover: Hsla) -> Stateful<Div> {
     div()
         .id(id)
         .w(px(26.))
@@ -481,7 +491,7 @@ fn preview_icon_btn(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(theme::radius_xs())
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .child(assets::icon(icon, 14., color))
@@ -515,9 +525,9 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .text_color(ink2)
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .child(assets::icon(Icon::File, 28., ink2))
                 .child(crate::i18n::selected_items(selected_count))
                 .into_any_element()
@@ -527,60 +537,29 @@ impl Omall {
                     if selected_entry.is_some() {
                         div()
                             .p(px(14.))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
-                            .child(crate::i18n::t("该文件类型暂无内嵌预览，按 Enter 或双击打开"))
+                            .child(crate::i18n::t(
+                                "该文件类型暂无内嵌预览，按 Enter 或双击打开",
+                            ))
                             .into_any_element()
                     } else {
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(12.))
-                            .pb(px(28.))
-                            .child(
-                                div()
-                                    .w(px(68.))
-                                    .h(px(68.))
-                                    .rounded(px(16.))
-                                    .bg(theme::card())
-                                    .border_1()
-                                    .border_dashed()
-                                    .border_color(theme::stroke_strong())
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(assets::icon(Icon::File, 28., ink2)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(ink)
-                                    .child(crate::i18n::t("选择一个文件以预览")),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(210.))
-                                    .text_size(px(12.))
-                                    .line_height(relative(1.55))
-                                    .text_color(ink2)
-                                    .child(crate::i18n::t("单击选中文件，双击直接打开；也可以把文件拖到这里快速预览。")),
-                            )
-                            .into_any_element()
+                        crate::ui::empty_state(
+                            Icon::File,
+                            "选择一个文件以预览",
+                            "单击选中文件，双击直接打开；也可以把文件拖到这里快速预览。",
+                        )
                     }
                 }
                 PreviewData::Loading => div()
-                    .p(px(16.))
-                    .text_size(px(12.))
+                    .p(theme::space_lg())
+                    .text_size(theme::text_meta())
                     .text_color(ink2)
                     .child(crate::i18n::t("正在生成预览…"))
                     .into_any_element(),
                 PreviewData::Message(m) => div()
-                    .p(px(16.))
-                    .text_size(px(12.))
+                    .p(theme::space_lg())
+                    .text_size(theme::text_meta())
                     .text_color(ink2)
                     .child(m)
                     .into_any_element(),
@@ -589,12 +568,12 @@ impl Omall {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .py(px(34.))
                     .child(assets::icon(Icon::Files, 44., theme::hex(0xd4a72c)))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
                             .child(crate::i18n::t("文件夹")),
                     )
@@ -603,15 +582,19 @@ impl Omall {
                     render_docx(blocks.as_slice(), ink, ink2, line, theme::panel_bg(), 1.0)
                 }
                 PreviewData::Text { text, mono } => div()
-                    .p(px(12.))
-                    .rounded(px(8.))
+                    .p(theme::space_md())
+                    .rounded(theme::radius_sm())
                     .border_1()
                     .border_color(line)
                     .bg(theme::panel_bg())
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.55))
                     .text_color(ink)
-                    .font_family(if mono { theme::FONT_MONO.to_string() } else { theme::ui_font_family() })
+                    .font_family(if mono {
+                        theme::FONT_MONO.to_string()
+                    } else {
+                        theme::ui_font_family()
+                    })
                     .child(text)
                     .into_any_element(),
                 PreviewData::Image {
@@ -626,7 +609,7 @@ impl Omall {
                         .w_full()
                         .flex_1()
                         .min_h(px(160.))
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .border_1()
                         .border_color(line)
                         .bg(theme::panel_bg())
@@ -686,7 +669,7 @@ impl Omall {
                         div()
                             .w(px(58.))
                             .flex_shrink_0()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(ink2)
                             .child(crate::i18n::t(label)),
                     )
@@ -694,55 +677,51 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(ink)
                             .child(value),
                     )
                     .into_any_element()
             };
-            let actions = div()
-                .flex()
-                .items_center()
-                .gap(px(2.))
-                .child(
-                    preview_icon_btn(
-                        "files-prev-open".into(),
-                        Icon::Open,
-                        ink2,
-                        soft,
+            let actions =
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        preview_icon_btn("files-prev-open".into(), Icon::Open, ink2, soft)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.open_files_entry(&entry_click, window, cx);
+                                cx.notify();
+                            })),
                     )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.open_files_entry(&entry_click, window, cx);
-                        cx.notify();
-                    })),
-                )
-                .child(
-                    preview_icon_btn("files-prev-copy-path".into(), Icon::Link, ink2, soft)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            let p = entry_copy.path.to_string_lossy().to_string();
-                            this.files.notice = Some(match files::set_clipboard_text(&p) {
-                                Ok(()) => "已复制文件路径".into(),
-                                Err(e) => e,
-                            });
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    preview_icon_btn("files-prev-reveal".into(), Icon::Files, ink2, soft)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            if let Err(e) = files::reveal_in_explorer(&entry_reveal.path) {
-                                this.files.notice = Some(e);
-                            }
-                            cx.notify();
-                        })),
-                );
+                    .child(
+                        preview_icon_btn("files-prev-copy-path".into(), Icon::Link, ink2, soft)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                let p = entry_copy.path.to_string_lossy().to_string();
+                                this.files.notice = Some(match files::set_clipboard_text(&p) {
+                                    Ok(()) => "已复制文件路径".into(),
+                                    Err(e) => e,
+                                });
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        preview_icon_btn("files-prev-reveal".into(), Icon::Files, ink2, soft)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                if let Err(e) = files::reveal_in_explorer(&entry_reveal.path) {
+                                    this.files.notice = Some(e);
+                                }
+                                cx.notify();
+                            })),
+                    );
             Some(
                 div()
                     .flex_shrink_0()
                     .border_t_1()
                     .border_color(line)
                     .px(px(14.))
-                    .pt(px(12.))
+                    .pt(theme::space_md())
                     .pb(px(14.))
                     .flex()
                     .flex_col()
@@ -751,7 +730,7 @@ impl Omall {
                         div()
                             .flex()
                             .items_start()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .child(
                                 div()
                                     .flex_1()
@@ -768,7 +747,7 @@ impl Omall {
                                         div()
                                             .flex_1()
                                             .min_w_0()
-                                            .text_size(px(12.5))
+                                            .text_size(theme::text_ui())
                                             .font_weight(FontWeight::MEDIUM)
                                             .line_height(relative(1.45))
                                             .text_color(ink)
@@ -780,7 +759,7 @@ impl Omall {
                     .child(
                         div()
                             .pt(px(6.))
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(ink2)
                             .child(crate::i18n::t("信息")),
@@ -823,7 +802,7 @@ impl Omall {
                     .min_h_0()
                     .when(image_preview, |d| d.flex().flex_col())
                     .when(!image_preview, |d| d.overflow_y_scroll())
-                    .p(px(12.))
+                    .p(theme::space_md())
                     .child(body),
             )
             .when_some(info, |d, i| d.child(i))

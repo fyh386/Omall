@@ -169,10 +169,7 @@ pub(super) fn parse_media_playlist(text: &str, base: &Url) -> Result<HlsPlaylist
             seq,
         });
     }
-    Ok(HlsPlaylist {
-        segments,
-        init_url,
-    })
+    Ok(HlsPlaylist { segments, init_url })
 }
 
 pub(super) fn parse_master_variants(text: &str, base: &Url) -> Vec<(u64, String)> {
@@ -181,8 +178,8 @@ pub(super) fn parse_master_variants(text: &str, base: &Url) -> Vec<(u64, String)
     let mut bandwidth = 0u64;
     for raw in text.lines() {
         let line = raw.trim();
-        if line.starts_with("#EXT-X-STREAM-INF:") {
-            let attrs = parse_attrs(&line["#EXT-X-STREAM-INF:".len()..]);
+        if let Some(rest) = line.strip_prefix("#EXT-X-STREAM-INF:") {
+            let attrs = parse_attrs(rest);
             bandwidth = attrs
                 .iter()
                 .find(|(k, _)| k == "BANDWIDTH")
@@ -217,7 +214,11 @@ pub(super) async fn fetch_bytes_once(
     }
     let _conn = progress.map(ConnGuard::new);
     let mut out = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("读取数据失败：{e}"))? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("读取数据失败：{e}"))?
+    {
         limiter.acquire(chunk.len() as u64).await;
         crate::self_monitor::add_rx(chunk.len() as u64);
         out.extend_from_slice(&chunk);
@@ -294,7 +295,11 @@ pub(super) fn default_iv(seq: u64) -> [u8; 16] {
     iv
 }
 
-pub(super) fn decrypt_hls_segment(data: Vec<u8>, key: &[u8], iv: &[u8; 16]) -> Result<Vec<u8>, String> {
+pub(super) fn decrypt_hls_segment(
+    data: Vec<u8>,
+    key: &[u8],
+    iv: &[u8; 16],
+) -> Result<Vec<u8>, String> {
     let cipher = Decryptor::<Aes128>::new_from_slices(key, iv)
         .map_err(|_| "AES-128 密钥长度错误".to_string())?;
     let mut buf = data;
@@ -323,9 +328,14 @@ pub(super) async fn hls_key(ctx: &HlsCtx, key: &HlsKey) -> Result<Arc<Vec<u8>>, 
     if let Some(k) = lock(&ctx.keys).get(&key.uri).cloned() {
         return Ok(k);
     }
-    let bytes =
-        fetch_bytes_with_retry(&ctx.client, &ctx.limiter, &key.uri, Some(1024), Some(&ctx.progress))
-            .await?;
+    let bytes = fetch_bytes_with_retry(
+        &ctx.client,
+        &ctx.limiter,
+        &key.uri,
+        Some(1024),
+        Some(&ctx.progress),
+    )
+    .await?;
     if bytes.len() != 16 {
         return Err(format!("AES-128 密钥长度异常（{} 字节）", bytes.len()));
     }
@@ -355,7 +365,7 @@ pub(super) async fn hls_worker(ctx: Arc<HlsCtx>) -> Result<(), String> {
             {
                 Ok(data) => {
                     let decrypted = if let Some(key) = &seg.key {
-                        let key_bytes = hls_key(&ctx, key).await.map_err(|e| e)?;
+                        let key_bytes = hls_key(&ctx, key).await?;
                         let iv = key.iv.unwrap_or_else(|| default_iv(seg.seq));
                         decrypt_hls_segment(data, &key_bytes, &iv)
                     } else {
@@ -415,28 +425,27 @@ pub(super) fn merge_hls_files(
         .map_err(|e| format!("创建输出文件失败：{e}"))?;
     let mut writer = std::io::BufWriter::new(file);
     let mut buf = vec![0u8; 1024 * 1024];
-    let mut copy_file = |path: &Path, writer: &mut std::io::BufWriter<fs::File>| -> Result<(), String> {
-        let mut f = fs::File::open(path).map_err(|e| format!("读取分片失败：{e}"))?;
-        loop {
-            let n = f.read(&mut buf).map_err(|e| format!("读取分片失败：{e}"))?;
-            if n == 0 {
-                break;
+    let mut copy_file =
+        |path: &Path, writer: &mut std::io::BufWriter<fs::File>| -> Result<(), String> {
+            let mut f = fs::File::open(path).map_err(|e| format!("读取分片失败：{e}"))?;
+            loop {
+                let n = f.read(&mut buf).map_err(|e| format!("读取分片失败：{e}"))?;
+                if n == 0 {
+                    break;
+                }
+                writer
+                    .write_all(&buf[..n])
+                    .map_err(|e| format!("合并写盘失败：{e}"))?;
             }
-            writer
-                .write_all(&buf[..n])
-                .map_err(|e| format!("合并写盘失败：{e}"))?;
-        }
-        Ok(())
-    };
+            Ok(())
+        };
     if has_init {
         copy_file(&temp_dir.join("init.bin"), &mut writer)?;
     }
     for i in 0..seg_count {
         copy_file(&temp_dir.join(format!("seg_{i:06}.bin")), &mut writer)?;
     }
-    writer
-        .flush()
-        .map_err(|e| format!("合并写盘失败：{e}"))?;
+    writer.flush().map_err(|e| format!("合并写盘失败：{e}"))?;
     Ok(())
 }
 
@@ -502,13 +511,13 @@ pub(super) async fn run_hls_task(
         progress.set_units(0, playlist.segments.len() as u64);
         {
             let mut s = lock(&shared);
-            if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
-                if t.output_path != output.to_string_lossy() || t.name != name {
-                    t.name = name;
-                    t.output_path = output.to_string_lossy().to_string();
-                    t.files = vec![output.to_string_lossy().to_string()];
-                    s.persist_version += 1;
-                }
+            if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id)
+                && (t.output_path != output.to_string_lossy() || t.name != name)
+            {
+                t.name = name;
+                t.output_path = output.to_string_lossy().to_string();
+                t.files = vec![output.to_string_lossy().to_string()];
+                s.persist_version += 1;
             }
         }
         let temp_dir = hls_temp_dir(&save_dir_path, id);
@@ -630,4 +639,3 @@ pub(super) async fn run_hls_task(
     .await;
     finish_download(&shared, id, result);
 }
-

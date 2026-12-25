@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE, SIZE};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE, SIZE,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
     DeleteObject, GetDIBits, GetObjectW, HBITMAP,
@@ -155,7 +157,7 @@ pub fn list_network_places() -> Vec<NetworkPlace> {
             path: PathBuf::from(target),
         });
     }
-    out.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    out.sort_by_key(|a| a.label.to_lowercase());
     out
 }
 
@@ -234,17 +236,16 @@ fn is_unc_share(text: &str) -> bool {
     let Some(share) = parts.next() else {
         return false;
     };
-    !server.is_empty()
-        && !share.is_empty()
-        && !t.chars().any(|c| c.is_control())
+    !server.is_empty() && !share.is_empty() && !t.chars().any(|c| c.is_control())
 }
 
 impl DriveInfo {
     pub fn display_name(&self) -> String {
-        if self.kind.is_network() && self.label.is_empty() {
-            if let Some(unc) = &self.unc {
-                return unc.trim_start_matches('\\').to_string();
-            }
+        if self.kind.is_network()
+            && self.label.is_empty()
+            && let Some(unc) = &self.unc
+        {
+            return unc.trim_start_matches('\\').to_string();
         }
         format!("{} ({}:)", self.label, self.letter)
     }
@@ -481,7 +482,9 @@ unsafe fn bitmap_to_png(color: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
         if dc.is_null() {
             return None;
         }
-        let pixel_len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        let pixel_len = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
         let mut pixels = vec![0u8; pixel_len];
         let lines = GetDIBits(
             dc,
@@ -496,7 +499,7 @@ unsafe fn bitmap_to_png(color: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
             DeleteDC(dc);
             return None;
         }
-        let has_alpha = pixels.chunks_exact(4).any(|p| p[3] != 0);
+        let has_alpha = pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
         if !has_alpha {
             let mut masked = false;
             if !mask.is_null() {
@@ -530,32 +533,46 @@ unsafe fn bitmap_to_png(color: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
                 }
             }
             if !masked {
-                for p in pixels.chunks_exact_mut(4) {
+                for p in pixels.as_chunks_mut::<4>().0 {
                     p[3] = 255;
                 }
             }
         }
         DeleteDC(dc);
         let mut rgba = vec![0u8; pixels.len()];
-        for (src, dst) in pixels.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
+        for (src, dst) in pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(rgba.chunks_exact_mut(4))
+        {
             dst[0] = src[2];
             dst[1] = src[1];
             dst[2] = src[0];
             dst[3] = src[3];
         }
         let img = image::RgbaImage::from_raw(width as u32, height as u32, rgba)?;
-        Some(crate::samples::encode_png(&image::DynamicImage::ImageRgba8(img)))
+        Some(crate::samples::encode_png(
+            &image::DynamicImage::ImageRgba8(img),
+        ))
     }
 }
 
 #[repr(C)]
 struct IShellItemImageFactoryVtbl {
-    query_interface:
-        unsafe extern "system" fn(*mut std::ffi::c_void, *const windows_sys::core::GUID, *mut *mut std::ffi::c_void) -> windows_sys::core::HRESULT,
+    query_interface: unsafe extern "system" fn(
+        *mut std::ffi::c_void,
+        *const windows_sys::core::GUID,
+        *mut *mut std::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
     add_ref: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32,
     release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32,
-    get_image:
-        unsafe extern "system" fn(*mut std::ffi::c_void, SIZE, i32, *mut HBITMAP) -> windows_sys::core::HRESULT,
+    get_image: unsafe extern "system" fn(
+        *mut std::ffi::c_void,
+        SIZE,
+        i32,
+        *mut HBITMAP,
+    ) -> windows_sys::core::HRESULT,
 }
 
 const IID_ISHELL_ITEM_IMAGE_FACTORY: windows_sys::core::GUID =
@@ -824,7 +841,9 @@ pub fn filter_sort(
     let q = query.trim().to_lowercase();
     let mut v: Vec<FileEntry> = entries
         .iter()
-        .filter(|e| (show_hidden || !e.hidden) && (q.is_empty() || e.name.to_lowercase().contains(&q)))
+        .filter(|e| {
+            (show_hidden || !e.hidden) && (q.is_empty() || e.name.to_lowercase().contains(&q))
+        })
         .cloned()
         .collect();
     v.sort_by(|a, b| {
@@ -851,14 +870,7 @@ fn drive_space(root: &str) -> (u64, u64) {
     let mut free = 0u64;
     let mut total = 0u64;
     let mut total_free = 0u64;
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free,
-            &mut total,
-            &mut total_free,
-        )
-    };
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut total_free) };
     if ok != 0 && total > 0 {
         (free, total)
     } else {
@@ -991,9 +1003,9 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
     if t.len() > MAX_NAME_LEN {
         return Err("名称过长".into());
     }
-    if t.chars()
-        .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
-    {
+    if t.chars().any(|c| {
+        c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+    }) {
         return Err("名称包含非法字符（< > : \" / \\ | ? *）".into());
     }
     if t.ends_with(['.', ' ']) {
@@ -1012,7 +1024,11 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
 
 pub fn create_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     let base = base.trim();
-    let base = if base.is_empty() { "新建文件夹" } else { base };
+    let base = if base.is_empty() {
+        "新建文件夹"
+    } else {
+        base
+    };
     let base = validate_new_name(base)?;
     for i in 0..MAX_UNIQUE_ATTEMPTS {
         let name = if i == 0 {
@@ -1271,7 +1287,7 @@ fn scan_items(folder: &Path) -> Option<Vec<ScanEntry>> {
             out.push(info);
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     Some(out)
 }
 
@@ -1299,10 +1315,22 @@ fn may_enter_folder(source: &Path, target: &Path, existing: &ScanEntry) -> bool 
 
 #[derive(Clone, Debug)]
 enum TransferNode {
-    Free { source: PathBuf, folder: PathBuf },
-    Duplicate { source: PathBuf, folder: PathBuf },
-    Asked { ix: usize, folder: PathBuf },
-    Merge { source: PathBuf, children: Vec<TransferNode> },
+    Free {
+        source: PathBuf,
+        folder: PathBuf,
+    },
+    Duplicate {
+        source: PathBuf,
+        folder: PathBuf,
+    },
+    Asked {
+        ix: usize,
+        folder: PathBuf,
+    },
+    Merge {
+        source: PathBuf,
+        children: Vec<TransferNode>,
+    },
 }
 
 /// 一次复制/移动的完整扫描结果（在后台线程生成，之后交给冲突对话框或直接落地）。
@@ -1348,15 +1376,17 @@ impl TransferScanner {
         folder: &Path,
     ) -> TransferNode {
         let target = folder.join(&existing.name);
-        if incoming.kind_dir && existing.dir_like && may_enter_folder(source, &target, existing) {
-            if let (Some(there), Some(inside)) = (scan_listing(&target), scan_items(source)) {
-                self.merges = true;
-                let children = self.merge(source, &target, rel, &there, &inside);
-                return TransferNode::Merge {
-                    source: source.to_path_buf(),
-                    children,
-                };
-            }
+        if incoming.kind_dir
+            && existing.dir_like
+            && may_enter_folder(source, &target, existing)
+            && let (Some(there), Some(inside)) = (scan_listing(&target), scan_items(source))
+        {
+            self.merges = true;
+            let children = self.merge(source, &target, rel, &there, &inside);
+            return TransferNode::Merge {
+                source: source.to_path_buf(),
+                children,
+            };
         }
         let incoming_side = incoming.side();
         let existing_side = existing.side();
@@ -1428,9 +1458,7 @@ pub fn scan_transfer(sources: &[PathBuf], dest: &Path, is_move: bool) -> Transfe
         let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string()) else {
             continue;
         };
-        let own = source
-            .parent()
-            .is_some_and(|p| path_key(p) == home);
+        let own = source.parent().is_some_and(|p| path_key(p) == home);
         if own {
             if !is_move {
                 nodes.push(TransferNode::Duplicate {
@@ -1521,7 +1549,10 @@ fn free_conflict_name(name: &str, is_dir: bool, names: &HashSet<String>) -> Stri
 pub enum FileAction {
     CreateDir(PathBuf),
     CreateFile(PathBuf, Vec<u8>),
-    Rename { from: PathBuf, to: PathBuf },
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+    },
     Copy {
         src: PathBuf,
         dst: PathBuf,
@@ -1558,12 +1589,16 @@ fn check_replace_expected(dst: &Path, expected: &Option<ConflictSide>) -> Result
 
 /// 生成同目录备份路径，用于替换冲突时暂存被覆盖的原目标。
 fn replacement_backup_path(dst: &Path) -> Result<PathBuf, String> {
-    let parent = dst.parent().ok_or_else(|| "无法替换磁盘根目录".to_string())?;
+    let parent = dst
+        .parent()
+        .ok_or_else(|| "无法替换磁盘根目录".to_string())?;
     let name = dst
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .ok_or_else(|| "无效的目标路径".to_string())?;
-    let is_dir = fs::symlink_metadata(dst).map(|m| m.is_dir()).unwrap_or(false);
+    let is_dir = fs::symlink_metadata(dst)
+        .map(|m| m.is_dir())
+        .unwrap_or(false);
     unique_target(parent, &format!(".omall-backup-{name}"), is_dir)
 }
 
@@ -1578,8 +1613,7 @@ fn replace_target(
     }
     check_replace_expected(dst, expected)?;
     let backup = replacement_backup_path(dst)?;
-    fs::rename(dst, &backup)
-        .map_err(|e| format!("无法备份原文件（可能被占用）：{e}"))?;
+    fs::rename(dst, &backup).map_err(|e| format!("无法备份原文件（可能被占用）：{e}"))?;
     match write() {
         Ok(()) => {
             let _ = delete_path(&backup);
@@ -1676,7 +1710,9 @@ impl FileAction {
                 if reverse {
                     fs::create_dir_all(p).map_err(|e| format!("恢复文件夹失败：{e}"))
                 } else if p.is_dir() {
-                    let empty = fs::read_dir(p).map(|mut rd| rd.next().is_none()).unwrap_or(false);
+                    let empty = fs::read_dir(p)
+                        .map(|mut rd| rd.next().is_none())
+                        .unwrap_or(false);
                     if empty {
                         let _ = fs::remove_dir(p);
                     }
@@ -1712,8 +1748,7 @@ impl Settler<'_> {
     fn place(&mut self, node: &TransferNode) {
         match node {
             TransferNode::Free { source, folder } => {
-                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string())
-                else {
+                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string()) else {
                     return;
                 };
                 let dst = folder.join(name);
@@ -1735,8 +1770,7 @@ impl Settler<'_> {
                 }
             }
             TransferNode::Duplicate { source, folder } => {
-                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string())
-                else {
+                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string()) else {
                     return;
                 };
                 let is_dir = source.is_dir();
@@ -1763,8 +1797,7 @@ impl Settler<'_> {
                     .filter(|c| conflict.allows(*c))
                     .unwrap_or(ConflictChoice::KeepBoth);
                 let source = &conflict.source;
-                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string())
-                else {
+                let Some(name) = source.file_name().map(|n| n.to_string_lossy().to_string()) else {
                     return;
                 };
                 match choice {
@@ -1818,7 +1851,8 @@ impl Settler<'_> {
                     self.place(child);
                 }
                 if self.is_move {
-                    self.actions.push(FileAction::RemoveDirIfEmpty(source.clone()));
+                    self.actions
+                        .push(FileAction::RemoveDirIfEmpty(source.clone()));
                 }
             }
         }
@@ -1853,7 +1887,11 @@ pub fn settle_transfer(scan: &TransferScan, choices: &[ConflictChoice]) -> Settl
 
 pub fn plan_unique_folder(dir: &Path, base: &str) -> Result<PathBuf, String> {
     let base = base.trim();
-    let base = if base.is_empty() { "新建文件夹" } else { base };
+    let base = if base.is_empty() {
+        "新建文件夹"
+    } else {
+        base
+    };
     let base = validate_new_name(base)?;
     unique_target(dir, &base, true)
 }
@@ -1969,8 +2007,8 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
 
 pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
-        FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
-        SHFILEOPSTRUCTW, SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
+        SHFileOperationW,
     };
     if paths.is_empty() {
         return Ok(());
@@ -2010,7 +2048,8 @@ pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
 }
 
 pub fn delete_path(path: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(path).map_err(|e| format!("无法访问 {}：{e}", path.display()))?;
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| format!("无法访问 {}：{e}", path.display()))?;
     if meta.is_dir() && !meta.file_type().is_symlink() {
         fs::remove_dir_all(path).map_err(|e| format!("删除文件夹失败：{e}"))
     } else {
@@ -2030,11 +2069,11 @@ pub fn permanent_delete_many(paths: &[PathBuf]) -> Result<(), String> {
 /// 失败时回退 SHOpenWithDialog）。
 pub fn open_with_dialog(path: &Path) -> Result<(), String> {
     use windows_sys::Win32::System::Com::{
-        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
     };
     use windows_sys::Win32::UI::Shell::{
         OAIF_EXEC, OPENASINFO, SEE_MASK_CLASSNAME, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
-        SHOpenWithDialog, SHELLEXECUTEINFOW, ShellExecuteExW,
+        SHELLEXECUTEINFOW, SHOpenWithDialog, ShellExecuteExW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     if path.as_os_str().is_empty() {
@@ -2102,11 +2141,13 @@ pub fn clipboard_has_files() -> bool {
 
 /// 把文件列表写入 Windows 系统剪贴板（CF_HDROP + Preferred DropEffect），供资源管理器等外部程序粘贴。
 pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::GlobalFree;
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
-    use windows_sys::Win32::Foundation::GlobalFree;
-    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows_sys::Win32::System::Memory::{
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+    };
     use windows_sys::Win32::UI::Shell::DROPFILES;
     if paths.is_empty() {
         return Err("没有可复制的文件".into());
@@ -2131,7 +2172,11 @@ pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
     };
     let wide_bytes: Vec<u8> = wide.iter().flat_map(|u| u.to_le_bytes()).collect();
     let total = header_bytes.len() + wide_bytes.len();
-    let effect = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+    let effect = if cut {
+        DROPEFFECT_MOVE
+    } else {
+        DROPEFFECT_COPY
+    };
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
             return Err("无法打开系统剪贴板".into());
@@ -2149,7 +2194,11 @@ pub fn set_clipboard_files(paths: &[PathBuf], cut: bool) -> Result<(), String> {
             return Err("剪贴板内存锁定失败".into());
         }
         ptr::copy_nonoverlapping(header_bytes.as_ptr(), dst, header_bytes.len());
-        ptr::copy_nonoverlapping(wide_bytes.as_ptr(), dst.add(header_bytes.len()), wide_bytes.len());
+        ptr::copy_nonoverlapping(
+            wide_bytes.as_ptr(),
+            dst.add(header_bytes.len()),
+            wide_bytes.len(),
+        );
         let _ = GlobalUnlock(hmem);
         if SetClipboardData(CF_HDROP, hmem).is_null() {
             let _ = GlobalFree(hmem);
@@ -2239,7 +2288,9 @@ pub fn finish_move_clipboard(paths: &[PathBuf]) {
         return;
     }
     let norm = |p: &Path| p.to_string_lossy().to_lowercase();
-    let same = paths.iter().all(|p| clip.paths.iter().any(|q| norm(p) == norm(q)));
+    let same = paths
+        .iter()
+        .all(|p| clip.paths.iter().any(|q| norm(p) == norm(q)));
     if same {
         unsafe {
             if OpenClipboard(ptr::null_mut()) != 0 {
@@ -2328,7 +2379,11 @@ fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     let clr_used = u32::from_le_bytes(dib[32..36].try_into().ok()?);
     let mut palette = 0usize;
     if bit_count <= 8 {
-        let n = if clr_used == 0 { 1usize << bit_count } else { clr_used as usize };
+        let n = if clr_used == 0 {
+            1usize << bit_count
+        } else {
+            clr_used as usize
+        };
         palette = n * 4;
     } else if compression == 3 && bi_size == 40 {
         palette = 12;
@@ -2353,7 +2408,9 @@ pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
-    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows_sys::Win32::System::Memory::{
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+    };
     const CF_UNICODETEXT: u32 = 13;
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let bytes = wide.len() * std::mem::size_of::<u16>();
@@ -2389,7 +2446,9 @@ pub fn set_clipboard_image_png(png: &[u8]) -> Result<(), String> {
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
-    use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows_sys::Win32::System::Memory::{
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+    };
     let img = image::load_from_memory(png).map_err(|e| format!("图片解码失败：{e}"))?;
     let rgba = img.to_rgba8();
     let (w, h) = (rgba.width(), rgba.height());
@@ -2475,7 +2534,7 @@ fn filetime_to_system_time(ft: u64) -> Option<SystemTime> {
 
 fn decode_utf16_bytes(bytes: &[u8], max_chars: usize) -> String {
     let mut units = Vec::new();
-    for chunk in bytes.chunks_exact(2).take(max_chars) {
+    for chunk in bytes.as_chunks::<2>().0.iter().take(max_chars) {
         let u = u16::from_le_bytes([chunk[0], chunk[1]]);
         if u == 0 {
             break;
@@ -2697,7 +2756,13 @@ mod tests {
 
         let copied2 = copy_entry(&src, &dst).unwrap();
         assert_ne!(copied, copied2);
-        assert!(copied2.file_name().unwrap().to_string_lossy().contains("(2)"));
+        assert!(
+            copied2
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("(2)")
+        );
         assert_eq!(fs::read(copied.join("a.txt")).unwrap(), b"hello");
 
         let moved = move_entry(&src.join("a.txt"), &dst).unwrap();
@@ -2832,7 +2897,10 @@ mod tests {
             a.apply(false).unwrap();
         }
         assert_eq!(fs::read(dest.join("sub").join("x.txt")).unwrap(), b"x");
-        assert_eq!(fs::read(dest.join("sub").join("y (2).txt")).unwrap(), b"newy");
+        assert_eq!(
+            fs::read(dest.join("sub").join("y (2).txt")).unwrap(),
+            b"newy"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2859,13 +2927,19 @@ mod tests {
         assert_eq!(fs::read(&dst).unwrap(), b"old");
 
         // 成功：替换为目标新内容且不残留备份
-        replace_target(&dst, &None, || fs::write(&dst, b"new").map_err(|e| e.to_string()))
-            .unwrap();
+        replace_target(&dst, &None, || {
+            fs::write(&dst, b"new").map_err(|e| e.to_string())
+        })
+        .unwrap();
         assert_eq!(fs::read(&dst).unwrap(), b"new");
         let leftovers: Vec<_> = fs::read_dir(&root)
             .unwrap()
             .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with(".omall-backup-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".omall-backup-")
+            })
             .collect();
         assert!(leftovers.is_empty());
 

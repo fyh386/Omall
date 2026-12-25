@@ -13,7 +13,7 @@ impl SettingsView {
             children.push(
                 div()
                     .px(px(6.))
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::accent())
                     .child(crate::i18n::t("请按下组合键（Esc 取消）"))
                     .into_any_element(),
@@ -24,7 +24,7 @@ impl SettingsView {
                 if i > 0 {
                     children.push(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .text_color(theme::ink2().opacity(0.55))
                             .child("+")
                             .into_any_element(),
@@ -43,7 +43,7 @@ impl SettingsView {
                         .border_color(theme::stroke())
                         .bg(theme::card())
                         .font_family(theme::FONT_MONO)
-                        .text_size(px(11.5))
+                        .text_size(theme::text_caption())
                         .text_color(theme::ink())
                         .child(part.trim().to_string())
                         .into_any_element(),
@@ -61,8 +61,8 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(4.))
-            .rounded(px(8.))
+            .gap(theme::space_xs())
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .border_1()
             .border_color(if capturing {
@@ -142,8 +142,7 @@ impl SettingsView {
                         )
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                             this.apply_prefs_change(cx, |p| {
-                                p.shortcuts.screenshot_enabled =
-                                    !p.shortcuts.screenshot_enabled
+                                p.shortcuts.screenshot_enabled = !p.shortcuts.screenshot_enabled
                             });
                         }))
                         .into_any_element(),
@@ -160,8 +159,7 @@ impl SettingsView {
                         )
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                             this.apply_prefs_change(cx, |p| {
-                                p.shortcuts.recording_enabled =
-                                    !p.shortcuts.recording_enabled
+                                p.shortcuts.recording_enabled = !p.shortcuts.recording_enabled
                             });
                         }))
                         .into_any_element(),
@@ -173,7 +171,7 @@ impl SettingsView {
                     Some("显示实际生效的全局快捷键；被占用时自动使用备选组合。"),
                     vec![
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(theme::ink2())
                             .child(crate::hotkey::status())
                             .into_any_element(),
@@ -206,7 +204,7 @@ impl SettingsView {
             .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(theme::stroke())
             .bg(theme::panel_bg())
@@ -215,7 +213,7 @@ impl SettingsView {
                     .appearance(false)
                     .bordered(false)
                     .w_full()
-                    .text_size(px(12.)),
+                    .text_size(theme::text_meta()),
             );
         let save_card = Self::settings_card(
             "保存与录制",
@@ -233,22 +231,29 @@ impl SettingsView {
                 Self::setting_row_with_hint(
                     "当前目录",
                     None,
-                    vec![div()
-                        .min_w_0()
-                        .text_size(px(11.5))
-                        .text_color(theme::ink2())
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(effective_dir.display().to_string())
-                        .into_any_element()],
+                    vec![
+                        div()
+                            .min_w_0()
+                            .text_size(theme::text_caption())
+                            .text_color(theme::ink2())
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(effective_dir.display().to_string())
+                            .into_any_element(),
+                    ],
                 ),
                 Self::choice_row(
                     cx,
                     "录制帧率",
                     "shortcut-fps",
                     prefs.shortcuts.record_fps(),
-                    &[(15u32, "15 fps"), (24, "24 fps"), (30, "30 fps"), (60, "60 fps")],
+                    &[
+                        (15u32, "15 fps"),
+                        (24, "24 fps"),
+                        (30, "30 fps"),
+                        (60, "60 fps"),
+                    ],
                     |p, v| p.shortcuts.record_fps = v,
                 ),
                 Self::choice_row(
@@ -266,21 +271,25 @@ impl SettingsView {
                 ),
                 Self::setting_row_with_hint(
                     "输出格式",
-                    Some("系统 Media Foundation 编码，不依赖外部 FFmpeg；再次按下录屏快捷键停止并保存。"),
-                    vec![div()
-                        .h(px(21.))
-                        .px(px(7.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(theme::stroke())
-                        .bg(theme::card())
-                        .font_family(theme::FONT_MONO)
-                        .text_size(px(11.))
-                        .text_color(theme::ink2())
-                        .child("H.264 · MP4")
-                        .into_any_element()],
+                    Some(
+                        "系统 Media Foundation 编码，不依赖外部 FFmpeg；再次按下录屏快捷键停止并保存。",
+                    ),
+                    vec![
+                        div()
+                            .h(px(21.))
+                            .px(px(7.))
+                            .flex()
+                            .items_center()
+                            .rounded(theme::radius_xs())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .bg(theme::card())
+                            .font_family(theme::FONT_MONO)
+                            .text_size(theme::text_micro())
+                            .text_color(theme::ink2())
+                            .child("H.264 · MP4")
+                            .into_any_element(),
+                    ],
                 ),
             ],
         );

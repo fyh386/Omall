@@ -128,8 +128,9 @@ impl History {
     }
 
     pub fn format_time(secs: u64) -> String {
-        let fmt = time::format_description::parse_borrowed::<2>("[year]-[month]-[day] [hour]:[minute]")
-            .expect("valid time format");
+        let fmt =
+            time::format_description::parse_borrowed::<2>("[year]-[month]-[day] [hour]:[minute]")
+                .expect("valid time format");
         let Ok(utc) = time::OffsetDateTime::from_unix_timestamp(secs as i64) else {
             return String::new();
         };

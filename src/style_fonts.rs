@@ -65,7 +65,9 @@ pub fn font_family_from_file(path: &Path) -> Option<String> {
         let text = match platform {
             0 | 3 => {
                 let units: Vec<u16> = bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| u16::from_be_bytes([c[0], c[1]]))
                     .collect();
                 String::from_utf16_lossy(&units)
@@ -109,10 +111,7 @@ pub fn load_font_file(cx: &gpui_kit::App, path: &Path) -> Result<String, String>
     }
     if let Some(family) = parsed {
         let after = cx.text_system().all_font_names();
-        if after
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(&family))
-        {
+        if after.iter().any(|n| n.eq_ignore_ascii_case(&family)) {
             return Ok(family);
         }
     }

@@ -12,11 +12,26 @@ pub struct SmartTemplate {
 }
 
 pub const TEMPLATES: &[SmartTemplate] = &[
-    SmartTemplate { key: "recent7", name: "最近 7 天修改" },
-    SmartTemplate { key: "images", name: "图片" },
-    SmartTemplate { key: "documents", name: "文档" },
-    SmartTemplate { key: "archives", name: "压缩包" },
-    SmartTemplate { key: "big100", name: "大于 100 MB 的文件" },
+    SmartTemplate {
+        key: "recent7",
+        name: "最近 7 天修改",
+    },
+    SmartTemplate {
+        key: "images",
+        name: "图片",
+    },
+    SmartTemplate {
+        key: "documents",
+        name: "文档",
+    },
+    SmartTemplate {
+        key: "archives",
+        name: "压缩包",
+    },
+    SmartTemplate {
+        key: "big100",
+        name: "大于 100 MB 的文件",
+    },
 ];
 
 pub fn template_query(key: &str) -> SmartQuery {
@@ -27,19 +42,40 @@ pub fn template_query(key: &str) -> SmartQuery {
         },
         "images" => SmartQuery {
             ext: vec![
-                "png".into(), "jpg".into(), "jpeg".into(), "gif".into(), "webp".into(), "bmp".into(), "heic".into(),
+                "png".into(),
+                "jpg".into(),
+                "jpeg".into(),
+                "gif".into(),
+                "webp".into(),
+                "bmp".into(),
+                "heic".into(),
             ],
             ..Default::default()
         },
         "documents" => SmartQuery {
             ext: vec![
-                "doc".into(), "docx".into(), "xls".into(), "xlsx".into(), "ppt".into(), "pptx".into(),
-                "pdf".into(), "txt".into(), "md".into(),
+                "doc".into(),
+                "docx".into(),
+                "xls".into(),
+                "xlsx".into(),
+                "ppt".into(),
+                "pptx".into(),
+                "pdf".into(),
+                "txt".into(),
+                "md".into(),
             ],
             ..Default::default()
         },
         "archives" => SmartQuery {
-            ext: vec!["zip".into(), "7z".into(), "rar".into(), "tar".into(), "gz".into(), "xz".into(), "zst".into()],
+            ext: vec![
+                "zip".into(),
+                "7z".into(),
+                "rar".into(),
+                "tar".into(),
+                "gz".into(),
+                "xz".into(),
+                "zst".into(),
+            ],
             ..Default::default()
         },
         "big100" => SmartQuery {
@@ -61,7 +97,11 @@ impl SmartQuery {
         }
         if !self.ext.is_empty() {
             let ext = item.ext.to_ascii_lowercase();
-            if !self.ext.iter().any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext)) {
+            if !self
+                .ext
+                .iter()
+                .any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext))
+            {
                 return false;
             }
         }
@@ -201,7 +241,9 @@ mod tests {
         let ext = if is_dir {
             String::new()
         } else {
-            name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+            name.rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .unwrap_or_default()
         };
         DesktopItem {
             path: PathBuf::from(format!("C:\\demo\\{name}")),

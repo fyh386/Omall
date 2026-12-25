@@ -84,11 +84,7 @@ fn md_alt(alt: &str, fallback: &str) -> String {
 }
 
 fn image_markdown(id: &str, alt: &str, fallback: &str) -> String {
-    format!(
-        "\n![{}](omall-office://{})\n\n",
-        md_alt(alt, fallback),
-        id
-    )
+    format!("\n![{}](omall-office://{})\n\n", md_alt(alt, fallback), id)
 }
 
 pub fn format_label(ext: &str) -> &'static str {
@@ -177,7 +173,9 @@ fn xml_unescape(src: &str) -> String {
             "quot" => Some('"'),
             "apos" => Some('\''),
             _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                u32::from_str_radix(&ent[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
             }
             _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
@@ -232,7 +230,8 @@ fn find_open_tag(xml: &str, from: usize, name: &str) -> Option<(usize, usize, bo
 fn tag_attr(tag: &str, name: &str) -> Option<String> {
     let bytes = tag.as_bytes();
     let mut i = 1;
-    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' && bytes[i] != b'/' {
+    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' && bytes[i] != b'/'
+    {
         i += 1;
     }
     while i < bytes.len() {
@@ -240,7 +239,11 @@ fn tag_attr(tag: &str, name: &str) -> Option<String> {
             i += 1;
         }
         let ks = i;
-        while i < bytes.len() && bytes[i] != b'=' && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+        while i < bytes.len()
+            && bytes[i] != b'='
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'>'
+        {
             i += 1;
         }
         let key = &tag[ks..i];
@@ -457,10 +460,7 @@ fn parse_shared_strings(zip: &mut zip::ZipArchive<std::fs::File>) -> Vec<String>
     shared
 }
 
-fn parse_xlsx_sheet(
-    xml: &str,
-    shared: &[String],
-) -> (Vec<Vec<String>>, bool, bool) {
+fn parse_xlsx_sheet(xml: &str, shared: &[String]) -> (Vec<Vec<String>>, bool, bool) {
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut truncated_rows = false;
     let mut truncated_cols = false;
@@ -516,7 +516,12 @@ fn parse_xlsx_sheet(
             cells.push((col, value));
             cpos = next_pos;
         }
-        let count = cells.iter().map(|(c, _)| c + 1).max().unwrap_or(0).min(MAX_XLSX_COLS);
+        let count = cells
+            .iter()
+            .map(|(c, _)| c + 1)
+            .max()
+            .unwrap_or(0)
+            .min(MAX_XLSX_COLS);
         let mut row = vec![String::new(); count];
         for (c, v) in cells {
             if c < row.len() {
@@ -689,7 +694,10 @@ fn load_xlsx(path: &Path) -> Result<ConvertedOffice, String> {
         }
     }
     if sheet_count > MAX_XLSX_SHEETS {
-        md.push_str(&format!("> 其余 {} 个工作表未预览\n", sheet_count - MAX_XLSX_SHEETS));
+        md.push_str(&format!(
+            "> 其余 {} 个工作表未预览\n",
+            sheet_count - MAX_XLSX_SHEETS
+        ));
     }
     Ok(ConvertedOffice {
         markdown: md.trim_end().to_string(),
@@ -950,7 +958,8 @@ mod tests {
     use std::io::Write;
 
     fn make_zip(name: &str, files: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("omall_office_{}_{}", name, std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("omall_office_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
@@ -982,10 +991,22 @@ mod tests {
         let path = make_text_zip(
             "sample.xlsx",
             &[
-                ("xl/workbook.xml", r#"<workbook><sheets><sheet name="数据" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
-                ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#),
-                ("xl/sharedStrings.xml", r#"<sst><si><t>名称</t></si><si><t>数量</t></si></sst>"#),
-                ("xl/worksheets/sheet1.xml", r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>苹果</t></is></c><c r="B2"><v>42</v></c></row></sheetData></worksheet>"#),
+                (
+                    "xl/workbook.xml",
+                    r#"<workbook><sheets><sheet name="数据" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+                ),
+                (
+                    "xl/_rels/workbook.xml.rels",
+                    r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#,
+                ),
+                (
+                    "xl/sharedStrings.xml",
+                    r#"<sst><si><t>名称</t></si><si><t>数量</t></si></sst>"#,
+                ),
+                (
+                    "xl/worksheets/sheet1.xml",
+                    r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>苹果</t></is></c><c r="B2"><v>42</v></c></row></sheetData></worksheet>"#,
+                ),
             ],
         );
         let OfficeDoc::Converted(doc) = load(&path).unwrap() else {
@@ -1001,13 +1022,16 @@ mod tests {
     fn parses_minimal_pptx_slides() {
         let path = make_text_zip(
             "sample.pptx",
-            &[(
-                "ppt/slides/slide2.xml",
-                r#"<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第二页 &amp; 内容</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
-            ), (
-                "ppt/slides/slide1.xml",
-                r#"<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>标题一</a:t></a:r></a:p><a:p><a:r><a:t>要点</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
-            )],
+            &[
+                (
+                    "ppt/slides/slide2.xml",
+                    r#"<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第二页 &amp; 内容</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                ),
+                (
+                    "ppt/slides/slide1.xml",
+                    r#"<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>标题一</a:t></a:r></a:p><a:p><a:r><a:t>要点</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                ),
+            ],
         );
         let OfficeDoc::Converted(doc) = load(&path).unwrap() else {
             panic!("expected converted pptx");
@@ -1035,7 +1059,11 @@ mod tests {
         };
         assert!(doc.markdown.contains("前文"));
         assert!(doc.markdown.contains("后文"));
-        assert!(doc.markdown.contains("![示例图](omall-office://img1)"), "{}", doc.markdown);
+        assert!(
+            doc.markdown.contains("![示例图](omall-office://img1)"),
+            "{}",
+            doc.markdown
+        );
         assert_eq!(doc.images.len(), 1);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -1057,7 +1085,11 @@ mod tests {
         let OfficeDoc::Converted(doc) = load(&path).unwrap() else {
             panic!("expected converted xlsx");
         };
-        assert!(doc.markdown.contains("![工作表图片](omall-office://img1)"), "{}", doc.markdown);
+        assert!(
+            doc.markdown.contains("![工作表图片](omall-office://img1)"),
+            "{}",
+            doc.markdown
+        );
         assert_eq!(doc.images.len(), 1);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -1078,7 +1110,11 @@ mod tests {
             panic!("expected converted pptx");
         };
         assert!(doc.markdown.contains("图文"));
-        assert!(doc.markdown.contains("![配图](omall-office://img1)"), "{}", doc.markdown);
+        assert!(
+            doc.markdown.contains("![配图](omall-office://img1)"),
+            "{}",
+            doc.markdown
+        );
         assert_eq!(doc.images.len(), 1);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }

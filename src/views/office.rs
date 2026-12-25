@@ -118,7 +118,11 @@ impl OfficeState {
                 for (segment, index) in self.find_indexes.iter().enumerate() {
                     if let Some(index) = index {
                         for (start, end) in index.find(&query) {
-                            out.push(OfficeMatch { segment, start, end });
+                            out.push(OfficeMatch {
+                                segment,
+                                start,
+                                end,
+                            });
                         }
                     }
                 }
@@ -325,9 +329,9 @@ fn office_markdown_view(
                                 div()
                                     .px(px(10.))
                                     .py(px(6.))
-                                    .rounded(px(6.))
+                                    .rounded(theme::radius_xs())
                                     .bg(colors.soft)
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .text_color(colors.muted)
                                     .child(label),
                             )
@@ -357,13 +361,13 @@ fn office_markdown_view(
         .overflow_y_scroll()
         .track_scroll(&scroll)
         .p(px(26.))
-        .rounded(px(10.))
+        .rounded(theme::radius_md())
         .bg(colors.layer)
         .border_1()
         .border_color(colors.stroke)
         .flex()
         .flex_col()
-        .gap(px(8.))
+        .gap(theme::space_sm())
         .children(children)
         .into_any_element()
 }
@@ -498,7 +502,7 @@ impl Omall {
                 .child(
                     div()
                         .max_w(px(520.))
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .line_height(relative(1.6))
                         .text_color(muted)
                         .child(err),
@@ -515,7 +519,7 @@ impl Omall {
                         .w_full()
                         .flex()
                         .justify_center()
-                        .p(px(24.))
+                        .p(theme::space_xl())
                         .child(office_markdown_view(
                             &self.office.segments,
                             &converted.markdown,
@@ -547,7 +551,7 @@ impl Omall {
                         .child(
                             div()
                                 .max_w(px(520.))
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .line_height(relative(1.6))
                                 .text_color(muted)
                                 .child(msg.clone()),
@@ -572,7 +576,7 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .bg(paper)
                 .child(assets::icon(Icon::Office, 34., muted))
                 .child(
@@ -584,7 +588,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(muted)
                         .child(crate::i18n::t("支持 DOCX / XLSX / PPTX 内嵌预览（含图片）；DOC / XLS / PPT 可点击工具栏「编辑」用系统 Office 打开")),
                 )
@@ -596,10 +600,10 @@ impl Omall {
                         .px(px(14.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .bg(theme::success())
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::hex(0xffffff))
                         .hover(|s| s.bg(theme::success_press()))
@@ -623,7 +627,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -634,7 +638,7 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .px(px(14.))
             .bg(toolbar_bg)
             .border_t_1()
@@ -642,17 +646,20 @@ impl Omall {
             .children(status_items)
             .child(div().flex_1())
             .when_some(notice, |d, n| {
-                d.child(div().text_size(px(12.)).text_color(accent).child(n))
+                d.child(
+                    div()
+                        .text_size(theme::text_meta())
+                        .text_color(accent)
+                        .child(n),
+                )
             });
 
         card.when_some(find_bar, |d, bar| d.child(bar))
             .child(body)
             .child(status)
-            .capture_any_mouse_down(cx.listener(
-                |this, ev: &MouseDownEvent, _window, cx| {
-                    this.begin_view_context_menu(ev, cx);
-                },
-            ))
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                this.begin_view_context_menu(ev, cx);
+            }))
             .into_any_element()
     }
 }
@@ -663,12 +670,17 @@ mod tests {
 
     #[test]
     fn splits_office_markdown_image_blocks() {
-        let md = "## 幻灯片 1\n\n![配图](omall-office://img1)\n\n正文\n\n![图2](omall-office://img2)";
+        let md =
+            "## 幻灯片 1\n\n![配图](omall-office://img1)\n\n正文\n\n![图2](omall-office://img2)";
         let segs = split_office_markdown(md);
         assert_eq!(segs.len(), 4);
         assert!(matches!(&segs[0], OfficeMdSegment::Text(t) if t.contains("幻灯片 1")));
-        assert!(matches!(&segs[1], OfficeMdSegment::Image { alt, id } if alt == "配图" && id == "img1"));
+        assert!(
+            matches!(&segs[1], OfficeMdSegment::Image { alt, id } if alt == "配图" && id == "img1")
+        );
         assert!(matches!(&segs[2], OfficeMdSegment::Text(t) if t.trim() == "正文"));
-        assert!(matches!(&segs[3], OfficeMdSegment::Image { alt, id } if alt == "图2" && id == "img2"));
+        assert!(
+            matches!(&segs[3], OfficeMdSegment::Image { alt, id } if alt == "图2" && id == "img2")
+        );
     }
 }

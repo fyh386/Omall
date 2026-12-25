@@ -23,9 +23,7 @@ fn choice_label(choice: files::ConflictChoice) -> &'static str {
 impl Omall {
     /// 冲突对话框（对照 Arke conflict_dialog.rs）：逐项选择、全部按钮、显示两侧信息与“较新”标记。
     pub(super) fn render_conflict_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Some(dialog) = self.files.conflict_dialog.as_ref() else {
-            return None;
-        };
+        let dialog = self.files.conflict_dialog.as_ref()?;
         let conflicts = dialog.scan.conflicts.clone();
         let choices = dialog.choices.clone();
         let cursor = dialog.cursor;
@@ -61,19 +59,28 @@ impl Omall {
         let mut rows: Vec<AnyElement> = Vec::new();
         for (ix, conflict) in conflicts.iter().enumerate() {
             let at_cursor = ix == cursor;
-            let current = choices.get(ix).copied().unwrap_or(files::ConflictChoice::KeepBoth);
+            let current = choices
+                .get(ix)
+                .copied()
+                .unwrap_or(files::ConflictChoice::KeepBoth);
             let newer = conflict.incoming_newer();
             let incoming_line = format!("此项目：{}", side_details(&conflict.incoming, &time));
             let existing_line = format!("已有的：{}", side_details(&conflict.existing, &time));
             let line_el = |label: String, mark: bool| {
                 div()
                     .flex()
-                    .gap(px(4.))
-                    .text_size(px(11.5))
+                    .gap(theme::space_xs())
+                    .text_size(theme::text_caption())
                     .text_color(muted)
                     .whitespace_nowrap()
                     .overflow_hidden()
-                    .child(div().min_w_0().overflow_hidden().text_ellipsis().child(label))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(label),
+                    )
                     .when(mark, |d| {
                         d.child(
                             div()
@@ -91,11 +98,11 @@ impl Omall {
                 let mut btn = div()
                     .id(SharedString::from(format!("conflict-{ix}-{k}")))
                     .h(px(24.))
-                    .px(px(8.))
+                    .px(theme::space_sm())
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
-                    .text_size(px(11.5))
+                    .rounded(theme::radius_xs())
+                    .text_size(theme::text_caption())
                     .whitespace_nowrap()
                     .when(active, |d| {
                         d.bg(accent.opacity(0.16))
@@ -122,9 +129,9 @@ impl Omall {
                 .items_center()
                 .gap(px(10.))
                 .w_full()
-                .px(px(8.))
+                .px(theme::space_sm())
                 .py(px(6.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .when(at_cursor, |d| d.bg(soft))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -133,19 +140,15 @@ impl Omall {
                     }
                     cx.notify();
                 }))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .child(assets::icon(
-                            if conflict.incoming.is_dir {
-                                Icon::Files
-                            } else {
-                                Icon::File
-                            },
-                            15.,
-                            muted,
-                        )),
-                )
+                .child(div().flex_shrink_0().child(assets::icon(
+                    if conflict.incoming.is_dir {
+                        Icon::Files
+                    } else {
+                        Icon::File
+                    },
+                    15.,
+                    muted,
+                )))
                 .child(
                     div()
                         .flex_1()
@@ -155,7 +158,7 @@ impl Omall {
                         .gap(px(2.))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -184,9 +187,9 @@ impl Omall {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
-                .text_size(px(11.5))
+                .text_size(theme::text_caption())
                 .text_color(ink)
                 .bg(soft)
                 .hover(move |s| s.bg(accent.opacity(0.16)))
@@ -200,8 +203,13 @@ impl Omall {
             .flex()
             .items_center()
             .flex_wrap()
-            .gap(px(8.))
-            .child(div().text_size(px(12.)).text_color(muted).child(crate::i18n::t("全部：")))
+            .gap(theme::space_sm())
+            .child(
+                div()
+                    .text_size(theme::text_meta())
+                    .text_color(muted)
+                    .child(crate::i18n::t("全部：")),
+            )
             .child(all_btn(
                 "conflict-all-keep",
                 "全部保留两者",
@@ -222,7 +230,7 @@ impl Omall {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(8.))
+            .gap(theme::space_sm())
             .child(
                 div()
                     .id("conflict-cancel")
@@ -230,10 +238,10 @@ impl Omall {
                     .px(px(14.))
                     .flex()
                     .items_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .bg(soft)
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink)
                     .hover(|s| s.bg(line))
                     .child(crate::i18n::t("取消"))
@@ -247,13 +255,13 @@ impl Omall {
                 div()
                     .id("conflict-go")
                     .h(px(30.))
-                    .px(px(16.))
+                    .px(theme::space_lg())
                     .flex()
                     .items_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .bg(accent.opacity(0.16))
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(accent)
                     .hover(|s| s.bg(accent.opacity(0.24)))
@@ -291,12 +299,12 @@ impl Omall {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .p(px(16.))
-                        .rounded(px(12.))
+                        .p(theme::space_lg())
+                        .rounded(theme::radius_lg())
                         .bg(panel)
                         .border_1()
                         .border_color(line)
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(ink)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(
@@ -305,7 +313,12 @@ impl Omall {
                                 .font_weight(FontWeight::BOLD)
                                 .child(crate::i18n::t("有些名称已被占用")),
                         )
-                        .child(div().text_size(px(12.)).text_color(muted).child(body))
+                        .child(
+                            div()
+                                .text_size(theme::text_meta())
+                                .text_color(muted)
+                                .child(body),
+                        )
                         .child(all_row)
                         .child(
                             div()
@@ -318,7 +331,7 @@ impl Omall {
                                 .border_t_1()
                                 .border_b_1()
                                 .border_color(line)
-                                .py(px(4.))
+                                .py(theme::space_xs())
                                 .children(rows),
                         )
                         .child(footer),

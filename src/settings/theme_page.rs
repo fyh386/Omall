@@ -20,9 +20,9 @@ impl SettingsView {
                     .w(px(238.))
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .p(px(10.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(if selected {
@@ -36,7 +36,7 @@ impl SettingsView {
                         div()
                             .w_full()
                             .h(px(68.))
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .bg(pv_bg)
                             .border_1()
                             .border_color(pv_muted.opacity(0.3))
@@ -46,19 +46,25 @@ impl SettingsView {
                             .gap(px(5.))
                             .child(div().w(px(70.)).h(px(7.)).rounded_full().bg(pv_ink))
                             .child(div().w_full().h(px(4.)).rounded_full().bg(pv_muted))
-                            .child(div().w(px(120.)).h(px(4.)).rounded_full().bg(pv_muted.opacity(0.65)))
+                            .child(
+                                div()
+                                    .w(px(120.))
+                                    .h(px(4.))
+                                    .rounded_full()
+                                    .bg(pv_muted.opacity(0.65)),
+                            )
                             .child(div().w(px(48.)).h(px(5.)).rounded_full().bg(pv_accent)),
                     )
                     .child(
                         div()
-                            .px(px(4.))
+                            .px(theme::space_xs())
                             .flex()
                             .items_center()
                             .gap(px(6.))
                             .child(assets::icon(icon, 13., theme::ink2().opacity(0.7)))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(theme::text_meta())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::ink())
                                     .child(pref.label()),
@@ -69,8 +75,8 @@ impl SettingsView {
                                     div()
                                         .flex()
                                         .items_center()
-                                        .gap(px(4.))
-                                        .text_size(px(11.))
+                                        .gap(theme::space_xs())
+                                        .text_size(theme::text_micro())
                                         .text_color(theme::accent())
                                         .child(
                                             div()
@@ -85,9 +91,9 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .px(px(4.))
+                            .px(theme::space_xs())
                             .pb(px(2.))
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(pref.description()),
@@ -105,8 +111,8 @@ impl SettingsView {
         }
 
         let editor = self.theme_editor.clone();
-        let save_btn = Self::general_action("theme-override-save", "保存样式注入", true)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        let save_btn = Self::general_action("theme-override-save", "保存样式注入", true).on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
                 let raw = this.theme_editor.read(cx).value().trim().to_string();
                 let parsed = if raw.is_empty() {
                     Ok(ThemeOverride::default())
@@ -133,9 +139,10 @@ impl SettingsView {
                 app::apply_component_theme(window, cx);
                 this.message = Some("自定义样式注入已保存，立即生效".into());
                 cx.notify();
-            }));
-        let clear_btn = Self::general_action("theme-override-clear", "恢复默认", false)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            }),
+        );
+        let clear_btn = Self::general_action("theme-override-clear", "恢复默认", false).on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.theme_editor
                     .update(cx, |state, cx| state.set_value("", window, cx));
                 let mut prefs = cx.global::<Prefs>().clone();
@@ -145,7 +152,8 @@ impl SettingsView {
                 app::apply_component_theme(window, cx);
                 this.message = Some("已清除自定义样式注入".into());
                 cx.notify();
-            }));
+            }),
+        );
         let hint = "使用 JSON 覆盖当前主题的样式 token（留空保存即恢复默认），例如：\n{ \"accent\": \"#7aa2f7\", \"window_bg\": \"#16161e\", \"content_ink\": \"#c0caf5\" }\n可用键：window_bg、card、panel_bg、layer、ink、ink2、accent、hover_strong、press、stroke、stroke_strong；内容区：paper、toolbar、content_layer、content_stroke、content_ink、content_muted、content_accent、content_line、code_bg、soft、softer、active_tab、hover_text、canvas、view_panel、view_soft。颜色支持 #RRGGBB / #RRGGBBAA。";
         let mut injection = div()
             .w_full()
@@ -153,53 +161,48 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.))
             .p(px(18.))
-            .rounded(px(10.))
+            .rounded(theme::radius_md())
             .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::stroke())
             .child(
                 div()
-                    .text_size(px(13.5))
+                    .text_size(theme::text_body())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink())
                     .child(crate::i18n::t("自定义样式注入")),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.65))
                     .text_color(theme::ink2())
                     .child(hint),
             )
             .child(
-                div()
-                    .w_full()
-                    .min_h(px(108.))
-                    .max_h(px(200.))
-                    .flex()
-                    .child(
-                        Textarea::new(&editor)
-                            .appearance(false)
-                            .bordered(true)
-                            .w_full()
-                            .min_h(px(108.))
-                            .px(px(9.))
-                            .py(px(6.))
-                            .text_size(px(12.5)),
-                    ),
+                div().w_full().min_h(px(108.)).max_h(px(200.)).flex().child(
+                    Textarea::new(&editor)
+                        .appearance(false)
+                        .bordered(true)
+                        .w_full()
+                        .min_h(px(108.))
+                        .px(px(9.))
+                        .py(px(6.))
+                        .text_size(theme::text_ui()),
+                ),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(save_btn)
                     .child(clear_btn),
             );
         if let Some(msg) = &self.message {
             injection = injection.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::accent())
                     .child(msg.clone()),
             );
@@ -208,7 +211,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .child(Self::page_header(
                 "主题设置",
                 "内置主流主题预设与全局自定义样式注入，切换后立即生效并同步到所有窗口。",
@@ -217,7 +220,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(12.))
+                    .gap(theme::space_md())
                     .children(cards),
             )
             .child(injection)

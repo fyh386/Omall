@@ -87,11 +87,7 @@ pub(super) async fn run_torrent_add(
             let Some(t) = s.tasks.iter().find(|t| t.id == id) else {
                 return Ok(());
             };
-            (
-                t.source.clone(),
-                t.save_dir.clone(),
-                s.bt_trackers.clone(),
-            )
+            (t.source.clone(), t.save_dir.clone(), s.bt_trackers.clone())
         };
         let session = ensure_session(&shared, &session_lock).await?;
         let add = if Path::new(&source).is_file() {
@@ -121,8 +117,9 @@ pub(super) async fn run_torrent_add(
             .await
             .map_err(|e| format!("添加种子任务失败：{e}"))?;
         let (torrent_id, handle) = match resp {
-            AddTorrentResponse::Added(tid, h)
-            | AddTorrentResponse::AlreadyManaged(tid, h) => (tid, h),
+            AddTorrentResponse::Added(tid, h) | AddTorrentResponse::AlreadyManaged(tid, h) => {
+                (tid, h)
+            }
             _ => return Err("无法解析种子内容".into()),
         };
         let (name, files) = torrent_meta(&handle);
@@ -197,9 +194,7 @@ pub(super) async fn run_torrent_add(
             }
         };
         if !still_exists {
-            let _ = session
-                .delete(TorrentIdOrHash::Id(torrent_id), false)
-                .await;
+            let _ = session.delete(TorrentIdOrHash::Id(torrent_id), false).await;
             return Ok(());
         }
         if needs_start {
@@ -212,12 +207,12 @@ pub(super) async fn run_torrent_add(
     .await;
     if let Err(e) = result {
         let mut s = lock(&shared);
-        if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id) {
-            if matches!(t.status, TaskStatus::Downloading | TaskStatus::Queued) {
-                t.status = TaskStatus::Failed;
-                t.error = Some(e);
-                s.persist_version += 1;
-            }
+        if let Some(t) = s.tasks.iter_mut().find(|t| t.id == id)
+            && matches!(t.status, TaskStatus::Downloading | TaskStatus::Queued)
+        {
+            t.status = TaskStatus::Failed;
+            t.error = Some(e);
+            s.persist_version += 1;
         }
         if matches!(s.controls.get(&id), Some(Control::Abort(_))) {
             s.controls.remove(&id);
@@ -291,18 +286,20 @@ pub(super) async fn watch_torrent(
                 .as_ref()
                 .map(|l| l.snapshot.peer_stats.live as u64)
                 .unwrap_or(0);
-            t.progress.set_connections(if t.status == TaskStatus::Downloading {
-                live_peers
-            } else {
-                0
-            });
+            t.progress
+                .set_connections(if t.status == TaskStatus::Downloading {
+                    live_peers
+                } else {
+                    0
+                });
             t.progress.set_units(0, 0);
             match t.status {
                 TaskStatus::Paused | TaskStatus::Stopped | TaskStatus::Completed => {}
                 _ => match stats.state {
                     TorrentStatsState::Error => {
                         let err = stats.error.unwrap_or_else(|| "BT 下载错误".into());
-                        if t.status != TaskStatus::Failed || t.error.as_deref() != Some(err.as_str())
+                        if t.status != TaskStatus::Failed
+                            || t.error.as_deref() != Some(err.as_str())
                         {
                             t.status = TaskStatus::Failed;
                             t.progress.set_connections(0);
@@ -340,4 +337,3 @@ pub(super) async fn watch_torrent(
         }
     }
 }
-

@@ -2,7 +2,9 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use gpui_kit::{AssetSource, Hsla, Image, ImageFormat, IntoElement, Pixels, SharedString, Styled as _, Svg, svg};
+use gpui_kit::{
+    AssetSource, Hsla, Image, ImageFormat, IntoElement, Pixels, SharedString, Styled as _, Svg, svg,
+};
 
 macro_rules! icons {
     ($($variant:ident => $name:literal),* $(,)?) => {
@@ -146,7 +148,6 @@ pub fn icon(icon: Icon, size: f32, color: Hsla) -> Svg {
 pub fn _into(icon: Icon, size: f32, color: Hsla) -> impl IntoElement {
     self::icon(icon, size, color)
 }
-
 
 thread_local! {
     static BRAND_IMAGE: RefCell<Option<Arc<Image>>> = const { RefCell::new(None) };

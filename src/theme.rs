@@ -25,11 +25,23 @@ pub fn hex(v: u32) -> Hsla {
 }
 
 pub fn white(a: f32) -> Hsla {
-    Rgba { r: 1., g: 1., b: 1., a }.into()
+    Rgba {
+        r: 1.,
+        g: 1.,
+        b: 1.,
+        a,
+    }
+    .into()
 }
 
 pub fn black(a: f32) -> Hsla {
-    Rgba { r: 0., g: 0., b: 0., a }.into()
+    Rgba {
+        r: 0.,
+        g: 0.,
+        b: 0.,
+        a,
+    }
+    .into()
 }
 
 /// 解析 manifest 中的 #rrggbb 颜色 token，失败时回退。
@@ -609,6 +621,66 @@ static STATE: OnceLock<RwLock<ThemeState>> = OnceLock::new();
 
 pub const DEFAULT_UI_FONT_SIZE: f32 = 13.5;
 
+/// Quiet Focus 字号层级（f32，供 px(...) 与缩放表达式复用）。
+pub const TEXT_MICRO: f32 = 11.0;
+pub const TEXT_CAPTION: f32 = 11.5;
+pub const TEXT_META: f32 = 12.0;
+pub const TEXT_UI: f32 = 12.5;
+pub const TEXT_LABEL: f32 = 13.0;
+pub const TEXT_BODY: f32 = 13.5;
+
+/// Quiet Focus 圆角分级与 4/8/12/16/24 间距节奏。
+pub fn radius_xs() -> Pixels {
+    px(6.)
+}
+pub fn radius_sm() -> Pixels {
+    px(8.)
+}
+pub fn radius_md() -> Pixels {
+    px(10.)
+}
+pub fn radius_lg() -> Pixels {
+    px(12.)
+}
+pub fn radius_xl() -> Pixels {
+    px(16.)
+}
+
+pub fn space_xs() -> Pixels {
+    px(4.)
+}
+pub fn space_sm() -> Pixels {
+    px(8.)
+}
+pub fn space_md() -> Pixels {
+    px(12.)
+}
+pub fn space_lg() -> Pixels {
+    px(16.)
+}
+pub fn space_xl() -> Pixels {
+    px(24.)
+}
+
+pub fn text_micro() -> Pixels {
+    px(TEXT_MICRO)
+}
+pub fn text_caption() -> Pixels {
+    px(TEXT_CAPTION)
+}
+pub fn text_meta() -> Pixels {
+    px(TEXT_META)
+}
+pub fn text_ui() -> Pixels {
+    px(TEXT_UI)
+}
+pub fn text_label() -> Pixels {
+    px(TEXT_LABEL)
+}
+pub fn text_body() -> Pixels {
+    px(TEXT_BODY)
+}
+
 #[derive(Clone)]
 struct UiStyleState {
     font_size: f32,
@@ -764,29 +836,55 @@ pub fn stroke_strong() -> Hsla {
     s.custom.stroke_strong.unwrap_or(s.shell.stroke_strong)
 }
 pub fn success() -> Hsla {
-    if is_dark() { hex(0x2f9b6b) } else { hex(0x1f8a5b) }
+    if is_dark() {
+        hex(0x2f9b6b)
+    } else {
+        hex(0x1f8a5b)
+    }
 }
 
 pub fn success_press() -> Hsla {
-    if is_dark() { hex(0x26835a) } else { hex(0x18754d) }
+    if is_dark() {
+        hex(0x26835a)
+    } else {
+        hex(0x18754d)
+    }
 }
 
 pub fn warning() -> Hsla {
-    if is_dark() { hex(0xe0a44a) } else { hex(0xa66a12) }
+    if is_dark() {
+        hex(0xe0a44a)
+    } else {
+        hex(0xa66a12)
+    }
 }
 
 pub fn accent_soft() -> Hsla {
-    if is_dark() { hex(0x1b2a4a) } else { hex(0xeaf1ff) }
+    if is_dark() {
+        hex(0x1b2a4a)
+    } else {
+        hex(0xeaf1ff)
+    }
 }
 
 pub fn danger() -> Hsla {
-    if is_dark() { hex(0xd9544d) } else { hex(0xcf4a43) }
+    if is_dark() {
+        hex(0xd9544d)
+    } else {
+        hex(0xcf4a43)
+    }
 }
 
-pub fn danger_press() -> Hsla { hex(0xb33a35) }
-pub fn danger_ink() -> Hsla { hex(0xffffff) }
+pub fn danger_press() -> Hsla {
+    hex(0xb33a35)
+}
+pub fn danger_ink() -> Hsla {
+    hex(0xffffff)
+}
 
-pub fn radius_card() -> Pixels { px(12.) }
+pub fn radius_card() -> Pixels {
+    px(12.)
+}
 
 /// 文本 / Markdown 等内容区内联配色。
 pub struct ContentColors {
@@ -860,19 +958,45 @@ pub fn content_colors(style: &ViewStyle) -> ContentColors {
             hover_text: hex(0x4a4438),
         }
     };
-    if let Some(v) = st.custom.paper { colors.paper = v; }
-    if let Some(v) = st.custom.toolbar { colors.toolbar = v; }
-    if let Some(v) = st.custom.content_layer { colors.layer = v; }
-    if let Some(v) = st.custom.content_stroke { colors.stroke = v; }
-    if let Some(v) = st.custom.content_ink { colors.ink = v; }
-    if let Some(v) = st.custom.content_muted { colors.muted = v; }
-    if let Some(v) = st.custom.content_accent { colors.accent = v; }
-    if let Some(v) = st.custom.content_line { colors.line = v; }
-    if let Some(v) = st.custom.code_bg { colors.code_bg = v; }
-    if let Some(v) = st.custom.soft { colors.soft = v; }
-    if let Some(v) = st.custom.softer { colors.softer = v; }
-    if let Some(v) = st.custom.active_tab { colors.active_tab = v; }
-    if let Some(v) = st.custom.hover_text { colors.hover_text = v; }
+    if let Some(v) = st.custom.paper {
+        colors.paper = v;
+    }
+    if let Some(v) = st.custom.toolbar {
+        colors.toolbar = v;
+    }
+    if let Some(v) = st.custom.content_layer {
+        colors.layer = v;
+    }
+    if let Some(v) = st.custom.content_stroke {
+        colors.stroke = v;
+    }
+    if let Some(v) = st.custom.content_ink {
+        colors.ink = v;
+    }
+    if let Some(v) = st.custom.content_muted {
+        colors.muted = v;
+    }
+    if let Some(v) = st.custom.content_accent {
+        colors.accent = v;
+    }
+    if let Some(v) = st.custom.content_line {
+        colors.line = v;
+    }
+    if let Some(v) = st.custom.code_bg {
+        colors.code_bg = v;
+    }
+    if let Some(v) = st.custom.soft {
+        colors.soft = v;
+    }
+    if let Some(v) = st.custom.softer {
+        colors.softer = v;
+    }
+    if let Some(v) = st.custom.active_tab {
+        colors.active_tab = v;
+    }
+    if let Some(v) = st.custom.hover_text {
+        colors.hover_text = v;
+    }
     colors
 }
 
@@ -903,7 +1027,11 @@ pub fn component_palette() -> ComponentPalette {
             background: st.custom.paper.unwrap_or(c.paper),
             foreground: st.custom.content_ink.unwrap_or(c.ink),
             primary,
-            primary_foreground: if st.dark { hex(0x0f1319) } else { hex(0xffffff) },
+            primary_foreground: if st.dark {
+                hex(0x0f1319)
+            } else {
+                hex(0xffffff)
+            },
             border: st.custom.content_line.unwrap_or(c.line),
             muted: st.custom.toolbar.unwrap_or(c.toolbar),
             muted_foreground: st.custom.content_muted.unwrap_or(c.muted),
@@ -998,7 +1126,10 @@ pub fn view_colors(
             ),
             accent: parse_hex(
                 &style.accent,
-                custom.content_accent.or(custom.accent).unwrap_or(shell.accent),
+                custom
+                    .content_accent
+                    .or(custom.accent)
+                    .unwrap_or(shell.accent),
             ),
             line: parse_hex(&style.line, hex(dark_line_fallback)),
             soft: white(0.06),
@@ -1016,13 +1147,27 @@ pub fn view_colors(
             soft: black(0.055),
         }
     };
-    if let Some(v) = st.custom.canvas { colors.canvas = v; }
-    if let Some(v) = st.custom.view_panel { colors.panel = v; }
-    if let Some(v) = st.custom.content_ink { colors.ink = v; }
-    if let Some(v) = st.custom.content_muted { colors.muted = v; }
-    if let Some(v) = st.custom.content_accent { colors.accent = v; }
-    if let Some(v) = st.custom.content_line { colors.line = v; }
-    if let Some(v) = st.custom.view_soft { colors.soft = v; }
+    if let Some(v) = st.custom.canvas {
+        colors.canvas = v;
+    }
+    if let Some(v) = st.custom.view_panel {
+        colors.panel = v;
+    }
+    if let Some(v) = st.custom.content_ink {
+        colors.ink = v;
+    }
+    if let Some(v) = st.custom.content_muted {
+        colors.muted = v;
+    }
+    if let Some(v) = st.custom.content_accent {
+        colors.accent = v;
+    }
+    if let Some(v) = st.custom.content_line {
+        colors.line = v;
+    }
+    if let Some(v) = st.custom.view_soft {
+        colors.soft = v;
+    }
     colors
 }
 

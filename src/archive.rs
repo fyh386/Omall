@@ -10,10 +10,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+use crc32fast::Hasher as Crc32Hasher;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use crc32fast::Hasher as Crc32Hasher;
 
 /// 加密压缩包未提供密码 / 密码错误时的哨兵错误文案，UI 据此弹出密码输入框重试。
 pub const PW_NEEDED: &str = "需要密码";
@@ -279,8 +279,11 @@ impl Format {
             Format::Iso
         } else if n.ends_with(".cab") {
             Format::Cab
-        } else if n.ends_with(".deb") || n.ends_with(".udeb") || n.ends_with(".ipk")
-            || n.ends_with(".ar") || n.ends_with(".a")
+        } else if n.ends_with(".deb")
+            || n.ends_with(".udeb")
+            || n.ends_with(".ipk")
+            || n.ends_with(".ar")
+            || n.ends_with(".a")
         {
             Format::Ar
         } else if n.ends_with(".cpio") {
@@ -478,14 +481,20 @@ fn detect_magic_format(path: &Path) -> Option<Format> {
     }
     // SFX RAR：在文件前 1 MiB 内扫描 RAR 签名
     if got >= 4 {
-        let len = fs::metadata(path).map(|m| m.len()).unwrap_or(0).min(1024 * 1024) as usize;
+        let len = fs::metadata(path)
+            .map(|m| m.len())
+            .unwrap_or(0)
+            .min(1024 * 1024) as usize;
         if len > 512 {
             let mut buf = vec![0u8; len];
             if File::open(path)
                 .and_then(|mut f| f.read_exact(&mut buf).map(|_| ()))
                 .is_ok()
             {
-                for sig in [b"Rar!\x1A\x07\x01\x00".as_slice(), b"Rar!\x1A\x07\x00".as_slice()] {
+                for sig in [
+                    b"Rar!\x1A\x07\x01\x00".as_slice(),
+                    b"Rar!\x1A\x07\x00".as_slice(),
+                ] {
                     if buf.windows(sig.len()).any(|w| w == sig) {
                         return Some(Format::Rar);
                     }
@@ -507,10 +516,10 @@ fn detect_for_path(path: &Path) -> Result<Format, String> {
 fn single_entry_name(file_name: &str) -> String {
     let lower = file_name.to_ascii_lowercase();
     for suffix in [".gz", ".xz", ".zst", ".bz2", ".lz4"] {
-        if lower.ends_with(suffix) {
-            if let Some(stripped) = file_name.get(..file_name.len().saturating_sub(suffix.len())) {
-                return stripped.to_string();
-            }
+        if lower.ends_with(suffix)
+            && let Some(stripped) = file_name.get(..file_name.len().saturating_sub(suffix.len()))
+        {
+            return stripped.to_string();
         }
     }
     Path::new(file_name)
@@ -531,7 +540,9 @@ fn open_reader(path: &Path, fmt: Format) -> Result<Box<dyn Read>, String> {
             zstd::stream::read::Decoder::new(BufReader::new(file))
                 .map_err(|e| format!("zstd 解码失败：{e}"))?,
         ),
-        Format::TarBz2 | Format::Bz2 => Box::new(bzip2_rs::DecoderReader::new(BufReader::new(file))),
+        Format::TarBz2 | Format::Bz2 => {
+            Box::new(bzip2_rs::DecoderReader::new(BufReader::new(file)))
+        }
         Format::TarLz4 | Format::Lz4 => {
             Box::new(lz4_flex::frame::FrameDecoder::new(BufReader::new(file)))
         }
@@ -558,16 +569,14 @@ struct RarEntryMeta {
     encrypted: bool,
 }
 
-fn open_rar_reader(
-    path: &Path,
-    password: Option<&str>,
-) -> Result<rar_rs::ArchiveReader, String> {
+fn open_rar_reader(path: &Path, password: Option<&str>) -> Result<rar_rs::ArchiveReader, String> {
     let pwd = password.filter(|p| !p.is_empty());
     let mut opts = rar_rs::OpenOptions::new();
     if let Some(p) = pwd {
         opts = opts.password(p);
     }
-    rar_rs::ArchiveReader::open_with(path, opts).map_err(|e| map_rar_err(e, pwd.is_some(), "RAR 解析失败"))
+    rar_rs::ArchiveReader::open_with(path, opts)
+        .map_err(|e| map_rar_err(e, pwd.is_some(), "RAR 解析失败"))
 }
 
 fn rar_entries(reader: &rar_rs::ArchiveReader) -> Vec<RarEntryMeta> {
@@ -692,7 +701,6 @@ fn validate_limits(entries: &[EntryInfo], limits: &ArchiveLimits) -> Result<u64,
     Ok(total)
 }
 
-
 // ---------------------------------------------------------------------------
 // 扩展只读容器：AR/DEB、CPIO、RPM、CAB、ISO9660
 // ---------------------------------------------------------------------------
@@ -706,14 +714,17 @@ struct ArMeta {
 fn ar_list(path: &Path) -> Result<Vec<ArMeta>, String> {
     let mut file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
     let mut magic = [0u8; 8];
-    file.read_exact(&mut magic).map_err(|e| format!("读取 AR 头失败：{e}"))?;
+    file.read_exact(&mut magic)
+        .map_err(|e| format!("读取 AR 头失败：{e}"))?;
     if &magic != b"!<arch>\n" {
         return Err("不是有效的 AR/DEB 压缩包".into());
     }
     let mut string_table: Vec<u8> = Vec::new();
     let mut out = Vec::new();
     loop {
-        let pos = file.stream_position().map_err(|e| format!("读取失败：{e}"))?;
+        let pos = file
+            .stream_position()
+            .map_err(|e| format!("读取失败：{e}"))?;
         let mut header = [0u8; 60];
         match file.read_exact(&mut header) {
             Ok(()) => {}
@@ -731,14 +742,18 @@ fn ar_list(path: &Path) -> Result<Vec<ArMeta>, String> {
         let data_offset = pos + 60;
         if raw_name == "//" {
             let mut data = vec![0u8; size as usize];
-            file.read_exact(&mut data).map_err(|e| format!("读取 AR 字符串表失败：{e}"))?;
+            file.read_exact(&mut data)
+                .map_err(|e| format!("读取 AR 字符串表失败：{e}"))?;
             string_table = data;
         } else if raw_name == "/" || raw_name == "/SYM64/" {
             file.seek(io::SeekFrom::Start(data_offset + size + (size & 1)))
                 .map_err(|e| format!("读取失败：{e}"))?;
             continue;
         } else {
-            let mut name = if let Some(off) = raw_name.strip_prefix('/').and_then(|v| v.parse::<usize>().ok()) {
+            let mut name = if let Some(off) = raw_name
+                .strip_prefix('/')
+                .and_then(|v| v.parse::<usize>().ok())
+            {
                 let end = string_table[off.min(string_table.len())..]
                     .iter()
                     .position(|&b| b == b'\n' || b == 0)
@@ -747,7 +762,10 @@ fn ar_list(path: &Path) -> Result<Vec<ArMeta>, String> {
                 String::from_utf8_lossy(&string_table[off.min(string_table.len())..end])
                     .trim_end_matches('/')
                     .to_string()
-            } else if let Some(n) = raw_name.strip_prefix("#1/").and_then(|v| v.parse::<usize>().ok()) {
+            } else if let Some(n) = raw_name
+                .strip_prefix("#1/")
+                .and_then(|v| v.parse::<usize>().ok())
+            {
                 let mut name_bytes = vec![0u8; n];
                 file.read_exact(&mut name_bytes)
                     .map_err(|e| format!("读取 AR 长文件名失败：{e}"))?;
@@ -800,7 +818,8 @@ fn ar_read_entry(path: &Path, index: usize, limit: u64) -> Result<Vec<u8>, Strin
         .map_err(|e| format!("读取失败：{e}"))?;
     let mut take = file.take(limit.min(m.size));
     let mut out = Vec::new();
-    take.read_to_end(&mut out).map_err(|e| format!("读取失败：{e}"))?;
+    take.read_to_end(&mut out)
+        .map_err(|e| format!("读取失败：{e}"))?;
     Ok(out)
 }
 
@@ -840,7 +859,8 @@ fn ar_extract_into(
 const CPIO_TRAILER: &str = "TRAILER!!!";
 
 fn read_cpio_hex(bytes: &[u8], start: usize, len: usize) -> Result<u64, String> {
-    let text = std::str::from_utf8(&bytes[start..start + len]).map_err(|_| "CPIO 头编码无效".to_string())?;
+    let text = std::str::from_utf8(&bytes[start..start + len])
+        .map_err(|_| "CPIO 头编码无效".to_string())?;
     u64::from_str_radix(text.trim(), 16).map_err(|_| "CPIO 头字段无效".to_string())
 }
 
@@ -848,7 +868,9 @@ fn skip_exact<R: Read + ?Sized>(reader: &mut R, mut n: u64) -> Result<(), String
     let mut buf = [0u8; 4096];
     while n > 0 {
         let want = n.min(buf.len() as u64) as usize;
-        let got = reader.read(&mut buf[..want]).map_err(|e| format!("读取失败：{e}"))?;
+        let got = reader
+            .read(&mut buf[..want])
+            .map_err(|e| format!("读取失败：{e}"))?;
         if got == 0 {
             break;
         }
@@ -865,7 +887,9 @@ fn for_each_cpio<R: Read + ?Sized>(
     let mut idx = 0usize;
     loop {
         let mut header = [0u8; 110];
-        reader.read_exact(&mut header).map_err(|e| format!("CPIO 解析失败：{e}"))?;
+        reader
+            .read_exact(&mut header)
+            .map_err(|e| format!("CPIO 解析失败：{e}"))?;
         if &header[0..6] != b"070701" && &header[0..6] != b"070702" {
             return Err("不支持的 CPIO 变体（仅支持 newc/crc）".into());
         }
@@ -876,10 +900,11 @@ fn for_each_cpio<R: Read + ?Sized>(
             return Err("CPIO 文件名长度无效".into());
         }
         let mut name_bytes = vec![0u8; name_size];
-        reader.read_exact(&mut name_bytes).map_err(|e| format!("CPIO 读取文件名失败：{e}"))?;
-        let name = crate::encoding::decode_filename(
-            &name_bytes[..name_bytes.len().saturating_sub(1)],
-        );
+        reader
+            .read_exact(&mut name_bytes)
+            .map_err(|e| format!("CPIO 读取文件名失败：{e}"))?;
+        let name =
+            crate::encoding::decode_filename(&name_bytes[..name_bytes.len().saturating_sub(1)]);
         let pad = (4 - ((110 + name_size) % 4)) % 4;
         if pad > 0 {
             skip_exact(reader, pad as u64)?;
@@ -913,9 +938,12 @@ fn for_each_cpio<R: Read + ?Sized>(
 }
 
 fn rpm_skip_header(file: &mut File) -> Result<(), String> {
-    let start = file.stream_position().map_err(|e| format!("读取失败：{e}"))?;
+    let start = file
+        .stream_position()
+        .map_err(|e| format!("读取失败：{e}"))?;
     let mut buf = [0u8; 16];
-    file.read_exact(&mut buf).map_err(|e| format!("RPM 头读取失败：{e}"))?;
+    file.read_exact(&mut buf)
+        .map_err(|e| format!("RPM 头读取失败：{e}"))?;
     if &buf[0..4] != b"\x8e\xad\xe8\x01" {
         return Err("RPM 头签名无效".into());
     }
@@ -937,11 +965,15 @@ fn open_rpm_payload(path: &Path) -> Result<Box<dyn Read>, String> {
         .map_err(|e| format!("RPM lead 定位失败：{e}"))?;
     rpm_skip_header(&mut file)?;
     rpm_skip_header(&mut file)?;
-    let offset = file.stream_position().map_err(|e| format!("读取失败：{e}"))?;
+    let offset = file
+        .stream_position()
+        .map_err(|e| format!("读取失败：{e}"))?;
     file.seek(io::SeekFrom::Start(offset))
         .map_err(|e| format!("读取失败：{e}"))?;
     let mut magic = [0u8; 6];
-    let got = file.read(&mut magic).map_err(|e| format!("读取失败：{e}"))?;
+    let got = file
+        .read(&mut magic)
+        .map_err(|e| format!("读取失败：{e}"))?;
     file.seek(io::SeekFrom::Start(offset))
         .map_err(|e| format!("读取失败：{e}"))?;
     let magic = &magic[..got];
@@ -950,7 +982,10 @@ fn open_rpm_payload(path: &Path) -> Result<Box<dyn Read>, String> {
     } else if magic.starts_with(b"\xfd7zXZ\x00") {
         Box::new(lzma_rust2::XzReader::new(BufReader::new(file), true))
     } else if magic.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
-        Box::new(zstd::stream::read::Decoder::new(BufReader::new(file)).map_err(|e| format!("zstd 解码失败：{e}"))?)
+        Box::new(
+            zstd::stream::read::Decoder::new(BufReader::new(file))
+                .map_err(|e| format!("zstd 解码失败：{e}"))?,
+        )
     } else if magic.starts_with(b"BZh") {
         Box::new(bzip2_rs::DecoderReader::new(BufReader::new(file)))
     } else if magic.starts_with(b"070701") || magic.starts_with(b"070702") {
@@ -1044,10 +1079,16 @@ fn cab_read_entry(path: &Path, index: usize, limit: u64) -> Result<Vec<u8>, Stri
         return Err("条目不存在".into());
     };
     let file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
-    let mut cab = cab::Cabinet::new(BufReader::new(file)).map_err(|e| format!("CAB 解析失败：{e}"))?;
-    let reader = cab.read_file(name).map_err(|e| format!("CAB 读取失败：{e}"))?;
+    let mut cab =
+        cab::Cabinet::new(BufReader::new(file)).map_err(|e| format!("CAB 解析失败：{e}"))?;
+    let reader = cab
+        .read_file(name)
+        .map_err(|e| format!("CAB 读取失败：{e}"))?;
     let mut out = Vec::new();
-    reader.take(limit).read_to_end(&mut out).map_err(|e| format!("读取失败：{e}"))?;
+    reader
+        .take(limit)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("读取失败：{e}"))?;
     Ok(out)
 }
 
@@ -1070,13 +1111,16 @@ fn cab_extract_into(
         .collect();
     validate_limits(&entries, ctx.limits)?;
     let file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
-    let mut cab = cab::Cabinet::new(BufReader::new(file)).map_err(|e| format!("CAB 解析失败：{e}"))?;
+    let mut cab =
+        cab::Cabinet::new(BufReader::new(file)).map_err(|e| format!("CAB 解析失败：{e}"))?;
     for (name, _) in &files {
         if !in_selection(name, only) {
             continue;
         }
         let rel = ctx.plan_rel(name)?;
-        let mut reader = cab.read_file(name).map_err(|e| format!("CAB 读取失败：{e}"))?;
+        let mut reader = cab
+            .read_file(name)
+            .map_err(|e| format!("CAB 读取失败：{e}"))?;
         ctx.write_stream(&rel, &mut reader)?;
     }
     Ok(())
@@ -1091,7 +1135,10 @@ impl iso9660_simple::Read for IsoFile {
     }
 }
 
-fn iso_collect(path: &Path, limits: &ArchiveLimits) -> Result<(u64, Vec<(String, u64, bool, u64)>), String> {
+fn iso_collect(
+    path: &Path,
+    limits: &ArchiveLimits,
+) -> Result<(u64, Vec<(String, u64, bool, u64)>), String> {
     let file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
     let mut iso = iso9660_simple::ISO9660::from_device(IsoFile(file))
         .ok_or_else(|| "ISO9660 镜像解析失败".to_string())?;
@@ -1113,10 +1160,10 @@ fn iso_collect(path: &Path, limits: &ArchiveLimits) -> Result<(u64, Vec<(String,
             if name == "." || name == ".." {
                 continue;
             }
-            if let Some(pos) = name.rfind(';') {
-                if name[pos + 1..].chars().all(|c| c.is_ascii_digit()) {
-                    name.truncate(pos);
-                }
+            if let Some(pos) = name.rfind(';')
+                && name[pos + 1..].chars().all(|c| c.is_ascii_digit())
+            {
+                name.truncate(pos);
             }
             if name.is_empty() {
                 continue;
@@ -1131,7 +1178,14 @@ fn iso_collect(path: &Path, limits: &ArchiveLimits) -> Result<(u64, Vec<(String,
             }
             if e.is_folder() {
                 out.push((full.clone(), 0, true, e.lsb_position() as u64));
-                walk(iso, e.lsb_position() as usize, e.file_size() as usize, &full, out, limits)?;
+                walk(
+                    iso,
+                    e.lsb_position() as usize,
+                    e.file_size() as usize,
+                    &full,
+                    out,
+                    limits,
+                )?;
             } else {
                 out.push((full, e.file_size() as u64, false, e.lsb_position() as u64));
             }
@@ -1142,7 +1196,13 @@ fn iso_collect(path: &Path, limits: &ArchiveLimits) -> Result<(u64, Vec<(String,
     Ok((block, out))
 }
 
-fn iso_read_entry(path: &Path, block: u64, lba: u64, size: u64, limit: u64) -> Result<Vec<u8>, String> {
+fn iso_read_entry(
+    path: &Path,
+    block: u64,
+    lba: u64,
+    size: u64,
+    limit: u64,
+) -> Result<Vec<u8>, String> {
     let mut file = File::open(path).map_err(|e| format!("打开失败：{e}"))?;
     let offset = lba
         .checked_mul(block)
@@ -1196,7 +1256,11 @@ pub fn list(path: &Path, password: Option<&str>) -> Result<ArchiveDoc, String> {
                     index: i,
                     name,
                     size: if is_dir { 0 } else { f.size() },
-                    compressed: if is_dir { None } else { Some(f.compressed_size()) },
+                    compressed: if is_dir {
+                        None
+                    } else {
+                        Some(f.compressed_size())
+                    },
                     is_dir,
                 });
             }
@@ -1772,10 +1836,7 @@ fn ensure_safe_relative_dirs(root: &Path, rel: &Path) -> Result<(), String> {
         match fs::symlink_metadata(&cur) {
             Ok(md) => {
                 if is_reparse_or_symlink(&md) || !md.is_dir() {
-                    return Err(format!(
-                        "拒绝写入重解析点或非目录路径：{}",
-                        rel.display()
-                    ));
+                    return Err(format!("拒绝写入重解析点或非目录路径：{}", rel.display()));
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => break,
@@ -1793,7 +1854,6 @@ fn ensure_dest_not_reparse(dest: &Path) -> Result<(), String> {
         _ => Ok(()),
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // 预览辅助、包内检索、完整性校验、哈希清单与包间对比
@@ -1920,10 +1980,40 @@ fn looks_binary(name: &str, bytes: &[u8]) -> bool {
         let lower = ext.to_ascii_lowercase();
         if matches!(
             lower.as_str(),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "pdf" | "mp3"
-                | "mp4" | "mkv" | "avi" | "mov" | "zip" | "7z" | "rar" | "tar" | "gz"
-                | "xz" | "zst" | "bz2" | "lz4" | "woff" | "woff2" | "ttf" | "otf"
-                | "exe" | "dll" | "so" | "dylib" | "class" | "jar" | "pyc" | "bin"
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+                | "bmp"
+                | "ico"
+                | "pdf"
+                | "mp3"
+                | "mp4"
+                | "mkv"
+                | "avi"
+                | "mov"
+                | "zip"
+                | "7z"
+                | "rar"
+                | "tar"
+                | "gz"
+                | "xz"
+                | "zst"
+                | "bz2"
+                | "lz4"
+                | "woff"
+                | "woff2"
+                | "ttf"
+                | "otf"
+                | "exe"
+                | "dll"
+                | "so"
+                | "dylib"
+                | "class"
+                | "jar"
+                | "pyc"
+                | "bin"
         ) {
             return true;
         }
@@ -2039,7 +2129,9 @@ fn digest_reader(algo: &str, reader: &mut dyn Read) -> Result<(String, u64), Str
             let mut h = Crc32Hasher::new();
             let mut total = 0u64;
             loop {
-                let n = reader.read(&mut buf).map_err(|e| format!("读取失败：{e}"))?;
+                let n = reader
+                    .read(&mut buf)
+                    .map_err(|e| format!("读取失败：{e}"))?;
                 if n == 0 {
                     break;
                 }
@@ -2052,27 +2144,37 @@ fn digest_reader(algo: &str, reader: &mut dyn Read) -> Result<(String, u64), Str
             let mut h = Sha1::new();
             let mut total = 0u64;
             loop {
-                let n = reader.read(&mut buf).map_err(|e| format!("读取失败：{e}"))?;
+                let n = reader
+                    .read(&mut buf)
+                    .map_err(|e| format!("读取失败：{e}"))?;
                 if n == 0 {
                     break;
                 }
                 h.update(&buf[..n]);
                 total += n as u64;
             }
-            Ok((h.finalize().iter().map(|b| format!("{b:02x}")).collect(), total))
+            Ok((
+                h.finalize().iter().map(|b| format!("{b:02x}")).collect(),
+                total,
+            ))
         }
         _ => {
             let mut h = Sha256::new();
             let mut total = 0u64;
             loop {
-                let n = reader.read(&mut buf).map_err(|e| format!("读取失败：{e}"))?;
+                let n = reader
+                    .read(&mut buf)
+                    .map_err(|e| format!("读取失败：{e}"))?;
                 if n == 0 {
                     break;
                 }
                 h.update(&buf[..n]);
                 total += n as u64;
             }
-            Ok((h.finalize().iter().map(|b| format!("{b:02x}")).collect(), total))
+            Ok((
+                h.finalize().iter().map(|b| format!("{b:02x}")).collect(),
+                total,
+            ))
         }
     }
 }
@@ -2096,9 +2198,10 @@ pub fn hash_archive(
         if e.is_dir {
             continue;
         }
-        let (digest, size) = with_entry_reader(path, fmt, e.index, password, limits.max_entry_bytes, |r| {
-            digest_reader(algo, r)
-        })?;
+        let (digest, size) =
+            with_entry_reader(path, fmt, e.index, password, limits.max_entry_bytes, |r| {
+                digest_reader(algo, r)
+            })?;
         rows.push(HashRow {
             index: e.index,
             name: e.name.clone(),
@@ -2152,7 +2255,10 @@ pub fn test_archive(path: &Path, password: Option<&str>) -> Result<TestReport, S
                 report.bytes += bytes;
                 if e.size > 0 && bytes != e.size {
                     report.ok = false;
-                    report.errors.push(format!("{}: 大小不一致（期望 {}，实际 {}）", e.name, e.size, bytes));
+                    report.errors.push(format!(
+                        "{}: 大小不一致（期望 {}，实际 {}）",
+                        e.name, e.size, bytes
+                    ));
                 }
             }
             Err(err) => {
@@ -2184,7 +2290,11 @@ fn unified_patch(name: &str, old: &str, new: &str) -> String {
     let old_lines: Vec<&str> = old.lines().collect();
     let new_lines: Vec<&str> = new.lines().collect();
     let cap = 4000usize;
-    let mut out = format!("--- a/{name}\n+++ b/{name}\n@@ -1,{} +1,{} @@\n", old_lines.len(), new_lines.len());
+    let mut out = format!(
+        "--- a/{name}\n+++ b/{name}\n@@ -1,{} +1,{} @@\n",
+        old_lines.len(),
+        new_lines.len()
+    );
     for line in old_lines.iter().take(cap) {
         out.push('-');
         out.push_str(line);
@@ -2201,8 +2311,15 @@ fn unified_patch(name: &str, old: &str, new: &str) -> String {
     out
 }
 
-fn entry_digest(path: &Path, fmt: Format, index: usize, password: Option<&str>) -> Result<(u64, String), String> {
-    let (digest, size) = with_entry_reader(path, fmt, index, password, u64::MAX, |r| digest_reader("sha256", r))?;
+fn entry_digest(
+    path: &Path,
+    fmt: Format,
+    index: usize,
+    password: Option<&str>,
+) -> Result<(u64, String), String> {
+    let (digest, size) = with_entry_reader(path, fmt, index, password, u64::MAX, |r| {
+        digest_reader("sha256", r)
+    })?;
     Ok((size, digest))
 }
 
@@ -2227,11 +2344,7 @@ pub fn diff_archives(
         .filter(|e| !e.is_dir)
         .map(|e| (e.name.clone(), e))
         .collect();
-    let mut names: Vec<String> = lmap
-        .keys()
-        .chain(rmap.keys())
-        .cloned()
-        .collect();
+    let mut names: Vec<String> = lmap.keys().chain(rmap.keys()).cloned().collect();
     names.sort();
     names.dedup();
     let mut entries = Vec::new();
@@ -2260,8 +2373,22 @@ pub fn diff_archives(
                 }
                 let mut patch = None;
                 if l.size <= limits.grep_max_file_bytes && r.size <= limits.grep_max_file_bytes {
-                    let lb = with_entry_reader(left, lfmt, l.index, password, limits.grep_max_file_bytes, |rd| read_capped(rd, limits.grep_max_file_bytes))?;
-                    let rb = with_entry_reader(right, rfmt, r.index, password, limits.grep_max_file_bytes, |rd| read_capped(rd, limits.grep_max_file_bytes))?;
+                    let lb = with_entry_reader(
+                        left,
+                        lfmt,
+                        l.index,
+                        password,
+                        limits.grep_max_file_bytes,
+                        |rd| read_capped(rd, limits.grep_max_file_bytes),
+                    )?;
+                    let rb = with_entry_reader(
+                        right,
+                        rfmt,
+                        r.index,
+                        password,
+                        limits.grep_max_file_bytes,
+                        |rd| read_capped(rd, limits.grep_max_file_bytes),
+                    )?;
                     if !looks_binary(&name, &lb) && !looks_binary(&name, &rb) {
                         patch = Some(unified_patch(
                             &name,
@@ -2288,7 +2415,6 @@ pub fn diff_archives(
     })
 }
 
-
 // ---------------------------------------------------------------------------
 // 分卷读取、归档内增删改、格式转换、ZIP 并行创建
 // ---------------------------------------------------------------------------
@@ -2310,7 +2436,10 @@ impl MultiVolumeReader {
         let mut total = 0u64;
         for p in paths {
             let f = File::open(p).map_err(|e| format!("打开分卷失败 {}：{e}", p.display()))?;
-            let len = f.metadata().map_err(|e| format!("读取分卷信息失败：{e}"))?.len();
+            let len = f
+                .metadata()
+                .map_err(|e| format!("读取分卷信息失败：{e}"))?
+                .len();
             starts.push(total);
             files.push((f, len));
             total += len;
@@ -2362,7 +2491,10 @@ impl Seek for MultiVolumeReader {
             io::SeekFrom::Current(v) => self.pos as i128 + v as i128,
         };
         if next < 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "seek before start"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "seek before start",
+            ));
         }
         self.pos = (next as u64).min(self.total);
         Ok(self.pos)
@@ -2385,24 +2517,24 @@ fn zip_volume_paths(path: &Path) -> Vec<PathBuf> {
         }
         return out;
     }
-    if let Some(dot) = lower.rfind(".z") {
-        if lower[dot + 2..].chars().all(|c| c.is_ascii_digit()) {
-            let base = &name[..dot];
-            let mut out = Vec::new();
-            for i in 1..=999u32 {
-                let cand = dir.join(format!("{base}.z{i:02}"));
-                if !cand.exists() {
-                    break;
-                }
-                out.push(cand);
+    if let Some(dot) = lower.rfind(".z")
+        && lower[dot + 2..].chars().all(|c| c.is_ascii_digit())
+    {
+        let base = &name[..dot];
+        let mut out = Vec::new();
+        for i in 1..=999u32 {
+            let cand = dir.join(format!("{base}.z{i:02}"));
+            if !cand.exists() {
+                break;
             }
-            let last = dir.join(format!("{base}.zip"));
-            if last.exists() {
-                out.push(last);
-            }
-            if !out.is_empty() {
-                return out;
-            }
+            out.push(cand);
+        }
+        let last = dir.join(format!("{base}.zip"));
+        if last.exists() {
+            out.push(last);
+        }
+        if !out.is_empty() {
+            return out;
         }
     }
     if lower.ends_with(".zip") {
@@ -2440,7 +2572,10 @@ fn open_zip_archive(path: &Path) -> Result<zip::ZipArchive<Box<dyn ReadSeek>>, S
 }
 
 fn temp_sibling(path: &Path, tag: &str) -> PathBuf {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     path.with_file_name(format!(
         ".{name}.omall_{tag}_{}_{}",
         std::process::id(),
@@ -2500,7 +2635,9 @@ fn zip_add_entries(
             bytes += n;
         }
     }
-    writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("完成压缩包失败：{e}"))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("替换压缩包失败：{e}")
@@ -2533,7 +2670,9 @@ fn zip_remove_entries(path: &Path, entries: &[String]) -> Result<usize, String> 
                 .map_err(|e| format!("复制原条目失败：{e}"))?;
         }
     }
-    writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("完成压缩包失败：{e}"))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("替换压缩包失败：{e}")
@@ -2559,15 +2698,19 @@ fn zip_rename_entry(path: &Path, from: &str, to: &str) -> Result<usize, String> 
         let is_dir = raw.ends_with('/');
         let clean = raw.trim_end_matches('/');
         let new_name = if clean == from_n {
-            Some(if is_dir { format!("{to_n}/") } else { to_n.to_string() })
-        } else if let Some(rest) = clean.strip_prefix(&format!("{from_n}/")) {
             Some(if is_dir {
-                format!("{to_n}/{rest}/")
+                format!("{to_n}/")
             } else {
-                format!("{to_n}/{rest}")
+                to_n.to_string()
             })
         } else {
-            None
+            clean.strip_prefix(&format!("{from_n}/")).map(|rest| {
+                if is_dir {
+                    format!("{to_n}/{rest}/")
+                } else {
+                    format!("{to_n}/{rest}")
+                }
+            })
         };
         if let Some(new_name) = new_name {
             changed += 1;
@@ -2584,14 +2727,15 @@ fn zip_rename_entry(path: &Path, from: &str, to: &str) -> Result<usize, String> 
         let _ = fs::remove_file(&tmp);
         return Err(format!("未找到条目：{from}"));
     }
-    writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("完成压缩包失败：{e}"))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("替换压缩包失败：{e}")
     })?;
     Ok(changed)
 }
-
 
 /// 往归档追加文件/文件夹：ZIP 走原始压缩流复制，其余格式暂存重建。
 pub fn add_to_archive(
@@ -2616,7 +2760,13 @@ pub fn add_to_archive(
     ));
     fs::create_dir_all(&temp_src).map_err(|e| format!("创建临时目录失败：{e}"))?;
     let res = (|| -> Result<CreateSummary, String> {
-        extract_impl(path, &temp_src, None, &Arc::new(AtomicBool::new(false)), None)?;
+        extract_impl(
+            path,
+            &temp_src,
+            None,
+            &Arc::new(AtomicBool::new(false)),
+            None,
+        )?;
         let mut copied = Vec::new();
         for src in sources {
             let name = src
@@ -2632,9 +2782,8 @@ pub fn add_to_archive(
             copied.push((name, src, src.is_dir()));
         }
         let tmp_out = temp_sibling(path, "add");
-        let staged = tmp_out.with_extension(
-            path.extension().and_then(|e| e.to_str()).unwrap_or("zip"),
-        );
+        let staged =
+            tmp_out.with_extension(path.extension().and_then(|e| e.to_str()).unwrap_or("zip"));
         let roots: Vec<PathBuf> = fs::read_dir(&temp_src)
             .map_err(|e| format!("读取临时目录失败：{e}"))?
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -2651,7 +2800,9 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("创建目录失败：{e}"))?;
     for entry in fs::read_dir(src).map_err(|e| format!("读取目录失败：{e}"))? {
         let entry = entry.map_err(|e| format!("读取目录失败：{e}"))?;
-        let ft = entry.file_type().map_err(|e| format!("读取类型失败：{e}"))?;
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("读取类型失败：{e}"))?;
         if ft.is_symlink() {
             continue;
         }
@@ -2698,9 +2849,8 @@ pub fn remove_from_archive(path: &Path, entries: &[String]) -> Result<usize, Str
             }
         }
         let tmp_out = temp_sibling(path, "rm");
-        let staged = tmp_out.with_extension(
-            path.extension().and_then(|e| e.to_str()).unwrap_or("zip"),
-        );
+        let staged =
+            tmp_out.with_extension(path.extension().and_then(|e| e.to_str()).unwrap_or("zip"));
         let roots: Vec<PathBuf> = fs::read_dir(&temp)
             .map_err(|e| format!("读取临时目录失败：{e}"))?
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -2744,9 +2894,8 @@ pub fn rename_in_archive(path: &Path, from: &str, to: &str) -> Result<usize, Str
         }
         fs::rename(&src, &dst).map_err(|e| format!("重命名失败：{e}"))?;
         let tmp_out = temp_sibling(path, "mv");
-        let staged = tmp_out.with_extension(
-            path.extension().and_then(|e| e.to_str()).unwrap_or("zip"),
-        );
+        let staged =
+            tmp_out.with_extension(path.extension().and_then(|e| e.to_str()).unwrap_or("zip"));
         let roots: Vec<PathBuf> = fs::read_dir(&temp)
             .map_err(|e| format!("读取临时目录失败：{e}"))?
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -2848,8 +2997,8 @@ pub fn create_zip_parallel(
             let first_error = &first_error;
             scope.spawn(move || {
                 let result = (|| -> Result<(), String> {
-                    let f = File::create(part_path)
-                        .map_err(|e| format!("创建临时分片失败：{e}"))?;
+                    let f =
+                        File::create(part_path).map_err(|e| format!("创建临时分片失败：{e}"))?;
                     let mut zw = zip::ZipWriter::new(f);
                     let base_opts = zip::write::SimpleFileOptions::default()
                         .compression_method(zip::CompressionMethod::Deflated)
@@ -2864,8 +3013,8 @@ pub fn create_zip_parallel(
                         } else {
                             zw.start_file(name.clone(), base_opts)
                                 .map_err(|e| format!("写入条目失败：{e}"))?;
-                            let mut src = File::open(path)
-                                .map_err(|e| format!("读取文件失败：{e}"))?;
+                            let mut src =
+                                File::open(path).map_err(|e| format!("读取文件失败：{e}"))?;
                             io::copy(&mut src, &mut zw)
                                 .map_err(|e| format!("写入数据失败：{e}"))?;
                         }
@@ -2895,8 +3044,8 @@ pub fn create_zip_parallel(
     let merge = (|| -> Result<(), String> {
         for part in &part_paths {
             let pf = File::open(part).map_err(|e| format!("打开分片失败：{e}"))?;
-            let mut part_zip = zip::ZipArchive::new(pf)
-                .map_err(|e| format!("读取分片失败：{e}"))?;
+            let mut part_zip =
+                zip::ZipArchive::new(pf).map_err(|e| format!("读取分片失败：{e}"))?;
             for i in 0..part_zip.len() {
                 let f = part_zip
                     .by_index_raw(i)
@@ -2910,7 +3059,9 @@ pub fn create_zip_parallel(
                     .map_err(|e| format!("合并压缩包失败：{e}"))?;
             }
         }
-        writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+        writer
+            .finish()
+            .map_err(|e| format!("完成压缩包失败：{e}"))?;
         Ok(())
     })();
     for p in &part_paths {
@@ -2980,7 +3131,10 @@ fn commit_staging(staging: &Path, dest: &Path) -> Result<(), String> {
         if let Ok(md) = fs::symlink_metadata(&target)
             && (is_reparse_or_symlink(&md) || !md.is_dir())
         {
-            return Err(format!("目标已存在同名文件或链接，拒绝覆盖：{}", rel.display()));
+            return Err(format!(
+                "目标已存在同名文件或链接，拒绝覆盖：{}",
+                rel.display()
+            ));
         }
     }
     for (rel, _) in &files {
@@ -3040,7 +3194,9 @@ fn extract_zip_parallel(
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             let room_entry = self.entry_limit.saturating_sub(self.written);
             let room_total = self.total_limit.saturating_sub(
-                self.total_shared.load(Ordering::Relaxed).saturating_add(self.written),
+                self.total_shared
+                    .load(Ordering::Relaxed)
+                    .saturating_add(self.written),
             );
             let room = room_entry.min(room_total);
             if room == 0 {
@@ -3126,8 +3282,7 @@ fn extract_zip_parallel(
                         }
                         let full = root.join(&rel);
                         if let Some(parent) = full.parent() {
-                            fs::create_dir_all(parent)
-                                .map_err(|e| format!("创建目录失败：{e}"))?;
+                            fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
                         }
                         let mut file = OpenOptions::new()
                             .write(true)
@@ -3151,8 +3306,7 @@ fn extract_zip_parallel(
                             };
                             let mut buf = [0u8; 64 * 1024];
                             loop {
-                                if aborted.load(Ordering::Relaxed)
-                                    || cancel.load(Ordering::Relaxed)
+                                if aborted.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed)
                                 {
                                     return Err("已取消".into());
                                 }
@@ -3172,8 +3326,8 @@ fn extract_zip_parallel(
                             out.written
                         };
                         if written > 0 {
-                            let total = shared_total.fetch_add(written, Ordering::Relaxed)
-                                + written;
+                            let total =
+                                shared_total.fetch_add(written, Ordering::Relaxed) + written;
                             if total > limits.max_total_bytes {
                                 return Err("解压总大小超过安全上限".into());
                             }
@@ -3201,10 +3355,7 @@ fn extract_zip_parallel(
     if let Some(err) = first_error.into_inner().unwrap() {
         return Err(err);
     }
-    Ok((
-        files.load(Ordering::Relaxed),
-        bytes.load(Ordering::Relaxed),
-    ))
+    Ok((files.load(Ordering::Relaxed), bytes.load(Ordering::Relaxed)))
 }
 
 fn extract_impl(
@@ -3266,13 +3417,19 @@ fn extract_into(
             }
             let mut metas = Vec::with_capacity(zip.len());
             for i in 0..zip.len() {
-                let f = zip.by_index_raw(i).map_err(|e| format!("读取条目失败：{e}"))?;
+                let f = zip
+                    .by_index_raw(i)
+                    .map_err(|e| format!("读取条目失败：{e}"))?;
                 let name = crate::encoding::decode_filename(f.name_raw());
                 metas.push(EntryInfo {
                     index: i,
                     name,
                     size: if f.is_dir() { 0 } else { f.size() },
-                    compressed: if f.is_dir() { None } else { Some(f.compressed_size()) },
+                    compressed: if f.is_dir() {
+                        None
+                    } else {
+                        Some(f.compressed_size())
+                    },
                     is_dir: f.is_dir(),
                 });
             }
@@ -3282,7 +3439,9 @@ fn extract_into(
                 if !in_selection(&meta.name, only) {
                     continue;
                 }
-                let f = zip.by_index_raw(meta.index).map_err(|e| format!("读取条目失败：{e}"))?;
+                let f = zip
+                    .by_index_raw(meta.index)
+                    .map_err(|e| format!("读取条目失败：{e}"))?;
                 if f.is_symlink() {
                     ctx.summary.skipped += 1;
                     continue;
@@ -3294,14 +3453,8 @@ fn extract_into(
             let file_jobs = plan.iter().filter(|(_, _, is_dir, _)| !*is_dir).count();
             if file_jobs >= 2 && limits.worker_threads() > 1 {
                 drop(zip);
-                let (files, bytes) = extract_zip_parallel(
-                    path,
-                    pwd,
-                    &plan,
-                    &ctx.root,
-                    limits,
-                    cancel,
-                )?;
+                let (files, bytes) =
+                    extract_zip_parallel(path, pwd, &plan, &ctx.root, limits, cancel)?;
                 ctx.summary.files += files;
                 ctx.summary.bytes += bytes;
             } else {
@@ -3347,8 +3500,7 @@ fn extract_into(
                 }
             }
             for rel in &dirs {
-                fs::create_dir_all(ctx.root.join(rel))
-                    .map_err(|e| format!("创建目录失败：{e}"))?;
+                fs::create_dir_all(ctx.root.join(rel)).map_err(|e| format!("创建目录失败：{e}"))?;
             }
             if !ids.is_empty() {
                 match ctx.root.to_str() {
@@ -3391,7 +3543,11 @@ fn extract_into(
                     index: i,
                     name: f.name.clone(),
                     size: if f.is_directory { 0 } else { f.size },
-                    compressed: if f.is_directory { None } else { Some(f.compressed_size) },
+                    compressed: if f.is_directory {
+                        None
+                    } else {
+                        Some(f.compressed_size)
+                    },
                     is_dir: f.is_directory,
                 })
                 .collect();
@@ -3507,7 +3663,8 @@ fn extract_into(
                 let rel = ctx.plan_rel(&name)?;
                 shown += 1;
                 if is_dir {
-                    fs::create_dir_all(ctx.root.join(&rel)).map_err(|e| format!("创建目录失败：{e}"))?;
+                    fs::create_dir_all(ctx.root.join(&rel))
+                        .map_err(|e| format!("创建目录失败：{e}"))?;
                 } else {
                     let declared = entry.header().size().unwrap_or(0);
                     if declared > limits.max_entry_bytes {
@@ -3524,7 +3681,12 @@ fn extract_into(
     Ok(ctx.summary)
 }
 
-fn collect_files(src: &Path, prefix: &str, out: &mut Vec<(String, PathBuf, bool)>, out_zip: &Path) -> Result<(), String> {
+fn collect_files(
+    src: &Path,
+    prefix: &str,
+    out: &mut Vec<(String, PathBuf, bool)>,
+    out_zip: &Path,
+) -> Result<(), String> {
     let meta = fs::symlink_metadata(src).map_err(|e| format!("读取失败 {}：{e}", src.display()))?;
     if meta.file_type().is_symlink() {
         return Ok(());
@@ -3616,14 +3778,16 @@ pub fn create_rar(
     }
     let mut writer = rar_rs::ArchiveWriter::create_with(rar_path, opts)
         .map_err(|e| format!("创建压缩包失败：{e}"))?;
-    let entry_opts = rar_rs::EntryWriteOptions::new()
-        .compression_level(rar_rs::CompressionLevel::NORMAL);
+    let entry_opts =
+        rar_rs::EntryWriteOptions::new().compression_level(rar_rs::CompressionLevel::NORMAL);
     for src in sources {
         writer
             .add_path(src, entry_opts)
             .map_err(|e| format!("写入压缩包失败：{e}"))?;
     }
-    writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("完成压缩包失败：{e}"))?;
     let mut items: Vec<(String, PathBuf, bool)> = Vec::new();
     for src in sources {
         collect_files(src, "", &mut items, rar_path)?;
@@ -3638,7 +3802,6 @@ pub fn create_rar(
 }
 
 /// 按输出扩展名创建压缩包：`.rar` 使用 RAR5（可带密码），其余使用 ZIP（可带密码）。
-
 fn write_tar_entries<W: Write>(
     writer: W,
     sources: &[PathBuf],
@@ -3679,8 +3842,8 @@ pub fn create_7z(
     if password.is_some_and(|p| !p.is_empty()) {
         return Err("暂不支持创建带密码的 7Z，请使用 ZIP 或 RAR".into());
     }
-    let mut writer =
-        sevenz_rust2::ArchiveWriter::create(out_path).map_err(|e| format!("创建压缩包失败：{e}"))?;
+    let mut writer = sevenz_rust2::ArchiveWriter::create(out_path)
+        .map_err(|e| format!("创建压缩包失败：{e}"))?;
     let mut files = 0usize;
     let mut bytes = 0u64;
     let mut seen = HashSet::new();
@@ -3707,7 +3870,9 @@ pub fn create_7z(
             }
         }
     }
-    writer.finish().map_err(|e| format!("完成压缩包失败：{e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("完成压缩包失败：{e}"))?;
     Ok(CreateSummary { files, bytes })
 }
 
@@ -3873,7 +4038,10 @@ mod tests {
         let out = dir.join("out");
         let ext = extract(&zip_path, &out).unwrap();
         assert_eq!(ext.files, 1);
-        assert_eq!(fs::read_to_string(out.join("hello.txt")).unwrap(), "hello Omall");
+        assert_eq!(
+            fs::read_to_string(out.join("hello.txt")).unwrap(),
+            "hello Omall"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3971,25 +4139,41 @@ mod tests {
         fs::write(&zip_path, patched).unwrap();
         let doc = list(&zip_path, None).unwrap();
         assert_eq!(doc.entries[0].name, "中文测试.txt");
-        assert_eq!(read_entry_capped(&zip_path, 0, 1024, None).unwrap(), b"zip gbk content");
+        assert_eq!(
+            read_entry_capped(&zip_path, 0, 1024, None).unwrap(),
+            b"zip gbk content"
+        );
         let out = dir.join("out_zip");
         extract(&zip_path, &out).unwrap();
-        assert_eq!(fs::read(out.join("中文测试.txt")).unwrap(), b"zip gbk content");
+        assert_eq!(
+            fs::read(out.join("中文测试.txt")).unwrap(),
+            b"zip gbk content"
+        );
 
         // RAR4 stored + GBK 文件名
         let (rar_name, _, _) = encoding_rs::GBK.encode("中文文件.txt");
         let rar_path = dir.join("sample.rar");
-        fs::write(&rar_path, minimal_rar4_stored(&rar_name, b"rar stored data")).unwrap();
+        fs::write(
+            &rar_path,
+            minimal_rar4_stored(&rar_name, b"rar stored data"),
+        )
+        .unwrap();
         let doc = list(&rar_path, None).unwrap();
         assert_eq!(doc.format, Format::Rar);
         assert_eq!(doc.format.label(), "RAR");
         assert_eq!(doc.entries.len(), 1);
         assert_eq!(doc.entries[0].name, "中文文件.txt");
-        assert_eq!(read_entry_capped(&rar_path, 0, 1024, None).unwrap(), b"rar stored data");
+        assert_eq!(
+            read_entry_capped(&rar_path, 0, 1024, None).unwrap(),
+            b"rar stored data"
+        );
         let out = dir.join("out_rar");
         let sum = extract(&rar_path, &out).unwrap();
         assert_eq!(sum.files, 1);
-        assert_eq!(fs::read(out.join("中文文件.txt")).unwrap(), b"rar stored data");
+        assert_eq!(
+            fs::read(out.join("中文文件.txt")).unwrap(),
+            b"rar stored data"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4004,8 +4188,14 @@ mod tests {
 
         let doc = list(&zip_path, None).unwrap();
         assert!(doc.encrypted);
-        assert_eq!(read_entry_capped(&zip_path, 0, 1024, None).unwrap_err(), PW_NEEDED);
-        assert_eq!(read_entry_capped(&zip_path, 0, 1024, Some("bad")).unwrap_err(), PW_WRONG);
+        assert_eq!(
+            read_entry_capped(&zip_path, 0, 1024, None).unwrap_err(),
+            PW_NEEDED
+        );
+        assert_eq!(
+            read_entry_capped(&zip_path, 0, 1024, Some("bad")).unwrap_err(),
+            PW_WRONG
+        );
         assert_eq!(
             read_entry_capped(&zip_path, 0, 1024, Some("pw")).unwrap(),
             b"zip secret payload"
@@ -4023,7 +4213,10 @@ mod tests {
         );
         let sum = extract_impl(&zip_path, &out, None, &cancel, Some("pw")).unwrap();
         assert_eq!(sum.files, 1);
-        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"zip secret payload");
+        assert_eq!(
+            fs::read(out.join("secret.txt")).unwrap(),
+            b"zip secret payload"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4039,8 +4232,14 @@ mod tests {
         assert_eq!(sum.files, 1);
         let doc = list(&rar_path, None).unwrap();
         assert!(doc.encrypted);
-        assert_eq!(read_entry_capped(&rar_path, 0, 1024, None).unwrap_err(), PW_NEEDED);
-        assert_eq!(read_entry_capped(&rar_path, 0, 1024, Some("bad")).unwrap_err(), PW_WRONG);
+        assert_eq!(
+            read_entry_capped(&rar_path, 0, 1024, None).unwrap_err(),
+            PW_NEEDED
+        );
+        assert_eq!(
+            read_entry_capped(&rar_path, 0, 1024, Some("bad")).unwrap_err(),
+            PW_WRONG
+        );
         assert_eq!(
             read_entry_capped(&rar_path, 0, 1024, Some("pw")).unwrap(),
             b"rar secret payload"
@@ -4057,7 +4256,10 @@ mod tests {
         );
         let sum = extract_impl(&rar_path, &out, None, &cancel, Some("pw")).unwrap();
         assert_eq!(sum.files, 1);
-        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"rar secret payload");
+        assert_eq!(
+            fs::read(out.join("secret.txt")).unwrap(),
+            b"rar secret payload"
+        );
 
         // 头部加密 RAR：无密码连列表都打不开
         let hp_path = dir.join("locked_hp.rar");
@@ -4082,19 +4284,21 @@ mod tests {
         let src = dir.join("secret.txt");
         fs::write(&src, "7z secret payload").unwrap();
         let zpath = dir.join("locked.7z");
-        sevenz_rust2::compress_to_path_encrypted(
-            &src,
-            &zpath,
-            sevenz_rust2::Password::from("pw"),
-        )
-        .unwrap();
+        sevenz_rust2::compress_to_path_encrypted(&src, &zpath, sevenz_rust2::Password::from("pw"))
+            .unwrap();
         assert_eq!(list(&zpath, None).unwrap_err(), PW_NEEDED);
         assert_eq!(list(&zpath, Some("bad")).unwrap_err(), PW_WRONG);
         let doc = list(&zpath, Some("pw")).unwrap();
         assert!(doc.encrypted);
         assert_eq!(doc.entries.len(), 1);
-        assert_eq!(read_entry_capped(&zpath, 0, 1024, None).unwrap_err(), PW_NEEDED);
-        assert_eq!(read_entry_capped(&zpath, 0, 1024, Some("bad")).unwrap_err(), PW_WRONG);
+        assert_eq!(
+            read_entry_capped(&zpath, 0, 1024, None).unwrap_err(),
+            PW_NEEDED
+        );
+        assert_eq!(
+            read_entry_capped(&zpath, 0, 1024, Some("bad")).unwrap_err(),
+            PW_WRONG
+        );
         assert_eq!(
             read_entry_capped(&zpath, 0, 1024, Some("pw")).unwrap(),
             b"7z secret payload"
@@ -4111,7 +4315,10 @@ mod tests {
         );
         let sum = extract_impl(&zpath, &out, None, &cancel, Some("pw")).unwrap();
         assert_eq!(sum.files, 1);
-        assert_eq!(fs::read(out.join("secret.txt")).unwrap(), b"7z secret payload");
+        assert_eq!(
+            fs::read(out.join("secret.txt")).unwrap(),
+            b"7z secret payload"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4156,7 +4363,10 @@ mod tests {
         fs::create_dir_all(&out2).unwrap();
         fs::write(out2.join("dup.txt"), b"existing").unwrap();
         assert!(extract(&ok_zip, &out2).is_err());
-        assert_eq!(fs::read_to_string(out2.join("dup.txt")).unwrap(), "existing");
+        assert_eq!(
+            fs::read_to_string(out2.join("dup.txt")).unwrap(),
+            "existing"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4177,7 +4387,10 @@ mod tests {
         assert_eq!(doc.entries[0].name, "sub/data.txt");
         let out = dir.join("out");
         assert_eq!(extract(&tar_path, &out).unwrap().files, 1);
-        assert_eq!(fs::read_to_string(out.join("sub/data.txt")).unwrap(), "tar payload");
+        assert_eq!(
+            fs::read_to_string(out.join("sub/data.txt")).unwrap(),
+            "tar payload"
+        );
 
         // tar.gz via flate2 writer
         let tgz_path = dir.join("a.tar.gz");
@@ -4192,7 +4405,10 @@ mod tests {
         assert_eq!(doc.format, Format::TarGz);
         let out2 = dir.join("out2");
         assert!(extract(&tgz_path, &out2).is_ok());
-        assert_eq!(fs::read_to_string(out2.join("data.txt")).unwrap(), "tar payload");
+        assert_eq!(
+            fs::read_to_string(out2.join("data.txt")).unwrap(),
+            "tar payload"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4201,10 +4417,34 @@ mod tests {
         let doc = ArchiveDoc {
             format: Format::Zip,
             entries: vec![
-                EntryInfo { index: 0, name: "root/a/b/deep.txt".into(), size: 10, compressed: Some(5), is_dir: false },
-                EntryInfo { index: 1, name: "root/top.txt".into(), size: 20, compressed: Some(10), is_dir: false },
-                EntryInfo { index: 2, name: "root/empty/".into(), size: 0, compressed: None, is_dir: true },
-                EntryInfo { index: 3, name: "loose.txt".into(), size: 3, compressed: Some(2), is_dir: false },
+                EntryInfo {
+                    index: 0,
+                    name: "root/a/b/deep.txt".into(),
+                    size: 10,
+                    compressed: Some(5),
+                    is_dir: false,
+                },
+                EntryInfo {
+                    index: 1,
+                    name: "root/top.txt".into(),
+                    size: 20,
+                    compressed: Some(10),
+                    is_dir: false,
+                },
+                EntryInfo {
+                    index: 2,
+                    name: "root/empty/".into(),
+                    size: 0,
+                    compressed: None,
+                    is_dir: true,
+                },
+                EntryInfo {
+                    index: 3,
+                    name: "loose.txt".into(),
+                    size: 3,
+                    compressed: Some(2),
+                    is_dir: false,
+                },
             ],
             total_size: 33,
             encrypted: false,
@@ -4318,7 +4558,11 @@ mod tests {
         let src_dir = dir.join("src");
         fs::create_dir_all(&src_dir).unwrap();
         for i in 0..6 {
-            fs::write(src_dir.join(format!("f{i}.txt")), format!("alpha line {i}\nbeta\n")).unwrap();
+            fs::write(
+                src_dir.join(format!("f{i}.txt")),
+                format!("alpha line {i}\nbeta\n"),
+            )
+            .unwrap();
         }
         let zip_path = dir.join("pack.zip");
         let sum = create_zip_parallel(&zip_path, &[src_dir.clone()], None).unwrap();
@@ -4347,12 +4591,25 @@ mod tests {
         fs::create_dir_all(&src_dir).unwrap();
         fs::write(src_dir.join("a.txt"), "hello a\n").unwrap();
         fs::write(src_dir.join("b.txt"), "hello b\n").unwrap();
-        for name in ["pack.7z", "pack.tar", "pack.tar.gz", "pack.tar.xz", "pack.tar.zst", "pack.tar.bz2", "pack.tar.lz4"] {
+        for name in [
+            "pack.7z",
+            "pack.tar",
+            "pack.tar.gz",
+            "pack.tar.xz",
+            "pack.tar.zst",
+            "pack.tar.bz2",
+            "pack.tar.lz4",
+        ] {
             let out = dir.join(name);
-            let sum = create_archive(&out, &[src_dir.clone()], None).unwrap_or_else(|e| panic!("{name} create: {e}"));
+            let sum = create_archive(&out, &[src_dir.clone()], None)
+                .unwrap_or_else(|e| panic!("{name} create: {e}"));
             assert_eq!(sum.files, 2, "{name}");
             let doc = list(&out, None).unwrap_or_else(|e| panic!("{name} list: {e}"));
-            assert_eq!(doc.entries.iter().filter(|e| !e.is_dir).count(), 2, "{name}");
+            assert_eq!(
+                doc.entries.iter().filter(|e| !e.is_dir).count(),
+                2,
+                "{name}"
+            );
             let dest = dir.join(format!("out_{}", name.replace('.', "_")));
             let ext = extract(&out, &dest).unwrap_or_else(|e| panic!("{name} extract: {e}"));
             assert_eq!(ext.files, 2, "{name}");
@@ -4362,7 +4619,8 @@ mod tests {
         fs::write(&single_src, "single payload").unwrap();
         for ext in ["gz", "xz", "zst", "bz2", "lz4"] {
             let out = dir.join(format!("single.{ext}"));
-            create_archive(&out, &[single_src.clone()], None).unwrap_or_else(|e| panic!("{ext} create: {e}"));
+            create_archive(&out, &[single_src.clone()], None)
+                .unwrap_or_else(|e| panic!("{ext} create: {e}"));
             let data = read_entry_capped(&out, 0, 1024, None).unwrap();
             assert_eq!(data, b"single payload", "{ext} read");
             let dest = dir.join(format!("out_single_{ext}"));
@@ -4383,7 +4641,12 @@ mod tests {
         add_to_archive(&zip_path, &[b], None).unwrap();
         assert_eq!(list(&zip_path, None).unwrap().entries.len(), 2);
         rename_in_archive(&zip_path, "b.txt", "bb.txt").unwrap();
-        let names: Vec<String> = list(&zip_path, None).unwrap().entries.into_iter().map(|e| e.name).collect();
+        let names: Vec<String> = list(&zip_path, None)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert!(names.contains(&"bb.txt".to_string()));
         remove_from_archive(&zip_path, &["a.txt".to_string()]).unwrap();
         assert_eq!(list(&zip_path, None).unwrap().entries.len(), 1);
@@ -4403,7 +4666,13 @@ mod tests {
         let diff = diff_archives(&v1, &v2, None).unwrap();
         assert_eq!(diff.entries.len(), 1);
         assert_eq!(diff.entries[0].status, "modified");
-        assert!(diff.entries[0].patch.as_deref().unwrap_or("").contains("+changed"));
+        assert!(
+            diff.entries[0]
+                .patch
+                .as_deref()
+                .unwrap_or("")
+                .contains("+changed")
+        );
 
         // 分卷 ZIP：按字节切分为 .zip.001 / .zip.002
         let bytes = fs::read(&zip_path).unwrap();
@@ -4420,14 +4689,30 @@ mod tests {
         let mut out = Vec::new();
         let header = format!(
             "070701{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}",
-            1, mode, 0, 0, 1, 0, data.len(), 0, 0, 0, 0, name.len() + 1, 0
+            1,
+            mode,
+            0,
+            0,
+            1,
+            0,
+            data.len(),
+            0,
+            0,
+            0,
+            0,
+            name.len() + 1,
+            0
         );
         out.extend_from_slice(header.as_bytes());
         out.extend_from_slice(name.as_bytes());
         out.push(0);
-        while out.len() % 4 != 0 { out.push(0); }
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
         out.extend_from_slice(data);
-        while out.len() % 4 != 0 { out.push(0); }
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
         out
     }
 
@@ -4437,10 +4722,20 @@ mod tests {
         // AR
         let data = b"hello ar";
         let mut ar = Vec::from(&b"!<arch>\n"[..]);
-        let header = format!("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", "hello.txt/", "0", "0", "0", "100644", data.len());
+        let header = format!(
+            "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            "hello.txt/",
+            "0",
+            "0",
+            "0",
+            "100644",
+            data.len()
+        );
         ar.extend_from_slice(header.as_bytes());
         ar.extend_from_slice(data);
-        if ar.len() % 2 != 0 { ar.push(b'\n'); }
+        if ar.len() % 2 != 0 {
+            ar.push(b'\n');
+        }
         let ar_path = dir.join("demo.deb");
         fs::write(&ar_path, &ar).unwrap();
         let doc = list(&ar_path, None).unwrap();
@@ -4458,7 +4753,10 @@ mod tests {
         let doc = list(&cpio_path, None).unwrap();
         assert_eq!(doc.entries.len(), 1);
         assert_eq!(doc.entries[0].name, "hello.txt");
-        assert_eq!(read_entry_capped(&cpio_path, 0, 100, None).unwrap(), b"hello cpio");
+        assert_eq!(
+            read_entry_capped(&cpio_path, 0, 100, None).unwrap(),
+            b"hello cpio"
+        );
         let out = dir.join("out_cpio");
         extract(&cpio_path, &out).unwrap();
         assert_eq!(fs::read(out.join("hello.txt")).unwrap(), b"hello cpio");

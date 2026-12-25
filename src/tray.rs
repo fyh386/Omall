@@ -16,11 +16,11 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, IsIconic, LoadIconW, MF_SEPARATOR, MF_STRING,
-    MSG, PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassExW, SW_RESTORE, SW_SHOW,
+    DispatchMessageW, GetCursorPos, GetMessageW, IsIconic, LoadIconW, MF_SEPARATOR, MF_STRING, MSG,
+    PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassExW, SW_RESTORE, SW_SHOW,
     SetForegroundWindow, ShowWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WNDCLASSEXW, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_RBUTTONUP, WM_QUIT, WS_OVERLAPPED,
+    TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_OVERLAPPED,
 };
 
 const WM_TRAYICON: u32 = 0x8000 + 1;
@@ -158,7 +158,7 @@ pub fn window_hwnd(window: &gpui_kit::Window) -> isize {
         return 0;
     };
     match handle.as_raw() {
-        RawWindowHandle::Win32(win) => win.hwnd.get() as isize,
+        RawWindowHandle::Win32(win) => win.hwnd.get(),
         _ => 0,
     }
 }
@@ -329,10 +329,7 @@ fn run_tray(
         }
         hwnd_slot.store(hwnd as isize, Ordering::SeqCst);
         STATE.with(|cell| {
-            *cell.borrow_mut() = Some(TrayThreadState {
-                main_hwnd,
-                events,
-            });
+            *cell.borrow_mut() = Some(TrayThreadState { main_hwnd, events });
         });
 
         let mut icon = LoadIconW(hinst, MAIN_ICON_RESOURCE as *const u16);

@@ -53,10 +53,7 @@ impl SettingsView {
                     Err(std::sync::mpsc::TryRecvError::Empty) => continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         let _ = weak.update(cx, |view: &mut SettingsView, cx| {
-                            view.finish_update_check(
-                                Err("更新检查线程意外退出".into()),
-                                cx,
-                            );
+                            view.finish_update_check(Err("更新检查线程意外退出".into()), cx);
                         });
                         break;
                     }
@@ -94,9 +91,7 @@ impl SettingsView {
             UpdateUiState::Latest(info) => {
                 format!("{} · {}", crate::i18n::t("已是最新版本"), info.version)
             }
-            UpdateUiState::Available(info)
-                if ignored.as_deref() == Some(info.version.as_str()) =>
-            {
+            UpdateUiState::Available(info) if ignored.as_deref() == Some(info.version.as_str()) => {
                 format!(
                     "{} {} · {}",
                     crate::i18n::t("发现新版本"),
@@ -142,19 +137,21 @@ impl SettingsView {
                         .gap(px(3.))
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(theme::text_body())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::ink())
                                 .child(format!("omall v{current}")),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
-                                .text_color(if matches!(self.update_state, UpdateUiState::Error(_)) {
-                                    theme::danger()
-                                } else {
-                                    theme::ink2()
-                                })
+                                .text_size(theme::text_meta())
+                                .text_color(
+                                    if matches!(self.update_state, UpdateUiState::Error(_)) {
+                                        theme::danger()
+                                    } else {
+                                        theme::ink2()
+                                    },
+                                )
                                 .child(status.clone()),
                         ),
                 )
@@ -173,11 +170,11 @@ impl SettingsView {
             let mut header = div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .child(
                     div()
                         .flex_1()
-                        .text_size(px(13.))
+                        .text_size(theme::text_label())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .child(title),
@@ -189,12 +186,12 @@ impl SettingsView {
                         .px(px(9.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .border_1()
                         .border_color(theme::stroke())
                         .bg(theme::panel_bg())
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .hover(|s| s.bg(theme::card()))
@@ -214,11 +211,11 @@ impl SettingsView {
                         .px(px(9.))
                         .flex()
                         .items_center()
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .cursor_pointer()
                         .border_1()
                         .border_color(theme::stroke())
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::ink2())
                         .hover(|s| s.bg(theme::hover_strong()))
                         .child(crate::i18n::t("忽略此版本"))
@@ -233,19 +230,19 @@ impl SettingsView {
             let body_text = info.body.trim().to_string();
             update_children.push(
                 div()
-                    .p(px(12.))
-                    .rounded(px(10.))
+                    .p(theme::space_md())
+                    .rounded(theme::radius_md())
                     .bg(theme::accent_soft())
                     .border_1()
                     .border_color(theme::accent().opacity(0.22))
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(header)
                     .when(!published.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(theme::text_caption())
                                 .text_color(theme::ink2().opacity(0.8))
                                 .child(format!("发布时间：{published}")),
                         )
@@ -257,9 +254,9 @@ impl SettingsView {
                                 .max_h(px(220.))
                                 .overflow_y_scroll()
                                 .p(px(9.))
-                                .rounded(px(8.))
+                                .rounded(theme::radius_sm())
                                 .bg(theme::window_bg())
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .line_height(relative(1.6))
                                 .text_color(theme::ink2())
                                 .child(body_text.chars().take(4000).collect::<String>()),
@@ -268,7 +265,7 @@ impl SettingsView {
                     .when(body_text.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t("暂无更新说明")),
                         )
@@ -280,11 +277,15 @@ impl SettingsView {
         for hours in [6u32, 24, 72] {
             let active = self.prefs.update_interval_hours == hours;
             interval_controls.push(
-                Self::seg_btn(format!("update-interval-{hours}"), &format!("{hours} h"), active)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        this.apply_prefs_change(cx, |p| p.update_interval_hours = hours);
-                    }))
-                    .into_any_element(),
+                Self::seg_btn(
+                    format!("update-interval-{hours}"),
+                    &format!("{hours} h"),
+                    active,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    this.apply_prefs_change(cx, |p| p.update_interval_hours = hours);
+                }))
+                .into_any_element(),
             );
         }
         let auto_switch = Self::toggle_switch(
@@ -306,7 +307,7 @@ impl SettingsView {
         if let Some(version) = ignored {
             update_children.push(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::ink2())
                     .child(format!("已忽略版本：{version}"))
                     .into_any_element(),
@@ -332,7 +333,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(
                         div()
                             .mt(px(7.))
@@ -344,10 +345,10 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .line_height(relative(1.7))
                             .text_color(theme::ink2())
-                            .child(crate::i18n::t(*b)),
+                            .child(crate::i18n::t(b)),
                     )
                     .into_any_element()
             })
@@ -357,16 +358,16 @@ impl SettingsView {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .child(update_card)
             .child(
                 div()
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(12.))
+                    .gap(theme::space_md())
                     .p(px(20.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
@@ -374,7 +375,7 @@ impl SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(12.))
+                            .gap(theme::space_md())
                             .child(
                                 div()
                                     .w(px(46.))
@@ -402,7 +403,7 @@ impl SettingsView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(theme::text_ui())
                                             .text_color(theme::ink2())
                                             .child(format!(
                                                 "v{}{}",
@@ -412,7 +413,7 @@ impl SettingsView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(theme::text_ui())
                                             .text_color(theme::ink2())
                                             .child(crate::i18n::t(
                                                 "作者 @fangyihang · 全程使用 deepseek-flash 制作",
@@ -420,13 +421,7 @@ impl SettingsView {
                                     ),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.))
-                            .children(about_bullets),
-                    ),
+                    .child(div().flex().flex_col().gap(px(6.)).children(about_bullets)),
             )
             .into_any_element()
     }

@@ -144,7 +144,9 @@ impl StyleOverride {
                 if !(hex.len() == 3 || hex.len() == 6 || hex.len() == 8)
                     || !hex.chars().all(|c| c.is_ascii_hexdigit())
                 {
-                    return Err(format!("样式 {key} 需要 #RGB / #RRGGBB / #RRGGBBAA 颜色值：{v}"));
+                    return Err(format!(
+                        "样式 {key} 需要 #RGB / #RRGGBB / #RRGGBBAA 颜色值：{v}"
+                    ));
                 }
             }
         }
@@ -170,14 +172,24 @@ impl StyleOverride {
                 )+
             };
         }
-        apply_str!(surface, canvas, paper, toolbar, panel, ink, muted, accent, line);
+        apply_str!(
+            surface, canvas, paper, toolbar, panel, ink, muted, accent, line
+        );
         if let Some(v) = &self.preview_font {
             let v = v.trim();
-            style.preview_font = if v.is_empty() { None } else { Some(v.to_string()) };
+            style.preview_font = if v.is_empty() {
+                None
+            } else {
+                Some(v.to_string())
+            };
         }
         if let Some(v) = &self.editor_font {
             let v = v.trim();
-            style.editor_font = if v.is_empty() { None } else { Some(v.to_string()) };
+            style.editor_font = if v.is_empty() {
+                None
+            } else {
+                Some(v.to_string())
+            };
         }
     }
 }

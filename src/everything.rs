@@ -29,8 +29,7 @@ const REQUEST_FLAGS: u32 =
 const APP_PATHS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\Everything.exe";
 const APP_PATHS_WOW_KEY: &str =
     r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Everything.exe";
-const UNINSTALL_KEY: &str =
-    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Everything";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Everything";
 const UNINSTALL_WOW_KEY: &str =
     r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Everything";
 

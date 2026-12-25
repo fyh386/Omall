@@ -114,26 +114,23 @@ struct MpvRenderParam {
 
 type FnCreate = unsafe extern "C" fn() -> *mut MpvHandle;
 type FnInitialize = unsafe extern "C" fn(*mut MpvHandle) -> c_int;
-type FnSetOptionString = unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
-type FnSetPropertyString = unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
+type FnSetOptionString =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
+type FnSetPropertyString =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
 type FnGetPropertyString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> *mut c_char;
 type FnFree = unsafe extern "C" fn(*mut c_void);
 type FnCommand = unsafe extern "C" fn(*mut MpvHandle, *const *const c_char) -> c_int;
-type FnObserveProperty =
-    unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
+type FnObserveProperty = unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
 type FnWaitEvent = unsafe extern "C" fn(*mut MpvHandle, f64) -> *const MpvEvent;
 type FnTerminateDestroy = unsafe extern "C" fn(*mut MpvHandle);
 type FnErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
-type FnRenderCreate = unsafe extern "C" fn(
-    *mut *mut MpvRenderContext,
-    *mut MpvHandle,
-    *mut MpvRenderParam,
-) -> c_int;
+type FnRenderCreate =
+    unsafe extern "C" fn(*mut *mut MpvRenderContext, *mut MpvHandle, *mut MpvRenderParam) -> c_int;
 type FnRenderSetUpdateCallback =
     unsafe extern "C" fn(*mut MpvRenderContext, extern "C" fn(*mut c_void), *mut c_void);
 type FnRenderUpdate = unsafe extern "C" fn(*mut MpvRenderContext) -> u64;
-type FnRenderRender =
-    unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
+type FnRenderRender = unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
 type FnRenderFree = unsafe extern "C" fn(*mut MpvRenderContext);
 
 struct MpvLib {
@@ -159,8 +156,7 @@ struct MpvLib {
 unsafe fn load_symbol<T: Copy>(lib: &libloading::Library, name: &str) -> Result<T, String> {
     let mut key = Vec::from(name.as_bytes());
     key.push(0);
-    let sym = unsafe { lib.get::<T>(&key) }
-        .map_err(|e| format!("libmpv 缺少符号 {name}：{e}"))?;
+    let sym = unsafe { lib.get::<T>(&key) }.map_err(|e| format!("libmpv 缺少符号 {name}：{e}"))?;
     Ok(*sym)
 }
 
@@ -210,7 +206,7 @@ impl MpvLib {
                 continue;
             }
             match unsafe { libloading::Library::new(&path) } {
-                Ok(lib) => return Self::from_library(lib).map_err(|e| format!("{e}")),
+                Ok(lib) => return Self::from_library(lib).map_err(|e| e.to_string()),
                 Err(e) => {
                     tried.push(format!("{}：{e}", path.display()));
                     last_error = e.to_string();
@@ -242,7 +238,10 @@ impl MpvLib {
                 terminate_destroy: load_symbol(&lib, "mpv_terminate_destroy")?,
                 error_string: load_symbol(&lib, "mpv_error_string")?,
                 render_create: load_symbol(&lib, "mpv_render_context_create")?,
-                render_set_update_callback: load_symbol(&lib, "mpv_render_context_set_update_callback")?,
+                render_set_update_callback: load_symbol(
+                    &lib,
+                    "mpv_render_context_set_update_callback",
+                )?,
                 render_update: load_symbol(&lib, "mpv_render_context_update")?,
                 render_render: load_symbol(&lib, "mpv_render_context_render")?,
                 render_free: load_symbol(&lib, "mpv_render_context_free")?,
@@ -331,7 +330,9 @@ fn extract_driver_dll(archive: &Path, staged: &Path) -> Result<(), String> {
             Ok(f) => f,
             Err(e) => {
                 write_err = Some(format!("写入失败（{}）：{e}", staged.display()));
-                return Err(sevenz_rust2::Error::from(std::io::Error::other("写入驱动失败")));
+                return Err(sevenz_rust2::Error::from(std::io::Error::other(
+                    "写入驱动失败",
+                )));
             }
         };
         if let Err(e) = std::io::copy(data, &mut file) {
@@ -570,9 +571,8 @@ impl MediaEngine {
             for (name, value) in options {
                 let c_name = CString::new(name).map_err(|e| e.to_string())?;
                 let c_value = CString::new(value).map_err(|e| e.to_string())?;
-                let rc = unsafe {
-                    (lib.set_option_string)(handle, c_name.as_ptr(), c_value.as_ptr())
-                };
+                let rc =
+                    unsafe { (lib.set_option_string)(handle, c_name.as_ptr(), c_value.as_ptr()) };
                 if rc < 0 {
                     return Err(format!(
                         "设置 mpv 选项 {name} 失败：{}",
@@ -588,10 +588,7 @@ impl MediaEngine {
                 let c_name = CString::new(name).map_err(|e| e.to_string())?;
                 let rc = unsafe { (lib.observe_property)(handle, id, c_name.as_ptr(), format) };
                 if rc < 0 {
-                    return Err(format!(
-                        "监听属性 {name} 失败：{}",
-                        error_text(lib, rc)
-                    ));
+                    return Err(format!("监听属性 {name} 失败：{}", error_text(lib, rc)));
                 }
             }
             Ok(())
@@ -1151,10 +1148,7 @@ fn render_thread_main(
     ];
     let rc = unsafe { (lib.render_create)(&mut rctx, handle, params.as_mut_ptr()) };
     if rc < 0 || rctx.is_null() {
-        let _ = tx.send(Err(format!(
-            "创建视频渲染器失败：{}",
-            error_text(lib, rc)
-        )));
+        let _ = tx.send(Err(format!("创建视频渲染器失败：{}", error_text(lib, rc))));
         return;
     }
     let wake_ptr = Arc::as_ptr(&wake) as *mut c_void;
@@ -1219,7 +1213,7 @@ fn render_thread_main(
             continue;
         }
         // BGR0 的第 4 字节未定义，GPUI 按 alpha 混合，统一补成不透明。
-        for px in scratch[..len].chunks_exact_mut(4) {
+        for px in scratch[..len].as_chunks_mut::<4>().0 {
             px[3] = 255;
         }
         let mut slot = lock_frame(&frame);
@@ -1338,9 +1332,15 @@ mod tests {
         assert!(snap.error.is_none());
         assert_eq!(snap.width, 0);
         assert!(snap.duration > 1.5 && snap.duration < 2.5);
-        assert!(wait_for(|| engine.snapshot().time_pos > 0.1, Duration::from_secs(3)));
+        assert!(wait_for(
+            || engine.snapshot().time_pos > 0.1,
+            Duration::from_secs(3)
+        ));
         engine.set_volume(35.0);
-        assert!(wait_for(|| (engine.snapshot().volume - 35.0).abs() < 1.0, Duration::from_secs(2)));
+        assert!(wait_for(
+            || (engine.snapshot().volume - 35.0).abs() < 1.0,
+            Duration::from_secs(2)
+        ));
         engine.toggle_mute();
         assert!(wait_for(|| engine.snapshot().mute, Duration::from_secs(2)));
         engine.stop();
@@ -1391,16 +1391,26 @@ mod tests {
             engine.snapshot()
         );
         let frame = got_frame.unwrap();
-        assert_eq!(frame.bgra.len(), frame.width as usize * frame.height as usize * 4);
+        assert_eq!(
+            frame.bgra.len(),
+            frame.width as usize * frame.height as usize * 4
+        );
         assert!(frame.bgra.chunks_exact(4).take(1024).all(|px| px[3] == 255));
-        assert!(frame.bgra[..frame.bgra.len().min(4096)].iter().any(|b| *b != 0));
+        assert!(
+            frame.bgra[..frame.bgra.len().min(4096)]
+                .iter()
+                .any(|b| *b != 0)
+        );
 
         let first_mode = engine.snapshot().hw_mode;
         let next = engine.toggle_hw_mode().unwrap();
         assert_ne!(first_mode, next);
         if next == HwMode::Software {
             assert!(
-                wait_for(|| engine.snapshot().hwdec_current == "no", Duration::from_secs(5)),
+                wait_for(
+                    || engine.snapshot().hwdec_current == "no",
+                    Duration::from_secs(5)
+                ),
                 "software mode not applied: {:?}",
                 engine.snapshot()
             );

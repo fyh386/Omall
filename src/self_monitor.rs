@@ -434,8 +434,7 @@ mod tests {
 
     #[test]
     fn compact_file_drops_old_and_excess_records() {
-        let dir =
-            std::env::temp_dir().join(format!("omall_self_monitor_c_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("omall_self_monitor_c_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("self_monitor.jsonl");

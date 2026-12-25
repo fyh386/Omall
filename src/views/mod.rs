@@ -112,13 +112,11 @@ pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 pub const VIDEO_EXTS: &[&str] = &[
     "mp4", "m4v", "mkv", "mov", "avi", "wmv", "flv", "webm", "ts", "m2ts",
 ];
-pub const AUDIO_EXTS: &[&str] = &[
-    "mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma",
-];
+pub const AUDIO_EXTS: &[&str] = &["mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma"];
 pub const TEXT_PREVIEW_EXTS: &[&str] = &[
-    "txt", "log", "md", "markdown", "mdown", "mkd", "json", "xml", "yaml", "yml", "toml",
-    "ini", "csv", "js", "ts", "tsx", "jsx", "rs", "py", "c", "cpp", "h", "hpp", "java", "go",
-    "html", "css", "sql", "sh", "bat", "ps1",
+    "txt", "log", "md", "markdown", "mdown", "mkd", "json", "xml", "yaml", "yml", "toml", "ini",
+    "csv", "js", "ts", "tsx", "jsx", "rs", "py", "c", "cpp", "h", "hpp", "java", "go", "html",
+    "css", "sql", "sh", "bat", "ps1",
 ];
 pub const CODE_PREVIEW_EXTS: &[&str] = &[
     "js", "ts", "tsx", "jsx", "rs", "py", "c", "cpp", "h", "hpp", "java", "go", "html", "css",
@@ -193,7 +191,6 @@ fn count_words(text: &str) -> usize {
 pub fn format_size(bytes: usize) -> String {
     crate::large_text::format_size(bytes as u64)
 }
-
 
 /// 在画布 bounds 内按 Contain 方式居中绘制图片（含内边距、缩放倍率与拖拽平移偏移）。
 #[allow(clippy::too_many_arguments)]
@@ -349,9 +346,9 @@ pub(crate) fn render_find_bar(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .cursor_pointer()
-            .text_size(px(13.))
+            .text_size(theme::text_label())
             .text_color(theme::ink2())
             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
             .child(label)
@@ -362,7 +359,7 @@ pub(crate) fn render_find_bar(
         .flex()
         .items_center()
         .gap(px(6.))
-        .px(px(12.))
+        .px(theme::space_md())
         .bg(theme::card())
         .border_b_1()
         .border_color(theme::stroke())
@@ -373,8 +370,8 @@ pub(crate) fn render_find_bar(
                 .flex()
                 .items_center()
                 .gap(px(5.))
-                .px(px(8.))
-                .rounded(px(7.))
+                .px(theme::space_sm())
+                .rounded(theme::radius_sm())
                 .bg(theme::layer())
                 .border_1()
                 .border_color(theme::stroke())
@@ -385,32 +382,23 @@ pub(crate) fn render_find_bar(
                         .bordered(false)
                         .w_full()
                         .h(px(26.))
-                        .text_size(px(12.)),
+                        .text_size(theme::text_meta()),
                 ),
         )
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(theme::text_caption())
                 .text_color(theme::ink2())
                 .child(status),
         )
-        .child(
-            btn(format!("{id_prefix}-prev"), "‹")
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    on_prev(this, window, cx)
-                })),
-        )
-        .child(
-            btn(format!("{id_prefix}-next"), "›")
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    on_next(this, window, cx)
-                })),
-        )
-        .child(
-            btn(format!("{id_prefix}-close"), "×")
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    on_close(this, window, cx)
-                })),
-        )
+        .child(btn(format!("{id_prefix}-prev"), "‹").on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| on_prev(this, window, cx)),
+        ))
+        .child(btn(format!("{id_prefix}-next"), "›").on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| on_next(this, window, cx)),
+        ))
+        .child(btn(format!("{id_prefix}-close"), "×").on_click(
+            cx.listener(move |this, _: &ClickEvent, window, cx| on_close(this, window, cx)),
+        ))
         .into_any_element()
 }

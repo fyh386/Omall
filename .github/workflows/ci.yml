@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: fmt / clippy / test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Clippy (deny warnings)
+        run: cargo clippy -- -D warnings
+      - name: Unit tests
+        run: cargo test
+
+  screenshot-smoke:
+    name: Isolated screenshot smoke
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build app
+        run: cargo build
+      - name: Run isolated screenshot smoke
+        run: python _test/20261225_screenshot_smoke.py --exe target/debug/omall.exe --out screenshot_smoke.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-smoke
+          path: screenshot_smoke.png
+          if-no-files-found: ignore

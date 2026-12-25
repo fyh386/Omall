@@ -20,15 +20,19 @@ fn style_button(id: &'static str, label: &'static str, primary: bool) -> Statefu
     div()
         .id(id)
         .h(px(30.))
-        .px(px(12.))
+        .px(theme::space_md())
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(8.))
+        .rounded(theme::radius_sm())
         .cursor_pointer()
-        .text_size(px(12.5))
+        .text_size(theme::text_ui())
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if primary { theme::accent() } else { theme::ink() })
+        .text_color(if primary {
+            theme::accent()
+        } else {
+            theme::ink()
+        })
         .bg(if primary {
             theme::accent().opacity(0.14)
         } else {
@@ -51,20 +55,20 @@ fn style_section(title: &'static str, hint: &'static str, rows: Vec<AnyElement>)
         .flex_col()
         .gap(px(10.))
         .p(px(14.))
-        .rounded(px(10.))
+        .rounded(theme::radius_md())
         .bg(theme::card())
         .border_1()
         .border_color(theme::stroke())
         .child(
             div()
-                .text_size(px(13.5))
+                .text_size(theme::text_body())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::ink())
                 .child(crate::i18n::t(title)),
         )
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .line_height(relative(1.65))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(hint)),
@@ -85,7 +89,7 @@ fn style_field(
         .gap(px(5.))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(label)),
         )
@@ -93,7 +97,7 @@ fn style_field(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .flex_wrap()
                 .child(
                     div()
@@ -108,7 +112,7 @@ fn style_field(
                                 .w_full()
                                 .h(px(32.))
                                 .px(px(9.))
-                                .text_size(px(12.5)),
+                                .text_size(theme::text_ui()),
                         ),
                 )
                 .children(extras),
@@ -131,7 +135,12 @@ impl SettingsView {
         cx.notify();
     }
 
-    pub(super) fn sync_style_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>, prefs: &Prefs) {
+    pub(super) fn sync_style_inputs(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        prefs: &Prefs,
+    ) {
         self.style_font_size.update(cx, |st, cx| {
             st.set_value(format!("{}", prefs.style_font_size()), window, cx)
         });
@@ -146,12 +155,7 @@ impl SettingsView {
             .unwrap_or_default();
         self.style_text_font_size
             .update(cx, |st, cx| st.set_value(&text_size, window, cx));
-        let text_family = prefs
-            .style
-            .text
-            .font_family
-            .clone()
-            .unwrap_or_default();
+        let text_family = prefs.style.text.font_family.clone().unwrap_or_default();
         self.style_text_font_family
             .update(cx, |st, cx| st.set_value(&text_family, window, cx));
         let line_height = prefs
@@ -195,9 +199,9 @@ impl SettingsView {
                     .px(px(10.))
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(theme::ink())
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(font)
@@ -207,16 +211,14 @@ impl SettingsView {
                             StyleFontTarget::Global => {
                                 prefs.style.font_family = name.clone();
                                 prefs.style.font_file = None;
-                                this.style_font_family.update(cx, |st, cx| {
-                                    st.set_value(&name, window, cx)
-                                });
+                                this.style_font_family
+                                    .update(cx, |st, cx| st.set_value(&name, window, cx));
                             }
                             StyleFontTarget::Text => {
                                 prefs.style.text.font_family = Some(name.clone());
                                 prefs.style.text.font_file = None;
-                                this.style_text_font_family.update(cx, |st, cx| {
-                                    st.set_value(&name, window, cx)
-                                });
+                                this.style_text_font_family
+                                    .update(cx, |st, cx| st.set_value(&name, window, cx));
                             }
                         }
                         this.style_font_picker = None;
@@ -232,7 +234,7 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(6.))
                 .p(px(10.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .bg(theme::window_bg())
                 .border_1()
                 .border_color(theme::stroke())
@@ -243,7 +245,7 @@ impl SettingsView {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::ink())
                                 .child(title),
@@ -251,11 +253,11 @@ impl SettingsView {
                         .child(
                             div()
                                 .id("style-font-picker-close")
-                                .px(px(8.))
+                                .px(theme::space_sm())
                                 .py(px(2.))
-                                .rounded(px(6.))
+                                .rounded(theme::radius_xs())
                                 .cursor_pointer()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink2())
                                 .hover(|s| s.bg(theme::hover_strong()))
                                 .child(crate::i18n::t("关闭"))
@@ -268,11 +270,11 @@ impl SettingsView {
                 .child(
                     div()
                         .h(px(30.))
-                        .px(px(8.))
+                        .px(theme::space_sm())
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .bg(theme::window_bg())
                         .border_1()
                         .border_color(theme::stroke())
@@ -282,7 +284,7 @@ impl SettingsView {
                                 .appearance(false)
                                 .bordered(false)
                                 .w_full()
-                                .text_size(px(12.5)),
+                                .text_size(theme::text_ui()),
                         ),
                 )
                 .child(
@@ -330,16 +332,10 @@ impl SettingsView {
                     let mut prefs = cx.global::<Prefs>().clone();
                     prefs.style.font_family = family.clone();
                     prefs.style.font_file = Some(path.to_string_lossy().to_string());
-                    this.style_font_family.update(cx, |st, cx| {
-                        st.set_value(&family, window, cx)
-                    });
+                    this.style_font_family
+                        .update(cx, |st, cx| st.set_value(&family, window, cx));
                     this.style_font_picker = None;
-                    this.apply_style_prefs(
-                        prefs,
-                        window,
-                        cx,
-                        &format!("已加载字体：{family}"),
-                    );
+                    this.apply_style_prefs(prefs, window, cx, &format!("已加载字体：{family}"));
                 },
             );
         });
@@ -363,16 +359,10 @@ impl SettingsView {
                     let mut prefs = cx.global::<Prefs>().clone();
                     prefs.style.text.font_family = Some(family.clone());
                     prefs.style.text.font_file = Some(path.to_string_lossy().to_string());
-                    this.style_text_font_family.update(cx, |st, cx| {
-                        st.set_value(&family, window, cx)
-                    });
+                    this.style_text_font_family
+                        .update(cx, |st, cx| st.set_value(&family, window, cx));
                     this.style_font_picker = None;
-                    this.apply_style_prefs(
-                        prefs,
-                        window,
-                        cx,
-                        &format!("已加载字体：{family}"),
-                    );
+                    this.apply_style_prefs(prefs, window, cx, &format!("已加载字体：{family}"));
                 },
             );
         });
@@ -406,11 +396,13 @@ impl SettingsView {
                 "默认字体大小（px，范围 10–28）",
                 &global_size_state,
                 150.0,
-                vec![div()
-                    .text_size(px(12.))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::t("图标大小会随默认字体大小同步缩放"))
-                    .into_any_element()],
+                vec![
+                    div()
+                        .text_size(theme::text_meta())
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::t("图标大小会随默认字体大小同步缩放"))
+                        .into_any_element(),
+                ],
             ),
             style_field(
                 "默认字体",
@@ -427,8 +419,7 @@ impl SettingsView {
                                 this.style_font_picker = None;
                             } else {
                                 let fonts = cx.text_system().all_font_names();
-                                this.style_font_picker =
-                                    Some((StyleFontTarget::Global, fonts));
+                                this.style_font_picker = Some((StyleFontTarget::Global, fonts));
                             }
                             cx.notify();
                         }))
@@ -442,7 +433,7 @@ impl SettingsView {
         if !global_file_hint.is_empty() {
             global_rows.push(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::ink2())
                     .child(format!("当前字体文件：{global_file_hint}"))
                     .into_any_element(),
@@ -479,8 +470,7 @@ impl SettingsView {
                                 this.style_font_picker = None;
                             } else {
                                 let fonts = cx.text_system().all_font_names();
-                                this.style_font_picker =
-                                    Some((StyleFontTarget::Text, fonts));
+                                this.style_font_picker = Some((StyleFontTarget::Text, fonts));
                             }
                             cx.notify();
                         }))
@@ -506,7 +496,7 @@ impl SettingsView {
         if !text_file_hint.is_empty() {
             editor_rows.push(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::ink2())
                     .child(format!("当前文本字体文件：{text_file_hint}"))
                     .into_any_element(),
@@ -539,7 +529,12 @@ impl SettingsView {
                         return;
                     }
                 };
-                let text_size_raw = this.style_text_font_size.read(cx).value().trim().to_string();
+                let text_size_raw = this
+                    .style_text_font_size
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .to_string();
                 let text_size = match parse_size("文本字体大小", &text_size_raw) {
                     Ok(Some(v)) if (8.0..=40.0).contains(&v) => Some(v),
                     Ok(Some(v)) => {
@@ -554,7 +549,12 @@ impl SettingsView {
                         return;
                     }
                 };
-                let line_raw = this.style_text_line_height.read(cx).value().trim().to_string();
+                let line_raw = this
+                    .style_text_line_height
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .to_string();
                 let line_height = match parse_size("行间距", &line_raw) {
                     Ok(Some(v)) if (1.0..=3.0).contains(&v) => Some(v),
                     Ok(Some(v)) => {
@@ -661,7 +661,7 @@ impl SettingsView {
                     .child(reset_btn)
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(theme::accent())
                             .child(self.message.clone().unwrap_or_default()),
                     ),

@@ -7,7 +7,10 @@ impl SettingsView {
             let fkey = f.key;
             let exts = self.prefs.rules_for(fkey);
             let total = exts.len();
-            let linked = exts.iter().filter(|e| assoc::is_ext_associated(f, e)).count();
+            let linked = exts
+                .iter()
+                .filter(|e| assoc::is_ext_associated(f, e))
+                .count();
 
             let mut chips: Vec<AnyElement> = Vec::new();
             for ext in &exts {
@@ -21,7 +24,7 @@ impl SettingsView {
                         .h(px(22.))
                         .pl(px(7.))
                         .pr(px(3.))
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .border_1()
                         .border_color(if is_linked {
                             theme::accent().opacity(0.28)
@@ -36,7 +39,7 @@ impl SettingsView {
                         .child(
                             div()
                                 .font_family(theme::FONT_MONO)
-                                .text_size(px(11.5))
+                                .text_size(theme::text_caption())
                                 .text_color(if is_linked {
                                     theme::accent()
                                 } else {
@@ -54,11 +57,9 @@ impl SettingsView {
                                 .justify_center()
                                 .rounded(px(4.))
                                 .cursor_pointer()
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .text_color(theme::ink2().opacity(0.7))
-                                .hover(|s| {
-                                    s.bg(theme::hover_strong()).text_color(theme::ink())
-                                })
+                                .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                                 .child("×")
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                     let mut prefs = cx.global::<Prefs>().clone();
@@ -72,7 +73,9 @@ impl SettingsView {
                                     this.prefs = prefs;
                                     let mut msg = match restore {
                                         Some(Ok(())) => format!("已移除 .{ext_rm} 并恢复原关联"),
-                                        Some(Err(e)) => format!("已移除 .{ext_rm}，但恢复原关联失败：{e}"),
+                                        Some(Err(e)) => {
+                                            format!("已移除 .{ext_rm}，但恢复原关联失败：{e}")
+                                        }
                                         None => format!("已移除 .{ext_rm}"),
                                     };
                                     if let Err(e) = caps {
@@ -104,10 +107,10 @@ impl SettingsView {
                             div()
                                 .w(px(140.))
                                 .h(px(30.))
-                                .px(px(8.))
+                                .px(theme::space_sm())
                                 .flex()
                                 .items_center()
-                                .rounded(px(6.))
+                                .rounded(theme::radius_xs())
                                 .border_1()
                                 .border_color(theme::stroke())
                                 .bg(theme::panel_bg())
@@ -116,7 +119,7 @@ impl SettingsView {
                                         .appearance(false)
                                         .bordered(false)
                                         .w_full()
-                                        .text_size(px(12.)),
+                                        .text_size(theme::text_meta()),
                                 ),
                         )
                         .child(
@@ -126,12 +129,12 @@ impl SettingsView {
                                 .px(px(10.))
                                 .flex()
                                 .items_center()
-                                .rounded(px(6.))
+                                .rounded(theme::radius_xs())
                                 .cursor_pointer()
                                 .border_1()
                                 .border_color(theme::stroke())
                                 .bg(theme::panel_bg())
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::ink())
                                 .hover(|s| s.bg(theme::card()))
@@ -193,13 +196,13 @@ impl SettingsView {
                 .px(px(9.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
                 .flex_shrink_0()
                 .border_1()
                 .border_color(theme::stroke())
                 .bg(theme::panel_bg())
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if total > 0 {
                     theme::ink()
@@ -252,7 +255,7 @@ impl SettingsView {
                     .flex_col()
                     .gap(px(9.))
                     .p(px(14.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
@@ -260,10 +263,10 @@ impl SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(theme::text_label())
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink())
                                     .child(crate::i18n::t(f.title)),
@@ -274,7 +277,7 @@ impl SettingsView {
                                     .px(px(7.))
                                     .flex()
                                     .items_center()
-                                    .rounded(px(6.))
+                                    .rounded(theme::radius_xs())
                                     .border_1()
                                     .border_color(if linked > 0 {
                                         theme::accent().opacity(0.28)
@@ -286,7 +289,7 @@ impl SettingsView {
                                     } else {
                                         theme::card()
                                     })
-                                    .text_size(px(11.))
+                                    .text_size(theme::text_micro())
                                     .text_color(if linked > 0 {
                                         theme::accent()
                                     } else {
@@ -302,12 +305,12 @@ impl SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .flex_wrap()
                             .children(input_area)
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(theme::text_meta())
                                     .text_color(theme::ink2())
                                     .child(crate::i18n::t("输入扩展名（如 webp），添加后立即设为默认；点击 × 移除并恢复原关联")),
                             ),
@@ -349,7 +352,7 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(theme::ink2())
                             .child(crate::i18n::t("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换")),
                     ),
@@ -369,9 +372,9 @@ impl SettingsView {
                 div()
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(color.opacity(0.12))
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(color)
                     .child(msg.clone()),
             );
@@ -380,7 +383,7 @@ impl SettingsView {
             .children(cards)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("关联写入当前用户注册表（HKCU\\Software\\Classes + Windows 默认应用能力注册 + 通知资源管理器刷新）；未被系统应用占用的格式会直接生效，系统照片等受保护的默认应用需在系统「默认应用」中确认，或在双击弹窗中选择 omall 并勾选「始终使用此应用」。")),

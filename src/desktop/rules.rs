@@ -17,13 +17,17 @@ pub const PRESETS: &[RulePreset] = &[
     RulePreset {
         key: "images",
         name: "图片",
-        ext: &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "tif", "tiff"],
+        ext: &[
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "tif", "tiff",
+        ],
         kinds: &[],
     },
     RulePreset {
         key: "documents",
         name: "文档",
-        ext: &["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "md", "rtf", "csv"],
+        ext: &[
+            "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "md", "rtf", "csv",
+        ],
         kinds: &[],
     },
     RulePreset {
@@ -41,7 +45,9 @@ pub const PRESETS: &[RulePreset] = &[
     RulePreset {
         key: "media",
         name: "视频与音频",
-        ext: &["mp4", "mkv", "mov", "avi", "wmv", "webm", "mp3", "flac", "wav", "aac", "m4a", "ogg"],
+        ext: &[
+            "mp4", "mkv", "mov", "avi", "wmv", "webm", "mp3", "flac", "wav", "aac", "m4a", "ogg",
+        ],
         kinds: &[],
     },
     RulePreset {
@@ -80,7 +86,20 @@ pub fn item_kinds(item: &DesktopItem) -> Vec<&'static str> {
     }
     if matches!(
         ext,
-        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "pdf" | "txt" | "md" | "rtf" | "csv" | "odt" | "ods" | "odp"
+        "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "pdf"
+            | "txt"
+            | "md"
+            | "rtf"
+            | "csv"
+            | "odt"
+            | "ods"
+            | "odp"
     ) {
         kinds.push("doc");
     }
@@ -151,13 +170,18 @@ impl Rule {
     pub fn matches(&self, item: &DesktopItem) -> bool {
         if !self.ext.is_empty() {
             let ext = item.ext.to_ascii_lowercase();
-            if !self.ext.iter().any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext)) {
+            if !self
+                .ext
+                .iter()
+                .any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext))
+            {
                 return false;
             }
         }
         if !self.kinds.is_empty() {
             let kinds = item_kinds(item);
-            let wanted: HashSet<String> = self.kinds.iter().map(|k| k.to_ascii_lowercase()).collect();
+            let wanted: HashSet<String> =
+                self.kinds.iter().map(|k| k.to_ascii_lowercase()).collect();
             if !kinds.iter().any(|k| wanted.contains(*k)) {
                 return false;
             }
@@ -229,7 +253,9 @@ mod tests {
         let ext = if is_dir {
             String::new()
         } else {
-            name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+            name.rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .unwrap_or_default()
         };
         DesktopItem {
             path: PathBuf::from(format!("C:\\Users\\demo\\Desktop\\{name}")),

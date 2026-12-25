@@ -76,7 +76,11 @@ pub(crate) fn read_zip_binary(
     Some(bytes)
 }
 
-fn read_binary(zip: &mut zip::ZipArchive<std::fs::File>, name: &str, limit: usize) -> Option<Vec<u8>> {
+fn read_binary(
+    zip: &mut zip::ZipArchive<std::fs::File>,
+    name: &str,
+    limit: usize,
+) -> Option<Vec<u8>> {
     read_zip_binary(zip, name, limit)
 }
 
@@ -159,16 +163,12 @@ fn parse_styles(xml: &str) -> HashMap<String, StyleInfo> {
                 "style" => {
                     let is_para = attr(&attrs, "type").is_none_or(|t| t == "paragraph");
                     if is_para {
-                        current = attr(&attrs, "styleId").map(|id| {
-                            (id, StyleInfo::default())
-                        });
+                        current = attr(&attrs, "styleId").map(|id| (id, StyleInfo::default()));
                     } else {
                         current = None;
                     }
-                    if empty {
-                        if let Some((id, info)) = current.take() {
-                            map.insert(id, info);
-                        }
+                    if empty && let Some((id, info)) = current.take() {
+                        map.insert(id, info);
                     }
                 }
                 "name" => {
@@ -341,7 +341,10 @@ impl Builder {
             });
             return;
         }
-        let continuation = self.para.as_ref().map(|p| (p.style.clone(), p.list, p.ilvl));
+        let continuation = self
+            .para
+            .as_ref()
+            .map(|p| (p.style.clone(), p.list, p.ilvl));
         if self.para.as_ref().is_some_and(|p| !p.spans.is_empty()) {
             self.finish_paragraph();
         }
@@ -430,7 +433,6 @@ impl Builder {
         match name {
             "Fallback" | "del" | "moveFrom" if !empty => {
                 self.skip_depth = 1;
-                return;
             }
             "tbl" => {
                 if empty {
@@ -640,12 +642,7 @@ fn attr(attrs: &[(String, String)], local: &str) -> Option<String> {
 
 #[cfg(test)]
 fn parse_document(xml: &str, styles: &HashMap<String, StyleInfo>) -> Vec<Block> {
-    parse_document_full(
-        xml,
-        styles,
-        &HashMap::new(),
-        &HashMap::new(),
-    )
+    parse_document_full(xml, styles, &HashMap::new(), &HashMap::new())
 }
 
 fn parse_document_full(
@@ -714,10 +711,7 @@ impl Iterator for Tokenizer<'_> {
         }
         if rest.starts_with("<![CDATA[") {
             let end = rest.find("]]>").map(|i| i + 3).unwrap_or(rest.len());
-            let inner = rest
-                .get(9..end.saturating_sub(3))
-                .unwrap_or("")
-                .to_string();
+            let inner = rest.get(9..end.saturating_sub(3)).unwrap_or("").to_string();
             self.pos += end;
             return Some(Tok::Text(inner));
         }
@@ -762,9 +756,7 @@ impl Iterator for Tokenizer<'_> {
             Some(inner) => (inner.trim_end(), true),
             None => (body, false),
         };
-        let name_end = body
-            .find(|c: char| c.is_whitespace())
-            .unwrap_or(body.len());
+        let name_end = body.find(|c: char| c.is_whitespace()).unwrap_or(body.len());
         let name = Self::local(&body[..name_end]);
         let attrs = parse_attrs(&body[name_end..]);
         Some(Tok::Start { name, attrs, empty })
@@ -867,7 +859,9 @@ pub(crate) fn decode_entities(input: &str) -> String {
             "apos" => Some('\''),
             "nbsp" => Some(' '),
             _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                u32::from_str_radix(&ent[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
             }
             _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
@@ -894,15 +888,37 @@ mod tests {
             return;
         };
         let blocks = load(Path::new(&path)).unwrap();
-        let headings = blocks.iter().filter(|b| matches!(b, Block::Heading { .. })).count();
-        let lists = blocks.iter().filter(|b| matches!(b, Block::ListItem { .. })).count();
-        let tables = blocks.iter().filter(|b| matches!(b, Block::Table(_))).count();
-        let bolds = blocks.iter().filter(|b| match b {
-            Block::Paragraph(s) | Block::Heading { spans: s, .. } | Block::ListItem { spans: s, .. } => s.iter().any(|x| x.bold),
-            Block::Table(rows) => rows.iter().flatten().flatten().any(|x| x.bold),
-            Block::Image(_) => false,
-        }).count();
-        eprintln!("DOCX blocks={} headings={} lists={} tables={} boldBlocks={} first={:?}", blocks.len(), headings, lists, tables, bolds, blocks.first());
+        let headings = blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Heading { .. }))
+            .count();
+        let lists = blocks
+            .iter()
+            .filter(|b| matches!(b, Block::ListItem { .. }))
+            .count();
+        let tables = blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Table(_)))
+            .count();
+        let bolds = blocks
+            .iter()
+            .filter(|b| match b {
+                Block::Paragraph(s)
+                | Block::Heading { spans: s, .. }
+                | Block::ListItem { spans: s, .. } => s.iter().any(|x| x.bold),
+                Block::Table(rows) => rows.iter().flatten().flatten().any(|x| x.bold),
+                Block::Image(_) => false,
+            })
+            .count();
+        eprintln!(
+            "DOCX blocks={} headings={} lists={} tables={} boldBlocks={} first={:?}",
+            blocks.len(),
+            headings,
+            lists,
+            tables,
+            bolds,
+            blocks.first()
+        );
         assert_eq!(blocks.is_empty(), false);
         assert!(tables >= 1);
         assert!(headings >= 1);
@@ -919,7 +935,9 @@ mod tests {
 </w:body></w:document>"#;
         let blocks = parse_document(xml, &HashMap::new());
         assert_eq!(blocks.len(), 4);
-        assert!(matches!(&blocks[0], Block::Heading { level: 1, spans } if spans[0].text == "需求概述"));
+        assert!(
+            matches!(&blocks[0], Block::Heading { level: 1, spans } if spans[0].text == "需求概述")
+        );
         let Block::Paragraph(spans) = &blocks[1] else {
             panic!("expected paragraph");
         };

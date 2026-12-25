@@ -187,20 +187,19 @@ impl DownloadState {
                 .map(|t| t.speed)
                 .unwrap_or(0.0);
             let mut speed = 0.0;
-            if info.status == TaskStatus::Downloading {
-                if let Some((prev_done, prev_t)) = self.speed_samples.get(&info.id) {
-                    let dt = now.duration_since(*prev_t).as_secs_f64();
-                    if dt >= 0.02 {
-                        let inst =
-                            info.done.saturating_sub(*prev_done) as f64 / dt;
-                        speed = if prev_speed > 0.0 {
-                            prev_speed * 0.45 + inst * 0.55
-                        } else {
-                            inst
-                        };
+            if info.status == TaskStatus::Downloading
+                && let Some((prev_done, prev_t)) = self.speed_samples.get(&info.id)
+            {
+                let dt = now.duration_since(*prev_t).as_secs_f64();
+                if dt >= 0.02 {
+                    let inst = info.done.saturating_sub(*prev_done) as f64 / dt;
+                    speed = if prev_speed > 0.0 {
+                        prev_speed * 0.45 + inst * 0.55
                     } else {
-                        speed = prev_speed;
-                    }
+                        inst
+                    };
+                } else {
+                    speed = prev_speed;
                 }
             }
             samples.insert(info.id, (info.done, now));
@@ -330,10 +329,7 @@ impl DownloadState {
         };
         if self.save_dir != dir {
             self.save_dir = dir;
-            self.notice = Some(format!(
-                "默认保存目录已更新：{}",
-                self.save_dir.display()
-            ));
+            self.notice = Some(format!("默认保存目录已更新：{}", self.save_dir.display()));
             changed = true;
         }
         changed
@@ -345,7 +341,10 @@ impl DownloadState {
             .iter()
             .find(|(v, _)| *v == cur)
             .map(|(_, label)| (*label).to_string())
-            .unwrap_or_else(|| cur.map(|v| format_speed(v as f64)).unwrap_or_else(|| "不限速".into()))
+            .unwrap_or_else(|| {
+                cur.map(|v| format_speed(v as f64))
+                    .unwrap_or_else(|| "不限速".into())
+            })
     }
 
     pub fn cycle_speed_limit(&mut self) {
@@ -388,12 +387,12 @@ fn action_button(
     div()
         .id(SharedString::from(format!("dl-{task_id}-{key}")))
         .h(px(24.))
-        .px(px(8.))
+        .px(theme::space_sm())
         .flex()
         .items_center()
-        .rounded(px(6.))
+        .rounded(theme::radius_xs())
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
@@ -403,11 +402,7 @@ fn action_button(
         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
             match action {
                 TaskAction::Toggle => {
-                    let Some(task) = this
-                        .download
-                        .tasks
-                        .iter()
-                        .find(|t| t.info.id == task_id)
+                    let Some(task) = this.download.tasks.iter().find(|t| t.info.id == task_id)
                     else {
                         return;
                     };
@@ -421,20 +416,18 @@ fn action_button(
                 }
                 TaskAction::Stop => this.download.manager.stop(task_id),
                 TaskAction::Remove => {
-                    this.download.notice = Some(
-                        match this.download.manager.delete_task(task_id, false) {
+                    this.download.notice =
+                        Some(match this.download.manager.delete_task(task_id, false) {
                             Ok(()) => "已从列表移除任务（保留文件）".into(),
                             Err(e) => format!("移除失败：{e}"),
-                        },
-                    );
+                        });
                 }
                 TaskAction::DeleteFiles => {
-                    this.download.notice = Some(
-                        match this.download.manager.delete_task(task_id, true) {
+                    this.download.notice =
+                        Some(match this.download.manager.delete_task(task_id, true) {
                             Ok(()) => "已删除任务并清理下载文件".into(),
                             Err(e) => format!("删除失败：{e}"),
-                        },
-                    );
+                        });
                 }
             }
             this.download.refresh();
@@ -483,11 +476,11 @@ impl Omall {
                 .items_center()
                 .justify_center()
                 .gap(px(5.))
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .border_1()
                 .border_color(border)
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg)
                 .bg(bg)
@@ -503,22 +496,20 @@ impl Omall {
                 .w_full()
                 .h(px(32.))
                 .px(px(9.))
-                .text_size(px(12.)),
+                .text_size(theme::text_meta()),
         );
-        let add_btn = make_btn("download-add", "下载", true).on_click(
-            cx.listener(|this, _: &ClickEvent, window, cx| {
+        let add_btn = make_btn("download-add", "下载", true).on_click(cx.listener(
+            |this, _: &ClickEvent, window, cx| {
                 this.download.add_from_input(window, cx);
                 cx.notify();
-            }),
-        );
+            },
+        ));
         let pick_torrent = make_btn("download-pick-torrent", "选择种子", false).on_click(
             cx.listener(|_this, _: &ClickEvent, window, cx| {
                 crate::dialog::pick_file(
                     window,
                     cx,
-                    |dialog| {
-                        dialog.add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"])
-                    },
+                    |dialog| dialog.add_filter(crate::i18n::t("BitTorrent 种子"), &["torrent"]),
                     |picked, this, _window, cx| {
                         if let Some(path) = picked {
                             this.download.add_torrent_file(&path);
@@ -534,7 +525,7 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(6.))
-            .px(px(12.))
+            .px(theme::space_md())
             .bg(toolbar_bg)
             .border_b_1()
             .border_color(line)
@@ -542,8 +533,8 @@ impl Omall {
             .child(add_btn)
             .child(pick_torrent);
 
-        let choose_dir_btn = make_btn("download-choose-dir", "更改目录", false)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+        let choose_dir_btn = make_btn("download-choose-dir", "更改目录", false).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| {
                 let start = this.download.save_dir.clone();
                 crate::dialog::pick_folder(
                     window,
@@ -560,18 +551,19 @@ impl Omall {
                         }
                     },
                 );
-            }));
+            }),
+        );
         let speed_pill = div()
             .id("download-speed-limit")
             .h(px(28.))
             .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .cursor_pointer()
             .border_1()
             .border_color(line)
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
             .bg(theme::panel_bg())
@@ -586,14 +578,14 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(12.))
+            .gap(theme::space_sm())
+            .px(theme::space_md())
             .bg(toolbar_bg)
             .border_b_1()
             .border_color(line)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(crate::i18n::t("保存到")),
             )
@@ -601,7 +593,7 @@ impl Omall {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -643,49 +635,33 @@ impl Omall {
             if !info.selecting {
                 match status {
                     TaskStatus::Downloading | TaskStatus::Queued => {
-                        actions.push(action_button(
-                            id,
-                            "toggle",
-                            "暂停",
-                            ink,
-                            soft,
-                            TaskAction::Toggle,
-                            cx,
-                        )
-                        .into_any_element());
-                        actions.push(action_button(
-                            id,
-                            "stop",
-                            "停止",
-                            ink,
-                            soft,
-                            TaskAction::Stop,
-                            cx,
-                        )
-                        .into_any_element());
+                        actions.push(
+                            action_button(id, "toggle", "暂停", ink, soft, TaskAction::Toggle, cx)
+                                .into_any_element(),
+                        );
+                        actions.push(
+                            action_button(id, "stop", "停止", ink, soft, TaskAction::Stop, cx)
+                                .into_any_element(),
+                        );
                     }
                     TaskStatus::Paused | TaskStatus::Stopped | TaskStatus::Failed => {
-                        actions.push(action_button(
-                            id,
-                            "toggle",
-                            "开始",
-                            accent,
-                            accent.opacity(0.14),
-                            TaskAction::Toggle,
-                            cx,
-                        )
-                        .into_any_element());
-                        if status == TaskStatus::Paused {
-                            actions.push(action_button(
+                        actions.push(
+                            action_button(
                                 id,
-                                "stop",
-                                "停止",
-                                ink,
-                                soft,
-                                TaskAction::Stop,
+                                "toggle",
+                                "开始",
+                                accent,
+                                accent.opacity(0.14),
+                                TaskAction::Toggle,
                                 cx,
                             )
-                            .into_any_element());
+                            .into_any_element(),
+                        );
+                        if status == TaskStatus::Paused {
+                            actions.push(
+                                action_button(id, "stop", "停止", ink, soft, TaskAction::Stop, cx)
+                                    .into_any_element(),
+                            );
                         }
                     }
                     TaskStatus::Completed => {}
@@ -695,7 +671,8 @@ impl Omall {
                 action_button(id, "remove", "移除", muted, soft, TaskAction::Remove, cx)
                     .into_any_element(),
             );
-            if !info.output_path.is_empty() || matches!(info.kind, TaskKind::Torrent | TaskKind::Magnet)
+            if !info.output_path.is_empty()
+                || matches!(info.kind, TaskKind::Torrent | TaskKind::Magnet)
             {
                 actions.push(
                     action_button(
@@ -738,7 +715,7 @@ impl Omall {
                             .flex()
                             .items_center()
                             .gap(px(7.))
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
                             .hover(|s| s.bg(soft))
                             .child(
@@ -753,7 +730,7 @@ impl Omall {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(px(11.))
+                                    .text_size(theme::text_micro())
                                     .text_color(theme::white(1.0))
                                     .child(if on { "✓" } else { "" }),
                             )
@@ -761,7 +738,7 @@ impl Omall {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(12.))
+                                    .text_size(theme::text_meta())
                                     .text_color(ink)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -771,7 +748,7 @@ impl Omall {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .text_color(muted)
                                     .child(size),
                             )
@@ -797,9 +774,9 @@ impl Omall {
                         .px(px(9.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(fg)
                         .bg(bg)
@@ -811,8 +788,8 @@ impl Omall {
                         .flex()
                         .flex_col()
                         .gap(px(6.))
-                        .p(px(8.))
-                        .rounded(px(8.))
+                        .p(theme::space_sm())
+                        .rounded(theme::radius_sm())
                         .bg(toolbar_bg)
                         .border_1()
                         .border_color(line)
@@ -820,10 +797,10 @@ impl Omall {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.))
+                                .gap(theme::space_sm())
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(theme::text_meta())
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(ink)
                                         .child(format!(
@@ -831,13 +808,13 @@ impl Omall {
                                         )),
                                 )
                                 .child(div().flex_1())
-                                .child(small_btn("all", "全选", ink, soft).on_click(
-                                    cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                .child(small_btn("all", "全选", ink, soft).on_click(cx.listener(
+                                    move |this, _: &ClickEvent, _window, cx| {
                                         this.download.manager.set_all_torrent_files(id, true);
                                         this.download.refresh();
                                         cx.notify();
-                                    }),
-                                ))
+                                    },
+                                )))
                                 .child(small_btn("none", "全不选", ink, soft).on_click(
                                     cx.listener(move |this, _: &ClickEvent, _window, cx| {
                                         this.download.manager.set_all_torrent_files(id, false);
@@ -868,7 +845,7 @@ impl Omall {
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(theme::text_caption())
                                 .text_color(muted)
                                 .child(format!("{hint}，取消勾选的文件不会下载")),
                         )
@@ -890,8 +867,8 @@ impl Omall {
                     .flex()
                     .flex_col()
                     .gap(px(7.))
-                    .p(px(12.))
-                    .rounded(px(10.))
+                    .p(theme::space_md())
+                    .rounded(theme::radius_md())
                     .bg(soft)
                     .border_1()
                     .border_color(line)
@@ -925,14 +902,14 @@ impl Omall {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .child(
                                 div()
                                     .px(px(7.))
                                     .py(px(2.))
-                                    .rounded(px(6.))
+                                    .rounded(theme::radius_xs())
                                     .bg(accent.opacity(0.13))
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(accent)
                                     .child(info.kind.label()),
@@ -941,7 +918,7 @@ impl Omall {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(13.5))
+                                    .text_size(theme::text_body())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(ink)
                                     .overflow_hidden()
@@ -953,9 +930,9 @@ impl Omall {
                                 div()
                                     .px(px(7.))
                                     .py(px(2.))
-                                    .rounded(px(6.))
+                                    .rounded(theme::radius_xs())
                                     .bg(status_bg)
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(status_fg)
                                     .child(if info.selecting {
@@ -993,7 +970,7 @@ impl Omall {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(muted)
                             .child(meta)
                             .when_some(info.error.clone(), |d, err| {
@@ -1011,7 +988,7 @@ impl Omall {
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(muted.opacity(0.85))
                             .overflow_hidden()
                             .text_ellipsis()
@@ -1029,7 +1006,7 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .child(assets::icon(Icon::Download, 36., muted))
                 .child(
                     div()
@@ -1040,7 +1017,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .text_color(muted)
                         .child(crate::i18n::t("支持 HTTP/HTTPS 链接、m3u8 视频链接、magnet 磁力链接与 .torrent 种子文件")),
                 )
@@ -1049,7 +1026,7 @@ impl Omall {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .children(rows)
                 .into_any_element()
         };
@@ -1059,7 +1036,7 @@ impl Omall {
             .min_h_0()
             .w_full()
             .overflow_y_scroll()
-            .p(px(12.))
+            .p(theme::space_md())
             .child(list_body);
 
         // ---- 状态栏 ----
@@ -1090,7 +1067,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -1101,7 +1078,7 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .px(px(14.))
             .bg(toolbar_bg)
             .border_t_1()
@@ -1110,7 +1087,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(accent)
                         .overflow_hidden()
                         .text_ellipsis()

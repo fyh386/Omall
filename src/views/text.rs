@@ -8,8 +8,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::app::Omall;
-use crate::prefs::Prefs;
 use crate::large_text::{self, GotoExpr, LargeTextDoc};
+use crate::prefs::Prefs;
 use crate::samples;
 use crate::theme;
 use crate::views;
@@ -142,8 +142,9 @@ impl TextState {
         }
         self.sample_loaded = true;
         if self.path.is_none() && self.editor.read(cx).value().is_empty() {
-            self.editor
-                .update(cx, |state, cx| state.set_value(samples::SAMPLE_TEXT, window, cx));
+            self.editor.update(cx, |state, cx| {
+                state.set_value(samples::SAMPLE_TEXT, window, cx)
+            });
         }
     }
 
@@ -151,11 +152,7 @@ impl TextState {
         crate::startup::mark("text.open.begin");
         self.notice = None;
         let size = std::fs::metadata(&path).map(|m| m.len()).ok().unwrap_or(0);
-        let threshold = cx
-            .global::<Prefs>()
-            .text_large_threshold_kb
-            .max(1) as u64
-            * 1024;
+        let threshold = cx.global::<Prefs>().text_large_threshold_kb.max(1) as u64 * 1024;
         if size >= threshold {
             match LargeTextDoc::open(&path) {
                 Ok(doc) => {
@@ -167,8 +164,7 @@ impl TextState {
                     self.path = Some(path);
                     self.editor
                         .update(cx, |state, cx| state.set_value("", window, cx));
-                    self.notice =
-                        Some("大文件只读模式：只渲染可见行，后台正在建立行索引".into());
+                    self.notice = Some("大文件只读模式：只渲染可见行，后台正在建立行索引".into());
                     return;
                 }
                 Err(e) => {
@@ -279,7 +275,7 @@ impl TextState {
                 if let Some(target) = resolved {
                     let rows = rows_from_viewport(viewport, row_height);
                     let desired_top = match p.target {
-                        JumpTarget::FromEnd(back) if back == 0 => {
+                        JumpTarget::FromEnd(0) => {
                             target.saturating_sub(rows.saturating_sub(1) as u64)
                         }
                         _ => target,
@@ -466,8 +462,9 @@ impl TextState {
         match large_text::parse_goto(&raw) {
             Some(expr) => self.apply_expr(expr),
             None => {
-                self.notice =
-                    Some("跳转格式：行号（1234）/ 相对（+100、-100）/ 百分比（50%）/ 末尾（$）".into())
+                self.notice = Some(
+                    "跳转格式：行号（1234）/ 相对（+100、-100）/ 百分比（50%）/ 末尾（$）".into(),
+                )
             }
         }
     }
@@ -570,7 +567,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -582,7 +579,7 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .px(px(14.))
             .bg(toolbar_bg)
             .border_t_1()
@@ -591,7 +588,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(accent)
                         .child(n),
                 )
@@ -608,11 +605,9 @@ impl Omall {
             .overflow_hidden()
             .child(editor)
             .child(status_bar)
-            .capture_any_mouse_down(cx.listener(
-                |this, ev: &MouseDownEvent, _window, cx| {
-                    this.begin_view_context_menu(ev, cx);
-                },
-            ))
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                this.begin_view_context_menu(ev, cx);
+            }))
             .into_any_element();
         if !FIRST_TEXT_RENDER_DONE.swap(true, std::sync::atomic::Ordering::Relaxed)
             && crate::startup::enabled()
@@ -622,7 +617,11 @@ impl Omall {
         out
     }
 
-    pub fn render_large_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_large_text(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let manifest = &self.manifests.text;
         let prefs = cx.global::<Prefs>().clone();
         let style = prefs.style_for("text", manifest.style());
@@ -659,8 +658,7 @@ impl Omall {
             None => digits(top_line.saturating_add(rows as u64).max(1000)),
         };
         let gutter_font = (11.5 * text_style.font_size / 13.5).clamp(9.0, 16.0);
-        let gutter_w = (gutter_digits as f32 * gutter_font * 0.72 + 14.0)
-            .clamp(46.0, 160.0);
+        let gutter_w = (gutter_digits as f32 * gutter_font * 0.72 + 14.0).clamp(46.0, 160.0);
 
         let mut row_els: Vec<AnyElement> = Vec::with_capacity(visible.len());
         for row in &visible {
@@ -699,9 +697,9 @@ impl Omall {
         if row_els.is_empty() {
             row_els.push(
                 div()
-                    .px(px(16.))
+                    .px(theme::space_lg())
                     .py(px(10.))
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(muted)
                     .child(crate::i18n::t("（空文件）"))
                     .into_any_element(),
@@ -709,18 +707,22 @@ impl Omall {
         }
 
         // ---- 跳转栏 ----
-        let quick_btn = |id: &'static str, label: &'static str, expr: GotoExpr, cx: &mut Context<Omall>| -> AnyElement {
+        let quick_btn = |id: &'static str,
+                         label: &'static str,
+                         expr: GotoExpr,
+                         cx: &mut Context<Omall>|
+         -> AnyElement {
             div()
                 .id(id)
                 .h(px(28.))
                 .px(px(9.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .border_1()
                 .border_color(theme::stroke())
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::ink())
                 .bg(theme::panel_bg())
@@ -735,12 +737,12 @@ impl Omall {
         let jump_btn = div()
             .id("large-goto-btn")
             .h(px(30.))
-            .px(px(12.))
+            .px(theme::space_md())
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::hex(0xffffff))
             .bg(theme::success())
@@ -762,7 +764,7 @@ impl Omall {
             .border_color(line)
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(muted)
                     .child(crate::i18n::t("跳转到")),
             )
@@ -772,8 +774,8 @@ impl Omall {
                         .appearance(false)
                         .bordered(true)
                         .h(px(30.))
-                        .px(px(8.))
-                        .text_size(px(12.5)),
+                        .px(theme::space_sm())
+                        .text_size(theme::text_ui()),
                 ),
             )
             .child(jump_btn)
@@ -793,7 +795,7 @@ impl Omall {
             .child(div().flex_1())
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(crate::i18n::t("行号 / +100 / -100 / 50% / $")),
             );
@@ -966,7 +968,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -977,7 +979,7 @@ impl Omall {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(theme::space_lg())
             .px(px(14.))
             .bg(toolbar_bg)
             .border_t_1()
@@ -986,7 +988,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(accent)
                         .child(n),
                 )
@@ -1004,11 +1006,9 @@ impl Omall {
             .child(jump_bar)
             .child(viewport)
             .child(status_bar)
-            .capture_any_mouse_down(cx.listener(
-                |this, ev: &MouseDownEvent, _window, cx| {
-                    this.begin_view_context_menu(ev, cx);
-                },
-            ))
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
+                this.begin_view_context_menu(ev, cx);
+            }))
             .into_any_element()
     }
 }

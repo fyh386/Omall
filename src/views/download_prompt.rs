@@ -48,7 +48,7 @@ pub struct DownloadPromptState {
 
 fn url_basename(raw: &str) -> Option<String> {
     let u = url::Url::parse(raw).ok()?;
-    let seg = u.path_segments()?.filter(|s| !s.is_empty()).next_back()?;
+    let seg = u.path_segments()?.rfind(|s| !s.is_empty())?;
     let name = percent_encoding::percent_decode_str(seg)
         .decode_utf8_lossy()
         .to_string();
@@ -161,22 +161,21 @@ impl Omall {
         } else {
             self.download.save_dir.clone()
         };
-        let files: Vec<PromptFile> = if candidate.kind == TaskKind::Torrent
-            && candidate.files.len() > 1
-        {
-            candidate
-                .files
-                .iter()
-                .map(|f| PromptFile {
-                    index: f.index,
-                    path: f.path.clone(),
-                    size: f.size,
-                    selected: true,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let files: Vec<PromptFile> =
+            if candidate.kind == TaskKind::Torrent && candidate.files.len() > 1 {
+                candidate
+                    .files
+                    .iter()
+                    .map(|f| PromptFile {
+                        index: f.index,
+                        path: f.path.clone(),
+                        size: f.size,
+                        selected: true,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let mut name = candidate.name.clone();
         let mut ext = candidate.ext.clone();
         let mut size = candidate.size;
@@ -186,8 +185,8 @@ impl Omall {
             size = Some(f.size);
             ext = ext_of(&name);
         }
-        let source_is_http = candidate.source.starts_with("http://")
-            || candidate.source.starts_with("https://");
+        let source_is_http =
+            candidate.source.starts_with("http://") || candidate.source.starts_with("https://");
         let probe = if (matches!(candidate.kind, TaskKind::Http | TaskKind::M3u8)
             || (candidate.kind == TaskKind::Torrent && files.is_empty()))
             && source_is_http
@@ -226,11 +225,7 @@ impl Omall {
         cx.notify();
     }
 
-    pub fn confirm_download_prompt(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn confirm_download_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut prompt) = self.download_prompt.take() else {
             return;
         };
@@ -342,7 +337,7 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .text_size(px(17.))
             .text_color(ink2)
@@ -360,7 +355,7 @@ impl Omall {
                 div()
                     .w(px(34.))
                     .h(px(34.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(accent.opacity(0.14))
                     .flex()
                     .items_center()
@@ -413,19 +408,24 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(11.))
+                        .text_size(theme::text_micro())
                         .text_color(theme::white(1.0))
                         .child(if all_selected { "✓" } else { "" }),
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
                         .child(crate::i18n::t("全选")),
                 );
             let mut file_rows: Vec<AnyElement> = Vec::new();
-            for (pos, f) in prompt.files.iter().take(MULTI_LIST_RENDER_LIMIT).enumerate() {
+            for (pos, f) in prompt
+                .files
+                .iter()
+                .take(MULTI_LIST_RENDER_LIMIT)
+                .enumerate()
+            {
                 let on = f.selected;
                 let size_text = large_text::format_size(f.size);
                 let path = f.path.clone();
@@ -436,8 +436,8 @@ impl Omall {
                         .px(px(6.))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .rounded(px(6.))
+                        .gap(theme::space_sm())
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .hover(|s| s.bg(soft))
                         .child(
@@ -452,7 +452,7 @@ impl Omall {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_size(px(11.))
+                                .text_size(theme::text_micro())
                                 .text_color(theme::white(1.0))
                                 .child(if on { "✓" } else { "" }),
                         )
@@ -460,7 +460,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -470,7 +470,7 @@ impl Omall {
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(muted)
                                 .child(size_text),
                         )
@@ -500,9 +500,9 @@ impl Omall {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
-                .p(px(12.))
-                .rounded(px(10.))
+                .gap(theme::space_sm())
+                .p(theme::space_md())
+                .rounded(theme::radius_md())
                 .bg(card_bg)
                 .border_1()
                 .border_color(line)
@@ -514,7 +514,7 @@ impl Omall {
                         .child(toggle_all)
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(theme::text_ui())
                                 .text_color(ink2)
                                 .child(summary),
                         ),
@@ -522,7 +522,7 @@ impl Omall {
                 .when(!hint.is_empty(), |d| {
                     d.child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(muted)
                             .child(hint),
                     )
@@ -552,7 +552,7 @@ impl Omall {
                 assets::icon(Icon::Download, 24., accent).into_any_element()
             } else {
                 div()
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .font_weight(FontWeight::BOLD)
                     .text_color(accent)
                     .child(ext_label.clone())
@@ -561,20 +561,19 @@ impl Omall {
             let meta_text = match prompt.candidate.kind {
                 TaskKind::Magnet => crate::i18n::t("磁力链接 · 获取元数据后可选择文件").to_string(),
                 TaskKind::M3u8 => {
-                    let size = prompt
-                        .size
-                        .map(|s| large_text::format_size(s))
-                        .unwrap_or_default();
+                    let size = prompt.size.map(large_text::format_size).unwrap_or_default();
                     if size.is_empty() {
                         crate::i18n::t("m3u8 视频链接").to_string()
                     } else {
                         format!("{} · {size}", crate::i18n::t("m3u8 视频链接"))
                     }
                 }
-                TaskKind::Torrent if prompt.files.is_empty() && prompt.candidate.files.is_empty() => {
+                TaskKind::Torrent
+                    if prompt.files.is_empty() && prompt.candidate.files.is_empty() =>
+                {
                     let size = prompt
                         .size
-                        .map(|s| large_text::format_size(s))
+                        .map(large_text::format_size)
                         .unwrap_or_else(|| crate::i18n::t("大小未知").to_string());
                     format!("{} · {size}", crate::i18n::t("种子文件"))
                 }
@@ -595,7 +594,7 @@ impl Omall {
             };
             div()
                 .p(px(14.))
-                .rounded(px(10.))
+                .rounded(theme::radius_md())
                 .bg(card_bg)
                 .border_1()
                 .border_color(line)
@@ -607,7 +606,7 @@ impl Omall {
                         .w(px(52.))
                         .h(px(52.))
                         .flex_shrink_0()
-                        .rounded(px(12.))
+                        .rounded(theme::radius_lg())
                         .bg(theme::accent_soft())
                         .border_1()
                         .border_color(line)
@@ -625,7 +624,7 @@ impl Omall {
                         .gap(px(5.))
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(theme::text_body())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(ink)
                                 .overflow_hidden()
@@ -635,7 +634,7 @@ impl Omall {
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(ink2)
                                 .child(meta_text),
                         ),
@@ -644,9 +643,9 @@ impl Omall {
                     div()
                         .px(px(7.))
                         .py(px(3.))
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .bg(soft)
-                        .text_size(px(11.5))
+                        .text_size(theme::text_caption())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink2)
                         .child(type_badge),
@@ -662,9 +661,9 @@ impl Omall {
             .px(px(9.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(accent)
             .bg(accent.opacity(0.14))
@@ -699,18 +698,18 @@ impl Omall {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink2)
                     .child(crate::i18n::t("下载到")),
             )
             .child(
                 div()
                     .h(px(40.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .flex()
                     .items_center()
                     .gap(px(9.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(card_bg)
                     .border_1()
                     .border_color(line)
@@ -719,7 +718,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5))
+                            .text_size(theme::text_ui())
                             .text_color(ink)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -731,7 +730,7 @@ impl Omall {
 
         let notice = prompt.notice.as_ref().map(|msg| {
             div()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(theme::danger())
                 .child(msg.clone())
                 .into_any_element()
@@ -744,10 +743,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(10.))
+            .rounded(theme::radius_md())
             .cursor_pointer()
             .bg(soft)
-            .text_size(px(13.))
+            .text_size(theme::text_label())
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
             .hover(|s| s.bg(theme::stroke()))
@@ -762,10 +761,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(10.))
+            .rounded(theme::radius_md())
             .cursor_pointer()
             .bg(accent)
-            .text_size(px(13.))
+            .text_size(theme::text_label())
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::white(1.0))
             .hover(|s| s.opacity(0.88))
@@ -779,7 +778,7 @@ impl Omall {
             .w(px(card_width))
             .max_h(px(640.))
             .p(px(20.))
-            .rounded(px(16.))
+            .rounded(theme::radius_xl())
             .bg(panel)
             .border_1()
             .border_color(theme::stroke_strong())

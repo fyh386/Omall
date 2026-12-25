@@ -30,9 +30,7 @@ fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
         }
         "exe" | "msi" | "bat" | "cmd" => (Icon::Chip, theme::hex(0x0284c7)),
         "torrent" | "m3u8" | "crdownload" => (Icon::Download, theme::hex(0x16a34a)),
-        "js" | "tsx" | "jsx" | "json" | "html" | "css" => {
-            (Icon::File, theme::hex(0xca8a04))
-        }
+        "js" | "tsx" | "jsx" | "json" | "html" | "css" => (Icon::File, theme::hex(0xca8a04)),
         "txt" | "log" | "xml" | "yaml" | "yml" | "toml" | "ini" | "csv" | "rs" | "py" | "c"
         | "cpp" | "h" | "java" | "go" | "sql" => (Icon::Text, theme::hex(0x475569)),
         _ => (Icon::File, theme::ink2()),
@@ -67,33 +65,33 @@ pub(crate) fn large_file_icon(entry: &FileEntry, size: f32) -> AnyElement {
 
 impl Omall {
     pub(super) fn file_row_icon(&mut self, entry: &FileEntry, size: f32) -> AnyElement {
-        if crate::views::is_image_ext(&entry.ext) {
-            if let Some(handle) = self.files.image_thumb(&entry.path) {
-                let box_size = size + 5.;
-                return div()
-                    .w(px(box_size))
-                    .h(px(box_size))
-                    .flex_shrink_0()
-                    .rounded(px(3.))
-                    .overflow_hidden()
-                    .bg(theme::panel_bg())
-                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
-                    .into_any_element();
-            }
+        if crate::views::is_image_ext(&entry.ext)
+            && let Some(handle) = self.files.image_thumb(&entry.path)
+        {
+            let box_size = size + 5.;
+            return div()
+                .w(px(box_size))
+                .h(px(box_size))
+                .flex_shrink_0()
+                .rounded(px(3.))
+                .overflow_hidden()
+                .bg(theme::panel_bg())
+                .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                .into_any_element();
         }
-        if crate::views::is_video_ext(&entry.ext) {
-            if let Some(handle) = self.files.video_thumb(&entry.path) {
-                let box_size = size + 5.;
-                return div()
-                    .w(px(box_size))
-                    .h(px(box_size))
-                    .flex_shrink_0()
-                    .rounded(px(3.))
-                    .overflow_hidden()
-                    .bg(theme::panel_bg())
-                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
-                    .into_any_element();
-            }
+        if crate::views::is_video_ext(&entry.ext)
+            && let Some(handle) = self.files.video_thumb(&entry.path)
+        {
+            let box_size = size + 5.;
+            return div()
+                .w(px(box_size))
+                .h(px(box_size))
+                .flex_shrink_0()
+                .rounded(px(3.))
+                .overflow_hidden()
+                .bg(theme::panel_bg())
+                .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                .into_any_element();
         }
         if !entry.is_dir
             && crate::files::has_embedded_icon(&entry.ext)
@@ -118,31 +116,31 @@ impl Omall {
     }
 
     fn file_large_icon(&mut self, entry: &FileEntry, size: f32) -> AnyElement {
-        if crate::views::is_image_ext(&entry.ext) {
-            if let Some(handle) = self.files.image_thumb(&entry.path) {
-                let box_size = size + 14.;
-                return div()
-                    .w(px(box_size))
-                    .h(px(box_size))
-                    .rounded(px(box_size * 0.24))
-                    .overflow_hidden()
-                    .bg(theme::panel_bg())
-                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
-                    .into_any_element();
-            }
+        if crate::views::is_image_ext(&entry.ext)
+            && let Some(handle) = self.files.image_thumb(&entry.path)
+        {
+            let box_size = size + 14.;
+            return div()
+                .w(px(box_size))
+                .h(px(box_size))
+                .rounded(px(box_size * 0.24))
+                .overflow_hidden()
+                .bg(theme::panel_bg())
+                .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                .into_any_element();
         }
-        if crate::views::is_video_ext(&entry.ext) {
-            if let Some(handle) = self.files.video_thumb(&entry.path) {
-                let box_size = size + 14.;
-                return div()
-                    .w(px(box_size))
-                    .h(px(box_size))
-                    .rounded(px(box_size * 0.24))
-                    .overflow_hidden()
-                    .bg(theme::panel_bg())
-                    .child(img(handle).size_full().object_fit(ObjectFit::Cover))
-                    .into_any_element();
-            }
+        if crate::views::is_video_ext(&entry.ext)
+            && let Some(handle) = self.files.video_thumb(&entry.path)
+        {
+            let box_size = size + 14.;
+            return div()
+                .w(px(box_size))
+                .h(px(box_size))
+                .rounded(px(box_size * 0.24))
+                .overflow_hidden()
+                .bg(theme::panel_bg())
+                .child(img(handle).size_full().object_fit(ObjectFit::Cover))
+                .into_any_element();
         }
         if !entry.is_dir
             && crate::files::has_embedded_icon(&entry.ext)
@@ -219,14 +217,10 @@ impl Omall {
         }
         let pos = match self.files.root_bounds.get() {
             Some((ox, oy, w, h)) => (
-                (ev.position.x.as_f32() - ox).clamp(
-                    4.0,
-                    (w - super::CONTEXT_MENU_W - 8.0).max(4.0),
-                ),
-                (ev.position.y.as_f32() - oy).clamp(
-                    4.0,
-                    (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0),
-                ),
+                (ev.position.x.as_f32() - ox)
+                    .clamp(4.0, (w - super::CONTEXT_MENU_W - 8.0).max(4.0)),
+                (ev.position.y.as_f32() - oy)
+                    .clamp(4.0, (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0)),
             ),
             None => (16.0, 16.0),
         };
@@ -276,7 +270,12 @@ impl Omall {
                     true
                 }
                 "enter" => {
-                    if let Some(hit) = self.files.search_results.get(self.files.search_selected).cloned() {
+                    if let Some(hit) = self
+                        .files
+                        .search_results
+                        .get(self.files.search_selected)
+                        .cloned()
+                    {
                         self.open_search_hit(&hit, window, cx);
                     }
                     true
@@ -289,7 +288,9 @@ impl Omall {
             }
         }
         if ctrl && key == "f" {
-            self.files.query_input.update(cx, |st, cx| st.focus(window, cx));
+            self.files
+                .query_input
+                .update(cx, |st, cx| st.focus(window, cx));
             return true;
         }
         if alt && key == "d" {
@@ -484,8 +485,10 @@ impl Omall {
                 true
             }
             "escape" => {
-                let had_overlay =
-                    self.files.path_menu_open || self.files.path_editing || self.files.rename_target.is_some() || !self.files.delete_targets.is_empty();
+                let had_overlay = self.files.path_menu_open
+                    || self.files.path_editing
+                    || self.files.rename_target.is_some()
+                    || !self.files.delete_targets.is_empty();
                 self.files.path_menu_open = false;
                 self.files.path_editing = false;
                 self.files.cancel_rename();
@@ -493,7 +496,9 @@ impl Omall {
                 if !had_overlay {
                     if !self.files.active_pane().query.is_empty() {
                         self.files.set_query(String::new());
-                        self.files.query_input.update(cx, |st, cx| st.set_value("", window, cx));
+                        self.files
+                            .query_input
+                            .update(cx, |st, cx| st.set_value("", window, cx));
                     } else {
                         self.files.clear_selection();
                     }
@@ -565,12 +570,16 @@ impl Omall {
                     .border_b_1()
                     .border_color(line)
                     .cursor_pointer()
-                    .child(assets::icon(if is_act { Icon::Files } else { Icon::Files }, 13., if is_act { accent } else { ink2 }))
+                    .child(assets::icon(
+                        Icon::Files,
+                        13.,
+                        if is_act { accent } else { ink2 },
+                    ))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(if is_act { ink } else { ink2 })
                             .overflow_hidden()
                             .text_ellipsis()
@@ -622,7 +631,10 @@ impl Omall {
                         let len = if mode == ViewMode::Photos {
                             pane.entries
                                 .iter()
-                                .filter(|e| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
+                                .filter(|e| {
+                                    crate::views::is_image_ext(&e.ext)
+                                        || crate::views::is_video_ext(&e.ext)
+                                })
                                 .count()
                         } else {
                             pane.entries.len()
@@ -649,7 +661,11 @@ impl Omall {
         let show_details = view_mode == ViewMode::Details || is_recycle;
         let show_type = vp_w >= SHOW_TYPE_MIN_WIDTH;
         let show_mod = vp_w >= SHOW_MOD_MIN_WIDTH;
-        let modified_label = if is_recycle { "删除时间" } else { "修改时间" };
+        let modified_label = if is_recycle {
+            "删除时间"
+        } else {
+            "修改时间"
+        };
         let header_row = if show_details {
             let cols: Vec<(&str, Option<SortKey>, f32)> = vec![
                 ("名称", Some(SortKey::Name), 0.0),
@@ -682,7 +698,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .text_size(px(11.5 * ui_scale))
+                    .text_size(px(theme::TEXT_CAPTION * ui_scale))
                     .font_weight(if is_active_sort {
                         FontWeight::MEDIUM
                     } else {
@@ -692,10 +708,7 @@ impl Omall {
                     .hover(move |s| s.bg(soft))
                     .child(format!("{}{arrow}", crate::i18n::t(label)));
                 if width > 0.0 {
-                    cell = cell
-                        .w(px(width))
-                        .flex_shrink_0()
-                        .pr(px(10. * ui_scale));
+                    cell = cell.w(px(width)).flex_shrink_0().pr(px(10. * ui_scale));
                 } else {
                     cell = cell.flex_1().min_w_0().pl(px(10.));
                 }
@@ -738,22 +751,22 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .text_color(ink2)
                 .child(assets::icon(Icon::Files, 32., ink2))
-                .child(div().text_size(px(13.)).child(msg))
+                .child(div().text_size(theme::text_label()).child(msg))
                 .when(show_retry, |d| {
                     d.child(
                         div()
                             .id(this_id)
                             .h(px(30.))
-                            .px(px(12.))
+                            .px(theme::space_md())
                             .flex()
                             .items_center()
-                            .rounded(px(7.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(accent.opacity(0.14))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(accent)
                             .child(crate::i18n::t("重试"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -773,7 +786,11 @@ impl Omall {
                 crate::i18n::t("正在加载文件夹…").to_string()
             } else if is_recycle {
                 crate::i18n::t("回收站为空").to_string()
-            } else if !self.files.tabs[tab_i].panes[pane_idx].query.trim().is_empty() {
+            } else if !self.files.tabs[tab_i].panes[pane_idx]
+                .query
+                .trim()
+                .is_empty()
+            {
                 crate::i18n::t("没有匹配搜索条件的项目").to_string()
             } else {
                 crate::i18n::t("此文件夹为空").to_string()
@@ -781,9 +798,9 @@ impl Omall {
             empty_state(msg, false, "files-empty")
         } else {
             match view_mode {
-                ViewMode::Details if !is_recycle => {
-                    self.render_files_details(tab_i, pane_idx, window, cx, vp_w, vp_h, show_type, show_mod)
-                }
+                ViewMode::Details if !is_recycle => self.render_files_details(
+                    tab_i, pane_idx, window, cx, vp_w, vp_h, show_type, show_mod,
+                ),
                 ViewMode::List if !is_recycle => {
                     self.render_files_list(tab_i, pane_idx, window, cx, vp_w, vp_h)
                 }
@@ -796,15 +813,20 @@ impl Omall {
                 ViewMode::Photos if !is_recycle => {
                     self.render_files_photos(tab_i, pane_idx, window, cx, vp_w, vp_h)
                 }
-                _ => self.render_files_details(tab_i, pane_idx, window, cx, vp_w, vp_h, show_type, show_mod),
+                _ => self.render_files_details(
+                    tab_i, pane_idx, window, cx, vp_w, vp_h, show_type, show_mod,
+                ),
             }
         };
 
-        let rows_page = super::rows_from_height(vp_h, self.files.row_height_for(if is_recycle {
-            ViewMode::Details
-        } else {
-            view_mode
-        }));
+        let rows_page = super::rows_from_height(
+            vp_h,
+            self.files.row_height_for(if is_recycle {
+                ViewMode::Details
+            } else {
+                view_mode
+            }),
+        );
         let total_rows = if show_details {
             entries_len
         } else {
@@ -822,17 +844,21 @@ impl Omall {
                     let imgs = self.files.tabs[tab_i].panes[pane_idx]
                         .entries
                         .iter()
-                        .filter(|e| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
+                        .filter(|e| {
+                            crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext)
+                        })
                         .count();
                     imgs.div_ceil(cols)
                 }
                 _ => entries_len,
             }
         };
-        let scrollbar = if matches!(view_mode, ViewMode::Details | ViewMode::Icons | ViewMode::Photos)
-            && total_rows > rows_page
+        let scrollbar = if matches!(
+            view_mode,
+            ViewMode::Details | ViewMode::Icons | ViewMode::Photos
+        ) && total_rows > rows_page
             && !has_error
-            && is_recycle == false
+            && !is_recycle
         {
             let view_h = vp.map(|b| b.3).unwrap_or(vp_h);
             let track_h = (view_h - 8.0).max(0.0);
@@ -866,7 +892,8 @@ impl Omall {
                                 let page = super::rows_from_height(vp_h, row_h).max(1);
                                 let pane = &mut this.files.tabs[tab_i].panes[pane_idx];
                                 let max_top = total_rows.saturating_sub(page);
-                                pane.top_row = ((ratio * max_top as f32).round() as usize).min(max_top);
+                                pane.top_row =
+                                    ((ratio * max_top as f32).round() as usize).min(max_top);
                                 cx.notify();
                             }
                             cx.stop_propagation();
@@ -895,7 +922,8 @@ impl Omall {
                     .into_any_element(),
             )
         } else if matches!(view_mode, ViewMode::List) && !is_recycle {
-            let rows = super::rows_from_height(vp_h, self.files.row_height_for(ViewMode::List)).max(1);
+            let rows =
+                super::rows_from_height(vp_h, self.files.row_height_for(ViewMode::List)).max(1);
             let cols_total = entries_len.div_ceil(rows);
             let visible_cols = ((vp_w - VP_PAD * 2.0) / (COLUMN_W * ui_scale))
                 .floor()
@@ -1005,14 +1033,10 @@ impl Omall {
                     this.files.clear_selection();
                     let pos = match this.files.root_bounds.get() {
                         Some((ox, oy, w, h)) => (
-                            (ev.position.x.as_f32() - ox).clamp(
-                                4.0,
-                                (w - super::CONTEXT_MENU_W - 8.0).max(4.0),
-                            ),
-                            (ev.position.y.as_f32() - oy).clamp(
-                                4.0,
-                                (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0),
-                            ),
+                            (ev.position.x.as_f32() - ox)
+                                .clamp(4.0, (w - super::CONTEXT_MENU_W - 8.0).max(4.0)),
+                            (ev.position.y.as_f32() - oy)
+                                .clamp(4.0, (h - super::CONTEXT_MENU_MAX_H - 8.0).max(4.0)),
                         ),
                         None => (16.0, 16.0),
                     };
@@ -1021,15 +1045,19 @@ impl Omall {
                     cx.stop_propagation();
                 }),
             )
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<super::dnd::FilesDrag>, _window, cx| {
-                this.files.clear_drag_hover(&e.event.modifiers);
-                cx.notify();
-            }))
-            .on_drop(cx.listener(|this, drag: &super::dnd::FilesDrag, _window, cx| {
-                this.files.perform_drop_background(drag.clone());
-                cx.stop_propagation();
-                cx.notify();
-            }))
+            .on_drag_move(cx.listener(
+                |this, e: &DragMoveEvent<super::dnd::FilesDrag>, _window, cx| {
+                    this.files.clear_drag_hover(&e.event.modifiers);
+                    cx.notify();
+                },
+            ))
+            .on_drop(
+                cx.listener(|this, drag: &super::dnd::FilesDrag, _window, cx| {
+                    this.files.perform_drop_background(drag.clone());
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .child(list_inner_el);
 
         div()
@@ -1091,91 +1119,92 @@ impl Omall {
             let kind_text = entry.kind_text();
             let entry_for_click = entry.clone();
             let drag_payload = self.files.drag_for_row(tab_i, pane_idx, i);
-            let drop_hi = entry.is_dir
-                && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
-                        row_els.push(
-                super::dnd::with_item_drag(div()
-                    .id(SharedString::from(format!("files-row-{pane_idx}-{i}")))
-                    .h(px(row_h))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .when(is_sel, |d| d.bg(theme::accent_soft()))
-                    .hover(move |s| s.bg(accent.opacity(0.05)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            this.files_row_click(pane_idx, i, &entry_for_click, ev, window, cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            this.files_row_right_click(pane_idx, i, ev, window, cx);
-                        }),
-                    )
-                    .child(
-                        div()
-                            .w(px(30.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(icon_el),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(13.5 * s))
-                            .text_color(ink)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(entry.name.clone()),
-                    )
-                    .when(show_mod, |d| {
-                        d.child(
+            let drop_hi =
+                entry.is_dir && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
+            row_els.push(
+                super::dnd::with_item_drag(
+                    div()
+                        .id(SharedString::from(format!("files-row-{pane_idx}-{i}")))
+                        .h(px(row_h))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .when(is_sel, |d| d.bg(theme::accent_soft()))
+                        .hover(move |s| s.bg(accent.opacity(0.05)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_click(pane_idx, i, &entry_for_click, ev, window, cx);
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.files_row_right_click(pane_idx, i, ev, window, cx);
+                            }),
+                        )
+                        .child(
                             div()
-                                .w(px(112. * s))
+                                .w(px(30.))
                                 .flex_shrink_0()
-                                .pr(px(10. * s))
-                                .text_size(px(12. * s))
-                                .text_color(ink2)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon_el),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(theme::TEXT_BODY * s))
+                                .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(modified),
+                                .child(entry.name.clone()),
                         )
-                    })
-                    .when(show_type, |d| {
-                        d.child(
+                        .when(show_mod, |d| {
+                            d.child(
+                                div()
+                                    .w(px(112. * s))
+                                    .flex_shrink_0()
+                                    .pr(px(10. * s))
+                                    .text_size(px(theme::TEXT_META * s))
+                                    .text_color(ink2)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(modified),
+                            )
+                        })
+                        .when(show_type, |d| {
+                            d.child(
+                                div()
+                                    .w(px(140. * s))
+                                    .flex_shrink_0()
+                                    .pr(px(10. * s))
+                                    .text_size(px(theme::TEXT_META * s))
+                                    .text_color(ink2)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(kind_text),
+                            )
+                        })
+                        .child(
                             div()
-                                .w(px(140. * s))
+                                .w(px(86. * s))
                                 .flex_shrink_0()
                                 .pr(px(10. * s))
-                                .text_size(px(12. * s))
+                                .flex()
+                                .text_size(px(theme::TEXT_META * s))
                                 .text_color(ink2)
                                 .overflow_hidden()
-                                .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(kind_text),
-                        )
-                    })
-                    .child(
-                        div()
-                            .w(px(86. * s))
-                            .flex_shrink_0()
-                            .pr(px(10. * s))
-                            .flex()
-                            .text_size(px(12. * s))
-                            .text_color(ink2)
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(size_text),
-                    ),
+                                .child(size_text),
+                        ),
                     cx,
                     drag_payload,
                     entry.path.clone(),
@@ -1238,45 +1267,46 @@ impl Omall {
                 let icon_el = self.file_row_icon(&entry, 15. * s);
                 let entry_click = entry.clone();
                 let drag_payload = self.files.drag_for_row(tab_i, pane_idx, i);
-                let drop_hi = entry.is_dir
-                    && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
-                                items.push(
-                    super::dnd::with_item_drag(div()
-                        .id(SharedString::from(format!("files-list-{pane_idx}-{i}")))
-                        .h(px(list_row_h))
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(8. * s))
-                        .px(px(8. * s))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .when(is_sel, |d| d.bg(theme::accent_soft()))
-                        .hover(move |s| s.bg(accent.opacity(0.05)))
-                        .child(icon_el)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13. * s))
-                                .text_color(ink)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(entry.name.clone()),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                this.files_row_click(pane_idx, i, &entry_click, ev, window, cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                this.files_row_right_click(pane_idx, i, ev, window, cx);
-                            }),
-                        ),
+                let drop_hi =
+                    entry.is_dir && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
+                items.push(
+                    super::dnd::with_item_drag(
+                        div()
+                            .id(SharedString::from(format!("files-list-{pane_idx}-{i}")))
+                            .h(px(list_row_h))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(8. * s))
+                            .px(px(8. * s))
+                            .rounded(theme::radius_xs())
+                            .cursor_pointer()
+                            .when(is_sel, |d| d.bg(theme::accent_soft()))
+                            .hover(move |s| s.bg(accent.opacity(0.05)))
+                            .child(icon_el)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(theme::TEXT_LABEL * s))
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(entry.name.clone()),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    this.files_row_click(pane_idx, i, &entry_click, ev, window, cx);
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    this.files_row_right_click(pane_idx, i, ev, window, cx);
+                                }),
+                            ),
                         cx,
                         drag_payload,
                         entry.path.clone(),
@@ -1337,7 +1367,9 @@ impl Omall {
         };
         let selected: Vec<bool> = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
-            (start..end).map(|idx| pane.selected.contains(&idx)).collect()
+            (start..end)
+                .map(|idx| pane.selected.contains(&idx))
+                .collect()
         };
         let mut row_els: Vec<AnyElement> = Vec::new();
         let mut i = start;
@@ -1350,47 +1382,55 @@ impl Omall {
                 let icon_el = self.file_large_icon(&entry, 36. * s);
                 let entry_click = entry.clone();
                 let drag_payload = self.files.drag_for_row(tab_i, pane_idx, idx);
-                let drop_hi = entry.is_dir
-                    && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
+                let drop_hi =
+                    entry.is_dir && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
                 cells.push(
-                    super::dnd::with_item_drag(div()
-                        .id(SharedString::from(format!("files-icon-{pane_idx}-{idx}")))
-                        .w(px(cell_w))
-                        .h(px(cell_h))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(5. * s))
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .when(is_sel, |d| d.bg(theme::accent_soft()))
-                        .hover(move |s| s.bg(accent.opacity(0.05)))
-                        .child(icon_el)
-                        .child(
-                            div()
-                                .max_w(px(cell_w - 12. * s))
-                                .text_size(px(13. * s))
-                                .line_height(relative(1.25))
-                                .text_color(ink)
-                                .text_center()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(entry.name.clone()),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                this.files_row_click(pane_idx, idx, &entry_click, ev, window, cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                this.files_row_right_click(pane_idx, idx, ev, window, cx);
-                            }),
-                        ),
+                    super::dnd::with_item_drag(
+                        div()
+                            .id(SharedString::from(format!("files-icon-{pane_idx}-{idx}")))
+                            .w(px(cell_w))
+                            .h(px(cell_h))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(5. * s))
+                            .rounded(theme::radius_sm())
+                            .cursor_pointer()
+                            .when(is_sel, |d| d.bg(theme::accent_soft()))
+                            .hover(move |s| s.bg(accent.opacity(0.05)))
+                            .child(icon_el)
+                            .child(
+                                div()
+                                    .max_w(px(cell_w - 12. * s))
+                                    .text_size(px(theme::TEXT_LABEL * s))
+                                    .line_height(relative(1.25))
+                                    .text_color(ink)
+                                    .text_center()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(entry.name.clone()),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    this.files_row_click(
+                                        pane_idx,
+                                        idx,
+                                        &entry_click,
+                                        ev,
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    this.files_row_right_click(pane_idx, idx, ev, window, cx);
+                                }),
+                            ),
                         cx,
                         drag_payload,
                         entry.path.clone(),
@@ -1400,7 +1440,14 @@ impl Omall {
                     .into_any_element(),
                 );
             }
-            row_els.push(div().w_full().h(px(cell_h)).flex().children(cells).into_any_element());
+            row_els.push(
+                div()
+                    .w_full()
+                    .h(px(cell_h))
+                    .flex()
+                    .children(cells)
+                    .into_any_element(),
+            );
             i = row_end;
         }
         div()
@@ -1436,7 +1483,9 @@ impl Omall {
                 .entries
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext))
+                .filter(|(_, e)| {
+                    crate::views::is_image_ext(&e.ext) || crate::views::is_video_ext(&e.ext)
+                })
                 .map(|(i, _)| i)
                 .collect::<Vec<usize>>();
             (filtered, pane.top_row)
@@ -1448,10 +1497,14 @@ impl Omall {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .text_color(ink2)
                 .child(assets::icon(Icon::ViewPhotos, 32., ink2))
-                .child(div().text_size(px(13.)).child(crate::i18n::t("此文件夹没有图片或视频")))
+                .child(
+                    div()
+                        .text_size(theme::text_label())
+                        .child(crate::i18n::t("此文件夹没有图片或视频")),
+                )
                 .into_any_element();
         }
         let cols = ((vp_w - VP_PAD * 2.0) / cell_w).floor().max(1.0) as usize;
@@ -1502,57 +1555,65 @@ impl Omall {
                 };
                 let entry_click = entry.clone();
                 let drag_payload = self.files.drag_for_row(tab_i, pane_idx, idx);
-                let drop_hi = entry.is_dir
-                    && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
+                let drop_hi =
+                    entry.is_dir && self.files.drag_hover.as_deref() == Some(entry.path.as_path());
                 cells.push(
-                    super::dnd::with_item_drag(div()
-                        .id(SharedString::from(format!("files-photo-{pane_idx}-{idx}")))
-                        .w(px(cell_w))
-                        .h(px(cell_h))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(5. * s))
-                        .p(px(6. * s))
-                        .rounded(px(9.))
-                        .cursor_pointer()
-                        .when(is_sel, |d| d.bg(theme::accent_soft()))
-                        .hover(move |s| s.bg(accent.opacity(0.05)))
-                        .child(
-                            div()
-                                .w_full()
-                                .flex_1()
-                                .min_h_0()
-                                .rounded(px(7.))
-                                .overflow_hidden()
-                                .bg(card)
-                                .border_1()
-                                .border_color(line)
-                                .child(preview_el),
-                        )
-                        .child(
-                            div()
-                                .w_full()
-                                .text_size(px(11. * s))
-                                .text_color(ink)
-                                .text_center()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(entry.name.clone()),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                this.files_row_click(pane_idx, idx, &entry_click, ev, window, cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                this.files_row_right_click(pane_idx, idx, ev, window, cx);
-                            }),
-                        ),
+                    super::dnd::with_item_drag(
+                        div()
+                            .id(SharedString::from(format!("files-photo-{pane_idx}-{idx}")))
+                            .w(px(cell_w))
+                            .h(px(cell_h))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(5. * s))
+                            .p(px(6. * s))
+                            .rounded(theme::radius_md())
+                            .cursor_pointer()
+                            .when(is_sel, |d| d.bg(theme::accent_soft()))
+                            .hover(move |s| s.bg(accent.opacity(0.05)))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .rounded(theme::radius_sm())
+                                    .overflow_hidden()
+                                    .bg(card)
+                                    .border_1()
+                                    .border_color(line)
+                                    .child(preview_el),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_size(px(theme::TEXT_MICRO * s))
+                                    .text_color(ink)
+                                    .text_center()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(entry.name.clone()),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    this.files_row_click(
+                                        pane_idx,
+                                        idx,
+                                        &entry_click,
+                                        ev,
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    this.files_row_right_click(pane_idx, idx, ev, window, cx);
+                                }),
+                            ),
                         cx,
                         drag_payload,
                         entry.path.clone(),
@@ -1562,7 +1623,14 @@ impl Omall {
                     .into_any_element(),
                 );
             }
-            row_els.push(div().w_full().h(px(cell_h)).flex().children(cells).into_any_element());
+            row_els.push(
+                div()
+                    .w_full()
+                    .h(px(cell_h))
+                    .flex()
+                    .children(cells)
+                    .into_any_element(),
+            );
             p = row_end;
         }
         div()
@@ -1620,7 +1688,7 @@ impl Omall {
                         .justify_center()
                         .border_r_1()
                         .border_color(line)
-                        .text_size(px(13. * s))
+                        .text_size(px(theme::TEXT_LABEL * s))
                         .text_color(ink2)
                         .child(crate::i18n::t("正在加载…"))
                         .into_any_element(),
@@ -1630,11 +1698,11 @@ impl Omall {
             let limit = ((vp_h - VP_PAD * 2.0) / row_h).ceil().max(1.0) as usize + 4;
             let mut rows: Vec<AnyElement> = Vec::new();
             for (ri, entry) in entries.iter().take(limit).enumerate() {
-                let is_child_in_chain = chain
-                    .get(ci + 1)
-                    .is_some_and(|next| next == &entry.path);
+                let is_child_in_chain = chain.get(ci + 1).is_some_and(|next| next == &entry.path);
                 let is_sel = is_current
-                    && self.files.tabs[tab_i].panes[pane_idx].selected.contains(&ri);
+                    && self.files.tabs[tab_i].panes[pane_idx]
+                        .selected
+                        .contains(&ri);
                 let icon_el = self.file_row_icon(entry, 13. * s);
                 let entry_click = entry.clone();
                 let dir_for_click = entry.path.clone();
@@ -1649,62 +1717,72 @@ impl Omall {
                     && current_col
                     && self.files.drag_hover.as_deref() == Some(dir_for_click.as_path());
                 rows.push(
-                    super::dnd::with_item_drag(div()
-                        .id(SharedString::from(format!("files-col-{pane_idx}-{ci}-{ri}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(5. * s))
-                        .h(px(row_h))
-                        .px(px(6. * s))
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .when(is_sel || is_child_in_chain, |d| d.bg(accent.opacity(0.14)))
-                        .hover(move |s| s.bg(soft))
-                        .child(icon_el)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13. * s))
-                                .text_color(ink)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(entry_click.name.clone()),
-                        )
-                        .when(is_dir, |d| {
-                            d.child(assets::icon(Icon::ChevronRight, 10. * s, ink2))
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener({
-                                let dir_for_click = dir_for_click.clone();
-                                move |this, ev: &MouseDownEvent, window, cx| {
-                                    if !current_col {
-                                        if ev.button == MouseButton::Left && is_dir {
-                                            this.files.navigate_location(
-                                                Location::Dir(dir_for_click.clone()),
-                                                true,
+                    super::dnd::with_item_drag(
+                        div()
+                            .id(SharedString::from(format!(
+                                "files-col-{pane_idx}-{ci}-{ri}"
+                            )))
+                            .flex()
+                            .items_center()
+                            .gap(px(5. * s))
+                            .h(px(row_h))
+                            .px(px(6. * s))
+                            .rounded(theme::radius_xs())
+                            .cursor_pointer()
+                            .when(is_sel || is_child_in_chain, |d| d.bg(accent.opacity(0.14)))
+                            .hover(move |s| s.bg(soft))
+                            .child(icon_el)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(theme::TEXT_LABEL * s))
+                                    .text_color(ink)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(entry_click.name.clone()),
+                            )
+                            .when(is_dir, |d| {
+                                d.child(assets::icon(Icon::ChevronRight, 10. * s, ink2))
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener({
+                                    let dir_for_click = dir_for_click.clone();
+                                    move |this, ev: &MouseDownEvent, window, cx| {
+                                        if !current_col {
+                                            if ev.button == MouseButton::Left && is_dir {
+                                                this.files.navigate_location(
+                                                    Location::Dir(dir_for_click.clone()),
+                                                    true,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        } else {
+                                            this.files_row_click(
+                                                pane_idx,
+                                                ri,
+                                                &entry_click,
+                                                ev,
                                                 window,
                                                 cx,
                                             );
                                         }
-                                    } else {
-                                        this.files_row_click(pane_idx, ri, &entry_click, ev, window, cx);
+                                        cx.stop_propagation();
+                                        cx.notify();
                                     }
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                if current_col {
-                                    this.files_row_right_click(pane_idx, ri, ev, window, cx);
-                                }
-                            }),
-                        ),
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                    if current_col {
+                                        this.files_row_right_click(pane_idx, ri, ev, window, cx);
+                                    }
+                                }),
+                            ),
                         cx,
                         drag_payload.unwrap_or_else(|| super::dnd::FilesDrag {
                             paths: Vec::new(),
@@ -1752,7 +1830,11 @@ impl Omall {
         let card = theme::card();
         let soft = theme::hover_strong();
         let drives = self.files.drives.clone();
-        let network_drives: Vec<DriveInfo> = drives.iter().filter(|d| d.kind.is_network()).cloned().collect();
+        let network_drives: Vec<DriveInfo> = drives
+            .iter()
+            .filter(|d| d.kind.is_network())
+            .cloned()
+            .collect();
         let network_places: Vec<NetworkPlace> = self
             .files
             .network_places
@@ -1768,7 +1850,11 @@ impl Omall {
             })
             .cloned()
             .collect();
-        let local_drives: Vec<DriveInfo> = drives.iter().filter(|d| !d.kind.is_network()).cloned().collect();
+        let local_drives: Vec<DriveInfo> = drives
+            .iter()
+            .filter(|d| !d.kind.is_network())
+            .cloned()
+            .collect();
 
         let mut direct_cards: Vec<AnyElement> = Vec::new();
         for (i, fav) in direct_places().into_iter().enumerate() {
@@ -1784,8 +1870,8 @@ impl Omall {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.))
-                    .rounded(px(10.))
+                    .gap(theme::space_sm())
+                    .rounded(theme::radius_md())
                     .bg(card)
                     .border_1()
                     .border_color(line)
@@ -1794,7 +1880,7 @@ impl Omall {
                     .child(assets::icon(fav.icon, 28., fav.color))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(theme::text_ui())
                             .text_color(ink)
                             .child(crate::i18n::s(&fav.label)),
                     )
@@ -1813,7 +1899,11 @@ impl Omall {
             let free = d.free_label();
             let total = crate::files::format_capacity(d.total);
             let root = d.root.clone();
-            let color = if ratio >= 0.9 { theme::danger() } else { accent };
+            let color = if ratio >= 0.9 {
+                theme::danger()
+            } else {
+                accent
+            };
             drive_cards.push(
                 div()
                     .id(SharedString::from(format!("files-home-drive-{}", d.letter)))
@@ -1821,8 +1911,8 @@ impl Omall {
                     .flex()
                     .flex_col()
                     .gap(px(7.))
-                    .p(px(12.))
-                    .rounded(px(10.))
+                    .p(theme::space_md())
+                    .rounded(theme::radius_md())
                     .bg(card)
                     .border_1()
                     .border_color(line)
@@ -1832,13 +1922,13 @@ impl Omall {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .child(assets::icon(Icon::Drive, 18., ink2))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .text_color(ink)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1847,22 +1937,17 @@ impl Omall {
                             ),
                     )
                     .child(
-                        div()
-                            .w_full()
-                            .h(px(4.))
-                            .rounded_full()
-                            .bg(line)
-                            .child(
-                                div()
-                                    .w(px((206.0 * ratio).max(2.0)))
-                                    .h_full()
-                                    .rounded_full()
-                                    .bg(color),
-                            ),
+                        div().w_full().h(px(4.)).rounded_full().bg(line).child(
+                            div()
+                                .w(px((206.0 * ratio).max(2.0)))
+                                .h_full()
+                                .rounded_full()
+                                .bg(color),
+                        ),
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .text_color(ink2)
                             .child(crate::i18n::disk_space(&free, &total)),
                     )
@@ -1881,13 +1966,16 @@ impl Omall {
             let free = d.free_label();
             net_cards.push(
                 div()
-                    .id(SharedString::from(format!("files-home-netdrive-{}", d.letter)))
+                    .id(SharedString::from(format!(
+                        "files-home-netdrive-{}",
+                        d.letter
+                    )))
                     .w(px(230.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .p(px(12.))
-                    .rounded(px(10.))
+                    .gap(theme::space_sm())
+                    .p(theme::space_md())
+                    .rounded(theme::radius_md())
                     .bg(card)
                     .border_1()
                     .border_color(line)
@@ -1903,14 +1991,19 @@ impl Omall {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .text_color(ink)
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
                                     .child(name),
                             )
-                            .child(div().text_size(px(11.)).text_color(ink2).child(free)),
+                            .child(
+                                div()
+                                    .text_size(theme::text_micro())
+                                    .text_color(ink2)
+                                    .child(free),
+                            ),
                     )
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.files.open_dir(root.clone(), window, cx);
@@ -1928,9 +2021,9 @@ impl Omall {
                     .w(px(230.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .p(px(12.))
-                    .rounded(px(10.))
+                    .gap(theme::space_sm())
+                    .p(theme::space_md())
+                    .rounded(theme::radius_md())
                     .bg(card)
                     .border_1()
                     .border_color(line)
@@ -1946,7 +2039,7 @@ impl Omall {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .text_color(ink)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1955,7 +2048,7 @@ impl Omall {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(theme::text_micro())
                                     .text_color(ink2)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1983,23 +2076,37 @@ impl Omall {
         content.push(
             div()
                 .pt(px(6.))
-                .text_size(px(13.))
+                .text_size(theme::text_label())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
                 .child(crate::i18n::t("直达"))
                 .into_any_element(),
         );
-        content.push(div().flex().flex_wrap().gap(px(10.)).children(direct_cards).into_any_element());
+        content.push(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(10.))
+                .children(direct_cards)
+                .into_any_element(),
+        );
         content.push(
             div()
                 .pt(px(10.))
-                .text_size(px(13.))
+                .text_size(theme::text_label())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
                 .child(crate::i18n::t("此电脑"))
                 .into_any_element(),
         );
-        content.push(div().flex().flex_wrap().gap(px(10.)).children(drive_cards).into_any_element());
+        content.push(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(10.))
+                .children(drive_cards)
+                .into_any_element(),
+        );
         content.push(
             div()
                 .pt(px(10.))
@@ -2009,7 +2116,7 @@ impl Omall {
                 .child(assets::icon(Icon::Network, 14., ink2))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(theme::text_label())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(crate::i18n::t("网络")),
@@ -2022,7 +2129,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(5.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(Icon::Refresh, 12., ink2))
@@ -2040,7 +2147,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(5.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(Icon::Plus, 12., ink2))
@@ -2060,29 +2167,43 @@ impl Omall {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .text_size(px(11.5))
+                    .text_size(theme::text_caption())
                     .text_color(ink2)
                     .child(crate::i18n::t("未发现网络位置"))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(theme::text_micro())
                             .child(crate::i18n::t("映射驱动器或 Windows 网络位置会显示在这里")),
                     )
                     .into_any_element(),
             );
         } else {
             if !net_cards.is_empty() {
-                content.push(div().flex().flex_wrap().gap(px(10.)).children(net_cards).into_any_element());
+                content.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(10.))
+                        .children(net_cards)
+                        .into_any_element(),
+                );
             }
             if !net_places.is_empty() {
                 content.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(theme::text_caption())
                         .text_color(ink2)
                         .child(crate::i18n::t("网络位置"))
                         .into_any_element(),
                 );
-                content.push(div().flex().flex_wrap().gap(px(10.)).children(net_places).into_any_element());
+                content.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(10.))
+                        .children(net_places)
+                        .into_any_element(),
+                );
             }
         }
         div()
@@ -2091,9 +2212,13 @@ impl Omall {
             .min_h_0()
             .overflow_y_scroll()
             .p(px(26.))
-            .child(div().flex().flex_col().gap(px(12.)).children(content))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::space_md())
+                    .children(content),
+            )
             .into_any_element()
     }
-
 }
-

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde::Deserialize;
 use crate::files::path_key;
+use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 struct RulesFile {
@@ -272,7 +272,9 @@ pub fn scan_category(rule: &CleanCategoryRule, cancel: &AtomicBool) -> CategoryR
         }
         match rule.mode.as_str() {
             "contents" => scan_contents(&root, &mut targets, &mut seen, cancel),
-            "whitelist" => scan_whitelist(&root, rule, &skip, &white, &mut targets, &mut seen, cancel),
+            "whitelist" => {
+                scan_whitelist(&root, rule, &skip, &white, &mut targets, &mut seen, cancel)
+            }
             _ => {}
         }
     }
@@ -327,7 +329,11 @@ mod tests {
         let cats = categories();
         assert!(!cats.is_empty());
         for cat in cats {
-            assert!(cat.mode == "contents" || cat.mode == "whitelist", "{}", cat.key);
+            assert!(
+                cat.mode == "contents" || cat.mode == "whitelist",
+                "{}",
+                cat.key
+            );
             assert!(!cat.roots.is_empty(), "{}", cat.key);
             if cat.mode == "whitelist" {
                 assert!(!cat.whitelist.is_empty(), "{}", cat.key);

@@ -71,7 +71,7 @@ impl ThumbCache {
     }
 
     pub(super) fn drain_pending(&mut self, out: &mut Vec<Arc<Image>>) {
-        out.extend(self.pending_release.drain(..));
+        out.append(&mut self.pending_release);
     }
 
     /// 超出容量上限时按插入顺序淘汰最旧的非加载中项（加载中保留，避免重复请求）。
@@ -84,10 +84,10 @@ impl ThumbCache {
             }) else {
                 break;
             };
-            if let Some(path) = self.order.remove(pos) {
-                if let Some(ThumbState::Ready(img)) = self.states.remove(&path) {
-                    self.pending_release.push(img);
-                }
+            if let Some(path) = self.order.remove(pos)
+                && let Some(ThumbState::Ready(img)) = self.states.remove(&path)
+            {
+                self.pending_release.push(img);
             }
         }
     }
@@ -276,9 +276,12 @@ impl FilesState {
 
     /// 把文件预览/缩略图/图标/背景图中已弃用的 GPUI 图片资源交回资源缓存释放。
     pub fn drain_image_releases(&mut self, cx: &mut App) {
-        self.image_thumbs.drain_pending(&mut self.pending_image_release);
-        self.video_thumbs.drain_pending(&mut self.pending_image_release);
-        self.file_icons.drain_pending(&mut self.pending_image_release);
+        self.image_thumbs
+            .drain_pending(&mut self.pending_image_release);
+        self.video_thumbs
+            .drain_pending(&mut self.pending_image_release);
+        self.file_icons
+            .drain_pending(&mut self.pending_image_release);
         for img in self.pending_image_release.drain(..) {
             img.release_asset(cx);
         }

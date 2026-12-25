@@ -20,9 +20,12 @@ use crate::samples;
 use crate::theme;
 
 mod gallery;
+mod render;
+#[cfg(test)]
+mod tests;
+pub(crate) use gallery::make_thumbnail;
 use gallery::*;
 pub use gallery::{GalleryItem, ThumbState};
-pub(crate) use gallery::make_thumbnail;
 
 const PDF_RENDER_MAX_SIDE: f32 = 1600.0;
 const PDF_MAX_PAGES: usize = 2000;
@@ -71,19 +74,13 @@ fn gif_msg_to_frame(msg: GifFrameMsg) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![ImageFrame::new(image)])))
 }
 
-fn run_gif_decoder(
-    path: PathBuf,
-    tx: SyncSender<GifFrameMsg>,
-    cancel: Arc<AtomicBool>,
-) {
+fn run_gif_decoder(path: PathBuf, tx: SyncSender<GifFrameMsg>, cancel: Arc<AtomicBool>) {
     use image::AnimationDecoder as _;
     while !cancel.load(Ordering::Relaxed) {
         let Ok(file) = std::fs::File::open(&path) else {
             break;
         };
-        let Ok(decoder) =
-            image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file))
-        else {
+        let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file)) else {
             break;
         };
         let mut frames = 0usize;
@@ -108,7 +105,7 @@ fn run_gif_decoder(
             }
             let (width, height) = frame.buffer().dimensions();
             let mut bgra = frame.into_buffer().into_raw();
-            for px in bgra.chunks_exact_mut(4) {
+            for px in bgra.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
             if tx
@@ -175,9 +172,6 @@ struct PdfPageMsg {
     index: usize,
     result: Result<LoadedImage, String>,
 }
-
-
-
 
 /// 图片尺寸/像素数预检：超过上限返回错误，避免整图解码占用大量内存。
 pub(crate) fn check_image_source_size(w: u32, h: u32) -> Result<(), String> {
@@ -516,11 +510,7 @@ impl ImageView {
             start -= 1;
         }
         let mut end = index + 1;
-        while end < self.items.len()
-            && self.items[end]
-                .pdf
-                .as_ref()
-                .is_some_and(|p| p.path == path)
+        while end < self.items.len() && self.items[end].pdf.as_ref().is_some_and(|p| p.path == path)
         {
             end += 1;
         }
@@ -552,7 +542,11 @@ impl ImageView {
         if self.current_gallery_index().is_some() {
             return;
         }
-        if let Some(path) = self.items.get(self.active).and_then(|i| i.source_path.clone()) {
+        if let Some(path) = self
+            .items
+            .get(self.active)
+            .and_then(|i| i.source_path.clone())
+        {
             self.load_gallery_for(&path);
         }
     }
@@ -562,7 +556,11 @@ impl ImageView {
             if let Some((start, end)) = self.pdf_page_range(self.active)
                 && end - start > 1
             {
-                let target = if self.active > start { self.active - 1 } else { end - 1 };
+                let target = if self.active > start {
+                    self.active - 1
+                } else {
+                    end - 1
+                };
                 self.active = target;
                 self.reset_view();
             }
@@ -590,7 +588,11 @@ impl ImageView {
             if let Some((start, end)) = self.pdf_page_range(self.active)
                 && end - start > 1
             {
-                let target = if self.active + 1 < end { self.active + 1 } else { start };
+                let target = if self.active + 1 < end {
+                    self.active + 1
+                } else {
+                    start
+                };
                 self.active = target;
                 self.reset_view();
             }
@@ -622,8 +624,7 @@ impl ImageView {
     }
 
     pub fn ensure_pdf_text(&mut self, path: &Path) {
-        if self.pdf_text.as_ref().is_some_and(|(p, _)| p == path)
-            || self.pdf_text_pending.is_some()
+        if self.pdf_text.as_ref().is_some_and(|(p, _)| p == path) || self.pdf_text_pending.is_some()
         {
             return;
         }
@@ -650,7 +651,11 @@ impl ImageView {
         if query.is_empty() {
             return Vec::new();
         }
-        if self.pdf_find_index.as_ref().is_none_or(|(p, _)| p != &pdf_path) {
+        if self
+            .pdf_find_index
+            .as_ref()
+            .is_none_or(|(p, _)| p != &pdf_path)
+        {
             let indexes = self
                 .pdf_text
                 .as_ref()
@@ -795,8 +800,7 @@ impl ImageView {
                             item.width = loaded.width;
                             item.height = loaded.height;
                             item.size_label = loaded.size_label;
-                            item.handle =
-                                Arc::new(Image::from_bytes(ImageFormat::Png, loaded.png));
+                            item.handle = Arc::new(Image::from_bytes(ImageFormat::Png, loaded.png));
                             item.data = loaded.data;
                             item.is_gif = loaded.is_gif;
                             item.loading = false;
@@ -856,7 +860,10 @@ impl ImageView {
                                 for page in 0..total {
                                     let (handle, data) = dummy_image();
                                     pages.push(ImageItem {
-                                        name: format!("{file_name} · {}", crate::i18n::page_label(page + 1, total)),
+                                        name: format!(
+                                            "{file_name} · {}",
+                                            crate::i18n::page_label(page + 1, total)
+                                        ),
                                         width: 0,
                                         height: 0,
                                         size_label: crate::i18n::page_label(page + 1, total),
@@ -880,7 +887,9 @@ impl ImageView {
                                 self.ensure_rendered(start_idx);
                             }
                             Ok(_) => {
-                                if let Some(removed) = self.items.get(start_idx).map(|it| it.handle.clone()) {
+                                if let Some(removed) =
+                                    self.items.get(start_idx).map(|it| it.handle.clone())
+                                {
                                     self.pending_release.push(removed);
                                 }
                                 self.items.remove(start_idx);
@@ -892,7 +901,9 @@ impl ImageView {
                                 self.notice = Some("PDF 没有可显示的页面".into());
                             }
                             Err(e) => {
-                                if let Some(removed) = self.items.get(start_idx).map(|it| it.handle.clone()) {
+                                if let Some(removed) =
+                                    self.items.get(start_idx).map(|it| it.handle.clone())
+                                {
                                     self.pending_release.push(removed);
                                 }
                                 self.items.remove(start_idx);
@@ -925,14 +936,14 @@ impl ImageView {
                         self.pdf_text = Some((path.clone(), pages));
                         self.pdf_find_index = None;
                         self.pdf_find_cache = None;
-                        if self.pdf_find_open {
-                            if let Some(cur_path) = self.current_pdf_path() {
-                                if cur_path == path {
-                                    let q = self.pdf_find_query.clone();
-                                    self.pdf_find_goto(&q, 0);
-                                } else {
-                                    self.ensure_pdf_text(&cur_path);
-                                }
+                        if self.pdf_find_open
+                            && let Some(cur_path) = self.current_pdf_path()
+                        {
+                            if cur_path == path {
+                                let q = self.pdf_find_query.clone();
+                                self.pdf_find_goto(&q, 0);
+                            } else {
+                                self.ensure_pdf_text(&cur_path);
                             }
                         }
                         changed = true;
@@ -1026,7 +1037,6 @@ impl ImageView {
         self.enforce_item_limit();
         changed
     }
-
 
     /// 取消在途后台解码/缩略图线程并释放图片缓存与目录缩略图栏（功能关闭或关闭最后一个图片标签时调用）。
     pub fn release_background(&mut self, window: &mut Window, cx: &mut App) {
@@ -1142,7 +1152,7 @@ impl ImageView {
         }
         let fit = (((bw - IMAGE_CANVAS_PAD * 2.0) / img_w)
             .min((bh - IMAGE_CANVAS_PAD * 2.0) / img_h))
-            .max(0.01);
+        .max(0.01);
         let scale = fit * self.zoom;
         let dw = img_w * scale;
         let dh = img_h * scale;
@@ -1233,12 +1243,9 @@ impl ImageView {
         while self.items.len() > IMAGE_ITEM_LIMIT && i < self.items.len() {
             let keep = i == self.active
                 || self.items[i].loading
-                || current_pdf.as_ref().is_some_and(|pdf| {
-                    self.items[i]
-                        .pdf
-                        .as_ref()
-                        .is_some_and(|p| &p.path == pdf)
-                });
+                || current_pdf
+                    .as_ref()
+                    .is_some_and(|pdf| self.items[i].pdf.as_ref().is_some_and(|p| &p.path == pdf));
             if keep {
                 i += 1;
                 continue;
@@ -1364,8 +1371,7 @@ impl ImageView {
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            let supported = p.is_file()
-                && (crate::views::is_image_ext(&ext) || ext == "pdf");
+            let supported = p.is_file() && (crate::views::is_image_ext(&ext) || ext == "pdf");
             if !supported {
                 skipped += 1;
                 continue;
@@ -1478,7 +1484,13 @@ struct PdfTextCollector {
 }
 
 impl<'a> hayro::hayro_interpret::Device<'a> for PdfTextCollector {
-    fn draw_path(&mut self, _: &hayro::kurbo::BezPath, _: hayro::hayro_interpret::DrawProps<'a>, _: &hayro::hayro_interpret::DrawMode) {}
+    fn draw_path(
+        &mut self,
+        _: &hayro::kurbo::BezPath,
+        _: hayro::hayro_interpret::DrawProps<'a>,
+        _: &hayro::hayro_interpret::DrawMode,
+    ) {
+    }
     fn push_clip_path(&mut self, _: &hayro::hayro_interpret::ClipPath) {}
     fn push_transparency_group(
         &mut self,
@@ -1509,7 +1521,12 @@ impl<'a> hayro::hayro_interpret::Device<'a> for PdfTextCollector {
             self.runs.push(text);
         }
     }
-    fn draw_image(&mut self, _: hayro::hayro_interpret::Image<'a, '_>, _: hayro::hayro_interpret::ImageDrawProps<'a>) {}
+    fn draw_image(
+        &mut self,
+        _: hayro::hayro_interpret::Image<'a, '_>,
+        _: hayro::hayro_interpret::ImageDrawProps<'a>,
+    ) {
+    }
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
 }
@@ -1537,7 +1554,7 @@ fn extract_pdf_text_pages(path: &std::path::Path) -> Result<Vec<String>, String>
         let bbox = Rect::new(0.0, 0.0, pw as f64, ph as f64);
         let mut ctx = Context::new(transform, bbox, &cache, page.xref(), settings.clone());
         let mut collector = PdfTextCollector { runs: Vec::new() };
-        interpret_page(&page, &mut ctx, &mut collector);
+        interpret_page(page, &mut ctx, &mut collector);
         let mut page_text = String::new();
         for run in collector.runs {
             if !page_text.is_empty() {
@@ -1606,1101 +1623,5 @@ fn set_windows_wallpaper(path: &std::path::Path) -> Result<(), String> {
         Err("系统拒绝设置桌面壁纸".into())
     } else {
         Ok(())
-    }
-}
-
-impl Omall {
-    pub(crate) fn open_pdf_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pdf_path) = self.image.current_pdf_path() else {
-            self.image.notice = Some(crate::i18n::t("仅 PDF 支持查找").into());
-            cx.notify();
-            return;
-        };
-        self.office.find_open = false;
-        self.image.pdf_find_open = true;
-        self.image.ensure_pdf_text(&pdf_path);
-        let query = self.image.pdf_find_query.clone();
-        self.find_input.update(cx, |state, cx| {
-            state.set_value(query, window, cx);
-            state.focus(window, cx);
-        });
-        cx.notify();
-    }
-
-    pub(crate) fn close_pdf_find(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.image.pdf_find_open = false;
-        cx.notify();
-    }
-
-    pub(crate) fn pdf_find_prev(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.pdf_find_step(-1, cx);
-    }
-
-    pub(crate) fn pdf_find_next(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.pdf_find_step(1, cx);
-    }
-
-    pub(crate) fn pdf_find_step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let query = self.image.pdf_find_query.clone();
-        let matches = self.image.pdf_find_matches(&query);
-        if matches.is_empty() {
-            self.image.pdf_find_current = 0;
-            cx.notify();
-            return;
-        }
-        let len = matches.len() as isize;
-        let cur = (self.image.pdf_find_current as isize + delta).rem_euclid(len) as usize;
-        let (cur, _) = self.image.pdf_find_goto(&query, cur);
-        self.image.pdf_find_current = cur;
-        cx.notify();
-    }
-
-    pub(crate) fn pdf_find_refresh(&mut self, cx: &mut Context<Self>) {
-        self.image.pdf_find_current = 0;
-        let query = self.image.pdf_find_query.clone();
-        let matches = self.image.pdf_find_matches(&query);
-        if !matches.is_empty() {
-            let (cur, _) = self.image.pdf_find_goto(&query, 0);
-            self.image.pdf_find_current = cur;
-        }
-        cx.notify();
-    }
-
-    fn set_image_wheel_mode(&mut self, mode: ImageWheelMode, cx: &mut Context<Self>) {
-        let mut prefs = cx.global::<Prefs>().clone();
-        prefs.image_wheel_mode = mode;
-        crate::settings::commit_prefs(cx, &prefs);
-        self.image.context_menu = None;
-        self.image.notice = Some(format!("已设置：{}", mode.label()));
-        cx.notify();
-    }
-
-    pub fn render_image(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        self.image.drain_image_releases(cx);
-        self.image.ensure_gif_stream();
-        for old in self.image.pending_drop_images.drain(..) {
-            let _ = window.drop_image(old);
-        }
-        if !self.image_focus.is_focused(window) {
-            self.image_focus.focus(window, cx);
-        }
-        self.image.ensure_samples();
-        self.image.ensure_rendered(self.image.active);
-        self.image.clamp_pan_to_bounds();
-        let manifest: &Manifest = &self.manifests.image;
-        let style = cx.global::<Prefs>().style_for("image", manifest.style());
-        let fields = manifest.status_fields();
-
-        // 暗黑主题保持沉浸深色；白天主题跟随全局浅色样式（不再固定黑底）。
-        let palette = theme::view_colors(&style, 0x0b0d12, 0x14171e, 0x252a35);
-        let canvas_bg = palette.canvas;
-        let panel_bg = palette.panel;
-        let ink = palette.ink;
-        let muted = palette.muted;
-        let accent = palette.accent;
-        let line = palette.line;
-
-        let notice = self.image.notice.clone();
-        let stream_frame = self
-            .image
-            .gif_stream
-            .as_ref()
-            .and_then(|s| s.frame_image.clone());
-        let item_handle = self.image.current().handle.clone();
-        let render_image = if stream_frame.is_some() {
-            stream_frame
-        } else {
-            item_handle.clone().use_render_image(window, cx)
-        };
-        let loading = self.image.current().loading;
-        let show_loading = loading || render_image.is_none();
-        let current = self.image.current();
-        let img_w = current.width as f32;
-        let img_h = current.height as f32;
-        let size_label = current.size_label.clone();
-        let frame_index = 0usize;
-        let in_gallery = self.image.gallery.len() > 1
-            && self.image.gallery_active.is_some()
-            && current.pdf.is_none();
-        let index_label = if in_gallery {
-            let idx = self.image.gallery_active.unwrap_or(0);
-            format!("{} / {}", idx + 1, self.image.gallery.len())
-        } else {
-            format!("{} / {}", self.image.active + 1, self.image.items.len())
-        };
-        let zoom = self.image.zoom;
-        let pan_x = self.image.pan_x;
-        let pan_y = self.image.pan_y;
-        let panning = self.image.is_panning();
-        let drag_hover = self.image.drag_hover;
-        let context_menu = self.image.context_menu;
-        let current_wheel = cx.global::<Prefs>().image_wheel_mode;
-        let is_pdf = current.pdf.is_some();
-        let pdf_find_bar = if self.image.pdf_find_open && is_pdf {
-            let query = self.image.pdf_find_query.clone();
-            let matches = self.image.pdf_find_matches(&query);
-            let text_ready = self
-                .image
-                .current_pdf_path()
-                .is_some_and(|p| self.image.pdf_text.as_ref().is_some_and(|(tp, _)| tp == &p));
-            let status = if !text_ready && self.image.pdf_text_pending.is_some() {
-                crate::i18n::t("正在提取文本…").to_string()
-            } else {
-                crate::views::find_status(self.image.pdf_find_current, matches.len())
-            };
-            Some(crate::views::render_find_bar(
-                "pdf-find",
-                &self.find_input,
-                status,
-                cx,
-                Omall::pdf_find_prev,
-                Omall::pdf_find_next,
-                Omall::close_pdf_find,
-            ))
-        } else {
-            None
-        };
-
-        let entity = cx.entity();
-        let bounds_cell = self.image.canvas_bounds.clone();
-
-        // ---- canvas ----
-        let canvas_el = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, _cx| {
-                bounds_cell.set(Some((
-                    bounds.origin.x.as_f32(),
-                    bounds.origin.y.as_f32(),
-                    bounds.size.width.as_f32(),
-                    bounds.size.height.as_f32(),
-                )));
-
-                // 外部文件拖入：在绘制阶段注册窗口级 FileDropEvent 监听
-                let entity = entity.clone();
-                window.on_mouse_event(move |event: &FileDropEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    match event {
-                        FileDropEvent::Entered { paths, .. } => {
-                            let ps = paths.paths().to_vec();
-                            let _ = entity.update(cx, |this, cx| {
-                                this.image.drop_entered(ps);
-                                cx.notify();
-                            });
-                        }
-                        FileDropEvent::Submit { .. } => {
-                            let _ = entity.update(cx, |this, cx| {
-                                let opened = this.image.drop_submit();
-                                if !opened.is_empty() {
-                                    this.active = crate::app::Tab::Image;
-                                    for p in &opened {
-                                        this.history.record(p, "image");
-                                    }
-                                }
-                                cx.notify();
-                            });
-                        }
-                        FileDropEvent::Exited | FileDropEvent::Ended => {
-                            let _ = entity.update(cx, |this, cx| {
-                                if this.image.drag_hover || !this.image.drop_paths.is_empty() {
-                                    this.image.clear_drop();
-                                    cx.notify();
-                                }
-                            });
-                        }
-                        FileDropEvent::Pending { .. } => {}
-                    }
-                });
-
-                let Some(render) = render_image.clone() else {
-                    return;
-                };
-                crate::views::paint_fitted_image(
-                    window,
-                    bounds,
-                    render,
-                    frame_index,
-                    img_w,
-                    img_h,
-                    IMAGE_CANVAS_PAD,
-                    zoom,
-                    pan_x,
-                    pan_y,
-                    6.0,
-                );
-            },
-        )
-        .size_full();
-
-        let canvas_area = div()
-            .id("image-canvas")
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .bg(canvas_bg)
-            .overflow_hidden()
-            .cursor(if panning {
-                CursorStyle::ClosedHand
-            } else if zoom > 1.0 {
-                CursorStyle::OpenHand
-            } else {
-                CursorStyle::Arrow
-            })
-            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
-                let delta_y = match ev.delta {
-                    ScrollDelta::Lines(p) => p.y,
-                    ScrollDelta::Pixels(p) => p.y.as_f32() / 48.0,
-                    ScrollDelta::Pages(p) => p.y * 20.0,
-                };
-                this.image.wheel_accum += delta_y;
-                if this.image.wheel_accum.abs() < 1.0 {
-                    return;
-                }
-                let dir = this.image.wheel_accum.signum();
-                this.image.wheel_accum = 0.0;
-                let is_pdf = this.image.current().pdf.is_some();
-                // PDF 默认滚轮翻页，Ctrl+滚轮缩放；普通图片保持全局滚轮设置。
-                if is_pdf && ev.modifiers.control {
-                    if dir > 0.0 {
-                        this.image.zoom_in();
-                    } else {
-                        this.image.zoom_out();
-                    }
-                } else if is_pdf {
-                    if dir > 0.0 {
-                        this.image.prev();
-                    } else {
-                        this.image.next();
-                    }
-                } else {
-                    match cx.global::<Prefs>().image_wheel_mode {
-                        ImageWheelMode::Zoom => {
-                            if dir > 0.0 {
-                                this.image.zoom_in();
-                            } else {
-                                this.image.zoom_out();
-                            }
-                        }
-                        ImageWheelMode::PrevNext => {
-                            if dir > 0.0 {
-                                this.image.prev();
-                            } else {
-                                this.image.next();
-                            }
-                        }
-                    }
-                }
-                cx.notify();
-            }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
-                    let pos = this
-                        .image
-                        .canvas_bounds
-                        .get()
-                        .map(|(ox, oy, w, h)| {
-                            let x = (ev.position.x.as_f32() - ox).clamp(4.0, (w - 228.0).max(4.0));
-                            let y = (ev.position.y.as_f32() - oy).clamp(4.0, (h - 150.0).max(4.0));
-                            (x, y)
-                        })
-                        .unwrap_or((16.0, 16.0));
-                    this.image.context_menu = Some(pos);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _window, cx| {
-                    if this.image.context_menu.is_some() {
-                        this.image.context_menu = None;
-                        cx.notify();
-                    }
-                    this.image
-                        .begin_pan(ev.position.x.as_f32(), ev.position.y.as_f32());
-                }),
-            )
-            .child(canvas_el)
-            .when(show_loading, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(13.))
-                        .text_color(muted)
-                        .child(crate::i18n::t("正在加载图片…")),
-                )
-            });
-
-        // ---- status bar ----
-        let field_value = |field: &str| -> Option<String> {
-            match field {
-                "dimensions" => Some(format!("{img_w:.0} × {img_h:.0}")),
-                "size" => Some(size_label.clone()),
-                "zoom" => Some(crate::i18n::zoom_percent((zoom * 100.).round() as i32)),
-                "index" => Some(index_label.clone()),
-                _ => None,
-            }
-        };
-        let left_fields: Vec<AnyElement> = fields
-            .iter()
-            .filter(|f| f.as_str() != "index")
-            .filter_map(|f| field_value(f))
-            .map(|v| {
-                div()
-                    .text_size(px(12.))
-                    .text_color(muted)
-                    .child(v)
-                    .into_any_element()
-            })
-            .collect();
-        let right_fields: Vec<AnyElement> = fields
-            .iter()
-            .filter(|f| f.as_str() == "index")
-            .filter_map(|f| field_value(f))
-            .map(|v| {
-                div()
-                    .text_size(px(12.))
-                    .text_color(muted)
-                    .child(v)
-                    .into_any_element()
-            })
-            .collect();
-
-        let status_bar = div()
-            .h(px(28.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(16.))
-            .px(px(14.))
-            .bg(panel_bg)
-            .border_t_1()
-            .border_color(line)
-            .children(left_fields)
-            .when_some(notice, |d, n| {
-                d.child(div().text_size(px(12.)).text_color(accent).child(n))
-            })
-            .child(div().flex_1())
-            .children(right_fields);
-
-        let soft = palette.soft;
-        let gallery_pinned = cx.global::<Prefs>().image_gallery_pinned;
-        let gallery_expanded = gallery_pinned || self.image.gallery_hovered;
-        let gallery_panel: Option<AnyElement> = if self.image.gallery.len() > 1 {
-            let mut rows: Vec<AnyElement> = Vec::new();
-            let gallery_len = self.image.gallery.len();
-            for (i, g) in self.image.gallery.iter().enumerate() {
-                let is_sel = self.image.gallery_active == Some(i);
-                let thumb: AnyElement = match &g.thumb {
-                    ThumbState::Ready(handle) => img(handle.clone())
-                        .w_full()
-                        .h_full()
-                        .object_fit(ObjectFit::Cover)
-                        .into_any_element(),
-                    ThumbState::Loading => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(assets::icon(Icon::Image, 18., muted))
-                        .into_any_element(),
-                    ThumbState::Failed => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(assets::icon(Icon::File, 18., muted))
-                        .into_any_element(),
-                };
-                rows.push(
-                    div()
-                        .id(SharedString::from(format!("image-gallery-{i}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .h(px(56.))
-                        .px(px(6.))
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .when(is_sel, |d| d.bg(theme::accent_soft()))
-                        .hover(move |s| s.bg(soft))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            this.image.activate_gallery(i);
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .w(px(68.))
-                                .h(px(48.))
-                                .flex_shrink_0()
-                                .rounded(px(4.))
-                                .overflow_hidden()
-                                .bg(canvas_bg)
-                                .border_1()
-                                .border_color(if is_sel { accent } else { line })
-                                .child(thumb),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(12.))
-                                .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
-                                .text_color(if is_sel { ink } else { muted })
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(g.name.clone()),
-                        )
-                        .into_any_element(),
-                );
-            }
-            let panel = div()
-                    .w(px(GALLERY_PANEL_W))
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .bg(panel_bg)
-                    .border_l_1()
-                    .border_color(line)
-                    .child(
-                        div()
-                            .h(px(30.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px(px(10.))
-                            .border_b_1()
-                            .border_color(line)
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(muted)
-                                    .child(crate::i18n::sibling_gallery(gallery_len)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .child(
-                                        div()
-                                            .id("image-gallery-pin")
-                                            .w(px(20.))
-                                            .h(px(20.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded(px(4.))
-                                            .cursor_pointer()
-                                            .hover(move |s| s.bg(soft))
-                                            .child(assets::icon(
-                                                Icon::Pin,
-                                                12.,
-                                                if gallery_pinned {
-                                                    accent
-                                                } else {
-                                                    muted
-                                                },
-                                            ))
-                                            .on_click(cx.listener(
-                                                |this, _: &ClickEvent, _window, cx| {
-                                                    let mut prefs =
-                                                        cx.global::<Prefs>().clone();
-                                                    prefs.image_gallery_pinned =
-                                                        !prefs.image_gallery_pinned;
-                                                    crate::settings::commit_prefs(cx, &prefs);
-                                                    this.image.gallery_hovered = true;
-                                                    cx.notify();
-                                                },
-                                            )),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(muted)
-                                            .child(format!(
-                                                "{} / {}",
-                                                self.image.gallery_active.unwrap_or(0) + 1,
-                                                gallery_len
-                                            )),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("image-gallery-list")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .p(px(6.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .children(rows),
-                    )
-                    .into_any_element();
-            Some(crate::views::animated_side_panel(
-                "image-gallery-side",
-                if gallery_expanded { GALLERY_PANEL_W } else { 0.0 },
-                true,
-                GALLERY_PANEL_W,
-                0.0,
-                panel,
-            ))
-        } else {
-            None
-        };
-
-        let menu_row = |id: &'static str, label: String, checked: bool, fg: Hsla| {
-            let row = div()
-                .id(id)
-                .h(px(28.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .text_color(fg)
-                .hover(move |s| s.bg(soft))
-                .child(
-                    div()
-                        .w(px(12.))
-                        .flex_shrink_0()
-                        .text_size(px(12.))
-                        .text_color(accent)
-                        .child(if checked { "✓" } else { "" }),
-                )
-                .child(crate::i18n::s(&label));
-            row
-        };
-        let menu = context_menu.map(|(mx, my)| {
-            div()
-                .id("image-context-backdrop")
-                .absolute()
-                .left_0()
-                .top_0()
-                .size_full()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _window, cx| {
-                        this.image.context_menu = None;
-                        cx.notify();
-                    }),
-                )
-                .child(
-            div()
-                .id("image-context-menu")
-                .absolute()
-                .left(px(mx))
-                .top(px(my))
-                .w(px(220.))
-                .p(px(5.))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .rounded(px(10.))
-                .bg(panel_bg)
-                .border_1()
-                .border_color(line)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    div()
-                        .px(px(8.))
-                        .py(px(4.))
-                        .text_size(px(11.5))
-                        .text_color(muted)
-                        .child(crate::i18n::t("滚轮操作")),
-                )
-                .child(
-                    menu_row(
-                        "image-wheel-zoom",
-                        ImageWheelMode::Zoom.label().to_string(),
-                        current_wheel == ImageWheelMode::Zoom,
-                        ink,
-                    )
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.set_image_wheel_mode(ImageWheelMode::Zoom, cx);
-                    })),
-                )
-                .child(
-                    menu_row(
-                        "image-wheel-nav",
-                        ImageWheelMode::PrevNext.label().to_string(),
-                        current_wheel == ImageWheelMode::PrevNext,
-                        ink,
-                    )
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.set_image_wheel_mode(ImageWheelMode::PrevNext, cx);
-                    })),
-                )
-                .child(div().h(px(1.)).bg(line).my(px(2.)))
-                .child(
-                    menu_row("image-menu-fit", "适应窗口".into(), false, ink).on_click(
-                        cx.listener(|this, _: &ClickEvent, _window, cx| {
-                            this.image.fit();
-                            this.image.context_menu = None;
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child(div().h(px(1.)).bg(line).my(px(2.)))
-                .child(
-                    menu_row("image-menu-print-preview", "打印预览".into(), false, ink)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                            this.image.context_menu = None;
-                            this.open_print_preview(cx);
-                        })),
-                )
-                .child(
-                    menu_row("image-menu-print", "打印".into(), false, ink).on_click(
-                        cx.listener(|this, _: &ClickEvent, _window, cx| {
-                            this.image.context_menu = None;
-                            this.print_current(cx);
-                        }),
-                    ),
-                )
-                .when(is_pdf, |d| {
-                    d.child(div().h(px(1.)).bg(line).my(px(2.))).child(
-                        menu_row("image-menu-find", "查找".into(), false, ink).on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.image.context_menu = None;
-                                this.open_pdf_find(window, cx);
-                            }),
-                        ),
-                    )
-                }),
-                )
-                .into_any_element()
-        });
-
-        let drop_overlay = if drag_hover {
-            Some(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(canvas_bg.opacity(0.88))
-                    .child(
-                        div()
-                            .px(px(26.))
-                            .py(px(18.))
-                            .rounded(px(12.))
-                            .border_1()
-                            .border_color(accent)
-                            .bg(panel_bg)
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(assets::icon(Icon::Image, 30., accent))
-                            .child(
-                                div()
-                                    .text_size(px(14.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(ink)
-                                    .child(crate::i18n::t("松开鼠标打开图片")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(muted)
-                                    .child(crate::i18n::t("支持 png / jpg / jpeg / gif / webp / bmp / pdf")),
-                            ),
-                    )
-                    .into_any_element(),
-            )
-        } else {
-            None
-        };
-
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .flex()
-            .child(canvas_area)
-            .when_some(gallery_panel, |d, p| d.child(p));
-
-        div()
-            .size_full()
-            .relative()
-            .flex()
-            .flex_col()
-            .rounded(theme::radius_card())
-            .border_1()
-            .border_color(line)
-            .bg(canvas_bg)
-            .overflow_hidden()
-            .track_focus(&self.image_focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
-                if ev.keystroke.modifiers.control || ev.keystroke.modifiers.alt {
-                    return;
-                }
-                match ev.keystroke.key.as_str() {
-                    "left" => {
-                        this.image.prev();
-                        cx.notify();
-                    }
-                    "right" => {
-                        this.image.next();
-                        cx.notify();
-                    }
-                    _ => {}
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    this.image_focus.focus(window, cx);
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
-                if ev.dragging() {
-                    if this
-                        .image
-                        .drag_pan(ev.position.x.as_f32(), ev.position.y.as_f32())
-                    {
-                        cx.notify();
-                    }
-                } else if this.image.is_panning() {
-                    this.image.end_pan();
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _ev: &MouseUpEvent, _window, cx| {
-                    if this.image.is_panning() {
-                        this.image.end_pan();
-                        cx.notify();
-                    }
-                }),
-            )
-            .when_some(pdf_find_bar, |d, bar| d.child(bar))
-            .child(body)
-            .child(status_bar)
-            .when_some(drop_overlay, |d, o| d.child(o))
-            .when_some(menu, |d, m| d.child(m))
-            .into_any_element()
-    }
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        ImageView, ThumbState, load_image_file, pdf_page_count, render_pdf_page, run_gif_decoder,
-    };
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    fn minimal_pdf() -> Vec<u8> {
-        minimal_pdf_size(200, 100)
-    }
-
-    fn minimal_pdf_size(media_w: u32, media_h: u32) -> Vec<u8> {
-        let content = "BT /F1 24 Tf 20 40 Td (Hello) Tj ET";
-        let objs = [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
-            format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {media_w} {media_h}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
-            ),
-            format!("<< /Length {} >>\nstream\n{}\nendstream", content.len(), content),
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
-        ];
-        let mut pdf = b"%PDF-1.4\n".to_vec();
-        let mut offsets = Vec::new();
-        for (i, o) in objs.iter().enumerate() {
-            offsets.push(pdf.len());
-            pdf.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
-        }
-        let xref_pos = pdf.len();
-        let mut xref = format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1);
-        for off in offsets {
-            xref.push_str(&format!("{:010} 00000 n \n", off));
-        }
-        pdf.extend_from_slice(xref.as_bytes());
-        pdf.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
-                objs.len() + 1,
-                xref_pos
-            )
-            .as_bytes(),
-        );
-        pdf
-    }
-
-    #[test]
-    fn pdf_page_renders_to_bitmap() {
-        let dir = std::env::temp_dir().join("omall_test_pdf");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("test.pdf");
-        std::fs::write(&path, minimal_pdf()).unwrap();
-        assert_eq!(pdf_page_count(&path).unwrap(), 1);
-        let img = render_pdf_page(&path, 0).unwrap();
-        assert_eq!((img.width(), img.height()), (500, 250));
-
-        // 超大页面按长边上限缩小，不按原始尺寸渲染
-        let big = dir.join("big.pdf");
-        std::fs::write(&big, minimal_pdf_size(4000, 2000)).unwrap();
-        let img = render_pdf_page(&big, 0).unwrap();
-        assert_eq!(img.width().max(img.height()), super::PDF_RENDER_MAX_SIDE as u32);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn image_source_size_limits_reject_oversized() {
-        use super::{check_image_source_size, open_image_checked};
-        assert!(check_image_source_size(4000, 3000).is_ok());
-        assert!(check_image_source_size(12001, 1).is_err());
-        assert!(check_image_source_size(12000, 7000).is_err());
-        assert!(check_image_source_size(0, 10).is_err());
-
-        let dir = std::env::temp_dir().join(format!("omall_img_limit_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let ok_path = dir.join("ok.png");
-        let img = image::DynamicImage::new_rgba8(4, 3);
-        std::fs::write(&ok_path, crate::samples::encode_png(&img)).unwrap();
-        let loaded = open_image_checked(&ok_path).unwrap();
-        assert_eq!((loaded.width(), loaded.height()), (4, 3));
-
-        let wide_path = dir.join("wide.png");
-        let wide = image::DynamicImage::new_rgba8(13000, 1);
-        std::fs::write(&wide_path, crate::samples::encode_png(&wide)).unwrap();
-        let err = open_image_checked(&wide_path).unwrap_err();
-        assert!(err.contains("图片尺寸过大"), "err={err}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn drop_opens_supported_image_and_skips_others() {
-        let dir = std::env::temp_dir().join(format!("omall_img_drop_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let png_path = dir.join("drop.png");
-        let img = image::DynamicImage::new_rgba8(4, 3);
-        std::fs::write(&png_path, crate::samples::encode_png(&img)).unwrap();
-        let txt_path = dir.join("note.txt");
-        std::fs::write(&txt_path, b"not an image").unwrap();
-
-        let mut view = ImageView::new();
-        let before = view.items.len();
-        view.drop_entered(vec![png_path.clone(), txt_path]);
-        assert!(view.drag_hover);
-        let opened = view.drop_submit();
-        assert_eq!(opened, vec![png_path]);
-        assert_eq!(view.items.len(), before + 1);
-        assert!(!view.drag_hover);
-        assert!(view.drop_paths.is_empty());
-        assert!(view.notice.as_deref().unwrap_or("").contains("忽略 1 个"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn pdf_text_extracts_simple_page() {
-        let dir = std::env::temp_dir().join(format!("omall_test_pdf_text_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("text.pdf");
-        std::fs::write(&path, minimal_pdf()).unwrap();
-        let pages = super::extract_pdf_text_pages(&path).unwrap();
-        assert_eq!(pages.len(), 1);
-        assert!(pages[0].contains("Hello"), "extracted={pages:?}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn async_open_decodes_image_and_pdf_page() {
-        let dir = std::env::temp_dir().join(format!("omall_img_async_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let png_path = dir.join("async.png");
-        let img = image::DynamicImage::new_rgba8(8, 6);
-        std::fs::write(&png_path, crate::samples::encode_png(&img)).unwrap();
-        let pdf_path = dir.join("async.pdf");
-        std::fs::write(&pdf_path, minimal_pdf()).unwrap();
-
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut view = ImageView::new();
-        view.open_path(png_path);
-        assert!(view.current().loading);
-        while view.current().loading {
-            let _ = view.poll();
-            assert!(std::time::Instant::now() < deadline, "图片异步解码超时");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert_eq!((view.current().width, view.current().height), (8, 6));
-
-        view.open_path(pdf_path);
-        while view.current().pdf.is_none() || view.current().loading {
-            let _ = view.poll();
-            assert!(std::time::Instant::now() < deadline, "PDF 异步加载超时");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert_eq!(view.items.iter().filter(|i| i.pdf.is_some()).count(), 1);
-        assert_eq!((view.current().width, view.current().height), (500, 250));
-        assert!(view.current().name.contains("第 1/1 页"));
-        // 单页 PDF 滚轮/上一张下一张不应跳到其它已打开文件
-        let pdf_active = view.active;
-        view.next();
-        assert_eq!(view.active, pdf_active);
-        view.prev();
-        assert_eq!(view.active, pdf_active);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn gallery_scans_siblings_switches_and_loads_thumbnails() {
-        let dir = std::env::temp_dir().join(format!("omall_img_gallery_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let a = dir.join("a.png");
-        let b = dir.join("b.png");
-        let txt = dir.join("c.txt");
-        std::fs::write(&a, crate::samples::encode_png(&image::DynamicImage::new_rgba8(8, 6))).unwrap();
-        std::fs::write(&b, crate::samples::encode_png(&image::DynamicImage::new_rgba8(6, 8))).unwrap();
-        std::fs::write(&txt, b"skip").unwrap();
-
-        let mut view = ImageView::new();
-        view.open_path(a.clone());
-        assert_eq!(view.gallery.len(), 2);
-        assert_eq!(view.gallery_active, Some(0));
-        assert_eq!(view.gallery[0].name, "a.png");
-        assert_eq!(view.gallery[1].name, "b.png");
-
-        view.next();
-        assert_eq!(view.gallery_active, Some(1));
-        assert_eq!(view.path.as_deref(), Some(b.as_path()));
-        assert_eq!(view.current().source_path.as_deref(), Some(b.as_path()));
-        view.prev();
-        assert_eq!(view.gallery_active, Some(0));
-        assert_eq!(view.path.as_deref(), Some(a.as_path()));
-        // 图库激活索引缺失时仍按当前图片的同级图片切换
-        view.gallery_active = None;
-        view.next();
-        assert_eq!(view.path.as_deref(), Some(b.as_path()));
-        view.prev();
-        assert_eq!(view.path.as_deref(), Some(a.as_path()));
-
-        // 通过缩略图切换
-        view.activate_gallery(1);
-        assert_eq!(view.path.as_deref(), Some(b.as_path()));
-
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !view
-            .gallery
-            .iter()
-            .all(|g| matches!(g.thumb, ThumbState::Ready(_)))
-        {
-            let _ = view.poll();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "缩略图未在超时内生成"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn drag_pan_clamps_to_zoomed_bounds() {
-        let mut view = ImageView::new();
-        let (handle, data) = super::dummy_image();
-        view.items.push(super::ImageItem {
-            name: "portrait".into(),
-            width: 100,
-            height: 400,
-            size_label: String::new(),
-            handle,
-            data,
-            pdf: None,
-            is_gif: false,
-            rendered: true,
-            loading: false,
-            source_path: None,
-        });
-        view.canvas_bounds.set(Some((0.0, 0.0, 400.0, 300.0)));
-        view.zoom = 2.0;
-        let (max_x, max_y) = view.pan_limits();
-        assert_eq!(max_x, 0.0);
-        assert!(max_y > 0.0);
-
-        view.begin_pan(10.0, 10.0);
-        assert!(view.is_panning());
-        assert!(view.drag_pan(10.0, 500.0));
-        assert_eq!(view.pan_x, 0.0);
-        assert!((view.pan_y - max_y).abs() < 0.01);
-
-        assert!(view.drag_pan(10.0, -1000.0));
-        assert!((view.pan_y + max_y).abs() < 0.01);
-
-        view.zoom_in();
-        assert_eq!((view.pan_x, view.pan_y), (0.0, 0.0));
-        assert!(!view.is_panning());
-    }
-
-    #[test]
-    fn gif_stream_decodes_frames_and_delays() {
-        let dir = std::env::temp_dir().join(format!("omall_gif_anim_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let gif_path = dir.join("anim.gif");
-        let mut buf = Vec::new();
-        {
-            let mut enc = image::codecs::gif::GifEncoder::new(&mut buf);
-            let red = image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]));
-            let blue = image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 255, 255]));
-            let delay = image::Delay::from_numer_denom_ms(40, 1);
-            enc.encode_frame(image::Frame::from_parts(red, 0, 0, delay)).unwrap();
-            enc.encode_frame(image::Frame::from_parts(blue, 0, 0, delay)).unwrap();
-        }
-        std::fs::write(&gif_path, &buf).unwrap();
-        let loaded = load_image_file(&gif_path).unwrap();
-        assert!(loaded.is_gif);
-
-        let (tx, rx) = std::sync::mpsc::sync_channel(4);
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancel_thread = cancel.clone();
-        let path_thread = gif_path.clone();
-        let handle = std::thread::spawn(move || {
-            run_gif_decoder(path_thread, tx, cancel_thread);
-        });
-        let first = rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("GIF 第一帧解码超时");
-        assert_eq!((first.width, first.height), (4, 4));
-        assert_eq!(first.delay_ms, 40);
-        assert_eq!(&first.bgra[0..4], &[0, 0, 255, 255]);
-        let second = rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("GIF 第二帧解码超时");
-        assert_eq!(&second.bgra[0..4], &[255, 0, 0, 255]);
-        cancel.store(true, Ordering::Relaxed);
-        drop(rx);
-        let _ = handle.join();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

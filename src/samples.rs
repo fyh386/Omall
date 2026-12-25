@@ -119,22 +119,29 @@ pub fn morning_mist() -> DynamicImage {
                 c = mix(c, (255, 255, 255), 0.85);
             }
             // hills
-            let hill1 = h as f32 * (0.615 + 0.045 * (xn * 3.6 + 0.3).sin() - 0.035 * (xn * 6.9 + 1.1).sin());
+            let hill1 = h as f32
+                * (0.615 + 0.045 * (xn * 3.6 + 0.3).sin() - 0.035 * (xn * 6.9 + 1.1).sin());
             if (y as f32) > hill1 {
                 c = mix(c, (185, 210, 240), 0.75);
             }
-            let hill2 = h as f32 * (0.705 + 0.04 * (xn * 4.4 + 1.4).sin() - 0.025 * (xn * 8.2 + 0.4).sin());
+            let hill2 =
+                h as f32 * (0.705 + 0.04 * (xn * 4.4 + 1.4).sin() - 0.025 * (xn * 8.2 + 0.4).sin());
             if (y as f32) > hill2 {
                 c = mix(c, (150, 185, 225), 0.92);
             }
-            let hill3 = h as f32 * (0.805 + 0.035 * (xn * 5.1 + 2.2).sin() - 0.02 * (xn * 9.7 + 0.9).sin());
+            let hill3 =
+                h as f32 * (0.805 + 0.035 * (xn * 5.1 + 2.2).sin() - 0.02 * (xn * 9.7 + 0.9).sin());
             if (y as f32) > hill3 {
                 c = mix(c, (47, 93, 158), 0.97);
             }
             if yn > 0.927 {
                 c = mix(c, (31, 63, 112), 0.55);
             }
-            img.put_pixel(x, y, Rgba([clamp_u8(c.0), clamp_u8(c.1), clamp_u8(c.2), 255]));
+            img.put_pixel(
+                x,
+                y,
+                Rgba([clamp_u8(c.0), clamp_u8(c.1), clamp_u8(c.2), 255]),
+            );
         }
     }
     DynamicImage::ImageRgba8(img)
@@ -144,8 +151,20 @@ fn in_rounded_rect(x: f32, y: f32, rx: f32, ry: f32, rw: f32, rh: f32, r: f32) -
     if x < rx || y < ry || x > rx + rw || y > ry + rh {
         return false;
     }
-    let cx = if x < rx + r { rx + r } else if x > rx + rw - r { rx + rw - r } else { x };
-    let cy = if y < ry + r { ry + r } else if y > ry + rh - r { ry + rh - r } else { y };
+    let cx = if x < rx + r {
+        rx + r
+    } else if x > rx + rw - r {
+        rx + rw - r
+    } else {
+        x
+    };
+    let cy = if y < ry + r {
+        ry + r
+    } else if y > ry + rh - r {
+        ry + rh - r
+    } else {
+        y
+    };
     let dx = x - cx;
     let dy = y - cy;
     dx * dx + dy * dy <= r * r
@@ -190,12 +209,16 @@ pub fn geometry_forms() -> DynamicImage {
                 c = (234., 179., 8.);
             }
             // top-left dark bars
-            if (fx >= 90. && fx <= 270. && fy >= 113. && fy <= 127.)
-                || (fx >= 90. && fx <= 210. && fy >= 153. && fy <= 167.)
+            if ((90. ..=270.).contains(&fx) && (113. ..=127.).contains(&fy))
+                || ((90. ..=210.).contains(&fx) && (153. ..=167.).contains(&fy))
             {
                 c = (17., 24., 39.);
             }
-            img.put_pixel(x, y, Rgba([clamp_u8(c.0), clamp_u8(c.1), clamp_u8(c.2), 255]));
+            img.put_pixel(
+                x,
+                y,
+                Rgba([clamp_u8(c.0), clamp_u8(c.1), clamp_u8(c.2), 255]),
+            );
         }
     }
     DynamicImage::ImageRgba8(img)
@@ -240,7 +263,11 @@ pub fn neon_night() -> DynamicImage {
             if fy > horizon && (fy - l2).abs() <= 3. {
                 c = mix(c, (56, 232, 255), 0.75);
             }
-            img.put_pixel(x, y, Rgba([clamp_u8(c.0), clamp_u8(c.1), clamp_u8(c.2), 255]));
+            img.put_pixel(
+                x,
+                y,
+                Rgba([clamp_u8(c.0), clamp_u8(c.1), clamp_u8(c.2), 255]),
+            );
         }
     }
     DynamicImage::ImageRgba8(img)

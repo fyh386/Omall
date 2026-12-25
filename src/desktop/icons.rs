@@ -296,7 +296,12 @@ pub fn desktop_overlay_layer() -> Option<String> {
         }
         let mut buf = [0u16; 260];
         let len = unsafe {
-            GetModuleBaseNameW(handle, std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32)
+            GetModuleBaseNameW(
+                handle,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+            )
         };
         unsafe { CloseHandle(handle) };
         if len == 0 {
@@ -361,7 +366,10 @@ pub fn apply_pattern(opts: &PatternOptions) -> Result<LayoutResult, String> {
         }
         let targets = plan_pattern(&icons, &mons, opts)?;
         let label = if opts.pattern.trim().eq_ignore_ascii_case("text") {
-            format!("文字图案：{}", opts.text.as_deref().unwrap_or_default().trim())
+            format!(
+                "文字图案：{}",
+                opts.text.as_deref().unwrap_or_default().trim()
+            )
         } else {
             format!("图案排版：{}", opts.pattern.trim())
         };
@@ -375,7 +383,10 @@ pub fn apply_pattern(opts: &PatternOptions) -> Result<LayoutResult, String> {
 }
 
 /// 自定义坐标：坐标为屏幕像素坐标（与 desktop.icons.list 的 screen_x/screen_y 一致）。
-pub fn apply_positions(entries: &[(String, i32, i32)], dry_run: bool) -> Result<LayoutResult, String> {
+pub fn apply_positions(
+    entries: &[(String, i32, i32)],
+    dry_run: bool,
+) -> Result<LayoutResult, String> {
     apply_positions_inner(entries, dry_run, true, "按坐标排版")
 }
 
@@ -436,23 +447,21 @@ pub fn restore_layout(snapshot_id: Option<&str>) -> Result<LayoutResult, String>
 }
 
 fn load_restore_entries(snapshot_id: Option<&str>) -> Result<Vec<(String, i32, i32)>, String> {
-    let entries: Vec<BackupEntry> = if let Some(id) = snapshot_id.map(str::trim).filter(|s| !s.is_empty()) {
-        let path = history_dir().join(format!("{id}.json"));
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("未找到历史布局快照 {id}：{e}"))?;
-        let snapshot: LayoutSnapshotFile =
-            serde_json::from_str(&text).map_err(|e| format!("历史布局快照损坏：{e}"))?;
-        snapshot.entries
-    } else {
-        let path = backup_path();
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("还没有桌面布局备份：{e}"))?;
-        serde_json::from_str(&text).map_err(|e| format!("桌面布局备份损坏：{e}"))?
-    };
-    Ok(entries
-        .into_iter()
-        .map(|e| (e.name, e.x, e.y))
-        .collect())
+    let entries: Vec<BackupEntry> =
+        if let Some(id) = snapshot_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let path = history_dir().join(format!("{id}.json"));
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("未找到历史布局快照 {id}：{e}"))?;
+            let snapshot: LayoutSnapshotFile =
+                serde_json::from_str(&text).map_err(|e| format!("历史布局快照损坏：{e}"))?;
+            snapshot.entries
+        } else {
+            let path = backup_path();
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("还没有桌面布局备份：{e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("桌面布局备份损坏：{e}"))?
+        };
+    Ok(entries.into_iter().map(|e| (e.name, e.x, e.y)).collect())
 }
 
 /// 应用最近一次排版前自动保存的桌面布局。
@@ -473,18 +482,28 @@ fn find_icon<'a>(icons: &'a [DesktopIcon], name: &str) -> Option<&'a DesktopIcon
     if let Some(icon) = icons.iter().find(|i| i.name.trim().to_lowercase() == key) {
         return Some(icon);
     }
-    let mut fuzzy = icons.iter().filter(|i| i.name.to_lowercase().contains(&key));
+    let mut fuzzy = icons
+        .iter()
+        .filter(|i| i.name.to_lowercase().contains(&key));
     let first = fuzzy.next()?;
     fuzzy.next().is_none().then_some(first)
 }
 
 fn icon_cell(icons: &[DesktopIcon]) -> (i32, i32) {
-    let w = icons.iter().map(|i| i.width).max().unwrap_or(DEFAULT_ICON_W);
-    let h = icons.iter().map(|i| i.height).max().unwrap_or(DEFAULT_ICON_H);
+    let w = icons
+        .iter()
+        .map(|i| i.width)
+        .max()
+        .unwrap_or(DEFAULT_ICON_W);
+    let h = icons
+        .iter()
+        .map(|i| i.height)
+        .max()
+        .unwrap_or(DEFAULT_ICON_H);
     (w.max(48), h.max(48))
 }
 
-fn sort_icons(icons: &mut Vec<DesktopIcon>, sort: Option<&str>) {
+fn sort_icons(icons: &mut [DesktopIcon], sort: Option<&str>) {
     match sort.unwrap_or("name").to_ascii_lowercase().as_str() {
         "current" => icons.sort_by_key(|i| (i.screen_y, i.screen_x)),
         "kind" | "type" => icons.sort_by(|a, b| {
@@ -493,7 +512,7 @@ fn sort_icons(icons: &mut Vec<DesktopIcon>, sort: Option<&str>) {
             ea.cmp(&eb)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         }),
-        _ => icons.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        _ => icons.sort_by_key(|a| a.name.to_lowercase()),
     }
 }
 
@@ -503,7 +522,10 @@ fn ext_of(name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn select_monitor<'a>(mons: &'a [MonitorInfo], filter: Option<&str>) -> Result<&'a MonitorInfo, String> {
+fn select_monitor<'a>(
+    mons: &'a [MonitorInfo],
+    filter: Option<&str>,
+) -> Result<&'a MonitorInfo, String> {
     let Some(sel) = filter.map(str::trim).filter(|s| !s.is_empty()) else {
         return mons
             .iter()
@@ -521,7 +543,15 @@ fn select_monitor<'a>(mons: &'a [MonitorInfo], filter: Option<&str>) -> Result<&
     }
     mons.iter()
         .find(|m| m.id.to_lowercase() == low)
-        .ok_or_else(|| format!("未找到显示器：{sel}（可用：{}）", mons.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ")))
+        .ok_or_else(|| {
+            format!(
+                "未找到显示器：{sel}（可用：{}）",
+                mons.iter()
+                    .map(|m| m.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
 }
 
 fn plan_grid(
@@ -536,18 +566,19 @@ fn plan_grid(
     let cell_w = iw + gap_x;
     let cell_h = ih + gap_y;
     let mut targets = Vec::new();
-    let monitor_filter = opts.monitor.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let monitor_filter = opts
+        .monitor
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let ids: Vec<String> = if monitor_filter.is_some() {
         vec![select_monitor(mons, monitor_filter)?.id.clone()]
     } else {
         mons.iter().map(|m| m.id.clone()).collect()
     };
     for mid in ids {
-        let mut group: Vec<DesktopIcon> = icons
-            .iter()
-            .filter(|i| i.monitor == mid)
-            .cloned()
-            .collect();
+        let mut group: Vec<DesktopIcon> =
+            icons.iter().filter(|i| i.monitor == mid).cloned().collect();
         if group.is_empty() {
             continue;
         }
@@ -558,7 +589,11 @@ fn plan_grid(
         let avail_w = (m.work.w as i32 - margin * 2).max(cell_w);
         let avail_h = (m.work.h as i32 - margin * 2).max(cell_h);
         let max_cols = (avail_w / cell_w).max(1);
-        let mut cols = opts.columns.map(|c| c as i32).filter(|c| *c > 0).unwrap_or(max_cols);
+        let mut cols = opts
+            .columns
+            .map(|c| c as i32)
+            .filter(|c| *c > 0)
+            .unwrap_or(max_cols);
         if opts.columns.is_none() {
             let max_rows = (avail_h / cell_h).max(1);
             let need_cols = ((group.len() as i32) + max_rows - 1) / max_rows;
@@ -568,7 +603,9 @@ fn plan_grid(
         if cols > max_cols || rows > (avail_h / cell_h).max(1) {
             return Err(format!(
                 "显示器 {mid} 空间不足：{} 个图标，当前间距下最多 {} 列 × {} 行",
-                group.len(), max_cols, (avail_h / cell_h).max(1)
+                group.len(),
+                max_cols,
+                (avail_h / cell_h).max(1)
             ));
         }
         let total_w = cols * cell_w - gap_x;
@@ -614,7 +651,11 @@ fn sample_polyline(points: &[(f32, f32)], n: usize) -> Vec<(f32, f32)> {
         let mut acc = 0.0f32;
         for (idx, d) in seg.iter().enumerate() {
             if acc + d >= target || idx + 1 == seg.len() {
-                let t = if *d > 0.0 { ((target - acc) / d).clamp(0.0, 1.0) } else { 0.0 };
+                let t = if *d > 0.0 {
+                    ((target - acc) / d).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 let a = points[idx];
                 let b = points[idx + 1];
                 out.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
@@ -633,7 +674,10 @@ fn normalized_shape(pattern: &str, n: usize) -> Result<Vec<(f32, f32)>, String> 
                 .map(|i| {
                     let t = std::f32::consts::TAU * i as f32 / 720.0;
                     let x = 16.0 * t.sin().powi(3);
-                    let y = -(13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos());
+                    let y = -(13.0 * t.cos()
+                        - 5.0 * (2.0 * t).cos()
+                        - 2.0 * (3.0 * t).cos()
+                        - (4.0 * t).cos());
                     (x, y)
                 })
                 .collect();
@@ -677,7 +721,11 @@ fn normalized_shape(pattern: &str, n: usize) -> Result<Vec<(f32, f32)>, String> 
                 .collect();
             normalize_points(sample_polyline(&raw, n))
         }
-        other => return Err(format!("不支持的图案：{other}（支持 heart / star / circle / spiral / wave / text）")),
+        other => {
+            return Err(format!(
+                "不支持的图案：{other}（支持 heart / star / circle / spiral / wave / text）"
+            ));
+        }
     };
     Ok(pts)
 }
@@ -828,7 +876,9 @@ fn plan_pattern(
         if n < coords.len() {
             return Err(format!(
                 "图案「{}」需要至少 {} 个图标，当前显示器上只有 {} 个",
-                text.trim(), coords.len(), n
+                text.trim(),
+                coords.len(),
+                n
             ));
         }
         // 多余图标放在图案下方网格中；空间不够时直接拒绝，避免落到工作区外
@@ -838,9 +888,7 @@ fn plan_pattern(
             let rows_extra = (extras as i32 + cols_extra - 1) / cols_extra;
             let extra_top = start_y + glyph_h + cell_h;
             let extra_bottom = extra_top + (rows_extra - 1) * cell_h + ih;
-            if extra_top < work.y as i32
-                || extra_bottom > work.y as i32 + work.h as i32
-            {
+            if extra_top < work.y as i32 || extra_bottom > work.y as i32 + work.h as i32 {
                 return Err(format!(
                     "图案「{}」下方剩余空间不足，无法放置其余 {extras} 个图标；请缩短文字或减少桌面图标",
                     text.trim()
@@ -849,10 +897,13 @@ fn plan_pattern(
             for k in 0..extras {
                 let row = k as i32 / cols_extra;
                 let col = k as i32 % cols_extra;
-                coords.push((work.x as i32 + margin + col * cell_w, extra_top + row * cell_h));
+                coords.push((
+                    work.x as i32 + margin + col * cell_w,
+                    extra_top + row * cell_h,
+                ));
             }
         }
-        for (icon, (sx, sy)) in group.iter().zip(coords.into_iter()) {
+        for (icon, (sx, sy)) in group.iter().zip(coords) {
             targets.push(IconTarget {
                 name: icon.name.clone(),
                 screen_x: sx,
@@ -865,11 +916,19 @@ fn plan_pattern(
         let norm = normalized_shape(&pattern, group.len())?;
         let shape_w = avail_w.min((group.len() as i32 + 2) * cell_w / 2);
         let shape_h = avail_h.min((group.len() as i32 / 2 + 1) * cell_h);
-        let shape_w = if pattern == "circle" || pattern == "spiral" { shape_h.min(shape_w) } else { shape_w };
-        let shape_h = if pattern == "circle" || pattern == "spiral" { shape_w } else { shape_h };
+        let shape_w = if pattern == "circle" || pattern == "spiral" {
+            shape_h.min(shape_w)
+        } else {
+            shape_w
+        };
+        let shape_h = if pattern == "circle" || pattern == "spiral" {
+            shape_w
+        } else {
+            shape_h
+        };
         let start_x = work.x as i32 + margin + ((avail_w - shape_w) / 2).max(0);
         let start_y = work.y as i32 + margin + ((avail_h - shape_h) / 2).max(0);
-        for (icon, (nx, ny)) in group.iter().zip(norm.into_iter()) {
+        for (icon, (nx, ny)) in group.iter().zip(norm) {
             let sx = start_x + (nx * shape_w as f32).round() as i32;
             let sy = start_y + (ny * shape_h as f32).round() as i32;
             targets.push(IconTarget {
@@ -928,10 +987,10 @@ fn apply_targets(
             let _ = std::fs::create_dir_all(dir);
         }
         let entries = snapshot_entries(&icons);
-        if let Ok(text) = serde_json::to_string_pretty(&entries) {
-            if std::fs::write(&path, text).is_ok() {
-                backup = Some(path.to_string_lossy().to_string());
-            }
+        if let Ok(text) = serde_json::to_string_pretty(&entries)
+            && std::fs::write(&path, text).is_ok()
+        {
+            backup = Some(path.to_string_lossy().to_string());
         }
     }
     let ext = lv.extended_style();
@@ -963,10 +1022,14 @@ fn apply_targets(
                 observed[idx].screen_y = icon.screen_y;
                 observed[idx].work_x = icon.work_x;
                 observed[idx].work_y = icon.work_y;
-                if (icon.screen_x - t.screen_x).abs() > 4 || (icon.screen_y - t.screen_y).abs() > 4 {
-                    if !failed.iter().any(|f| f.contains(&t.name)) {
-                        failed.push(format!("{} 未精确到位（可能被桌面网格或自动排列调整）", t.name));
-                    }
+                if ((icon.screen_x - t.screen_x).abs() > 4
+                    || (icon.screen_y - t.screen_y).abs() > 4)
+                    && !failed.iter().any(|f| f.contains(&t.name))
+                {
+                    failed.push(format!(
+                        "{} 未精确到位（可能被桌面网格或自动排列调整）",
+                        t.name
+                    ));
                 }
             } else if !failed.iter().any(|f| f.contains(&t.name)) {
                 failed.push(format!("{} 移动后未找到图标", t.name));
@@ -1004,6 +1067,7 @@ mod win {
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, HWND, LPARAM, POINT, RECT, WPARAM,
     };
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx,
@@ -1016,10 +1080,9 @@ mod win {
         LVIF_TEXT, LVITEMW, LVM_GETEXTENDEDLISTVIEWSTYLE, LVM_GETITEMCOUNT, LVM_GETITEMPOSITION,
         LVM_GETITEMRECT, LVM_GETITEMTEXTW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMPOSITION,
     };
-    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, FindWindowW, GWL_STYLE, GetClassNameW, GetWindowLongPtrW,
-        GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
+        GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
     };
 
     pub use windows_sys::Win32::UI::Controls::{LVS_AUTOARRANGE, LVS_EX_SNAPTOGRID};
@@ -1059,13 +1122,18 @@ mod win {
             }
             let proc = unsafe {
                 OpenProcess(
-                    PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION,
+                    PROCESS_VM_OPERATION
+                        | PROCESS_VM_READ
+                        | PROCESS_VM_WRITE
+                        | PROCESS_QUERY_INFORMATION,
                     0,
                     pid,
                 )
             };
             if proc.is_null() {
-                return Err(format!("无法访问桌面进程（错误 {}）", unsafe { GetLastError() }));
+                return Err(format!("无法访问桌面进程（错误 {}）", unsafe {
+                    GetLastError()
+                }));
             }
             let remote = unsafe {
                 VirtualAllocEx(
@@ -1244,11 +1312,7 @@ mod win {
             }
             let w = r.right - r.left;
             let h = r.bottom - r.top;
-            if w > 0 && h > 0 {
-                Some((w, h))
-            } else {
-                None
-            }
+            if w > 0 && h > 0 { Some((w, h)) } else { None }
         }
 
         fn read_name(&self, idx: usize) -> Result<String, String> {
@@ -1308,10 +1372,10 @@ mod win {
 
     fn find_desktop_listview() -> Result<HWND, String> {
         let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), std::ptr::null()) };
-        if !progman.is_null() {
-            if let Some(lv) = defview_listview(progman) {
-                return Ok(lv);
-            }
+        if !progman.is_null()
+            && let Some(lv) = defview_listview(progman)
+        {
+            return Ok(lv);
         }
         let mut found: isize = 0;
         unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> i32 {
@@ -1319,11 +1383,11 @@ mod win {
                 let mut class = [0u16; 64];
                 let n = GetClassNameW(hwnd, class.as_mut_ptr(), 63);
                 let name = String::from_utf16_lossy(&class[..n.max(0) as usize]);
-                if name.eq_ignore_ascii_case("WorkerW") || name.eq_ignore_ascii_case("Progman") {
-                    if let Some(lv) = defview_listview(hwnd) {
-                        *(lparam as *mut isize) = lv as isize;
-                        return 0;
-                    }
+                if (name.eq_ignore_ascii_case("WorkerW") || name.eq_ignore_ascii_case("Progman"))
+                    && let Some(lv) = defview_listview(hwnd)
+                {
+                    *(lparam as *mut isize) = lv as isize;
+                    return 0;
                 }
                 1
             }
@@ -1395,7 +1459,16 @@ mod tests {
     fn grid_layout_fits_work_area() {
         let icons = demo_icons(12);
         let mons = vec![demo_monitor()];
-        let targets = plan_grid(&icons, &mons, &GridOptions { columns: Some(4), dry_run: true, ..Default::default() }).unwrap();
+        let targets = plan_grid(
+            &icons,
+            &mons,
+            &GridOptions {
+                columns: Some(4),
+                dry_run: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(targets.len(), 12);
         for t in &targets {
             assert!(t.screen_x >= 0 && t.screen_x < 1920, "{t:?}");
@@ -1413,11 +1486,16 @@ mod tests {
         let icons = demo_icons(16);
         let mons = vec![demo_monitor()];
         for shape in ["heart", "star", "circle", "spiral", "wave"] {
-            let targets = plan_pattern(&icons, &mons, &PatternOptions {
-                pattern: shape.into(),
-                dry_run: true,
-                ..Default::default()
-            }).unwrap();
+            let targets = plan_pattern(
+                &icons,
+                &mons,
+                &PatternOptions {
+                    pattern: shape.into(),
+                    dry_run: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
             assert_eq!(targets.len(), 16, "{shape}");
             for t in &targets {
                 assert!(t.screen_x >= 0 && t.screen_x < 1920, "{shape} {t:?}");
@@ -1434,12 +1512,17 @@ mod tests {
         assert!(text_mask("? ").is_err());
         let icons = demo_icons(40);
         let mons = vec![demo_monitor()];
-        let targets = plan_pattern(&icons, &mons, &PatternOptions {
-            pattern: "text".into(),
-            text: Some("HI".into()),
-            dry_run: true,
-            ..Default::default()
-        }).unwrap();
+        let targets = plan_pattern(
+            &icons,
+            &mons,
+            &PatternOptions {
+                pattern: "text".into(),
+                text: Some("HI".into()),
+                dry_run: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(targets.len(), 40);
         assert!(text_mask("A").unwrap().len() > 5);
     }
@@ -1448,12 +1531,17 @@ mod tests {
     fn text_pattern_rejects_extras_without_space() {
         let icons = demo_icons(100);
         let mons = vec![demo_monitor()];
-        let err = plan_pattern(&icons, &mons, &PatternOptions {
-            pattern: "text".into(),
-            text: Some("A".into()),
-            dry_run: true,
-            ..Default::default()
-        }).unwrap_err();
+        let err = plan_pattern(
+            &icons,
+            &mons,
+            &PatternOptions {
+                pattern: "text".into(),
+                text: Some("A".into()),
+                dry_run: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
         assert!(err.contains("下方剩余空间不足"), "{err}");
     }
 
@@ -1461,7 +1549,16 @@ mod tests {
     fn grid_rejects_overflowing_columns() {
         let icons = demo_icons(200);
         let mons = vec![demo_monitor()];
-        let err = plan_grid(&icons, &mons, &GridOptions { columns: Some(1), dry_run: true, ..Default::default() }).unwrap_err();
+        let err = plan_grid(
+            &icons,
+            &mons,
+            &GridOptions {
+                columns: Some(1),
+                dry_run: true,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
         assert!(err.contains("空间不足"), "{err}");
     }
 }

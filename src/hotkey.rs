@@ -18,7 +18,12 @@ pub enum HotkeyEvent {
 
 /// 配置快捷键被占用时的候选备选，尽量避开常见软件占用的组合。
 const FALLBACK_SCREENSHOT: &[&str] = &["ctrl+alt+x", "ctrl+shift+x", "alt+shift+a", "ctrl+alt+f9"];
-const FALLBACK_RECORDING: &[&str] = &["ctrl+alt+f10", "ctrl+alt+c", "alt+shift+r", "ctrl+shift+f10"];
+const FALLBACK_RECORDING: &[&str] = &[
+    "ctrl+alt+f10",
+    "ctrl+alt+c",
+    "alt+shift+r",
+    "ctrl+shift+f10",
+];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct HotkeyConfig {
@@ -180,9 +185,9 @@ fn run_hotkey_thread(
         let mut parts: Vec<String> = Vec::new();
         let register_action = |id: i32, candidates: &[(u32, u32, String)]| -> Option<String> {
             for (mods, vk, label) in candidates {
-                let ok = unsafe {
-                    RegisterHotKey(std::ptr::null_mut(), id, mods | MOD_NOREPEAT, *vk)
-                } != 0;
+                let ok =
+                    unsafe { RegisterHotKey(std::ptr::null_mut(), id, mods | MOD_NOREPEAT, *vk) }
+                        != 0;
                 if ok {
                     return Some(label.clone());
                 }

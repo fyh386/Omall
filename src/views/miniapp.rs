@@ -58,7 +58,9 @@ fn write_builtin_html(id: &str, html: &str) -> Result<PathBuf, String> {
     let dir = cache_dir(id);
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建小程序缓存目录失败：{e}"))?;
     let path = dir.join("index.html");
-    let needs_write = std::fs::read_to_string(&path).map(|old| old != html).unwrap_or(true);
+    let needs_write = std::fs::read_to_string(&path)
+        .map(|old| old != html)
+        .unwrap_or(true);
     if needs_write {
         std::fs::write(&path, html).map_err(|e| format!("写入小程序缓存失败：{e}"))?;
     }
@@ -76,7 +78,9 @@ pub fn list_miniapps() -> Vec<MiniAppInfo> {
     let mut apps = vec![MiniAppInfo {
         id: "programmer-tools".into(),
         name: "编程工具集".into(),
-        description: "JSON 校验 / 编解码 / 哈希与 AES / JWT / 时间戳 / 正则 / 进制与颜色转换等开发常用工具".into(),
+        description:
+            "JSON 校验 / 编解码 / 哈希与 AES / JWT / 时间戳 / 正则 / 进制与颜色转换等开发常用工具"
+                .into(),
         source: MiniAppSource::BuiltinHtml(BUILTIN_PROGRAMMER_TOOLS_HTML),
     }];
     let root = miniapp_root();
@@ -185,14 +189,16 @@ impl MiniAppView {
         cx: &mut Context<Self>,
     ) -> Result<gpui_webview::WebView, String> {
         let data_dir = webview_data_dir(&self.info.id);
-        std::fs::create_dir_all(&data_dir)
-            .map_err(|e| format!("创建小程序运行目录失败：{e}"))?;
+        std::fs::create_dir_all(&data_dir).map_err(|e| format!("创建小程序运行目录失败：{e}"))?;
         let mut context = wry::WebContext::new(Some(data_dir));
         let mut builder = wry::WebViewBuilder::new_with_web_context(&mut context)
             .with_visible(true)
             .with_focused(true)
             .with_navigation_handler(move |url| {
-                if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
+                if url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || url.starts_with("mailto:")
+                {
                     open_external_url(&url);
                     false
                 } else {
@@ -221,7 +227,7 @@ impl MiniAppView {
         }
         self.menu_open = open;
         if let Some(wv) = &self.webview {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.set_visible(!open);
                 if !open {
                     let _ = wv.focus();
@@ -233,7 +239,7 @@ impl MiniAppView {
 
     fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(wv) = &self.webview {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.set_visible(true);
                 let _ = wv.raw().reload();
                 let _ = wv.focus();
@@ -278,7 +284,7 @@ impl MiniAppView {
                     .flex()
                     .items_center()
                     .gap(px(7.))
-                    .pl(px(12.))
+                    .pl(theme::space_md())
                     .window_control_area(WindowControlArea::Drag)
                     .child(assets::icon(Icon::Miniapp, 14., theme::accent()))
                     .child(
@@ -287,7 +293,7 @@ impl MiniAppView {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(title),
@@ -313,13 +319,15 @@ impl MiniAppView {
                             })),
                     )
                     .child(sep())
-                    .child(icon_btn("mini-min-btn", Icon::WinMin).window_control_area(
-                        WindowControlArea::Min,
-                    ))
+                    .child(
+                        icon_btn("mini-min-btn", Icon::WinMin)
+                            .window_control_area(WindowControlArea::Min),
+                    )
                     .child(sep())
-                    .child(icon_btn("mini-close-btn", Icon::MiniClose).window_control_area(
-                        WindowControlArea::Close,
-                    )),
+                    .child(
+                        icon_btn("mini-close-btn", Icon::MiniClose)
+                            .window_control_area(WindowControlArea::Close),
+                    ),
             )
     }
 
@@ -331,9 +339,9 @@ impl MiniAppView {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(theme::text_ui())
                 .text_color(theme::ink())
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(crate::i18n::t(label))
@@ -358,7 +366,7 @@ impl MiniAppView {
                     .right(px(10.))
                     .w(px(176.))
                     .p(px(5.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke_strong())
@@ -366,22 +374,18 @@ impl MiniAppView {
                     .flex_col()
                     .gap(px(1.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        item("mini-menu-reload", "刷新").on_click(cx.listener(
-                            |view, _: &ClickEvent, _window, cx| {
-                                view.set_menu_open(false, cx);
-                                view.reload(cx);
-                            },
-                        )),
-                    )
-                    .child(
-                        item("mini-menu-close", "退出小程序").on_click(cx.listener(
-                            |view, _: &ClickEvent, window, cx| {
-                                view.set_menu_open(false, cx);
-                                window.remove_window();
-                            },
-                        )),
-                    ),
+                    .child(item("mini-menu-reload", "刷新").on_click(cx.listener(
+                        |view, _: &ClickEvent, _window, cx| {
+                            view.set_menu_open(false, cx);
+                            view.reload(cx);
+                        },
+                    )))
+                    .child(item("mini-menu-close", "退出小程序").on_click(cx.listener(
+                        |view, _: &ClickEvent, window, cx| {
+                            view.set_menu_open(false, cx);
+                            window.remove_window();
+                        },
+                    ))),
             )
             .into_any_element()
     }
@@ -397,33 +401,32 @@ impl MiniAppView {
                 .into_any_element();
         }
         let err = self.error.clone();
-        let mut placeholder = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(10.))
-            .px(px(24.))
-            .bg(theme::window_bg())
-            .text_color(theme::ink2())
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .child(crate::i18n::t(if err.is_some() {
+        let mut placeholder =
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .px(theme::space_xl())
+                .bg(theme::window_bg())
+                .text_color(theme::ink2())
+                .child(div().text_size(theme::text_label()).child(crate::i18n::t(
+                    if err.is_some() {
                         "小程序加载失败"
                     } else {
                         "正在启动小程序…"
-                    })),
-            );
+                    },
+                )));
         if let Some(err) = err {
             placeholder = placeholder
                 .child(
                     div()
                         .max_w(px(560.))
                         .text_center()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::danger())
                         .child(err),
                 )
@@ -431,13 +434,13 @@ impl MiniAppView {
                     div()
                         .id("mini-retry")
                         .h(px(28.))
-                        .px(px(12.))
+                        .px(theme::space_md())
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .bg(theme::success())
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::hex(0xffffff))
                         .hover(|s| s.bg(theme::success_press()))
@@ -570,12 +573,12 @@ impl MiniAppHomeView {
                     .flex()
                     .items_center()
                     .gap(px(7.))
-                    .pl(px(12.))
+                    .pl(theme::space_md())
                     .window_control_area(WindowControlArea::Drag)
                     .child(assets::icon(Icon::Miniapp, 14., theme::accent()))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(crate::i18n::t("小程序")),
@@ -636,7 +639,7 @@ impl MiniAppHomeView {
                     .right(px(10.))
                     .w(px(176.))
                     .p(px(5.))
-                    .rounded(px(10.))
+                    .rounded(theme::radius_md())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke_strong())
@@ -651,9 +654,9 @@ impl MiniAppHomeView {
                             .px(px(10.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.5))
+                            .text_size(theme::text_ui())
                             .text_color(theme::ink())
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(crate::i18n::t("刷新列表"))
@@ -669,9 +672,9 @@ impl MiniAppHomeView {
                             .px(px(10.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
-                            .text_size(px(12.5))
+                            .text_size(theme::text_ui())
                             .text_color(theme::ink())
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(crate::i18n::t("关闭"))
@@ -695,15 +698,18 @@ impl Render for MiniAppHomeView {
                     .w_full()
                     .min_h(px(128.))
                     .p(px(14.))
-                    .rounded(px(12.))
+                    .rounded(theme::radius_lg())
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::panel_bg())
                     .cursor_pointer()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
-                    .hover(|s| s.border_color(theme::accent().opacity(0.5)).bg(theme::card()))
+                    .gap(theme::space_sm())
+                    .hover(|s| {
+                        s.border_color(theme::accent().opacity(0.5))
+                            .bg(theme::card())
+                    })
                     .child(
                         div()
                             .flex()
@@ -714,7 +720,7 @@ impl Render for MiniAppHomeView {
                                     .w(px(38.))
                                     .h(px(38.))
                                     .flex_shrink_0()
-                                    .rounded(px(10.))
+                                    .rounded(theme::radius_md())
                                     .bg(theme::accent().opacity(0.12))
                                     .flex()
                                     .items_center()
@@ -730,7 +736,7 @@ impl Render for MiniAppHomeView {
                                     .gap(px(2.))
                                     .child(
                                         div()
-                                            .text_size(px(13.5))
+                                            .text_size(theme::text_body())
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme::ink())
                                             .overflow_hidden()
@@ -740,15 +746,19 @@ impl Render for MiniAppHomeView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.5))
+                                            .text_size(theme::text_caption())
                                             .text_color(theme::ink2())
-                                            .child(crate::i18n::t(if local { "本地" } else { "内置" })),
+                                            .child(crate::i18n::t(if local {
+                                                "本地"
+                                            } else {
+                                                "内置"
+                                            })),
                                     ),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(app.description.clone()),
@@ -763,7 +773,7 @@ impl Render for MiniAppHomeView {
             .w_full()
             .grid()
             .grid_cols(2)
-            .gap(px(12.))
+            .gap(theme::space_md())
             .children(cards);
         let mut body = div()
             .id("miniapp-home-body")
@@ -787,7 +797,7 @@ impl Render for MiniAppHomeView {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(theme::space_xs())
                             .child(
                                 div()
                                     .text_size(px(17.))
@@ -797,7 +807,7 @@ impl Render for MiniAppHomeView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(theme::text_meta())
                                     .text_color(theme::ink2())
                                     .child(crate::i18n::t(
                                         "静态 HTML + JS 小程序，复用内置浏览器 WebView 运行",
@@ -808,7 +818,7 @@ impl Render for MiniAppHomeView {
                     .child(
                         div()
                             .mt(px(2.))
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(theme::ink2().opacity(0.85))
                             .child(format!(
                                 "{}：{}",
@@ -842,7 +852,10 @@ mod tests {
     #[test]
     fn builtin_programmer_tools_is_listed_first() {
         let apps = list_miniapps();
-        assert_eq!(apps.first().map(|a| a.id.as_str()), Some("programmer-tools"));
+        assert_eq!(
+            apps.first().map(|a| a.id.as_str()),
+            Some("programmer-tools")
+        );
         assert_eq!(apps[0].name, "编程工具集");
     }
 

@@ -2,7 +2,7 @@
 //! 顺序：BOM → UTF-16 无 BOM 启发式 → 严格 UTF-8 → chardetng + 候选编码打分 → 容错回退。
 
 use encoding_rs::{
-    BIG5, Encoding, EUC_KR, GB18030, SHIFT_JIS, UTF_16BE, UTF_16LE, UTF_8, WINDOWS_1252,
+    BIG5, EUC_KR, Encoding, GB18030, SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252,
 };
 
 fn decode_strict(bytes: &[u8], enc: &'static Encoding) -> Option<String> {
@@ -19,11 +19,7 @@ fn char_score(ch: char) -> i32 {
         '\t' | '\n' | '\r' => 0,
         c if c.is_control() => -30,
         c if ('\u{E000}'..='\u{F8FF}').contains(&c) => -20,
-        c if ('\u{4E00}'..='\u{9FFF}').contains(&c)
-            || ('\u{3400}'..='\u{4DBF}').contains(&c) =>
-        {
-            4
-        }
+        c if ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c) => 4,
         c if ('\u{3040}'..='\u{30FF}').contains(&c) => 2,
         c if ('\u{AC00}'..='\u{D7AF}').contains(&c) => 3,
         c if ('\u{00A0}'..='\u{024F}').contains(&c) => 1,
@@ -91,7 +87,8 @@ pub fn decode_text(bytes: &[u8]) -> String {
     detector.feed(bytes, true);
     let guessed = detector.guess(None, chardetng::Utf8Detection::Allow);
 
-    let candidates: [&'static Encoding; 6] = [guessed, GB18030, BIG5, SHIFT_JIS, EUC_KR, WINDOWS_1252];
+    let candidates: [&'static Encoding; 6] =
+        [guessed, GB18030, BIG5, SHIFT_JIS, EUC_KR, WINDOWS_1252];
     let mut best: Option<(i32, String)> = None;
     for enc in candidates {
         let Some(text) = decode_strict(bytes, enc) else {

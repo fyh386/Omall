@@ -67,24 +67,73 @@ h1{font-size:20px;font-weight:650;letter-spacing:-.02em;margin:0 0 16px}
 </script></body></html>"##;
 
 const QUICK_ICONS: &[(&str, &str)] = &[
-    ("globe", r#"<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/>"#),
-    ("star", r#"<path d="m12 3 2.7 5.6 6.3.9-4.5 4.4 1 6.1-5.5-2.9-5.5 2.9 1-6.1L3 9.5l6.3-.9z"/>"#),
-    ("download", r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>"#),
-    ("doc", r#"<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>"#),
-    ("palette", r#"<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-2 0-.7-.3-1.3-.8-1.7-.4-.4-.6-.9-.6-1.4 0-1.2 1-2.1 2.2-2.1H17a4 4 0 0 0 4-4c0-3.9-4-7-9-7z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>"#),
-    ("image", r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/>"#),
-    ("code", r#"<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>"#),
-    ("search", r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>"#),
+    (
+        "globe",
+        r#"<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/>"#,
+    ),
+    (
+        "star",
+        r#"<path d="m12 3 2.7 5.6 6.3.9-4.5 4.4 1 6.1-5.5-2.9-5.5 2.9 1-6.1L3 9.5l6.3-.9z"/>"#,
+    ),
+    (
+        "download",
+        r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>"#,
+    ),
+    (
+        "doc",
+        r#"<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>"#,
+    ),
+    (
+        "palette",
+        r#"<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-2 0-.7-.3-1.3-.8-1.7-.4-.4-.6-.9-.6-1.4 0-1.2 1-2.1 2.2-2.1H17a4 4 0 0 0 4-4c0-3.9-4-7-9-7z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>"#,
+    ),
+    (
+        "image",
+        r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/>"#,
+    ),
+    (
+        "code",
+        r#"<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>"#,
+    ),
+    (
+        "search",
+        r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>"#,
+    ),
 ];
 
 const QUICK_DEFAULTS: &[(&str, &str, &str, &str)] = &[
     ("GitHub", "github.com", "https://github.com/", "globe"),
-    ("omall 仓库", "github.com/fyh386/Omall", "https://github.com/fyh386/Omall", "star"),
-    ("版本发布", "Releases · omall", "https://github.com/fyh386/Omall/releases/latest", "download"),
-    ("Rust 文档", "doc.rust-lang.org", "https://doc.rust-lang.org/", "doc"),
-    ("设计灵感", "dribbble.com", "https://dribbble.com/", "palette"),
+    (
+        "omall 仓库",
+        "github.com/fyh386/Omall",
+        "https://github.com/fyh386/Omall",
+        "star",
+    ),
+    (
+        "版本发布",
+        "Releases · omall",
+        "https://github.com/fyh386/Omall/releases/latest",
+        "download",
+    ),
+    (
+        "Rust 文档",
+        "doc.rust-lang.org",
+        "https://doc.rust-lang.org/",
+        "doc",
+    ),
+    (
+        "设计灵感",
+        "dribbble.com",
+        "https://dribbble.com/",
+        "palette",
+    ),
     ("图片压缩", "tinypng.com", "https://tinypng.com/", "image"),
-    ("开发者探索", "github.com/explore", "https://github.com/explore", "code"),
+    (
+        "开发者探索",
+        "github.com/explore",
+        "https://github.com/explore",
+        "code",
+    ),
     ("Bing 搜索", "bing.com", "https://www.bing.com/", "search"),
 ];
 
@@ -282,8 +331,8 @@ fn normalize_url(input: &str) -> String {
         || lower.starts_with("192.168.")
         || lower.starts_with("10.")
         || lower.starts_with("172.");
-    let looks_like_host = !s.chars().any(char::is_whitespace)
-        && (s.contains('.') || local || lower.contains("://"));
+    let looks_like_host =
+        !s.chars().any(char::is_whitespace) && (s.contains('.') || local || lower.contains("://"));
     if looks_like_host {
         let scheme = if local { "http" } else { "https" };
         return format!("{scheme}://{s}");
@@ -299,7 +348,8 @@ pub(crate) fn detect_url(input: &str) -> Option<String> {
         return None;
     }
     let lower = s.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("file://") {
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("file://")
+    {
         return Some(s.to_string());
     }
     if s.contains('\\') || s.starts_with('/') || s.starts_with('.') {
@@ -331,11 +381,11 @@ pub(crate) fn detect_url(input: &str) -> Option<String> {
     }
     const COMMON_TLDS: &[&str] = &[
         "com", "cn", "net", "org", "io", "dev", "app", "ai", "co", "gov", "edu", "me", "tv", "cc",
-        "xyz", "top", "info", "site", "online", "tech", "store", "shop", "cloud", "pro", "uk", "jp",
-        "de", "fr", "ru", "hk", "tw", "mo", "sg", "us", "ca", "au", "in", "biz", "vip", "club", "live",
-        "fun", "run", "so", "to", "gg", "fm", "it", "es", "nl", "se", "no", "pl", "ch", "at", "be", "dk",
-        "fi", "kr", "my", "th", "vn", "ph", "id", "nz", "br", "mx", "ar", "tr", "il", "ir", "sa", "ae",
-        "eg", "za",
+        "xyz", "top", "info", "site", "online", "tech", "store", "shop", "cloud", "pro", "uk",
+        "jp", "de", "fr", "ru", "hk", "tw", "mo", "sg", "us", "ca", "au", "in", "biz", "vip",
+        "club", "live", "fun", "run", "so", "to", "gg", "fm", "it", "es", "nl", "se", "no", "pl",
+        "ch", "at", "be", "dk", "fi", "kr", "my", "th", "vn", "ph", "id", "nz", "br", "mx", "ar",
+        "tr", "il", "ir", "sa", "ae", "eg", "za",
     ];
     let tld = parts.last()?.to_ascii_lowercase();
     if COMMON_TLDS.contains(&tld.as_str()) {
@@ -400,7 +450,8 @@ impl BrowserView {
             }
         });
         let initial_title = display_title_for_url(&initial_url);
-        let view = Self {
+
+        Self {
             tabs: vec![BrowserTab {
                 id: 1,
                 title: initial_title,
@@ -423,8 +474,7 @@ impl BrowserView {
             initial_focus_done: false,
             _address_sub: address_sub,
             _task: task,
-        };
-        view
+        }
     }
 
     fn active_tab(&self) -> Option<&BrowserTab> {
@@ -437,7 +487,7 @@ impl BrowserView {
 
     fn set_webview_visible(&self, tab: &BrowserTab, visible: bool, cx: &mut Context<Self>) {
         if let Some(wv) = &tab.webview {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.set_visible(visible);
             });
         }
@@ -453,7 +503,7 @@ impl BrowserView {
         if let Some(tab) = self.active_tab() {
             self.set_webview_visible(tab, true, cx);
             if let Some(wv) = &tab.webview {
-                let _ = wv.update(cx, |wv, _| {
+                wv.update(cx, |wv, _| {
                     let _ = wv.focus();
                 });
             }
@@ -513,7 +563,7 @@ impl BrowserView {
             tab.loading = false;
             tab.error = None;
             if let Some(wv) = &tab.webview {
-                let _ = wv.update(cx, |wv, _| {
+                wv.update(cx, |wv, _| {
                     let _ = wv.set_visible(true);
                     let html = start_page_html(&self.favorites, theme::is_dark());
                     let _ = wv.raw().load_html(&html);
@@ -575,10 +625,13 @@ impl BrowserView {
         } else {
             title.trim().to_string()
         };
-        self.history.insert(0, BrowserEntry {
-            url: url.to_string(),
-            title,
-        });
+        self.history.insert(
+            0,
+            BrowserEntry {
+                url: url.to_string(),
+                title,
+            },
+        );
         self.history.truncate(HISTORY_LIMIT);
         self.save_state();
     }
@@ -597,7 +650,7 @@ impl BrowserView {
                 tab.title = display_title_for_url(&target);
             }
             if let Some(wv) = &tab.webview {
-                let _ = wv.update(cx, |wv, _| {
+                wv.update(cx, |wv, _| {
                     let _ = wv.set_visible(true);
                     wv.load_url(&target);
                     let _ = wv.focus();
@@ -662,7 +715,7 @@ impl BrowserView {
         let url = self.tabs[idx].url.clone();
         let webview = self.tabs[idx].webview.clone();
         if let Some(wv) = webview {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.set_visible(true);
                 let _ = wv.focus();
             });
@@ -680,12 +733,12 @@ impl BrowserView {
         let closing_active = self.active_id == id;
         let removed = self.tabs.remove(idx);
         if let Some(wv) = removed.webview {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.set_visible(false);
             });
         }
         if self.tabs.is_empty() {
-            let _ = window.remove_window();
+            window.remove_window();
             return;
         }
         if closing_active {
@@ -694,7 +747,7 @@ impl BrowserView {
             let url = self.tabs[next_idx].url.clone();
             let webview = self.tabs[next_idx].webview.clone();
             if let Some(wv) = webview {
-                let _ = wv.update(cx, |wv, _| {
+                wv.update(cx, |wv, _| {
                     let _ = wv.set_visible(true);
                     let _ = wv.focus();
                 });
@@ -726,7 +779,7 @@ impl BrowserView {
                 tab.loading = true;
                 tab.error = None;
                 if let Some(wv) = &tab.webview {
-                    let _ = wv.update(cx, |wv, _| {
+                    wv.update(cx, |wv, _| {
                         let _ = wv.set_visible(true);
                         wv.load_url(&target);
                         let _ = wv.focus();
@@ -770,7 +823,7 @@ impl BrowserView {
             tab.title = display_title_for_url(&target);
         }
         if let Some(wv) = tab.webview.clone() {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.set_visible(true);
                 wv.load_url(&target);
                 let _ = wv.focus();
@@ -958,7 +1011,7 @@ impl BrowserView {
 
     fn go_back(&mut self, cx: &mut Context<Self>) {
         if let Some(wv) = self.active_webview() {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.back();
                 let _ = wv.focus();
             });
@@ -967,7 +1020,7 @@ impl BrowserView {
 
     fn go_forward(&mut self, cx: &mut Context<Self>) {
         if let Some(wv) = self.active_webview() {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.forward();
                 let _ = wv.focus();
             });
@@ -976,7 +1029,7 @@ impl BrowserView {
 
     fn reload(&mut self, cx: &mut Context<Self>) {
         if let Some(wv) = self.active_webview() {
-            let _ = wv.update(cx, |wv, _| {
+            wv.update(cx, |wv, _| {
                 let _ = wv.raw().reload();
                 let _ = wv.focus();
             });
@@ -989,7 +1042,7 @@ impl BrowserView {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(theme::space_xs())
             .overflow_hidden();
         for tab in &self.tabs {
             let id = tab.id;
@@ -1008,9 +1061,11 @@ impl BrowserView {
                 .items_center()
                 .gap(px(6.))
                 .px(px(9.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
-                .when(active, |d| d.bg(theme::card()).border_1().border_color(theme::stroke()))
+                .when(active, |d| {
+                    d.bg(theme::card()).border_1().border_color(theme::stroke())
+                })
                 .when(!active, |d| d.hover(|s| s.bg(theme::hover_strong())))
                 .child(
                     div()
@@ -1019,7 +1074,7 @@ impl BrowserView {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(px(12.5))
+                        .text_size(theme::text_ui())
                         .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
@@ -1039,7 +1094,7 @@ impl BrowserView {
                         .justify_center()
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .text_size(px(13.5))
+                        .text_size(theme::text_body())
                         .text_color(theme::ink2())
                         .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                         .child("×")
@@ -1069,7 +1124,7 @@ impl BrowserView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover_strong()))
             .child(assets::icon(Icon::Plus, 13., theme::ink2()))
@@ -1082,7 +1137,7 @@ impl BrowserView {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(theme::space_xs())
             .pl(px(6.))
             .bg(theme::panel_bg())
             .border_b_1()
@@ -1139,7 +1194,7 @@ impl BrowserView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(icon, 16., theme::ink2()))
@@ -1157,14 +1212,16 @@ impl BrowserView {
             .flex()
             .items_center()
             .gap(px(6.))
-            .px(px(12.))
+            .px(theme::space_md())
             .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
-            .child(btn("browser-back", Icon::Prev, cx, |view, cx| view.go_back(cx)))
-            .child(btn("browser-forward", Icon::Next, cx, |view, cx| view.go_forward(
-                cx,
-            )))
+            .child(btn("browser-back", Icon::Prev, cx, |view, cx| {
+                view.go_back(cx)
+            }))
+            .child(btn("browser-forward", Icon::Next, cx, |view, cx| {
+                view.go_forward(cx)
+            }))
             .child(btn("browser-reload", Icon::Refresh, cx, |view, cx| {
                 view.reload(cx)
             }))
@@ -1177,7 +1234,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(assets::icon(
@@ -1199,11 +1256,11 @@ impl BrowserView {
                     .min_w_0()
                     .h(px(32.))
                     .pl(px(10.))
-                    .pr(px(4.))
+                    .pr(theme::space_xs())
                     .flex()
                     .items_center()
                     .gap(px(2.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::layer())
@@ -1213,7 +1270,7 @@ impl BrowserView {
                                 .appearance(false)
                                 .bordered(false)
                                 .w_full()
-                                .text_size(px(13.5)),
+                                .text_size(theme::text_body()),
                         ),
                     )
                     .child(
@@ -1225,11 +1282,15 @@ impl BrowserView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(assets::icon(
-                                if starred { Icon::StarFilled } else { Icon::Star },
+                                if starred {
+                                    Icon::StarFilled
+                                } else {
+                                    Icon::Star
+                                },
                                 15.,
                                 if starred {
                                     theme::accent()
@@ -1251,7 +1312,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(assets::icon(Icon::ArrowRight, 16., theme::accent()))
@@ -1270,7 +1331,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .when(panel_open, |d| d.bg(theme::hover_strong()))
                     .hover(|s| s.bg(theme::hover_strong()))
@@ -1301,10 +1362,7 @@ impl BrowserView {
             BrowserPanel::Home => Vec::new(),
         };
         let panel_tab = self.panel_tab;
-        let tab_btn = |kind: BrowserPanel,
-                       label: String,
-                       active: bool,
-                       cx: &mut Context<Self>| {
+        let tab_btn = |kind: BrowserPanel, label: String, active: bool, cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(match kind {
                     BrowserPanel::Favorites => "browser-panel-favorites",
@@ -1315,10 +1373,14 @@ impl BrowserView {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(if active { theme::accent() } else { theme::ink2() })
+                .text_size(theme::text_meta())
+                .text_color(if active {
+                    theme::accent()
+                } else {
+                    theme::ink2()
+                })
                 .when(active, |d| d.bg(theme::accent().opacity(0.12)))
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(label)
@@ -1332,19 +1394,17 @@ impl BrowserView {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(13.5))
+                    .text_size(theme::text_body())
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink())
                     .child(crate::i18n::t("浏览器")),
             )
-            .child(
-                tab_btn(
-                    BrowserPanel::Favorites,
-                    format!("{} ({})", crate::i18n::t("收藏"), self.favorites.len()),
-                    panel_tab == BrowserPanel::Favorites,
-                    cx,
-                ),
-            )
+            .child(tab_btn(
+                BrowserPanel::Favorites,
+                format!("{} ({})", crate::i18n::t("收藏"), self.favorites.len()),
+                panel_tab == BrowserPanel::Favorites,
+                cx,
+            ))
             .child(tab_btn(
                 BrowserPanel::History,
                 format!("{} ({})", crate::i18n::t("历史记录"), self.history.len()),
@@ -1366,9 +1426,9 @@ impl BrowserView {
                     .px(px(9.))
                     .flex()
                     .items_center()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::ink2())
                     .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                     .child(crate::i18n::t("清空历史"))
@@ -1385,7 +1445,7 @@ impl BrowserView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .text_size(px(14.))
                 .text_color(theme::ink2())
@@ -1402,28 +1462,35 @@ impl BrowserView {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .pb(px(4.));
+            .gap(theme::space_xs())
+            .pb(theme::space_xs());
         if panel == BrowserPanel::Home {
             let home = self.homepage.clone();
             let current = self.active_tab().map(|t| t.url.clone()).unwrap_or_default();
             let can_set = is_history_url(&current);
-            let mut body = div().flex().flex_col().gap(px(12.)).pt(px(4.)).child(
-                div()
-                    .text_size(px(12.5))
-                    .text_color(theme::ink2())
-                    .child(crate::i18n::t("打开新标签页时自动进入主页；未设置时打开默认起始页")),
-            );
+            let mut body = div()
+                .flex()
+                .flex_col()
+                .gap(theme::space_md())
+                .pt(theme::space_xs())
+                .child(
+                    div()
+                        .text_size(theme::text_ui())
+                        .text_color(theme::ink2())
+                        .child(crate::i18n::t(
+                            "打开新标签页时自动进入主页；未设置时打开默认起始页",
+                        )),
+                );
             if home.is_empty() {
                 body = body.child(
                     div()
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .border_1()
                         .border_color(theme::stroke())
                         .bg(theme::card())
-                        .px(px(12.))
-                        .py(px(12.))
-                        .text_size(px(12.5))
+                        .px(theme::space_md())
+                        .py(theme::space_md())
+                        .text_size(theme::text_ui())
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("尚未设置主页")),
                 );
@@ -1433,12 +1500,12 @@ impl BrowserView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .rounded(px(8.))
+                        .gap(theme::space_sm())
+                        .rounded(theme::radius_sm())
                         .border_1()
                         .border_color(theme::stroke())
                         .bg(theme::card())
-                        .px(px(12.))
+                        .px(theme::space_md())
                         .py(px(9.))
                         .child(
                             div()
@@ -1449,7 +1516,7 @@ impl BrowserView {
                                 .gap(px(2.))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_size(theme::text_label())
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::ink())
                                         .overflow_hidden()
@@ -1459,7 +1526,7 @@ impl BrowserView {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(theme::text_meta())
                                         .text_color(theme::ink2())
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -1474,10 +1541,10 @@ impl BrowserView {
                                 .px(px(10.))
                                 .flex()
                                 .items_center()
-                                .rounded(px(6.))
+                                .rounded(theme::radius_xs())
                                 .cursor_pointer()
                                 .bg(theme::accent().opacity(0.12))
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::accent())
                                 .hover(|s| s.bg(theme::accent().opacity(0.2)))
                                 .child(crate::i18n::t("打开主页"))
@@ -1491,23 +1558,21 @@ impl BrowserView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .child(
                         div()
                             .id("browser-home-set")
                             .h(px(28.))
-                            .px(px(12.))
+                            .px(theme::space_md())
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
                             .bg(theme::success())
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::hex(0xffffff))
-                            .when(can_set, |d| {
-                                d.hover(|s| s.bg(theme::success_press()))
-                            })
+                            .when(can_set, |d| d.hover(|s| s.bg(theme::success_press())))
                             .when(!can_set, |d| d.opacity(0.45))
                             .child(crate::i18n::t("设当前页为主页"))
                             .on_click(cx.listener(|view, _: &ClickEvent, _window, cx| {
@@ -1522,12 +1587,12 @@ impl BrowserView {
                                 .px(px(10.))
                                 .flex()
                                 .items_center()
-                                .rounded(px(6.))
+                                .rounded(theme::radius_xs())
                                 .border_1()
                                 .border_color(theme::stroke())
                                 .cursor_pointer()
                                 .bg(theme::panel_bg())
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .text_color(theme::ink())
                                 .hover(|s| s.bg(theme::card()))
                                 .child(crate::i18n::t("清除主页"))
@@ -1546,7 +1611,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(12.5))
+                    .text_size(theme::text_ui())
                     .text_color(theme::ink2())
                     .child(crate::i18n::t(match panel {
                         BrowserPanel::Favorites => "暂无收藏",
@@ -1569,10 +1634,10 @@ impl BrowserView {
                     .min_h(px(40.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .px(px(10.))
-                    .py(px(4.))
-                    .rounded(px(8.))
+                    .py(theme::space_xs())
+                    .rounded(theme::radius_sm())
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::panel_bg())
@@ -1588,7 +1653,7 @@ impl BrowserView {
                             .cursor_pointer()
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .text_color(theme::ink())
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1597,7 +1662,7 @@ impl BrowserView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .text_color(theme::ink2())
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1613,14 +1678,16 @@ impl BrowserView {
                     )
                     .child(
                         div()
-                            .id(SharedString::from(format!("browser-entry-del-{panel:?}-{idx}")))
+                            .id(SharedString::from(format!(
+                                "browser-entry-del-{panel:?}-{idx}"
+                            )))
                             .w(px(26.))
                             .h(px(26.))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(6.))
+                            .rounded(theme::radius_xs())
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(assets::icon(Icon::Trash, 13., theme::ink2()))
@@ -1640,7 +1707,7 @@ impl BrowserView {
             .flex()
             .flex_col()
             .px(px(22.))
-            .py(px(16.))
+            .py(theme::space_lg())
             .bg(theme::window_bg())
             .child(
                 div()
@@ -1652,8 +1719,8 @@ impl BrowserView {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .p(px(12.))
-                    .rounded(px(12.))
+                    .p(theme::space_md())
+                    .rounded(theme::radius_lg())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
@@ -1680,33 +1747,32 @@ impl BrowserView {
                 .into_any_element();
         }
         let err = tab.error.clone();
-        let mut placeholder = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(10.))
-            .px(px(24.))
-            .bg(theme::window_bg())
-            .text_color(theme::ink2())
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .child(crate::i18n::t(if err.is_some() {
+        let mut placeholder =
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .px(theme::space_xl())
+                .bg(theme::window_bg())
+                .text_color(theme::ink2())
+                .child(div().text_size(theme::text_label()).child(crate::i18n::t(
+                    if err.is_some() {
                         "浏览器初始化失败"
                     } else {
                         "正在启动浏览器…"
-                    })),
-            );
+                    },
+                )));
         if let Some(err) = err {
             placeholder = placeholder
                 .child(
                     div()
                         .max_w(px(560.))
                         .text_center()
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::danger())
                         .child(err),
                 )
@@ -1714,13 +1780,13 @@ impl BrowserView {
                     div()
                         .id("browser-retry")
                         .h(px(28.))
-                        .px(px(12.))
+                        .px(theme::space_md())
                         .flex()
                         .items_center()
-                        .rounded(px(8.))
+                        .rounded(theme::radius_sm())
                         .cursor_pointer()
                         .bg(theme::accent().opacity(0.14))
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(theme::accent())
                         .hover(|s| s.bg(theme::accent().opacity(0.22)))
                         .child(crate::i18n::t("重试"))
@@ -1796,7 +1862,10 @@ mod tests {
 
     #[test]
     fn normalizes_urls_and_search_queries() {
-        assert_eq!(normalize_url("https://example.com/a"), "https://example.com/a");
+        assert_eq!(
+            normalize_url("https://example.com/a"),
+            "https://example.com/a"
+        );
         assert_eq!(normalize_url("example.com"), "https://example.com");
         assert_eq!(normalize_url("localhost:8080"), "http://localhost:8080");
         assert_eq!(
@@ -1808,8 +1877,7 @@ mod tests {
 
     #[test]
     fn browser_store_keeps_homepage_and_old_store_stays_compatible() {
-        let old: BrowserStore =
-            serde_json::from_str(r#"{"favorites":[],"history":[]}"#).unwrap();
+        let old: BrowserStore = serde_json::from_str(r#"{"favorites":[],"history":[]}"#).unwrap();
         assert!(old.homepage.is_empty());
         let saved = BrowserStore {
             favorites: Vec::new(),

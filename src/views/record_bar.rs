@@ -103,8 +103,14 @@ fn bar_position(selection: PRect, cx: &App) -> (f32, f32) {
             x = origin_x + disp_w - BAR_W - 16.0;
         }
     }
-    x = x.clamp(origin_x + gap, (origin_x + disp_w - BAR_W - gap).max(origin_x + gap));
-    y = y.clamp(origin_y + gap, (origin_y + disp_h - BAR_H - gap).max(origin_y + gap));
+    x = x.clamp(
+        origin_x + gap,
+        (origin_x + disp_w - BAR_W - gap).max(origin_x + gap),
+    );
+    y = y.clamp(
+        origin_y + gap,
+        (origin_y + disp_h - BAR_H - gap).max(origin_y + gap),
+    );
     (x, y)
 }
 
@@ -259,11 +265,11 @@ impl Render for RecordBarView {
             .size_full()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(12.))
+            .gap(theme::space_sm())
+            .px(theme::space_md())
             .bg(theme::hex(0x1E242C))
             .font_family(theme::ui_font_family())
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .text_color(theme::white(0.96));
         if recording {
             bar = bar.child(
@@ -294,14 +300,14 @@ impl Render for RecordBarView {
                 div()
                     .id("record-bar-stop")
                     .h(px(26.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(11.5))
+                    .text_size(theme::text_caption())
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::white(0.98))
                     .bg(if self.stop_requested {

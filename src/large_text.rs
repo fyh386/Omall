@@ -102,7 +102,9 @@ impl Drop for LargeTextDoc {
 impl LargeTextDoc {
     pub fn open(path: &Path) -> Result<Arc<Self>, String> {
         let file = File::open(path).map_err(|e| format!("打开文件失败：{e}"))?;
-        let meta = file.metadata().map_err(|e| format!("读取文件信息失败：{e}"))?;
+        let meta = file
+            .metadata()
+            .map_err(|e| format!("读取文件信息失败：{e}"))?;
         let len = meta.len();
         let mmap = if len > 0 {
             Some(unsafe { memmap2::MmapOptions::new().map(&file) })
@@ -191,11 +193,7 @@ impl LargeTextDoc {
         let len = self.effective_len().min(map.len() as u64);
         let s = start.min(len) as usize;
         let e = end.min(len) as usize;
-        if e <= s {
-            &[]
-        } else {
-            &map[s..e]
-        }
+        if e <= s { &[] } else { &map[s..e] }
     }
 
     pub fn is_done(&self) -> bool {
@@ -432,11 +430,11 @@ impl LargeTextDoc {
 
 fn finalize_line(text: &str, truncated: &mut bool) -> String {
     let mut out = text.replace('\t', "    ");
-    if out.len() > MAX_DISPLAY_CHARS {
-        if let Some((idx, _)) = out.char_indices().nth(MAX_DISPLAY_CHARS) {
-            out.truncate(idx);
-            *truncated = true;
-        }
+    if out.len() > MAX_DISPLAY_CHARS
+        && let Some((idx, _)) = out.char_indices().nth(MAX_DISPLAY_CHARS)
+    {
+        out.truncate(idx);
+        *truncated = true;
     }
     if *truncated {
         out.push_str("  …");
@@ -492,7 +490,11 @@ mod tests {
         assert!(wait_for(|| doc.is_done(), Duration::from_secs(10)));
         assert_eq!(doc.total_lines(), Some(200_001));
         for &line in &[0u64, 1, 2, 65535, 65536, 65537, 131072, 199_998] {
-            assert_eq!(doc.line_start(line), (offsets[line as usize], true), "line {line}");
+            assert_eq!(
+                doc.line_start(line),
+                (offsets[line as usize], true),
+                "line {line}"
+            );
         }
         let probe = offsets[150_000] + 7;
         assert_eq!(doc.line_of_offset(probe), (150_000, true));
@@ -508,7 +510,8 @@ mod tests {
 
     #[test]
     fn giant_line_is_bounded_and_next_line_visible() {
-        let dir = std::env::temp_dir().join(format!("omall_large_text_giant_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("omall_large_text_giant_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("giant.txt");
@@ -555,14 +558,18 @@ mod tests {
         let (start, exact) = doc.line_start(line);
         assert!(exact);
         assert!(start <= mid);
-        assert_eq!(doc.read_lines(line, start, 1)[0].text, format!("row {line}"));
+        assert_eq!(
+            doc.read_lines(line, start, 1)[0].text,
+            format!("row {line}")
+        );
         drop(doc);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn truncation_after_open_never_reads_past_end() {
-        let dir = std::env::temp_dir().join(format!("omall_large_text_trunc_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("omall_large_text_trunc_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("trunc.log");
@@ -659,7 +666,11 @@ mod tests {
             open_ms,
             first_ms,
             index_ms,
-            if index_ms > 0.0 { doc.len as f64 / 1048576.0 / (index_ms / 1000.0) } else { 0.0 },
+            if index_ms > 0.0 {
+                doc.len as f64 / 1048576.0 / (index_ms / 1000.0)
+            } else {
+                0.0
+            },
             total,
             jump_us,
             tail_us

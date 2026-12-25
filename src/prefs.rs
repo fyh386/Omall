@@ -225,9 +225,7 @@ impl AiFormat {
             AiFormat::Anthropic => {
                 crate::i18n::t("Claude 原生 Messages API：地址填 https://api.anthropic.com")
             }
-            AiFormat::Gemini => {
-                crate::i18n::t("Google Gemini 原生 API：地址填 .../v1beta")
-            }
+            AiFormat::Gemini => crate::i18n::t("Google Gemini 原生 API：地址填 .../v1beta"),
         }
     }
 }
@@ -899,7 +897,10 @@ pub const HISTORY_SCOPE_KEYS: [&str; 7] = [
 ];
 
 fn default_history_scope() -> Vec<String> {
-    HISTORY_SCOPE_KEYS.iter().map(|key| (*key).to_string()).collect()
+    HISTORY_SCOPE_KEYS
+        .iter()
+        .map(|key| (*key).to_string())
+        .collect()
 }
 
 fn default_clipboard_limit() -> usize {
@@ -1290,12 +1291,17 @@ mod tests {
 
     #[test]
     fn ai_format_uses_short_names() {
-        assert_eq!(serde_json::to_string(&AiFormat::OpenAi).unwrap(), "\"openai\"");
-        assert_eq!(serde_json::to_string(&AiFormat::Anthropic).unwrap(), "\"anthropic\"");
-        let prefs: Prefs = serde_json::from_str(
-            r#"{"ai":{"format":"gemini","base_url":"x","model":"m"}}"#,
-        )
-        .unwrap();
+        assert_eq!(
+            serde_json::to_string(&AiFormat::OpenAi).unwrap(),
+            "\"openai\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AiFormat::Anthropic).unwrap(),
+            "\"anthropic\""
+        );
+        let prefs: Prefs =
+            serde_json::from_str(r#"{"ai":{"format":"gemini","base_url":"x","model":"m"}}"#)
+                .unwrap();
         assert_eq!(prefs.ai.format, AiFormat::Gemini);
         assert_eq!(prefs.ai.model, "m");
     }
@@ -1316,10 +1322,19 @@ mod tests {
 
     #[test]
     fn language_pref_round_trips() {
-        assert_eq!(serde_json::to_string(&LanguagePref::ZhCn).unwrap(), "\"zh-cn\"");
-        assert_eq!(serde_json::to_string(&LanguagePref::ZhTw).unwrap(), "\"zh-tw\"");
+        assert_eq!(
+            serde_json::to_string(&LanguagePref::ZhCn).unwrap(),
+            "\"zh-cn\""
+        );
+        assert_eq!(
+            serde_json::to_string(&LanguagePref::ZhTw).unwrap(),
+            "\"zh-tw\""
+        );
         assert_eq!(serde_json::to_string(&LanguagePref::En).unwrap(), "\"en\"");
-        assert_eq!(serde_json::to_string(&LanguagePref::System).unwrap(), "\"system\"");
+        assert_eq!(
+            serde_json::to_string(&LanguagePref::System).unwrap(),
+            "\"system\""
+        );
         let back: LanguagePref = serde_json::from_str("\"en\"").unwrap();
         assert_eq!(back, LanguagePref::En);
     }
@@ -1356,8 +1371,7 @@ mod tests {
 
     #[test]
     fn migration_adds_media_rules_without_overwriting_existing() {
-        let mut old: Prefs =
-            serde_json::from_str(r#"{"theme":"dark","assoc_rules":[]}"#).unwrap();
+        let mut old: Prefs = serde_json::from_str(r#"{"theme":"dark","assoc_rules":[]}"#).unwrap();
         assert_eq!(old.schema_version, 0);
         old.assoc_rules.push(AssocRule {
             ext: "mp4".into(),
@@ -1366,7 +1380,11 @@ mod tests {
         old.migrate();
         assert_eq!(old.schema_version, PREFS_SCHEMA);
         assert_eq!(
-            old.assoc_rules.iter().find(|r| r.ext == "mp4").unwrap().feature,
+            old.assoc_rules
+                .iter()
+                .find(|r| r.ext == "mp4")
+                .unwrap()
+                .feature,
             "text"
         );
         assert!(old.rules_for("media").contains(&"mkv".to_string()));

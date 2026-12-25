@@ -18,7 +18,11 @@ impl SettingsView {
             ));
         }
         let planned: [(Icon, &str, &str); 2] = [
-            (Icon::Image, "图片格式转换", "PNG / JPEG / WebP 互转，本地完成"),
+            (
+                Icon::Image,
+                "图片格式转换",
+                "PNG / JPEG / WebP 互转，本地完成",
+            ),
             (Icon::Link, "哈希校验", "本地计算 SHA-256 / SHA-512"),
         ];
         for (icon, name, desc) in planned {
@@ -35,7 +39,7 @@ impl SettingsView {
                 .w_full()
                 .flex()
                 .items_stretch()
-                .gap(px(12.))
+                .gap(theme::space_md())
                 .child(div().flex_1().min_w_0().child(first));
             if let Some(second) = second {
                 row = row.child(div().flex_1().min_w_0().child(second));
@@ -47,7 +51,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(theme::space_md())
             .children(rows)
             .into_any_element()
     }
@@ -81,7 +85,7 @@ impl SettingsView {
             .items_start()
             .gap(px(11.))
             .p(px(14.))
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .bg(theme::card())
             .border_1()
             .border_color(theme::stroke())
@@ -90,7 +94,7 @@ impl SettingsView {
                     .w(px(32.))
                     .h(px(32.))
                     .flex_shrink_0()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
@@ -105,7 +109,7 @@ impl SettingsView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(theme::space_xs())
                     .child(
                         div()
                             .flex()
@@ -113,7 +117,7 @@ impl SettingsView {
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(theme::text_ui())
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink())
                                     .child(crate::i18n::s(name)),
@@ -122,7 +126,7 @@ impl SettingsView {
                                 d.child(
                                     div()
                                         .font_family(theme::FONT_MONO)
-                                        .text_size(px(11.))
+                                        .text_size(theme::text_micro())
                                         .text_color(theme::ink2())
                                         .child(version.to_string()),
                                 )
@@ -134,11 +138,11 @@ impl SettingsView {
                                     .px(px(7.))
                                     .flex()
                                     .items_center()
-                                    .rounded(px(6.))
+                                    .rounded(theme::radius_xs())
                                     .border_1()
                                     .border_color(tag_border)
                                     .bg(tag_bg)
-                                    .text_size(px(11.))
+                                    .text_size(theme::text_micro())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(tag_fg)
                                     .child(crate::i18n::s(tag)),
@@ -149,7 +153,7 @@ impl SettingsView {
                             .w_full()
                             .max_h(px(34.))
                             .overflow_hidden()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(crate::i18n::s(desc)),

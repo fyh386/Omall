@@ -110,8 +110,7 @@ async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInf
         let detail = text.chars().take(300).collect::<String>();
         return Err(format!("检查更新失败（{status}）：{detail}"));
     }
-    let value: Value =
-        serde_json::from_str(&text).map_err(|e| format!("解析更新信息失败：{e}"))?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("解析更新信息失败：{e}"))?;
     let tag = value
         .get("tag_name")
         .and_then(|v| v.as_str())
@@ -189,7 +188,6 @@ fn link_alternate(block: &str) -> String {
     String::new()
 }
 
-
 fn html_to_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -215,12 +213,10 @@ fn html_to_text(html: &str) -> String {
                 }
                 out.push_str("• ");
             }
-            "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "tr" | "ul" | "ol" => {
-                if tag.starts_with('/') && !out.ends_with('\n') {
-                    out.push('\n');
-                } else if !tag.starts_with('/') && !out.is_empty() && !out.ends_with('\n') {
-                    out.push('\n');
-                }
+            "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "tr" | "ul" | "ol"
+                if !out.ends_with('\n') && (tag.starts_with('/') || !out.is_empty()) =>
+            {
+                out.push('\n');
             }
             _ => {}
         }
@@ -246,7 +242,9 @@ fn html_to_text(html: &str) -> String {
 }
 
 fn parse_feed_latest(xml: &str) -> Result<UpdateInfo, String> {
-    let entry_start = xml.find("<entry").ok_or_else(|| "更新源没有发布记录".to_string())?;
+    let entry_start = xml
+        .find("<entry")
+        .ok_or_else(|| "更新源没有发布记录".to_string())?;
     let entry_rest = &xml[entry_start..];
     let entry_end = entry_rest
         .find("</entry>")
@@ -303,7 +301,11 @@ mod tests {
         assert_eq!(info.published_at, "2026-12-18T06:55:49Z");
         assert!(info.body.contains("omall v0.22.0"), "body={}", info.body);
         assert!(info.body.contains("• 主题系统升级"), "body={}", info.body);
-        assert!(info.body.contains("9 套主题 & 自定义样式"), "body={}", info.body);
+        assert!(
+            info.body.contains("9 套主题 & 自定义样式"),
+            "body={}",
+            info.body
+        );
         assert!(!info.body.contains("<"), "body={}", info.body);
     }
 
@@ -320,9 +322,18 @@ mod tests {
     fn rejects_untrusted_release_links() {
         let good = "https://github.com/fyh386/Omall/releases/tag/v0.22.0";
         assert_eq!(safe_release_url(good), good);
-        assert_eq!(safe_release_url("https://evil.example/fyh386/Omall/"), RELEASES_URL);
-        assert_eq!(safe_release_url("https://github.com/fyh386/Omall-evil/x"), RELEASES_URL);
-        assert_eq!(safe_release_url("http://github.com/fyh386/Omall/releases"), RELEASES_URL);
+        assert_eq!(
+            safe_release_url("https://evil.example/fyh386/Omall/"),
+            RELEASES_URL
+        );
+        assert_eq!(
+            safe_release_url("https://github.com/fyh386/Omall-evil/x"),
+            RELEASES_URL
+        );
+        assert_eq!(
+            safe_release_url("http://github.com/fyh386/Omall/releases"),
+            RELEASES_URL
+        );
         assert_eq!(safe_release_url("javascript:alert(1)"), RELEASES_URL);
         assert_eq!(safe_release_url(""), RELEASES_URL);
 

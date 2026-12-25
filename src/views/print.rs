@@ -136,8 +136,7 @@ fn markdown_to_html(
     let mut office_images: Vec<(String, String)> = Vec::new();
     for (key, png) in images {
         let image_path = unique_temp("png");
-        std::fs::write(&image_path, png)
-            .map_err(|e| format!("写入打印图片失败：{e}"))?;
+        std::fs::write(&image_path, png).map_err(|e| format!("写入打印图片失败：{e}"))?;
         let url = url::Url::from_file_path(&image_path)
             .map_err(|_| "无法生成图片路径 URL".to_string())?
             .to_string();
@@ -156,8 +155,7 @@ fn markdown_to_html(
                 title,
                 id,
             }) => {
-                let resolved =
-                    resolve_print_image_url(&dest_url, base_dir, &office_images);
+                let resolved = resolve_print_image_url(&dest_url, base_dir, &office_images);
                 events.push(Event::Start(Tag::Image {
                     link_type,
                     dest_url: resolved.into(),
@@ -187,8 +185,7 @@ fn build_html(preview: &PrintPreview, auto_print: bool) -> Result<String, String
         ),
         PrintPreviewBody::Image { png, width, height } => {
             let image_path = unique_temp("png");
-            std::fs::write(&image_path, png)
-                .map_err(|e| format!("写入打印图片失败：{e}"))?;
+            std::fs::write(&image_path, png).map_err(|e| format!("写入打印图片失败：{e}"))?;
             let url = url::Url::from_file_path(&image_path)
                 .map_err(|_| "无法生成图片路径 URL".to_string())?
                 .to_string();
@@ -279,9 +276,7 @@ impl Omall {
                         let images = doc
                             .images
                             .iter()
-                            .map(|(id, image)| {
-                                (format!("omall-office://{id}"), image.png.clone())
-                            })
+                            .map(|(id, image)| (format!("omall-office://{id}"), image.png.clone()))
                             .collect();
                         PrintPreviewBody::Markdown {
                             source: doc.markdown.clone(),
@@ -292,9 +287,9 @@ impl Omall {
                     Some(crate::office::OfficeDoc::Legacy(msg)) => {
                         PrintPreviewBody::Text(msg.clone())
                     }
-                    None => PrintPreviewBody::Text(
-                        crate::i18n::t("尚未打开 Office 文件").to_string(),
-                    ),
+                    None => {
+                        PrintPreviewBody::Text(crate::i18n::t("尚未打开 Office 文件").to_string())
+                    }
                 };
                 PrintPreview { title, body }
             }
@@ -330,18 +325,11 @@ impl Omall {
         }
     }
 
-    pub(crate) fn begin_view_context_menu(
-        &mut self,
-        ev: &MouseDownEvent,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn begin_view_context_menu(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
         if ev.button != MouseButton::Right {
             return;
         }
-        self.view_context_menu = Some((
-            ev.position.x.as_f32(),
-            ev.position.y.as_f32(),
-        ));
+        self.view_context_menu = Some((ev.position.x.as_f32(), ev.position.y.as_f32()));
         cx.stop_propagation();
         cx.notify();
     }
@@ -383,9 +371,9 @@ impl Omall {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(ink)
                 .hover(move |s| s.bg(soft))
                 .child(crate::i18n::t(label))
@@ -400,7 +388,7 @@ impl Omall {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .rounded(px(9.))
+            .rounded(theme::radius_md())
             .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::stroke())
@@ -458,13 +446,11 @@ impl Omall {
                     },
                 )),
             )
-            .child(
-                row("view-ctx-print", "打印").on_click(cx.listener(
-                    |this, _: &ClickEvent, _window, cx| {
-                        this.print_current(cx);
-                    },
-                )),
-            );
+            .child(row("view-ctx-print", "打印").on_click(cx.listener(
+                |this, _: &ClickEvent, _window, cx| {
+                    this.print_current(cx);
+                },
+            )));
         Some(
             div()
                 .id("view-print-context-backdrop")

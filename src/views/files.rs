@@ -18,6 +18,7 @@ use crate::large_text;
 use crate::prefs::Prefs;
 use crate::theme;
 
+mod actions;
 mod conflict;
 mod context_menu;
 mod dnd;
@@ -464,11 +465,7 @@ fn default_location(prefs: &Prefs) -> Location {
         .map(PathBuf::from)
         .filter(|p| p.is_dir())
         .or_else(home_dir)
-        .or_else(|| {
-            std::env::current_dir()
-                .ok()
-                .filter(|p| p.is_dir())
-        })
+        .or_else(|| std::env::current_dir().ok().filter(|p| p.is_dir()))
         .map(Location::Dir)
         .unwrap_or(Location::Home)
 }
@@ -497,11 +494,7 @@ pub fn direct_places() -> Vec<PlaceItem> {
     ];
     let mut out = Vec::new();
     for (label, names, icon, color) in candidates {
-        if let Some(dir) = names
-            .iter()
-            .map(|n| profile.join(n))
-            .find(|p| p.is_dir())
-        {
+        if let Some(dir) = names.iter().map(|n| profile.join(n)).find(|p| p.is_dir()) {
             out.push(PlaceItem {
                 label: label.to_string(),
                 location: Some(dir),
@@ -525,7 +518,11 @@ fn favorite_place(path: PathBuf) -> PlaceItem {
         label,
         location: Some(path),
         icon: if is_dir { Icon::Files } else { Icon::File },
-        color: if is_dir { theme::accent() } else { theme::ink2() },
+        color: if is_dir {
+            theme::accent()
+        } else {
+            theme::ink2()
+        },
     }
 }
 
@@ -555,8 +552,7 @@ pub(crate) fn format_relative_time(t: Option<SystemTime>) -> String {
 }
 
 fn local_stamp() -> String {
-    let now = time::OffsetDateTime::now_local()
-        .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
     format!(
         "{:04}-{:02}-{:02} {:02}{:02}{:02}",
         now.year(),
@@ -569,14 +565,13 @@ fn local_stamp() -> String {
 }
 
 impl FilesState {
-    pub fn new(
-        window: &mut Window,
-        cx: &mut Context<Omall>,
-        initial_dir: Option<PathBuf>,
-    ) -> Self {
-        let path_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("输入路径后回车")));
-        let query_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("搜索 (Ctrl+F)")));
-        let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("新名称")));
+    pub fn new(window: &mut Window, cx: &mut Context<Omall>, initial_dir: Option<PathBuf>) -> Self {
+        let path_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("输入路径后回车")));
+        let query_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("搜索 (Ctrl+F)")));
+        let rename_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("新名称")));
         let prefs = cx.global::<Prefs>().clone();
         let location = initial_dir
             .clone()
@@ -601,7 +596,11 @@ impl FilesState {
             Vec::new()
         };
         let (tabs, active_tab, active_location) = if restored.is_empty() {
-            (vec![TabState::new(location.clone(), show_hidden)], 0, location)
+            (
+                vec![TabState::new(location.clone(), show_hidden)],
+                0,
+                location,
+            )
         } else {
             let active = prefs.files_active_tab.min(restored.len() - 1);
             let loc = restored[active].active().location.clone();
@@ -774,18 +773,14 @@ impl FilesState {
             let _ = std::thread::Builder::new()
                 .name("omall-files-column".into())
                 .spawn(move || {
-                    let mut entries =
-                        files::list_dir(&path, show_hidden).unwrap_or_default();
+                    let mut entries = files::list_dir(&path, show_hidden).unwrap_or_default();
                     entries.sort_by(|a, b| {
-                        b.is_dir.cmp(&a.is_dir).then_with(|| {
-                            a.name.to_lowercase().cmp(&b.name.to_lowercase())
-                        })
+                        b.is_dir
+                            .cmp(&a.is_dir)
+                            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
                     });
                     entries.truncate(COLUMN_ITEM_LIMIT);
-                    let _ = tx.send(ColumnMsg {
-                        path,
-                        entries,
-                    });
+                    let _ = tx.send(ColumnMsg { path, entries });
                 });
         }
         None
@@ -1038,21 +1033,16 @@ impl FilesState {
                 let msg = match loc {
                     Location::Dir(path) => {
                         let batch_tx = tx.clone();
-                        match files::list_dir_batched(
-                            &path,
-                            true,
-                            DIR_BATCH_SIZE,
-                            move |entries| {
-                                batch_tx
-                                    .send(LoadMsg::DirBatch {
-                                        token,
-                                        tab: tab_i,
-                                        pane: pane_i,
-                                        entries,
-                                    })
-                                    .is_ok()
-                            },
-                        ) {
+                        match files::list_dir_batched(&path, true, DIR_BATCH_SIZE, move |entries| {
+                            batch_tx
+                                .send(LoadMsg::DirBatch {
+                                    token,
+                                    tab: tab_i,
+                                    pane: pane_i,
+                                    entries,
+                                })
+                                .is_ok()
+                        }) {
                             Ok(raw) => LoadMsg::Dir {
                                 token,
                                 tab: tab_i,
@@ -1281,128 +1271,135 @@ impl FilesState {
                     pane,
                     items,
                 } => {
-                if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
-                    self.pending = None;
-                    let mut lookup = HashMap::new();
-                    let mut raw = Vec::with_capacity(items.len());
-                    for it in items {
-                        let ext = if it.is_dir {
-                            String::new()
-                        } else {
-                            it.original_path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .unwrap_or("")
-                                .to_ascii_lowercase()
-                        };
-                        lookup.insert(it.r_path.clone(), it.clone());
-                        raw.push(FileEntry {
-                            name: it.name.clone(),
-                            path: it.r_path.clone(),
-                            is_dir: it.is_dir,
-                            is_drive: false,
-                            size: it.size,
-                            modified: it.deleted,
-                            created: None,
-                            ext,
-                            hidden: false,
-                            kind: it.kind.clone(),
-                        });
+                    if token == self.generation
+                        && tab < self.tabs.len()
+                        && pane < self.tabs[tab].panes.len()
+                    {
+                        self.pending = None;
+                        let mut lookup = HashMap::new();
+                        let mut raw = Vec::with_capacity(items.len());
+                        for it in items {
+                            let ext = if it.is_dir {
+                                String::new()
+                            } else {
+                                it.original_path
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                            };
+                            lookup.insert(it.r_path.clone(), it.clone());
+                            raw.push(FileEntry {
+                                name: it.name.clone(),
+                                path: it.r_path.clone(),
+                                is_dir: it.is_dir,
+                                is_drive: false,
+                                size: it.size,
+                                modified: it.deleted,
+                                created: None,
+                                ext,
+                                hidden: false,
+                                kind: it.kind.clone(),
+                            });
+                        }
+                        self.recycle_lookup.extend(lookup);
+                        self.tabs[tab].panes[pane].raw = Arc::new(raw);
+                        self.tabs[tab].panes[pane].loading = false;
+                        self.tabs[tab].panes[pane].batch_started = false;
+                        self.spawn_filter();
+                        changed = true;
                     }
-                    self.recycle_lookup.extend(lookup);
-                    self.tabs[tab].panes[pane].raw = Arc::new(raw);
-                    self.tabs[tab].panes[pane].loading = false;
-                    self.tabs[tab].panes[pane].batch_started = false;
-                    self.spawn_filter();
-                    changed = true;
                 }
-            }
                 LoadMsg::Filtered {
                     token,
                     tab,
                     pane,
                     entries,
                 } => {
-                if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
-                    self.pending = None;
-                    let p = &mut self.tabs[tab].panes[pane];
-                    let len = entries.len();
-                    p.entries = entries;
-                    p.loading = false;
-                    p.batch_started = false;
-                    p.error = None;
-                    p.selected.retain(|&i| i < len);
-                    if p.cursor.is_some_and(|c| c >= len) {
-                        p.cursor = None;
-                    }
-                    if p.anchor.is_some_and(|a| a >= len) {
-                        p.anchor = None;
-                    }
-                    let rows = self.rows_per_page();
-                    self.clamp_top_for(tab, pane, rows);
-                    if tab == self.active_tab
-                        && pane == self.tabs[self.active_tab].active_pane
-                        && let Some(want) = self.pending_select.take()
+                    if token == self.generation
+                        && tab < self.tabs.len()
+                        && pane < self.tabs[tab].panes.len()
                     {
-                        let want_key = want.to_string_lossy().to_lowercase();
-                        let want_name = want
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_lowercase());
-                        let found = {
-                            let entries = &self.tabs[tab].panes[pane].entries;
-                            entries
-                                .iter()
-                                .position(|e| {
-                                    e.path.to_string_lossy().to_lowercase() == want_key
-                                })
-                                .or_else(|| {
-                                    want_name.as_ref().and_then(|name| {
-                                        entries
-                                            .iter()
-                                            .position(|e| e.name.to_lowercase() == *name)
+                        self.pending = None;
+                        let p = &mut self.tabs[tab].panes[pane];
+                        let len = entries.len();
+                        p.entries = entries;
+                        p.loading = false;
+                        p.batch_started = false;
+                        p.error = None;
+                        p.selected.retain(|&i| i < len);
+                        if p.cursor.is_some_and(|c| c >= len) {
+                            p.cursor = None;
+                        }
+                        if p.anchor.is_some_and(|a| a >= len) {
+                            p.anchor = None;
+                        }
+                        let rows = self.rows_per_page();
+                        self.clamp_top_for(tab, pane, rows);
+                        if tab == self.active_tab
+                            && pane == self.tabs[self.active_tab].active_pane
+                            && let Some(want) = self.pending_select.take()
+                        {
+                            let want_key = want.to_string_lossy().to_lowercase();
+                            let want_name =
+                                want.file_name().map(|n| n.to_string_lossy().to_lowercase());
+                            let found = {
+                                let entries = &self.tabs[tab].panes[pane].entries;
+                                entries
+                                    .iter()
+                                    .position(|e| {
+                                        e.path.to_string_lossy().to_lowercase() == want_key
                                     })
-                                })
-                        };
-                        match found {
-                            Some(idx) => {
-                                let p = &mut self.tabs[tab].panes[pane];
-                                p.selected.clear();
-                                p.selected.insert(idx);
-                                p.cursor = Some(idx);
-                                p.anchor = Some(idx);
-                                self.last_click = None;
-                                self.ensure_selected_visible();
-                            }
-                            None => {
-                                self.notice =
-                                    Some(format!("未找到文件：{}", want.display()));
+                                    .or_else(|| {
+                                        want_name.as_ref().and_then(|name| {
+                                            entries
+                                                .iter()
+                                                .position(|e| e.name.to_lowercase() == *name)
+                                        })
+                                    })
+                            };
+                            match found {
+                                Some(idx) => {
+                                    let p = &mut self.tabs[tab].panes[pane];
+                                    p.selected.clear();
+                                    p.selected.insert(idx);
+                                    p.cursor = Some(idx);
+                                    p.anchor = Some(idx);
+                                    self.last_click = None;
+                                    self.ensure_selected_visible();
+                                }
+                                None => {
+                                    self.notice = Some(format!("未找到文件：{}", want.display()));
+                                }
                             }
                         }
+                        self.refresh_preview();
+                        changed = true;
                     }
-                    self.refresh_preview();
-                    changed = true;
                 }
-            }
                 LoadMsg::Error {
                     token,
                     tab,
                     pane,
                     message,
                 } => {
-                if token == self.generation && tab < self.tabs.len() && pane < self.tabs[tab].panes.len() {
-                    self.pending = None;
-                    let p = &mut self.tabs[tab].panes[pane];
-                    p.loading = false;
-                    p.batch_started = false;
-                    p.error = Some(message);
-                    p.entries.clear();
-                    p.raw = Arc::new(Vec::new());
-                    p.selected.clear();
-                    p.cursor = None;
-                    p.anchor = None;
-                    changed = true;
+                    if token == self.generation
+                        && tab < self.tabs.len()
+                        && pane < self.tabs[tab].panes.len()
+                    {
+                        self.pending = None;
+                        let p = &mut self.tabs[tab].panes[pane];
+                        p.loading = false;
+                        p.batch_started = false;
+                        p.error = Some(message);
+                        p.entries.clear();
+                        p.raw = Arc::new(Vec::new());
+                        p.selected.clear();
+                        p.cursor = None;
+                        p.anchor = None;
+                        changed = true;
+                    }
                 }
-            }
             }
             if self.pending.is_none() {
                 break;
@@ -1442,10 +1439,7 @@ impl FilesState {
                 if let Some(entry) = self.pending_record.take() {
                     self.push_history(entry);
                 } else if let Some(verb) = self.pending_blocked.take() {
-                    self.push_history(HistoryEntry::Blocked {
-                        id: 0,
-                        verb,
-                    });
+                    self.push_history(HistoryEntry::Blocked { id: 0, verb });
                 }
                 if let Some((dir, entry)) = self.pending_history_op.take() {
                     match dir {
@@ -1574,8 +1568,8 @@ impl FilesState {
         }
         let steps = self.zoom_accum.trunc();
         self.zoom_accum -= steps;
-        let next = (self.ui_scale + steps.signum() * UI_SCALE_STEP)
-            .clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        let next =
+            (self.ui_scale + steps.signum() * UI_SCALE_STEP).clamp(UI_SCALE_MIN, UI_SCALE_MAX);
         if (next - self.ui_scale).abs() < 0.001 {
             return false;
         }
@@ -2006,11 +2000,7 @@ impl FilesState {
     /// 当前查询的解析结果（仅在查询变化时重新解析）。
     pub(super) fn parsed_query(&mut self) -> crate::search::ParsedQuery {
         let query = self.active_pane().query.clone();
-        if self
-            .search_parsed
-            .as_ref()
-            .is_none_or(|(q, _)| q != &query)
-        {
+        if self.search_parsed.as_ref().is_none_or(|(q, _)| q != &query) {
             let parsed = crate::search::parse_query(&query);
             self.search_parsed = Some((query, parsed));
         }
@@ -2019,7 +2009,6 @@ impl FilesState {
             .map(|(_, parsed)| parsed.clone())
             .unwrap_or_default()
     }
-
 
     fn set_view_mode(&mut self, mode: ViewMode, cx: &mut App) {
         if self.view_mode == mode {
@@ -2134,7 +2123,11 @@ impl FilesState {
             if shift {
                 let anchor = pane.anchor.or(pane.cursor).unwrap_or(idx);
                 pane.selected.clear();
-                let (a, b) = if anchor <= idx { (anchor, idx) } else { (idx, anchor) };
+                let (a, b) = if anchor <= idx {
+                    (anchor, idx)
+                } else {
+                    (idx, anchor)
+                };
                 for i in a..=b {
                     pane.selected.insert(i);
                 }
@@ -2184,7 +2177,11 @@ impl FilesState {
             if extend {
                 let anchor = pane.anchor.or(pane.cursor).unwrap_or(idx);
                 pane.selected.clear();
-                let (a, b) = if anchor <= idx { (anchor, idx) } else { (idx, anchor) };
+                let (a, b) = if anchor <= idx {
+                    (anchor, idx)
+                } else {
+                    (idx, anchor)
+                };
                 for i in a..=b {
                     pane.selected.insert(i);
                 }
@@ -2239,8 +2236,9 @@ impl FilesState {
             ViewMode::List => {
                 let rows = rows_page.max(1);
                 let col = idx / rows;
-                let visible_cols =
-                    ((vp_w - VP_PAD * 2.0) / (COLUMN_W * self.ui_scale())).floor().max(1.0) as usize;
+                let visible_cols = ((vp_w - VP_PAD * 2.0) / (COLUMN_W * self.ui_scale()))
+                    .floor()
+                    .max(1.0) as usize;
                 let pane = self.active_pane_mut();
                 if col < pane.h_col {
                     pane.h_col = col;
@@ -2360,1129 +2358,6 @@ impl FilesState {
         self.set_cursor(next, shift, ctrl);
         true
     }
-
-    fn selected_targets(&self) -> Vec<DeleteTarget> {
-        self.selected_entries()
-            .into_iter()
-            .filter(|e| !e.is_drive)
-            .map(|e| DeleteTarget {
-                name: e.name,
-                path: e.path,
-            })
-            .collect()
-    }
-
-    pub fn new_folder(&mut self) {
-        let Some(dir) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入一个文件夹".into());
-            return;
-        };
-        let path = match files::plan_unique_folder(&dir, "新建文件夹") {
-            Ok(p) => p,
-            Err(e) => {
-                self.notice = Some(e);
-                return;
-            }
-        };
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        self.pending_after_op = Some(PendingAfterOp::SelectAndRename(path.clone()));
-        self.run_actions(
-            "新建文件夹",
-            format!("已新建文件夹：{name}"),
-            vec![files::FileAction::CreateDir(path)],
-            false,
-        );
-    }
-
-    pub fn begin_rename(&mut self, window: &mut Window, cx: &mut App) {
-        let Some(entry) = self.selected_entry() else {
-            self.notice = Some("请先选择一个文件或文件夹".into());
-            return;
-        };
-        if entry.is_drive {
-            self.notice = Some("不能重命名磁盘".into());
-            return;
-        }
-        if matches!(self.active_pane().location, Location::RecycleBin) {
-            self.notice = Some("回收站项目不能重命名".into());
-            return;
-        }
-        let name = entry.name.clone();
-        self.delete_targets.clear();
-        self.rename_target = Some(entry.path);
-        let stem_len = Path::new(&name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .map(|s| s.len())
-            .unwrap_or(name.len());
-        self.rename_input.update(cx, |st, cx| {
-            st.set_value(name, window, cx);
-            st.set_selected_range(0..stem_len, cx);
-        });
-        self.rename_input.update(cx, |st, cx| st.focus(window, cx));
-    }
-
-    pub fn cancel_rename(&mut self) {
-        self.rename_target = None;
-    }
-
-    pub fn confirm_rename(&mut self, cx: &App) {
-        let Some(old) = self.rename_target.take() else {
-            return;
-        };
-        let new_name = self.rename_input.read(cx).value().to_string();
-        if new_name.trim().is_empty() {
-            self.notice = Some("名称不能为空".into());
-            return;
-        }
-        let old_name = old
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let action = match files::plan_rename(&old, &new_name) {
-            Ok(Some(a)) => a,
-            Ok(None) => {
-                self.notice = Some("名称未变化".into());
-                return;
-            }
-            Err(e) => {
-                self.notice = Some(format!("重命名失败：{e}"));
-                return;
-            }
-        };
-        let new_display = new_name.trim().to_string();
-        self.run_actions(
-            "重命名",
-            format!("已重命名：{old_name} → {new_display}"),
-            vec![action],
-            false,
-        );
-    }
-
-    pub fn begin_delete(&mut self) {
-        self.begin_delete_with(false);
-    }
-
-    pub fn begin_permanent_delete(&mut self) {
-        self.begin_delete_with(true);
-    }
-
-    fn begin_delete_with(&mut self, permanent: bool) {
-        let targets = self.selected_targets();
-        if targets.is_empty() {
-            self.notice = Some("请先选择要删除的文件或文件夹".into());
-            return;
-        }
-        self.rename_target = None;
-        self.delete_permanent = permanent;
-        self.delete_targets = targets;
-    }
-
-    pub fn cancel_delete(&mut self) {
-        self.delete_targets.clear();
-        self.delete_permanent = false;
-    }
-
-    pub fn confirm_delete(&mut self) {
-        if self.delete_targets.is_empty() {
-            return;
-        }
-        let targets = std::mem::take(&mut self.delete_targets);
-        let permanent = std::mem::take(&mut self.delete_permanent);
-        let is_recycle = matches!(self.active_pane().location, Location::RecycleBin);
-        self.pending_blocked = Some(if is_recycle || permanent {
-            "永久删除".to_string()
-        } else {
-            "移到回收站".to_string()
-        });
-        if is_recycle {
-            let items: Vec<RecycleItem> = targets
-                .iter()
-                .filter_map(|t| self.recycle_lookup.get(&t.path).cloned())
-                .collect();
-            self.spawn_op(move || {
-                for it in &items {
-                    files::delete_recycle_item(it)?;
-                }
-                Ok(format!("已永久删除 {} 项", items.len()))
-            });
-        } else if permanent {
-            let paths: Vec<PathBuf> = targets.iter().map(|t| t.path.clone()).collect();
-            let count = paths.len();
-            self.spawn_op(move || {
-                files::permanent_delete_many(&paths)?;
-                Ok(format!("已永久删除 {count} 项"))
-            });
-        } else {
-            let paths: Vec<PathBuf> = targets.iter().map(|t| t.path.clone()).collect();
-            let count = paths.len();
-            self.spawn_op(move || {
-                files::move_many_to_recycle_bin(&paths)?;
-                Ok(format!("已移入回收站 {count} 项"))
-            });
-        }
-    }
-
-    fn copy_selection(&mut self, cut: bool) {
-        let entries: Vec<FileEntry> = self
-            .selected_entries()
-            .into_iter()
-            .filter(|e| !e.is_drive)
-            .collect();
-        if entries.is_empty() {
-            self.notice = Some("请先选择文件或文件夹".into());
-            return;
-        }
-        let paths: Vec<PathBuf> = entries.iter().map(|e| e.path.clone()).collect();
-        let n = paths.len();
-        match files::set_clipboard_files(&paths, cut) {
-            Ok(()) => {
-                self.clipboard_has_files = true;
-                self.notice = Some(if cut {
-                    format!("已剪切 {n} 项，按 Ctrl+V 粘贴到当前文件夹")
-                } else {
-                    format!("已复制 {n} 项，按 Ctrl+V 粘贴到当前文件夹")
-                });
-            }
-            Err(e) => self.notice = Some(format!("写入系统剪贴板失败：{e}")),
-        }
-    }
-
-    fn paste(&mut self) {
-        let Some(dest) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入目标文件夹再粘贴".into());
-            return;
-        };
-        if matches!(self.active_pane().location, Location::RecycleBin) {
-            return;
-        }
-        match files::clipboard_files() {
-            Ok(Some(clip)) => {
-                self.begin_transfer(clip.paths, dest, clip.cut);
-            }
-            Ok(None) => {
-                if let Ok(Some(text)) = files::clipboard_text()
-                    && !text.trim().is_empty()
-                {
-                    self.op_pending_move = None;
-                    let stamp = local_stamp();
-                    let base = format!("粘贴 {stamp}.txt");
-                    let bytes = text.into_bytes();
-                    match files::plan_unique_file(&dest, &base) {
-                        Ok(path) => {
-                            let name = path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_default();
-                            self.run_actions(
-                                "粘贴文本",
-                                format!("已粘贴为 {name}"),
-                                vec![files::FileAction::CreateFile(path, bytes)],
-                                false,
-                            );
-                        }
-                        Err(e) => self.notice = Some(e),
-                    }
-                    return;
-                }
-                if let Ok(Some(png)) = files::clipboard_image_png() {
-                    self.op_pending_move = None;
-                    let stamp = local_stamp();
-                    let base = format!("粘贴 {stamp}.png");
-                    match files::plan_unique_file(&dest, &base) {
-                        Ok(path) => {
-                            let name = path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_default();
-                            self.run_actions(
-                                "粘贴图片",
-                                format!("已粘贴为 {name}"),
-                                vec![files::FileAction::CreateFile(path, png)],
-                                false,
-                            );
-                        }
-                        Err(e) => self.notice = Some(e),
-                    }
-                    return;
-                }
-                self.notice = Some("剪贴板为空，请先复制或剪切文件".into());
-            }
-            Err(e) => self.notice = Some(e),
-        }
-    }
-
-    /// 后台扫描目标重名冲突（对照 Arke conflicts::scan），之后直接执行或打开逐项冲突对话框。
-    fn begin_transfer(&mut self, paths: Vec<PathBuf>, dest: PathBuf, cut: bool) {
-        if paths.is_empty() {
-            self.notice = Some("没有可操作的项目".into());
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        self.transfer_scan_pending = Some(rx);
-        self.notice = Some(if cut {
-            "正在检查目标文件夹…".into()
-        } else {
-            "正在检查目标文件夹…".into()
-        });
-        let _ = std::thread::Builder::new()
-            .name("omall-files-scan".into())
-            .spawn(move || {
-                let scan = files::scan_transfer(&paths, &dest, cut);
-                let _ = tx.send(Ok(scan));
-            });
-    }
-
-    fn start_settled_transfer(&mut self, scan: files::TransferScan, choices: &[files::ConflictChoice]) {
-        let cut = scan.is_move;
-        let sources = scan.sources.clone();
-        let settled = files::settle_transfer(&scan, choices);
-        if settled.actions.is_empty() {
-            self.notice = Some(format!("已跳过 {} 项", settled.skipped));
-            return;
-        }
-        let mut notice = format!(
-            "已{} {} 项",
-            if cut { "移动" } else { "复制" },
-            settled.placed
-        );
-        if settled.skipped > 0 {
-            notice.push_str(&format!("，跳过 {} 项", settled.skipped));
-        }
-        if settled.replaced > 0 {
-            notice.push_str(&format!("，替换 {} 项", settled.replaced));
-        }
-        let verb = format!(
-            "{} {} 项",
-            if cut { "移动" } else { "复制" },
-            settled.placed
-        );
-        self.op_pending_move = if cut { Some(sources) } else { None };
-        // 含替换的操作无法恢复被覆盖文件，按不可撤销记录（与 Arke 未保留原件时一致）。
-        self.run_actions(&verb, notice, settled.actions, settled.replaced > 0);
-    }
-
-    fn push_history(&mut self, mut entry: HistoryEntry) {
-        self.next_history_id += 1;
-        match &mut entry {
-            HistoryEntry::Doable { id, .. } | HistoryEntry::Blocked { id, .. } => {
-                *id = self.next_history_id;
-            }
-        }
-        if matches!(entry, HistoryEntry::Doable { .. }) {
-            self.redo_entries.clear();
-        }
-        self.undo_entries.push(entry);
-        if self.undo_entries.len() > UNDO_MAX {
-            self.undo_entries.remove(0);
-        }
-    }
-
-    fn run_actions(
-        &mut self,
-        verb: &str,
-        notice: String,
-        actions: Vec<files::FileAction>,
-        blocked: bool,
-    ) {
-        if actions.is_empty() {
-            self.notice = Some(notice);
-            return;
-        }
-        self.notice = Some(notice.clone());
-        if blocked {
-            self.pending_blocked = Some(verb.to_string());
-        } else {
-            self.pending_record = Some(HistoryEntry::Doable {
-                id: 0,
-                verb: verb.to_string(),
-                actions: actions.clone(),
-            });
-        }
-        self.spawn_op(move || {
-            for a in &actions {
-                a.apply(false)?;
-            }
-            Ok(notice)
-        });
-    }
-
-    pub fn undo(&mut self) {
-        let Some(entry) = self.undo_entries.pop() else {
-            self.notice = Some("没有可撤销的操作".into());
-            return;
-        };
-        let entry_verb = entry.verb().to_string();
-        match entry {
-            HistoryEntry::Blocked { .. } => {
-                self.undo_entries.push(entry);
-                self.notice = Some(format!("无法撤销：{entry_verb}"));
-            }
-            HistoryEntry::Doable { verb, actions, .. } => {
-                self.notice = Some(format!("正在撤销：{verb}…"));
-                let acts = actions.clone();
-                let verb_msg = verb.clone();
-                self.pending_history_op = Some((
-                    HistoryDir::Undo,
-                    HistoryEntry::Doable {
-                        id: 0,
-                        verb,
-                        actions,
-                    },
-                ));
-                self.spawn_op(move || {
-                    for a in acts.iter().rev() {
-                        a.apply(true)?;
-                    }
-                    Ok(verb_msg)
-                });
-            }
-        }
-    }
-
-    pub fn redo(&mut self) {
-        let Some(entry) = self.redo_entries.pop() else {
-            self.notice = Some("没有可重做的操作".into());
-            return;
-        };
-        let entry_verb = entry.verb().to_string();
-        match entry {
-            HistoryEntry::Blocked { .. } => {
-                self.redo_entries.push(entry);
-                self.notice = Some(format!("无法重做：{entry_verb}"));
-            }
-            HistoryEntry::Doable { verb, actions, .. } => {
-                self.notice = Some(format!("正在重做：{verb}…"));
-                let acts = actions.clone();
-                let verb_msg = verb.clone();
-                self.pending_history_op = Some((
-                    HistoryDir::Redo,
-                    HistoryEntry::Doable {
-                        id: 0,
-                        verb,
-                        actions,
-                    },
-                ));
-                self.spawn_op(move || {
-                    for a in &acts {
-                        a.apply(false)?;
-                    }
-                    Ok(verb_msg)
-                });
-            }
-        }
-    }
-
-    pub fn handle_conflict_key(&mut self, ev: &KeyDownEvent) -> bool {
-        if self.conflict_dialog.is_none() {
-            return false;
-        }
-        let key = ev.keystroke.key.as_str();
-        let ctrl = ev.keystroke.modifiers.control;
-        let shift = ev.keystroke.modifiers.shift;
-        match key {
-            "up" => {
-                if let Some(d) = &mut self.conflict_dialog {
-                    d.cursor = d.cursor.saturating_sub(1);
-                }
-            }
-            "down" => {
-                if let Some(d) = &mut self.conflict_dialog {
-                    d.cursor = (d.cursor + 1).min(d.choices.len().saturating_sub(1));
-                }
-            }
-            "home" => {
-                if let Some(d) = &mut self.conflict_dialog {
-                    d.cursor = 0;
-                }
-            }
-            "end" => {
-                if let Some(d) = &mut self.conflict_dialog {
-                    d.cursor = d.choices.len().saturating_sub(1);
-                }
-            }
-            "left" if !ctrl => self.step_conflict_choice(false, shift),
-            "right" if !ctrl => self.step_conflict_choice(true, shift),
-            "1" | "2" | "3" => {
-                let idx = match key {
-                    "1" => 0,
-                    "2" => 1,
-                    _ => 2,
-                };
-                let choice = files::ConflictChoice::ALL[idx];
-                if ctrl {
-                    self.conflict_choose_all(choice);
-                } else {
-                    self.conflict_choose_at_cursor(choice);
-                }
-            }
-            "enter" => self.conflict_go(),
-            "escape" => {
-                self.conflict_dialog = None;
-                self.notice = Some("已取消".into());
-            }
-            _ => {}
-        }
-        true
-    }
-
-    fn step_conflict_choice(&mut self, forward: bool, _shift: bool) {
-        let Some(d) = &self.conflict_dialog else {
-            return;
-        };
-        let Some(conflict) = d.scan.conflicts.get(d.cursor) else {
-            return;
-        };
-        let allowed: Vec<files::ConflictChoice> = files::ConflictChoice::ALL
-            .into_iter()
-            .filter(|c| conflict.allows(*c))
-            .collect();
-        let Some(now) = allowed.iter().position(|c| *c == d.choices[d.cursor]) else {
-            return;
-        };
-        let next = if forward {
-            (now + 1).min(allowed.len() - 1)
-        } else {
-            now.saturating_sub(1)
-        };
-        if let Some(choice) = allowed.get(next).copied() {
-            self.conflict_choose_at_cursor(choice);
-        }
-    }
-
-    pub fn conflict_choose_at_cursor(&mut self, choice: files::ConflictChoice) {
-        let Some(d) = &mut self.conflict_dialog else {
-            return;
-        };
-        let Some(conflict) = d.scan.conflicts.get(d.cursor) else {
-            return;
-        };
-        if conflict.allows(choice) {
-            d.choices[d.cursor] = choice;
-            d.take_effect = Instant::now();
-        }
-    }
-
-    pub fn conflict_choose_at(&mut self, ix: usize, choice: files::ConflictChoice) {
-        let Some(d) = &mut self.conflict_dialog else {
-            return;
-        };
-        let Some(conflict) = d.scan.conflicts.get(ix) else {
-            return;
-        };
-        if conflict.allows(choice) {
-            d.choices[ix] = choice;
-            d.cursor = ix;
-            d.take_effect = Instant::now();
-        }
-    }
-
-    pub fn conflict_choose_all(&mut self, choice: files::ConflictChoice) {
-        let Some(d) = &mut self.conflict_dialog else {
-            return;
-        };
-        for (slot, conflict) in d.choices.iter_mut().zip(&d.scan.conflicts) {
-            if conflict.allows(choice) {
-                *slot = choice;
-            }
-        }
-        d.take_effect = Instant::now();
-    }
-
-    pub fn conflict_go(&mut self) {
-        let Some(d) = self.conflict_dialog.take() else {
-            return;
-        };
-        self.start_settled_transfer(d.scan, &d.choices);
-    }
-
-    pub fn move_to_new_folder(&mut self) {
-        let Some(dir) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入一个文件夹".into());
-            return;
-        };
-        let targets: Vec<PathBuf> = self
-            .selected_entries()
-            .into_iter()
-            .filter(|e| !e.is_drive)
-            .map(|e| e.path)
-            .collect();
-        if targets.is_empty() {
-            self.notice = Some("请先选择要移动的项目".into());
-            return;
-        }
-        let folder = match files::plan_unique_folder(&dir, "新建文件夹") {
-            Ok(p) => p,
-            Err(e) => {
-                self.notice = Some(e);
-                return;
-            }
-        };
-        let mut actions = vec![files::FileAction::CreateDir(folder.clone())];
-        let mut count = 0usize;
-        for src in targets {
-            let Some(name) = src.file_name().map(|n| n.to_os_string()) else {
-                continue;
-            };
-            actions.push(files::FileAction::Move {
-                from: src,
-                to: folder.join(name),
-                overwrite: false,
-                expected: None,
-            });
-            count += 1;
-        }
-        let fname = folder
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        self.pending_after_op = Some(PendingAfterOp::SelectAndRename(folder));
-        self.run_actions(
-            "移到新文件夹",
-            format!("已移动 {count} 项到 {fname}"),
-            actions,
-            false,
-        );
-    }
-
-    pub fn copy_move_to_other_pane(&mut self, cut: bool) {
-        let tab = &self.tabs[self.active_tab];
-        if tab.panes.len() < 2 {
-            self.notice = Some("请先拆分窗格".into());
-            return;
-        }
-        let cur = self.active_pane_index();
-        let other = if cur == 0 { 1 } else { 0 };
-        let Some(dest) = tab
-            .panes
-            .get(other)
-            .and_then(|p| p.location.dir().cloned())
-        else {
-            self.notice = Some("另一个窗格不在本地文件夹".into());
-            return;
-        };
-        let paths: Vec<PathBuf> = self
-            .selected_entries()
-            .into_iter()
-            .filter(|e| !e.is_drive)
-            .map(|e| e.path)
-            .collect();
-        self.begin_transfer(paths, dest, cut);
-    }
-
-    pub fn maybe_start_pending_rename(&mut self, window: &mut Window, cx: &mut Context<Omall>) {
-        let Some(path) = self.pending_rename.clone() else {
-            return;
-        };
-        if self.active_pane().loading {
-            return;
-        }
-        self.pending_rename = None;
-        let Some(idx) = self.active_pane().entries.iter().position(|e| e.path == path) else {
-            return;
-        };
-        {
-            let pane = self.active_pane_mut();
-            pane.selected.clear();
-            pane.selected.insert(idx);
-            pane.cursor = Some(idx);
-            pane.anchor = Some(idx);
-        }
-        self.begin_rename(window, cx);
-    }
-
-    fn copy_selected_path(&mut self) {
-        let paths: Vec<String> = self
-            .selected_entries()
-            .into_iter()
-            .map(|e| e.path.to_string_lossy().to_string())
-            .collect();
-        self.copy_path_text(paths, "路径");
-    }
-
-    /// 复制所选项目相对当前文件夹的路径（不在当前文件夹下的保留完整路径）。
-    fn copy_relative_paths(&mut self) {
-        let base = self.active_pane().location.dir().cloned();
-        let paths: Vec<String> = self
-            .selected_entries()
-            .into_iter()
-            .map(|e| match base.as_ref().and_then(|b| e.path.strip_prefix(b).ok()) {
-                Some(rel) => rel.to_string_lossy().to_string(),
-                None => e.path.to_string_lossy().to_string(),
-            })
-            .collect();
-        self.copy_path_text(paths, "相对路径");
-    }
-
-    fn copy_path_text(&mut self, paths: Vec<String>, label: &str) {
-        if paths.is_empty() {
-            self.notice = Some("请先选择项目".into());
-            return;
-        }
-        let text = paths.join("\n");
-        match files::set_clipboard_text(&text) {
-            Ok(()) => self.notice = Some(format!("已复制 {} 个{label}", paths.len())),
-            Err(e) => self.notice = Some(e),
-        }
-    }
-
-    pub fn new_text_file(&mut self) {
-        let Some(dir) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入一个文件夹".into());
-            return;
-        };
-        let path = match files::plan_unique_file(&dir, "新建文本文档.txt") {
-            Ok(p) => p,
-            Err(e) => {
-                self.notice = Some(e);
-                return;
-            }
-        };
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        self.run_actions(
-            "新建文本文档",
-            format!("已新建文本文件：{name}"),
-            vec![files::FileAction::CreateFile(path, Vec::new())],
-            false,
-        );
-    }
-
-    pub fn compress_selected_to_zip(&mut self) {
-        let Some(dir) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入一个文件夹".into());
-            return;
-        };
-        let sources: Vec<PathBuf> = self
-            .selected_entries()
-            .into_iter()
-            .filter(|e| !e.is_drive)
-            .map(|e| e.path)
-            .collect();
-        if sources.is_empty() {
-            self.notice = Some("请先选择要压缩的项目".into());
-            return;
-        }
-        let base = if sources.len() == 1 {
-            format!(
-                "{}.zip",
-                sources[0]
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "archive".into())
-            )
-        } else {
-            "压缩包.zip".to_string()
-        };
-        let out = match files::plan_unique_file(&dir, &base) {
-            Ok(p) => p,
-            Err(e) => {
-                self.notice = Some(e);
-                return;
-            }
-        };
-        self.notice = Some(format!("正在压缩 {} 项…", sources.len()));
-        self.pending_blocked = Some("压缩为 ZIP".into());
-        self.spawn_op(move || {
-            let sum = crate::archive::create_zip(&out, &sources, None)?;
-            Ok(format!(
-                "已创建压缩包（{} 个文件，{}）",
-                sum.files,
-                crate::views::format_size(sum.bytes.min(usize::MAX as u64) as usize)
-            ))
-        });
-    }
-
-    pub fn open_current_in_terminal(&mut self) {
-        let Some(dir) = self.active_pane().location.dir().cloned() else {
-            self.notice = Some("请先进入一个文件夹".into());
-            return;
-        };
-        match files::open_terminal(&dir) {
-            Ok(()) => self.notice = Some("已在终端中打开当前文件夹".into()),
-            Err(e) => self.notice = Some(e),
-        }
-    }
-
-    pub fn reveal_selected_in_explorer(&mut self) {
-        let Some(entry) = self.selected_entries().into_iter().next() else {
-            self.notice = Some("请先选择一个项目".into());
-            return;
-        };
-        if let Err(e) = files::reveal_in_explorer(&entry.path) {
-            self.notice = Some(e);
-        } else {
-            self.notice = Some("已在资源管理器中显示".into());
-        }
-    }
-
-    pub fn open_entry_properties(&mut self) {
-        let Some(entry) = self.selected_entries().into_iter().next() else {
-            self.notice = Some("请先选择一个项目".into());
-            return;
-        };
-        match files::shell_execute_async("properties", entry.path.as_os_str()) {
-            Ok(()) => self.notice = Some("已打开属性窗口".into()),
-            Err(e) => self.notice = Some(e),
-        }
-    }
-
-    pub fn open_selected_with_dialog(&mut self) {
-        let Some(entry) = self.selected_entries().into_iter().next() else {
-            self.notice = Some("请先选择一个项目".into());
-            return;
-        };
-        if let Err(e) = files::open_with_dialog(&entry.path) {
-            self.notice = Some(format!("打开“打开方式”失败：{e}"));
-        } else {
-            self.notice = Some("已打开“打开方式”对话框".into());
-        }
-    }
-
-    pub fn restore_all_recycle(&mut self) {
-        let items = files::list_recycle_bin();
-        if items.is_empty() {
-            self.notice = Some("回收站为空".into());
-            return;
-        }
-        self.spawn_op(move || {
-            let mut ok = 0usize;
-            let mut first_err: Option<String> = None;
-            for it in &items {
-                match files::restore_recycle_item(it) {
-                    Ok(_) => ok += 1,
-                    Err(e) => {
-                        if first_err.is_none() {
-                            first_err = Some(e);
-                        }
-                    }
-                }
-            }
-            match first_err {
-                Some(e) => Err(format!("已还原 {ok} 项，其余失败：{e}")),
-                None => Ok(format!("已还原全部 {ok} 项")),
-            }
-        });
-    }
-
-    pub fn empty_recycle_bin(&mut self) {
-        let items = files::list_recycle_bin();
-        if items.is_empty() {
-            self.notice = Some("回收站为空".into());
-            return;
-        }
-        self.spawn_op(move || {
-            for it in &items {
-                files::delete_recycle_item(it)?;
-            }
-            Ok(format!("已清空回收站（{} 项）", items.len()))
-        });
-    }
-
-    fn save_favorites(&mut self, cx: &mut App) {
-        let mut prefs = cx.global::<Prefs>().clone();
-        prefs.files_favorites = self
-            .favorites
-            .iter()
-            .filter_map(|f| f.location.as_ref())
-            .map(|p| p.to_string_lossy().to_string())
-            .collect();
-        crate::settings::commit_prefs(cx, &prefs);
-    }
-
-    pub(super) fn is_favorite(&self, path: &Path) -> bool {
-        self.favorites
-            .iter()
-            .any(|f| f.location.as_deref() == Some(path))
-    }
-
-    pub(super) fn toggle_selected_favorites(&mut self, cx: &mut App) {
-        let entries = self.selected_entries();
-        let targets: Vec<PathBuf> = entries
-            .iter()
-            .filter(|e| !e.is_drive)
-            .map(|e| e.path.clone())
-            .collect();
-        if targets.is_empty() {
-            self.notice = Some("请先选择要收藏的项目".into());
-            return;
-        }
-        let all_fav = targets.iter().all(|p| self.is_favorite(p));
-        if all_fav {
-            self.favorites
-                .retain(|f| f.location.as_ref().is_some_and(|p| !targets.contains(p)));
-            self.notice = Some(format!("已从收藏夹移除 {} 项", targets.len()));
-        } else {
-            let mut added = 0;
-            for p in &targets {
-                if !self.is_favorite(p) {
-                    self.favorites.push(favorite_place(p.clone()));
-                    added += 1;
-                }
-            }
-            self.notice = Some(if added > 0 {
-                format!("已加入收藏夹 {added} 项")
-            } else {
-                "所选项目已在收藏夹中".into()
-            });
-        }
-        self.save_favorites(cx);
-    }
-
-    pub(super) fn remove_favorite(&mut self, path: &Path, cx: &mut App) {
-        self.favorites
-            .retain(|f| f.location.as_deref() != Some(path));
-        self.save_favorites(cx);
-    }
-
-    fn restore_recycle_entry(&mut self, entry: &FileEntry) {
-        let Some(item) = self.recycle_lookup.get(&entry.path).cloned() else {
-            self.notice = Some("未找到回收站记录".into());
-            return;
-        };
-        let name = entry.name.clone();
-        self.spawn_op(move || {
-            let dest = files::restore_recycle_item(&item)?;
-            Ok(format!("已还原：{}", dest.display()))
-                .map(|s| if name.is_empty() { s } else { s })
-        });
-    }
-
-    fn toggle_tree(&mut self, path: &Path) {
-        if self.expanded.contains(path) {
-            self.expanded.remove(path);
-            return;
-        }
-        if !self.tree_children.contains_key(path) && !self.tree_loading.contains(path) {
-            self.tree_loading.insert(path.to_path_buf());
-            let (tx, rx) = mpsc::channel();
-            self.tree_pending.push(rx);
-            let p = path.to_path_buf();
-            let _ = std::thread::Builder::new()
-                .name("omall-files-tree".into())
-                .spawn(move || {
-                    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&p)
-                        .map(|rd| {
-                            rd.flatten()
-                                .filter(|e| {
-                                    e.file_type().map(|t| t.is_dir()).unwrap_or(false)
-                                })
-                                .map(|e| e.path())
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    dirs.sort_by(|a, b| {
-                        a.file_name()
-                            .map(|n| n.to_string_lossy().to_lowercase())
-                            .cmp(&b.file_name().map(|n| n.to_string_lossy().to_lowercase()))
-                    });
-                    dirs.truncate(TREE_CHILD_LIMIT);
-                    let _ = tx.send(TreeMsg { path: p, dirs });
-                });
-        }
-        self.expanded.insert(path.to_path_buf());
-    }
-
-    pub fn toggle_cursor_selection(&mut self) {
-        let Some(idx) = self
-            .active_pane()
-            .cursor
-            .or_else(|| self.active_pane().selected.iter().next().copied())
-        else {
-            return;
-        };
-        {
-            let pane = self.active_pane_mut();
-            if !pane.selected.remove(&idx) {
-                pane.selected.insert(idx);
-            }
-            pane.anchor = Some(idx);
-        }
-        self.refresh_preview();
-    }
-
-    pub fn open_dir_new_tab(
-        &mut self,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> bool {
-        let Ok(abs) = files::absolute(&path) else {
-            return false;
-        };
-        if !abs.is_dir() {
-            return false;
-        }
-        let show_hidden = cx.global::<Prefs>().files_show_hidden;
-        self.tabs.push(TabState::new(Location::Dir(abs), show_hidden));
-        self.active_tab = self.tabs.len() - 1;
-        self.sync_inputs(window, cx);
-        self.load_active_pane(true);
-        self.refresh_preview();
-        self.persist_dir(cx);
-        true
-    }
-
-    pub fn new_tab(&mut self, window: &mut Window, cx: &mut App) {
-        let loc = self.active_pane().location.clone();
-        let show_hidden = cx.global::<Prefs>().files_show_hidden;
-        self.tabs.push(TabState::new(loc, show_hidden));
-        self.active_tab = self.tabs.len() - 1;
-        self.sync_inputs(window, cx);
-        self.load_active_pane(false);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn duplicate_tab(&mut self, window: &mut Window, cx: &mut App) {
-        let loc = self.active_pane().location.clone();
-        let show_hidden = cx.global::<Prefs>().files_show_hidden;
-        self.tabs.push(TabState::new(loc, show_hidden));
-        self.active_tab = self.tabs.len() - 1;
-        self.sync_inputs(window, cx);
-        self.load_active_pane(true);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn close_tab(&mut self, idx: usize, window: &mut Window, cx: &mut App) {
-        if self.tabs.len() <= 1 {
-            self.notice = Some("至少保留一个标签页".into());
-            return;
-        }
-        if idx >= self.tabs.len() {
-            return;
-        }
-        self.tabs.remove(idx);
-        if self.active_tab >= self.tabs.len() {
-            self.active_tab = self.tabs.len() - 1;
-        } else if self.active_tab > idx {
-            self.active_tab -= 1;
-        }
-        self.sync_inputs(window, cx);
-        self.load_active_pane(false);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn switch_tab(&mut self, idx: usize, window: &mut Window, cx: &mut App) {
-        if idx >= self.tabs.len() || idx == self.active_tab {
-            return;
-        }
-        self.active_tab = idx;
-        self.rename_target = None;
-        self.delete_targets.clear();
-        self.path_menu_open = false;
-        self.sync_inputs(window, cx);
-        self.load_active_pane(false);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn next_tab(&mut self, delta: isize, window: &mut Window, cx: &mut App) {
-        if self.tabs.len() <= 1 {
-            return;
-        }
-        let n = self.tabs.len() as isize;
-        let next = (self.active_tab as isize + delta).rem_euclid(n) as usize;
-        self.switch_tab(next, window, cx);
-    }
-
-    fn toggle_split(&mut self, window: &mut Window, cx: &mut App) {
-        let show_hidden = cx.global::<Prefs>().files_show_hidden;
-        let tab = self.active_tab_mut();
-        if tab.panes.len() == 1 {
-            let loc = tab.active().location.clone();
-            tab.panes.push(PaneState::new(loc, show_hidden));
-            tab.active_pane = 1;
-        } else {
-            tab.panes.truncate(1);
-            tab.active_pane = 0;
-        }
-        self.sync_inputs(window, cx);
-        self.load_active_pane(false);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn activate_pane(&mut self, pane_idx: usize, window: &mut Window, cx: &mut App) {
-        let tab = self.active_tab_mut();
-        if pane_idx >= tab.panes.len() || tab.active_pane == pane_idx {
-            return;
-        }
-        tab.active_pane = pane_idx;
-        self.last_click = None;
-        self.path_editing = false;
-        self.sync_inputs(window, cx);
-        self.refresh_preview();
-        self.persist_dir(cx);
-    }
-
-    fn has_split(&self) -> bool {
-        self.active_tab().panes.len() > 1
-    }
-
-    fn has_back(&self) -> bool {
-        !self.active_pane().back.is_empty()
-    }
-
-    fn has_forward(&self) -> bool {
-        !self.active_pane().forward.is_empty()
-    }
-
-    fn path_segments(&self) -> Vec<(String, Location)> {
-        let loc = self.active_pane().location.clone();
-        match loc {
-            Location::Home => vec![("主页".into(), Location::Home)],
-            Location::RecycleBin => vec![("回收站".into(), Location::RecycleBin)],
-            Location::Dir(path) => {
-                let mut chain: Vec<&Path> = path.ancestors().collect();
-                chain.reverse();
-                chain
-                    .into_iter()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .map(|p| {
-                        let name = if p.parent().is_none() {
-                            p.to_string_lossy().to_string()
-                        } else {
-                            p.file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_else(|| p.to_string_lossy().to_string())
-                        };
-                        (name, Location::Dir(p.to_path_buf()))
-                    })
-                    .collect()
-            }
-        }
-    }
-
-    pub fn cancel_path_edit(&mut self) -> bool {
-        if self.path_editing {
-            self.path_editing = false;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn begin_path_edit(&mut self, window: &mut Window, cx: &mut App) {
-        let text = self
-            .active_pane()
-            .location
-            .dir()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
-        self.path_editing = true;
-        self.path_menu_open = false;
-        self.path_input
-            .update(cx, |st, cx| st.set_value(text, window, cx));
-        self.path_input.update(cx, |st, cx| st.focus(window, cx));
-    }
 }
 
 fn rows_from_height(h: f32, row_h: f32) -> usize {
@@ -3568,6 +2443,4 @@ impl Omall {
         }
         cx.notify();
     }
-
-
 }

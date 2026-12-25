@@ -7,7 +7,6 @@ pub fn is_fullscreen(window: &Window) -> bool {
     window.is_fullscreen()
 }
 
-
 pub fn exit(window: &Window) -> bool {
     if window.is_fullscreen() {
         window.toggle_fullscreen();

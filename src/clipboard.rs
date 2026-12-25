@@ -28,10 +28,10 @@ const HANDLED_DOWNLOAD_LIMIT: usize = 64;
 const MAX_TORRENT_PREVIEW_FILES: usize = 2000;
 /// 可识别为下载资源的链接扩展名。
 const DOWNLOADABLE_EXTENSIONS: &[&str] = &[
-    "exe", "msi", "msix", "zip", "7z", "rar", "tar", "gz", "xz", "zst", "bz2", "tgz", "iso",
-    "img", "apk", "dmg", "pkg", "deb", "rpm", "mp3", "flac", "wav", "m4a", "aac", "ogg", "mp4",
-    "mkv", "avi", "mov", "wmv", "flv", "webm", "ts", "m3u8", "pdf", "doc", "docx", "xls", "xlsx",
-    "ppt", "pptx", "epub", "torrent", "bin", "dat",
+    "exe", "msi", "msix", "zip", "7z", "rar", "tar", "gz", "xz", "zst", "bz2", "tgz", "iso", "img",
+    "apk", "dmg", "pkg", "deb", "rpm", "mp3", "flac", "wav", "m4a", "aac", "ogg", "mp4", "mkv",
+    "avi", "mov", "wmv", "flv", "webm", "ts", "m3u8", "pdf", "doc", "docx", "xls", "xlsx", "ppt",
+    "pptx", "epub", "torrent", "bin", "dat",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -237,26 +237,24 @@ fn monitor_loop() {
                 if cfg.history && !PAUSED.load(Ordering::Relaxed) {
                     capture_text(&text, cfg.filter_secrets);
                 }
-                if cfg.download && let Some(candidate) = detect_text_candidate(&text) {
+                if cfg.download
+                    && let Some(candidate) = detect_text_candidate(&text)
+                {
                     emit_download_candidate(candidate);
                 }
             }
             Some(Payload::Image(png)) => {
-                if cfg.history
-                    && !PAUSED.load(Ordering::Relaxed)
-                    && cfg.capture_images
-                {
+                if cfg.history && !PAUSED.load(Ordering::Relaxed) && cfg.capture_images {
                     capture_image(png);
                 }
             }
             Some(Payload::Files(paths)) => {
-                if cfg.history
-                    && !PAUSED.load(Ordering::Relaxed)
-                    && cfg.capture_files
-                {
+                if cfg.history && !PAUSED.load(Ordering::Relaxed) && cfg.capture_files {
                     capture_files(paths.clone());
                 }
-                if cfg.download && let Some(candidate) = detect_files_candidate(&paths) {
+                if cfg.download
+                    && let Some(candidate) = detect_files_candidate(&paths)
+                {
                     emit_download_candidate(candidate);
                 }
             }
@@ -369,7 +367,11 @@ fn looks_like_secret(text: &str) -> bool {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
     };
     for token in text.split(|c: char| {
-        c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '(' | ')' | '<' | '>' | '[' | ']')
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | ',' | ';' | '(' | ')' | '<' | '>' | '[' | ']'
+            )
     }) {
         if !token_like(token) {
             continue;
@@ -397,13 +399,15 @@ fn looks_like_secret(text: &str) -> bool {
         }
         if (token.starts_with("AKIA") || token.starts_with("ASIA"))
             && token.len() == 20
-            && token.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && token
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
         {
             return true;
         }
     }
     let parts: Vec<&str> = text.trim().split('.').collect();
-    if parts.len() == 3
+    parts.len() == 3
         && parts[0].starts_with("eyJ")
         && parts[0].len() >= 12
         && parts[1].len() >= 12
@@ -412,10 +416,6 @@ fn looks_like_secret(text: &str) -> bool {
             p.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         })
-    {
-        return true;
-    }
-    false
 }
 
 fn upsert_item(item: ClipItem) {
@@ -741,7 +741,9 @@ fn registered_format(name: &str) -> u32 {
 }
 
 fn read_format_dword(fmt: u32) -> Option<u32> {
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, OpenClipboard,
+    };
     use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
     unsafe {
         if OpenClipboard(std::ptr::null_mut()) == 0 {
@@ -773,12 +775,12 @@ fn clipboard_is_private() -> bool {
         {
             return true;
         }
-        if can_include != 0 && IsClipboardFormatAvailable(can_include) != 0 {
-            if let Some(v) = read_format_dword(can_include)
-                && v == 0
-            {
-                return true;
-            }
+        if can_include != 0
+            && IsClipboardFormatAvailable(can_include) != 0
+            && let Some(v) = read_format_dword(can_include)
+            && v == 0
+        {
+            return true;
         }
     }
     false
@@ -805,8 +807,8 @@ fn extract_url(text: &str) -> Option<String> {
         }
     }
     let mut url = rest[..end].trim_end_matches([
-        '.', ',', ';', '!', '?', ')', ']', '}', '）', '】', '」', '”', '。', '，', '；', '！', '？',
-        '、',
+        '.', ',', ';', '!', '?', ')', ']', '}', '）', '】', '」', '”', '。', '，', '；', '！',
+        '？', '、',
     ]);
     while url.ends_with(')') && !url.contains('(') {
         url = &url[..url.len() - 1];
@@ -990,7 +992,9 @@ mod tests {
     #[test]
     fn detects_downloadable_links_and_extensions() {
         assert!(is_downloadable_url("https://example.com/a/setup.exe"));
-        assert!(is_downloadable_url("https://example.com/v/index.m3u8?token=1"));
+        assert!(is_downloadable_url(
+            "https://example.com/v/index.m3u8?token=1"
+        ));
         assert!(!is_downloadable_url("https://example.com/article"));
         assert_eq!(
             extract_url("看这个 https://example.com/a.zip。").as_deref(),

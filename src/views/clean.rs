@@ -298,10 +298,7 @@ impl Omall {
             .filter(|r| selected.contains(&r.key))
             .map(|r| r.total_size)
             .sum();
-        let selected_cats = results
-            .iter()
-            .filter(|r| selected.contains(&r.key))
-            .count();
+        let selected_cats = results.iter().filter(|r| selected.contains(&r.key)).count();
         let has_selected = selected_cats > 0 && !scanning && !cleaning;
 
         let scan_btn = div()
@@ -311,12 +308,12 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(theme::stroke())
             .cursor_pointer()
             .bg(theme::panel_bg())
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::ink())
             .hover(|s| s.bg(theme::card()))
@@ -350,25 +347,20 @@ impl Omall {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .border_1()
             .border_color(clean_border)
             .when(has_selected, |d| d.cursor_pointer())
             .bg(clean_bg)
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(clean_fg)
-            .when(has_selected, move |d| {
-                d.hover(move |s| s.bg(clean_hover))
-            })
+            .when(has_selected, move |d| d.hover(move |s| s.bg(clean_hover)))
             .child(assets::icon(Icon::Trash, 13., clean_fg))
             .child(if cleaning {
                 crate::i18n::cleaning().to_string()
             } else if selected_cats > 0 {
-                crate::i18n::clean_selected(
-                    selected_cats,
-                    &large_text::format_size(selected_size),
-                )
+                crate::i18n::clean_selected(selected_cats, &large_text::format_size(selected_size))
             } else {
                 crate::i18n::t("清理所选").to_string()
             })
@@ -394,7 +386,7 @@ impl Omall {
             div()
                 .flex()
                 .items_center()
-                .gap(px(12.))
+                .gap(theme::space_md())
                 .child(
                     div()
                         .flex()
@@ -407,12 +399,11 @@ impl Omall {
                                 .text_color(ink)
                                 .child(crate::i18n::t("系统清理")),
                         )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(muted)
-                                .child(crate::i18n::t("仅扫描当前用户可写目录（无需管理员权限），清理前会二次确认")),
-                        ),
+                        .child(div().text_size(theme::text_meta()).text_color(muted).child(
+                            crate::i18n::t(
+                                "仅扫描当前用户可写目录（无需管理员权限），清理前会二次确认",
+                            ),
+                        )),
                 )
                 .child(div().flex_1())
                 .child(scan_btn)
@@ -421,7 +412,7 @@ impl Omall {
         );
         header_children.push(
             div()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(muted)
                 .child(summary)
                 .into_any_element(),
@@ -448,7 +439,7 @@ impl Omall {
                     .child(
                         div()
                             .max_w(px(520.))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .line_height(relative(1.6))
                             .text_color(muted)
                             .child(crate::i18n::t("覆盖用户临时文件、浏览器缓存、AI 工具缓存、社交软件缓存、GPU 着色器缓存与崩溃转储；不会触碰聊天记录、登录状态与个人文件。")),
@@ -463,7 +454,11 @@ impl Omall {
             let is_sel = selected.contains(&key);
             let is_expanded = expanded.contains(&key);
             let risk = risk_label(result.risk);
-            let risk_color = if result.risk <= 1 { theme::success_press() } else { theme::warning() };
+            let risk_color = if result.risk <= 1 {
+                theme::success_press()
+            } else {
+                theme::warning()
+            };
 
             let checkbox = div()
                 .id(SharedString::from(format!("clean-check-{key}")))
@@ -481,7 +476,7 @@ impl Omall {
                 .when(is_sel, |d| {
                     d.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme::hex(0xffffff))
                             .child("✓"),
@@ -500,7 +495,7 @@ impl Omall {
                 .gap(px(6.))
                 .px(px(14.))
                 .py(px(11.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .bg(theme::panel_bg())
                 .border_1()
                 .border_color(if is_sel { accent } else { line })
@@ -530,7 +525,7 @@ impl Omall {
                                 .gap(px(7.))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_size(theme::text_label())
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(ink)
                                         .child(crate::i18n::s(&result.name)),
@@ -541,14 +536,14 @@ impl Omall {
                                         .py(px(1.))
                                         .rounded_full()
                                         .bg(risk_color.opacity(0.14))
-                                        .text_size(px(11.))
+                                        .text_size(theme::text_micro())
                                         .text_color(risk_color)
                                         .child(risk),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(theme::text_meta())
                                 .line_height(relative(1.5))
                                 .text_color(muted)
                                 .child(crate::i18n::s(&result.description)),
@@ -563,14 +558,14 @@ impl Omall {
                         .gap(px(2.))
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(theme::text_label())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(if result.total_size > 0 { ink } else { muted })
                                 .child(large_text::format_size(result.total_size)),
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(theme::text_caption())
                                 .text_color(muted)
                                 .child(crate::i18n::category_counts(
                                     result.file_count as usize,
@@ -597,13 +592,13 @@ impl Omall {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(theme::space_sm())
                             .h(px(24.))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .text_color(ink)
                                     .font_family(theme::FONT_MONO)
                                     .overflow_hidden()
@@ -614,7 +609,7 @@ impl Omall {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .text_color(muted)
                                     .child(large_text::format_size(target.size)),
                             )
@@ -624,7 +619,7 @@ impl Omall {
                 if result.targets.is_empty() {
                     detail.push(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(muted)
                             .child(crate::i18n::t("未在当前用户目录找到该分类的缓存"))
                             .into_any_element(),
@@ -632,7 +627,7 @@ impl Omall {
                 } else if result.targets.len() > shown {
                     detail.push(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(theme::text_caption())
                             .text_color(muted)
                             .child(crate::i18n::more_targets(shown, result.targets.len()))
                             .into_any_element(),
@@ -643,8 +638,8 @@ impl Omall {
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .p(px(8.))
-                        .rounded(px(8.))
+                        .p(theme::space_sm())
+                        .rounded(theme::radius_sm())
                         .bg(softer)
                         .children(detail),
                 );
@@ -653,15 +648,22 @@ impl Omall {
         }
 
         let mut children: Vec<AnyElement> = Vec::new();
-        children.push(div().flex().flex_col().gap(px(8.)).children(header_children).into_any_element());
+        children.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::space_sm())
+                .children(header_children)
+                .into_any_element(),
+        );
         if let Some(msg) = notice {
             children.push(
                 div()
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(theme::accent_soft())
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(accent)
                     .child(msg)
                     .into_any_element(),
@@ -673,16 +675,16 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .py(px(9.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(theme::warning().opacity(0.10))
                     .border_1()
                     .border_color(theme::warning().opacity(0.32))
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink)
                             .child(crate::i18n::confirm_clean(
                                 selected_cats,
@@ -693,13 +695,13 @@ impl Omall {
                         div()
                             .id("clean-confirm-yes")
                             .h(px(28.))
-                            .px(px(12.))
+                            .px(theme::space_md())
                             .flex()
                             .items_center()
-                            .rounded(px(8.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(theme::danger())
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::hex(0xffffff))
                             .hover(|s| s.opacity(0.86))
@@ -713,13 +715,13 @@ impl Omall {
                         div()
                             .id("clean-confirm-no")
                             .h(px(28.))
-                            .px(px(12.))
+                            .px(theme::space_md())
                             .flex()
                             .items_center()
-                            .rounded(px(8.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(softer)
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink)
                             .hover(|s| s.bg(line))
                             .child(crate::i18n::t("取消"))
@@ -739,7 +741,7 @@ impl Omall {
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .children(list_children)
                 .into_any_element(),
         );
@@ -753,8 +755,8 @@ impl Omall {
             .border_color(line)
             .bg(paper)
             .overflow_hidden()
-            .p(px(16.))
-            .gap(px(12.))
+            .p(theme::space_lg())
+            .gap(theme::space_md())
             .children(children)
             .into_any_element()
     }

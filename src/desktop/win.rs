@@ -35,7 +35,8 @@ pub fn desktop_dir() -> PathBuf {
         use windows_sys::Win32::System::Com::CoTaskMemFree;
         use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath};
         let mut ptr: *mut u16 = std::ptr::null_mut();
-        let hr = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut ptr) };
+        let hr =
+            unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut ptr) };
         if hr >= 0 && !ptr.is_null() {
             let len = unsafe {
                 let mut n = 0usize;
@@ -44,7 +45,8 @@ pub fn desktop_dir() -> PathBuf {
                 }
                 n
             };
-            let path = std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(ptr, len) });
+            let path =
+                std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(ptr, len) });
             unsafe { CoTaskMemFree(ptr as *const std::ffi::c_void) };
             let p = PathBuf::from(path);
             if p.is_dir() {
@@ -108,7 +110,7 @@ pub fn monitors() -> Vec<Monitor> {
             );
         }
         list.sort_by(|a, b| b.primary.cmp(&a.primary).then_with(|| a.id.cmp(&b.id)));
-        return list;
+        list
     }
     #[cfg(not(windows))]
     {
@@ -144,7 +146,12 @@ fn find_desktop_listview() -> Option<isize> {
             // 某些桌面环境只有 WorkerW/TopLevel 宿主
             shell = std::ptr::null_mut();
         }
-        let mut def = FindWindowExW(shell, std::ptr::null_mut(), defview.as_ptr(), std::ptr::null());
+        let mut def = FindWindowExW(
+            shell,
+            std::ptr::null_mut(),
+            defview.as_ptr(),
+            std::ptr::null(),
+        );
         if def.is_null() {
             // 枚举顶层 WorkerW，寻找挂载 SHELLDLL_DefView 的那个
             let mut worker = std::ptr::null_mut();
@@ -172,7 +179,12 @@ fn find_desktop_listview() -> Option<isize> {
         if def.is_null() {
             return None;
         }
-        let lv = FindWindowExW(def, std::ptr::null_mut(), listview.as_ptr(), std::ptr::null());
+        let lv = FindWindowExW(
+            def,
+            std::ptr::null_mut(),
+            listview.as_ptr(),
+            std::ptr::null(),
+        );
         if lv.is_null() {
             None
         } else {
@@ -262,7 +274,7 @@ fn is_window_visible(hwnd: isize) -> bool {
 
 #[cfg(windows)]
 fn show_icon_window(hwnd: isize, show: bool) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOW, ShowWindow};
     if hwnd != 0 {
         unsafe {
             ShowWindow(
@@ -349,7 +361,7 @@ pub fn hide_desktop_icons(parent_pid: u32) -> Result<(), String> {
         if !already {
             spawn_watchdog();
         }
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -404,7 +416,9 @@ pub fn desktop_icons_visible() -> Option<bool> {
 #[cfg(windows)]
 fn process_alive(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
-    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
     if pid == 0 {
         return false;
     }
@@ -460,11 +474,11 @@ pub fn apply_fence_window_style(hwnd: isize) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, HWND_BOTTOM, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
-            WS_BORDER, WS_CAPTION, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_APPWINDOW,
-            WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
-            WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+            GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_BOTTOM, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, WS_BORDER,
+            WS_CAPTION, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_DLGMODALFRAME,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+            WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
         };
         if hwnd == 0 {
             return;
@@ -606,7 +620,7 @@ pub fn set_window_rect(hwnd: isize, x: i32, y: i32, w: i32, h: i32) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+            SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos,
         };
         if hwnd == 0 {
             return;
@@ -698,7 +712,11 @@ mod tests {
         let monitors = monitors();
         assert!(!monitors.is_empty());
         assert!(monitors.iter().any(|m| m.primary));
-        assert!(monitors.iter().all(|m| m.bounds.w > 0.0 && m.bounds.h > 0.0));
+        assert!(
+            monitors
+                .iter()
+                .all(|m| m.bounds.w > 0.0 && m.bounds.h > 0.0)
+        );
         let work = primary_work_area();
         assert!(work.w > 0.0 && work.h > 0.0);
     }

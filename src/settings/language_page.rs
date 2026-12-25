@@ -13,8 +13,8 @@ impl SettingsView {
                     .id(SharedString::from(id))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .py(px(12.))
+                    .gap(theme::space_md())
+                    .py(theme::space_md())
                     .border_b_1()
                     .border_color(theme::stroke())
                     .cursor_pointer()
@@ -36,11 +36,7 @@ impl SettingsView {
                             .justify_center()
                             .when(selected, |d| {
                                 d.child(
-                                    div()
-                                        .w(px(7.))
-                                        .h(px(7.))
-                                        .rounded_full()
-                                        .bg(theme::accent()),
+                                    div().w(px(7.)).h(px(7.)).rounded_full().bg(theme::accent()),
                                 )
                             }),
                     )
@@ -53,7 +49,7 @@ impl SettingsView {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(theme::text_label())
                                     .font_weight(if selected {
                                         FontWeight::MEDIUM
                                     } else {
@@ -64,7 +60,7 @@ impl SettingsView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .line_height(relative(1.5))
                                     .text_color(theme::ink2())
                                     .child(language.description()),
@@ -72,7 +68,7 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(theme::ink2().opacity(0.85))
                             .child(language.native_name()),
                     )
@@ -95,7 +91,7 @@ impl SettingsView {
             vec![
                 div()
                     .w_full()
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .border_1()
                     .border_color(theme::stroke())
                     .overflow_hidden()
@@ -113,7 +109,7 @@ impl SettingsView {
                             .child(img(assets::brand_image()).w(px(14.)).h(px(14.)))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(theme::text_caption())
                                     .text_color(theme::ink2())
                                     .child(format!("omall · {}", i18n::t("设置"))),
                             ),
@@ -127,13 +123,13 @@ impl SettingsView {
                                     .flex_shrink_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(4.))
+                                    .gap(theme::space_xs())
                                     .p(px(10.))
                                     .border_r_1()
                                     .border_color(theme::stroke())
                                     .child(
                                         div()
-                                            .text_size(px(11.))
+                                            .text_size(theme::text_micro())
                                             .text_color(theme::ink2().opacity(0.75))
                                             .child(i18n::t("偏好")),
                                     )
@@ -143,11 +139,11 @@ impl SettingsView {
                                             .px(px(7.))
                                             .flex()
                                             .items_center()
-                                            .rounded(px(6.))
+                                            .rounded(theme::radius_xs())
                                             .bg(theme::panel_bg())
                                             .border_1()
                                             .border_color(theme::stroke())
-                                            .text_size(px(11.5))
+                                            .text_size(theme::text_caption())
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(theme::ink())
                                             .child(i18n::t("常规")),
@@ -160,20 +156,20 @@ impl SettingsView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .p(px(12.))
+                                    .p(theme::space_md())
                                     .flex()
                                     .flex_col()
-                                    .gap(px(4.))
+                                    .gap(theme::space_xs())
                                     .child(
                                         div()
-                                            .text_size(px(13.))
+                                            .text_size(theme::text_label())
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme::ink())
                                             .child(i18n::t("界面语言")),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.5))
+                                            .text_size(theme::text_caption())
                                             .text_color(theme::ink2())
                                             .child(i18n::t(
                                                 "选择界面语言，或跟随系统显示语言自动切换。",
@@ -190,13 +186,13 @@ impl SettingsView {
                                             .border_color(theme::stroke())
                                             .child(
                                                 div()
-                                                    .text_size(px(11.5))
+                                                    .text_size(theme::text_caption())
                                                     .text_color(theme::ink2())
                                                     .child(i18n::t("点击关闭按钮时")),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.))
+                                                    .text_size(theme::text_micro())
                                                     .text_color(theme::ink())
                                                     .child(i18n::t("最小化到任务栏")),
                                             ),
@@ -211,7 +207,7 @@ impl SettingsView {
                                             .border_color(theme::stroke())
                                             .child(
                                                 div()
-                                                    .text_size(px(11.5))
+                                                    .text_size(theme::text_caption())
                                                     .text_color(theme::ink2())
                                                     .child(i18n::t("开机自启")),
                                             )
@@ -220,7 +216,7 @@ impl SettingsView {
                                                     .flex()
                                                     .items_center()
                                                     .gap(px(5.))
-                                                    .text_size(px(11.))
+                                                    .text_size(theme::text_micro())
                                                     .text_color(theme::success_press())
                                                     .child(
                                                         div()
@@ -254,7 +250,7 @@ fn preview_nav_item(label: &str) -> AnyElement {
         .px(px(7.))
         .flex()
         .items_center()
-        .text_size(px(11.5))
+        .text_size(theme::text_caption())
         .text_color(theme::ink2())
         .child(label.to_string())
         .into_any_element()

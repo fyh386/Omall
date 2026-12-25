@@ -18,7 +18,11 @@ impl Omall {
         let favorites = self.files.favorites.clone();
         let favorites_collapsed = self.files.favorites_collapsed;
         let drives = self.files.drives.clone();
-        let local_drives: Vec<DriveInfo> = drives.iter().filter(|d| !d.kind.is_network()).cloned().collect();
+        let local_drives: Vec<DriveInfo> = drives
+            .iter()
+            .filter(|d| !d.kind.is_network())
+            .cloned()
+            .collect();
         let expanded = &self.files.expanded;
         let tree_children = &self.files.tree_children;
         let profile = home_dir();
@@ -46,7 +50,7 @@ impl Omall {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(7.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .when(!enabled, |d| d.opacity(0.35))
                 .hover(move |s| s.bg(soft))
@@ -59,26 +63,32 @@ impl Omall {
             .items_center()
             .gap(px(2.))
             .px(px(10.))
-            .child(nav_btn("files-back", Icon::Prev, has_back).on_click(cx.listener(
-                |this, _: &ClickEvent, window, cx| {
-                    this.files.last_click = None;
-                    this.files.go_back(window, cx);
-                    cx.notify();
-                },
-            )))
-            .child(nav_btn("files-forward", Icon::Next, has_forward).on_click(cx.listener(
-                |this, _: &ClickEvent, window, cx| {
-                    this.files.last_click = None;
-                    this.files.go_forward(window, cx);
-                    cx.notify();
-                },
-            )))
-            .child(nav_btn("files-refresh", Icon::Refresh, true).on_click(cx.listener(
-                |this, _: &ClickEvent, _window, cx| {
-                    this.files.refresh();
-                    cx.notify();
-                },
-            )));
+            .child(
+                nav_btn("files-back", Icon::Prev, has_back).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        this.files.last_click = None;
+                        this.files.go_back(window, cx);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                nav_btn("files-forward", Icon::Next, has_forward).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        this.files.last_click = None;
+                        this.files.go_forward(window, cx);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                nav_btn("files-refresh", Icon::Refresh, true).on_click(cx.listener(
+                    |this, _: &ClickEvent, _window, cx| {
+                        this.files.refresh();
+                        cx.notify();
+                    },
+                )),
+            );
 
         // ---- 侧栏内容 ----
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -93,15 +103,23 @@ impl Omall {
                 .gap(px(10.))
                 .h(px(34.))
                 .px(px(10.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .when(home_active, |d| d.bg(theme::accent_soft()))
                 .hover(move |s| s.bg(soft))
-                .child(assets::icon(Icon::Home, 16., if home_active { accent } else { ink2 }))
+                .child(assets::icon(
+                    Icon::Home,
+                    16.,
+                    if home_active { accent } else { ink2 },
+                ))
                 .child(
                     div()
-                        .text_size(px(13.5))
-                        .font_weight(if home_active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                        .text_size(theme::text_body())
+                        .font_weight(if home_active {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
                         .text_color(if home_active { accent } else { ink })
                         .child(crate::i18n::t("主页")),
                 )
@@ -111,7 +129,13 @@ impl Omall {
                 }))
                 .into_any_element(),
         );
-        rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
+        rows.push(
+            div()
+                .h(px(1.))
+                .bg(line)
+                .mx(theme::space_xs())
+                .into_any_element(),
+        );
 
         // 直达
         let direct_collapsed = self.files.direct_collapsed;
@@ -123,13 +147,13 @@ impl Omall {
                 .gap(px(9.))
                 .h(px(30.))
                 .px(px(10.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .hover(move |s| s.bg(soft))
                 .child(assets::icon(Icon::Link, 16., ink2))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(theme::text_body())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(crate::i18n::t("直达")),
@@ -155,7 +179,7 @@ impl Omall {
                     .gap(px(10.))
                     .h(px(34.))
                     .px(px(10.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(soft))
@@ -164,7 +188,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
                             .text_color(if is_sel { accent } else { ink })
                             .overflow_hidden()
@@ -177,8 +201,7 @@ impl Omall {
                         cx.notify();
                     }));
                 rows.push(
-                    super::dnd::with_folder_target(fav_el, cx, loc_drop, fav_hi)
-                        .into_any_element(),
+                    super::dnd::with_folder_target(fav_el, cx, loc_drop, fav_hi).into_any_element(),
                 );
             }
         }
@@ -187,7 +210,7 @@ impl Omall {
         let fav_header_children: Vec<AnyElement> = vec![
             assets::icon(Icon::Pin, 16., ink2).into_any_element(),
             div()
-                .text_size(px(13.5))
+                .text_size(theme::text_body())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ink)
                 .child(crate::i18n::t("收藏夹"))
@@ -201,7 +224,7 @@ impl Omall {
                 .gap(px(9.))
                 .h(px(30.))
                 .px(px(10.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .hover(move |s| s.bg(soft))
                 .children(fav_header_children)
@@ -217,7 +240,7 @@ impl Omall {
                     div()
                         .px(px(14.))
                         .py(px(3.))
-                        .text_size(px(12.))
+                        .text_size(theme::text_meta())
                         .text_color(ink2)
                         .child(crate::i18n::t("右键文件或文件夹可加入收藏夹"))
                         .into_any_element(),
@@ -236,60 +259,61 @@ impl Omall {
                 let drop_dir = fav_path.as_ref().filter(|p| p.is_dir()).cloned();
                 let path_rm = fav_path.clone();
                 let fav_el = div()
-                        .id(SharedString::from(format!("files-fav-{i}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .h(px(34.))
-                        .px(px(10.))
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .when(is_sel, |d| d.bg(theme::accent_soft()))
-                        .hover(move |s| s.bg(soft))
-                        .child(assets::icon(fav.icon, 16., fav.color))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13.))
-                                .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
-                                .text_color(if is_sel { accent } else { ink })
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(fav.label.clone()),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("files-fav-rm-{i}")))
-                                .w(px(20.))
-                                .h(px(20.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(5.))
-                                .cursor_pointer()
-                                .text_size(px(12.))
-                                .text_color(ink2.opacity(0.75))
-                                .hover(move |s| s.bg(soft).text_color(ink))
-                                .child("×")
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                                    if let Some(p) = &path_rm {
-                                        this.files.remove_favorite(p, cx);
-                                    }
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                })),
-                        )
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            if let Some(p) = &fav_path {
-                                this.open_favorite_path(p.clone(), window, cx);
-                            }
-                            cx.notify();
-                        }));
+                    .id(SharedString::from(format!("files-fav-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(34.))
+                    .px(px(10.))
+                    .rounded(theme::radius_sm())
+                    .cursor_pointer()
+                    .when(is_sel, |d| d.bg(theme::accent_soft()))
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(fav.icon, 16., fav.color))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(theme::text_label())
+                            .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
+                            .text_color(if is_sel { accent } else { ink })
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(fav.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("files-fav-rm-{i}")))
+                            .w(px(20.))
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(theme::radius_xs())
+                            .cursor_pointer()
+                            .text_size(theme::text_meta())
+                            .text_color(ink2.opacity(0.75))
+                            .hover(move |s| s.bg(soft).text_color(ink))
+                            .child("×")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                                if let Some(p) = &path_rm {
+                                    this.files.remove_favorite(p, cx);
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if let Some(p) = &fav_path {
+                            this.open_favorite_path(p.clone(), window, cx);
+                        }
+                        cx.notify();
+                    }));
                 rows.push(match drop_dir {
-                    Some(dir) => super::dnd::with_folder_target(fav_el, cx, dir, fav_hi)
-                        .into_any_element(),
+                    Some(dir) => {
+                        super::dnd::with_folder_target(fav_el, cx, dir, fav_hi).into_any_element()
+                    }
                     None => fav_el.into_any_element(),
                 });
             }
@@ -301,27 +325,31 @@ impl Omall {
         rows.push(
             super::dnd::with_special_target(
                 div()
-                .id("files-side-recycle")
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(34.))
-                .px(px(10.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .when(recycle_active, |d| d.bg(theme::accent_soft()))
-                .hover(move |s| s.bg(soft))
-                .child(assets::icon(Icon::Trash, 16., if recycle_active { accent } else { ink2 }))
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .text_color(if recycle_active { accent } else { ink })
-                        .child(crate::i18n::t("回收站")),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.files.open_recycle_bin(window, cx);
-                    cx.notify();
-                })),
+                    .id("files-side-recycle")
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(34.))
+                    .px(px(10.))
+                    .rounded(theme::radius_sm())
+                    .cursor_pointer()
+                    .when(recycle_active, |d| d.bg(theme::accent_soft()))
+                    .hover(move |s| s.bg(soft))
+                    .child(assets::icon(
+                        Icon::Trash,
+                        16.,
+                        if recycle_active { accent } else { ink2 },
+                    ))
+                    .child(
+                        div()
+                            .text_size(theme::text_body())
+                            .text_color(if recycle_active { accent } else { ink })
+                            .child(crate::i18n::t("回收站")),
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.files.open_recycle_bin(window, cx);
+                        cx.notify();
+                    })),
                 cx,
                 "recycle",
                 recycle_hi,
@@ -329,7 +357,13 @@ impl Omall {
             .into_any_element(),
         );
 
-        rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
+        rows.push(
+            div()
+                .h(px(1.))
+                .bg(line)
+                .mx(theme::space_xs())
+                .into_any_element(),
+        );
 
         // 此电脑
         rows.push(
@@ -342,7 +376,7 @@ impl Omall {
                 .child(assets::icon(Icon::Drive, 16., ink2))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(theme::text_body())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(crate::i18n::t("此电脑")),
@@ -360,8 +394,8 @@ impl Omall {
                     .items_center()
                     .gap(px(2.))
                     .h(px(32.))
-                    .pr(px(8.))
-                    .rounded(px(8.))
+                    .pr(theme::space_sm())
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(soft))
@@ -375,7 +409,11 @@ impl Omall {
                             .justify_center()
                             .cursor_pointer()
                             .child(assets::icon(
-                                if is_expanded { Icon::ChevronDown } else { Icon::ChevronRight },
+                                if is_expanded {
+                                    Icon::ChevronDown
+                                } else {
+                                    Icon::ChevronRight
+                                },
                                 11.,
                                 ink2,
                             ))
@@ -385,13 +423,17 @@ impl Omall {
                                 cx.notify();
                             })),
                     )
-                    .child(assets::icon(Icon::User, 15., if is_sel { accent } else { ink2 }))
+                    .child(assets::icon(
+                        Icon::User,
+                        15.,
+                        if is_sel { accent } else { ink2 },
+                    ))
                     .child(div().w(px(4.)))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
+                            .text_size(theme::text_label())
                             .text_color(if is_sel { accent } else { ink })
                             .overflow_hidden()
                             .text_ellipsis()
@@ -424,17 +466,21 @@ impl Omall {
                                 .gap(px(7.))
                                 .h(px(30.))
                                 .pl(px(30.))
-                                .pr(px(8.))
-                                .rounded(px(7.))
+                                .pr(theme::space_sm())
+                                .rounded(theme::radius_sm())
                                 .cursor_pointer()
                                 .when(sel, |d| d.bg(theme::accent_soft()))
                                 .hover(move |s| s.bg(soft))
-                                .child(assets::icon(Icon::Files, 14., if sel { accent } else { ink2 }))
+                                .child(assets::icon(
+                                    Icon::Files,
+                                    14.,
+                                    if sel { accent } else { ink2 },
+                                ))
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .text_size(px(12.5))
+                                        .text_size(theme::text_ui())
                                         .text_color(ink)
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -455,7 +501,7 @@ impl Omall {
                             .pl(px(28.))
                             .flex()
                             .items_center()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
                             .child(crate::i18n::t("正在加载…"))
                             .into_any_element(),
@@ -487,14 +533,16 @@ impl Omall {
                             .items_center()
                             .gap(px(2.))
                             .h(px(44.))
-                            .pr(px(8.))
-                            .rounded(px(8.))
+                            .pr(theme::space_sm())
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .when(is_sel, |d| d.bg(theme::accent_soft()))
                             .hover(move |s| s.bg(soft))
                             .child(
                                 div()
-                                    .id(SharedString::from(format!("files-drive-toggle-{prefix}-{di}")))
+                                    .id(SharedString::from(format!(
+                                        "files-drive-toggle-{prefix}-{di}"
+                                    )))
                                     .w(px(18.))
                                     .h(px(30.))
                                     .flex()
@@ -502,7 +550,11 @@ impl Omall {
                                     .justify_center()
                                     .cursor_pointer()
                                     .child(assets::icon(
-                                        if is_expanded { Icon::ChevronDown } else { Icon::ChevronRight },
+                                        if is_expanded {
+                                            Icon::ChevronDown
+                                        } else {
+                                            Icon::ChevronRight
+                                        },
                                         11.,
                                         ink2,
                                     ))
@@ -528,12 +580,12 @@ impl Omall {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(4.))
+                                            .gap(theme::space_xs())
                                             .child(
                                                 div()
                                                     .flex_1()
                                                     .min_w_0()
-                                                    .text_size(px(13.))
+                                                    .text_size(theme::text_label())
                                                     .text_color(ink)
                                                     .overflow_hidden()
                                                     .text_ellipsis()
@@ -542,25 +594,20 @@ impl Omall {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.5))
+                                                    .text_size(theme::text_caption())
                                                     .text_color(ink2)
                                                     .flex_shrink_0()
                                                     .child(free),
                                             ),
                                     )
                                     .child(
-                                        div()
-                                            .w(px(126.))
-                                            .h(px(4.))
-                                            .rounded_full()
-                                            .bg(line)
-                                            .child(
-                                                div()
-                                                    .w(px((126.0 * ratio).max(1.0)))
-                                                    .h_full()
-                                                    .rounded_full()
-                                                    .bg(bar_color),
-                                            ),
+                                        div().w(px(126.)).h(px(4.)).rounded_full().bg(line).child(
+                                            div()
+                                                .w(px((126.0 * ratio).max(1.0)))
+                                                .h_full()
+                                                .rounded_full()
+                                                .bg(bar_color),
+                                        ),
                                     ),
                             )
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -577,7 +624,7 @@ impl Omall {
                                     .pl(px(28.))
                                     .flex()
                                     .items_center()
-                                    .text_size(px(12.))
+                                    .text_size(theme::text_meta())
                                     .text_color(ink2)
                                     .child(crate::i18n::t("正在加载…"))
                                     .into_any_element(),
@@ -593,33 +640,41 @@ impl Omall {
                                 let sel = current_loc.dir() == Some(&p);
                                 col.push(
                                     div()
-                                        .id(SharedString::from(format!("files-tree-drive-{prefix}-{di}-{ci}")))
+                                        .id(SharedString::from(format!(
+                                            "files-tree-drive-{prefix}-{di}-{ci}"
+                                        )))
                                         .flex()
                                         .items_center()
                                         .gap(px(7.))
                                         .h(px(30.))
                                         .pl(px(30.))
-                                        .pr(px(8.))
-                                        .rounded(px(7.))
+                                        .pr(theme::space_sm())
+                                        .rounded(theme::radius_sm())
                                         .cursor_pointer()
                                         .when(sel, |d| d.bg(theme::accent_soft()))
                                         .hover(move |s| s.bg(soft))
-                                        .child(assets::icon(Icon::Files, 14., if sel { accent } else { ink2 }))
+                                        .child(assets::icon(
+                                            Icon::Files,
+                                            14.,
+                                            if sel { accent } else { ink2 },
+                                        ))
                                         .child(
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .text_size(px(13.))
+                                                .text_size(theme::text_label())
                                                 .text_color(ink)
                                                 .overflow_hidden()
                                                 .text_ellipsis()
                                                 .whitespace_nowrap()
                                                 .child(cname),
                                         )
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                            this.files.open_dir(p.clone(), window, cx);
-                                            cx.notify();
-                                        }))
+                                        .on_click(cx.listener(
+                                            move |this, _: &ClickEvent, window, cx| {
+                                                this.files.open_dir(p.clone(), window, cx);
+                                                cx.notify();
+                                            },
+                                        ))
                                         .into_any_element(),
                                 );
                             }
@@ -631,7 +686,13 @@ impl Omall {
         };
         rows.extend(drive_rows(&local_drives, "local"));
 
-        rows.push(div().h(px(1.)).bg(line).mx(px(4.)).into_any_element());
+        rows.push(
+            div()
+                .h(px(1.))
+                .bg(line)
+                .mx(theme::space_xs())
+                .into_any_element(),
+        );
 
         // 标签页
         rows.push(
@@ -644,7 +705,7 @@ impl Omall {
                 .child(assets::icon(Icon::Tabs, 16., ink2))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(theme::text_body())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(crate::i18n::t("标签页")),
@@ -658,7 +719,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(Icon::Plus, 14., ink2))
@@ -675,7 +736,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(Icon::Copy, 14., ink2))
@@ -696,53 +757,57 @@ impl Omall {
                 .as_deref()
                 .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
             let tab_el = div()
-                    .id(SharedString::from(format!("files-tab-{ti}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .h(px(34.))
-                    .px(px(10.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(theme::accent_soft()))
-                    .hover(move |s| s.bg(soft))
-                    .child(assets::icon(Icon::Files, 15., if active { accent } else { ink2 }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.5))
-                            .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
-                            .text_color(if active { accent } else { ink })
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("files-tab-close-{ti}")))
-                            .w(px(18.))
-                            .h(px(18.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(4.))
-                            .cursor_pointer()
-                            .text_size(px(12.))
-                            .text_color(ink2)
-                            .hover(move |s| s.bg(soft).text_color(ink))
-                            .child("×")
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.files.close_tab(ti, window, cx);
-                                cx.stop_propagation();
-                                cx.notify();
-                            })),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.files.switch_tab(ti, window, cx);
-                        cx.notify();
-                    }));
+                .id(SharedString::from(format!("files-tab-{ti}")))
+                .flex()
+                .items_center()
+                .gap(theme::space_sm())
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(theme::radius_sm())
+                .cursor_pointer()
+                .when(active, |d| d.bg(theme::accent_soft()))
+                .hover(move |s| s.bg(soft))
+                .child(assets::icon(
+                    Icon::Files,
+                    15.,
+                    if active { accent } else { ink2 },
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(theme::text_ui())
+                        .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
+                        .text_color(if active { accent } else { ink })
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("files-tab-close-{ti}")))
+                        .w(px(18.))
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_size(theme::text_meta())
+                        .text_color(ink2)
+                        .hover(move |s| s.bg(soft).text_color(ink))
+                        .child("×")
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.files.close_tab(ti, window, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        })),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.files.switch_tab(ti, window, cx);
+                    cx.notify();
+                }));
             rows.push(match tab_dir {
                 Some(dir) => {
                     super::dnd::with_folder_target(tab_el, cx, dir, tab_hi).into_any_element()
@@ -775,11 +840,7 @@ impl Omall {
                     .pb(px(10.))
                     .children(rows),
             )
-            .child(
-                div()
-                    .h(px(1.))
-                    .bg(line),
-            )
+            .child(div().h(px(1.)).bg(line))
             .child(
                 div()
                     .id("files-side-more")
@@ -788,13 +849,13 @@ impl Omall {
                     .gap(px(10.))
                     .h(px(38.))
                     .px(px(14.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(Icon::Plus, 16., ink2))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(theme::text_body())
                             .text_color(ink)
                             .child(crate::i18n::t("更多功能")),
                     )
@@ -811,13 +872,13 @@ impl Omall {
                     .gap(px(10.))
                     .h(px(38.))
                     .px(px(14.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .cursor_pointer()
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(Icon::Settings, 16., ink2))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(theme::text_body())
                             .text_color(ink)
                             .child(crate::i18n::t("设置")),
                     )

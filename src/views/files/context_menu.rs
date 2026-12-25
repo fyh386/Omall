@@ -29,12 +29,12 @@ impl Omall {
                 .id(id)
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(theme::space_sm())
                 .h(px(28.))
                 .px(px(9.))
-                .rounded(px(6.))
+                .rounded(theme::radius_xs())
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(if is_danger { danger } else { ink })
                 .hover(move |s| s.bg(soft))
                 .child(crate::i18n::s(&label))
@@ -137,7 +137,7 @@ impl Omall {
                 .files
                 .undo_entries
                 .last()
-                .map(|e| crate::i18n::undo_action(&crate::i18n::s(&e.verb())));
+                .map(|e| crate::i18n::undo_action(&crate::i18n::s(e.verb())));
             if let Some(label) = undo_label {
                 rows.push(
                     item("files-ctx-undo", label, false)
@@ -153,7 +153,7 @@ impl Omall {
                 .files
                 .redo_entries
                 .last()
-                .map(|e| crate::i18n::redo_action(&crate::i18n::s(&e.verb())));
+                .map(|e| crate::i18n::redo_action(&crate::i18n::s(e.verb())));
             if let Some(label) = redo_label {
                 rows.push(
                     item("files-ctx-redo", label, false)
@@ -165,7 +165,8 @@ impl Omall {
                         .into_any_element(),
                 );
             }
-            if self.files.undo_entries.last().is_some() || self.files.redo_entries.last().is_some() {
+            if self.files.undo_entries.last().is_some() || self.files.redo_entries.last().is_some()
+            {
                 rows.push(separator());
             }
             if let Some(entry) = &single {
@@ -190,10 +191,7 @@ impl Omall {
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     this.files.context_menu = None;
                                     this.route_path(e.path.clone(), window, cx);
-                                    this.files.notice = Some(format!(
-                                        "已在标签页打开：{}",
-                                        e.name
-                                    ));
+                                    this.files.notice = Some(format!("已在标签页打开：{}", e.name));
                                     cx.notify();
                                 }))
                                 .into_any_element(),
@@ -217,10 +215,8 @@ impl Omall {
                                 this.files.context_menu = None;
                                 match crate::files::open_with_system(&e.path) {
                                     Ok(()) => {
-                                        this.files.notice = Some(format!(
-                                            "已用系统默认程序打开：{}",
-                                            e.name
-                                        ))
+                                        this.files.notice =
+                                            Some(format!("已用系统默认程序打开：{}", e.name))
                                     }
                                     Err(err) => this.files.notice = Some(err),
                                 }
@@ -262,7 +258,11 @@ impl Omall {
             rows.push(
                 item(
                     "files-ctx-copy",
-                    if n > 1 { crate::i18n::copy_selected(n) } else { crate::i18n::t("复制").into() },
+                    if n > 1 {
+                        crate::i18n::copy_selected(n)
+                    } else {
+                        crate::i18n::t("复制").into()
+                    },
                     false,
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -275,7 +275,11 @@ impl Omall {
             rows.push(
                 item(
                     "files-ctx-cut",
-                    if n > 1 { crate::i18n::cut_selected(n) } else { crate::i18n::t("剪切").into() },
+                    if n > 1 {
+                        crate::i18n::cut_selected(n)
+                    } else {
+                        crate::i18n::t("剪切").into()
+                    },
                     false,
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -418,7 +422,7 @@ impl Omall {
                     .max_h(px(super::CONTEXT_MENU_MAX_H))
                     .overflow_y_scroll()
                     .p(px(5.))
-                    .rounded(px(9.))
+                    .rounded(theme::radius_md())
                     .bg(card)
                     .border_1()
                     .border_color(line)

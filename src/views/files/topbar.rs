@@ -44,7 +44,7 @@ impl Omall {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
                 .when(active, |d| d.bg(theme::accent_soft()))
                 .when(!enabled, |d| d.opacity(0.45))
@@ -60,7 +60,7 @@ impl Omall {
                 .h(px(34.))
                 .flex()
                 .items_center()
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .bg(theme::window_bg())
                 .border_1()
                 .border_color(line)
@@ -72,7 +72,7 @@ impl Omall {
                         .w_full()
                         .h(px(28.))
                         .px(px(2.))
-                        .text_size(px(13.)),
+                        .text_size(theme::text_label()),
                 )
                 .into_any_element()
         } else {
@@ -86,22 +86,24 @@ impl Omall {
                     .as_deref()
                     .is_some_and(|p| self.files.drag_hover.as_deref() == Some(p));
                 let crumb_el = div()
-                        .id(SharedString::from(format!("files-crumb-{si}")))
-                        .h(px(26.))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(6.))
-                        .text_size(px(13.))
-                        .when(is_last, |d| d.font_weight(FontWeight::SEMIBOLD))
-                        .text_color(if is_last { ink } else { ink2 })
-                        .child(label);
+                    .id(SharedString::from(format!("files-crumb-{si}")))
+                    .h(px(26.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .rounded(theme::radius_xs())
+                    .text_size(theme::text_label())
+                    .when(is_last, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .text_color(if is_last { ink } else { ink2 })
+                    .child(label);
                 crumbs.push(match drop_dir {
                     Some(dir) => super::dnd::with_folder_target(crumb_el, cx, dir, drop_hi)
                         .into_any_element(),
                     None => crumb_el.into_any_element(),
                 });
-                crumbs.push(assets::icon(Icon::ChevronRight, 10., ink2.opacity(0.8)).into_any_element());
+                crumbs.push(
+                    assets::icon(Icon::ChevronRight, 10., ink2.opacity(0.8)).into_any_element(),
+                );
             }
             div()
                 .id("files-path-bar")
@@ -111,7 +113,7 @@ impl Omall {
                 .flex()
                 .items_center()
                 .gap(px(1.))
-                .rounded(px(8.))
+                .rounded(theme::radius_sm())
                 .bg(theme::window_bg())
                 .border_1()
                 .border_color(line)
@@ -128,7 +130,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(6.))
+                        .rounded(theme::radius_xs())
                         .cursor_pointer()
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(Icon::ChevronDown, 13., ink2))
@@ -156,7 +158,7 @@ impl Omall {
             .items_center()
             .gap(px(7.))
             .px(px(10.))
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .bg(theme::window_bg())
             .border_1()
             .border_color(line)
@@ -167,7 +169,7 @@ impl Omall {
                     .bordered(false)
                     .w_full()
                     .h(px(28.))
-                    .text_size(px(13.)),
+                    .text_size(theme::text_label()),
             )
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
                 if ev.keystroke.key == "enter" && this.files.search_active() {
@@ -182,7 +184,11 @@ impl Omall {
             actions.push(
                 tool_btn(
                     "files-act-open".into(),
-                    if is_recycle { Icon::Up } else { Icon::ArrowRight },
+                    if is_recycle {
+                        Icon::Up
+                    } else {
+                        Icon::ArrowRight
+                    },
                     false,
                     true,
                     false,
@@ -235,12 +241,18 @@ impl Omall {
             );
         } else if !is_recycle {
             actions.push(
-                tool_btn("files-act-paste".into(), Icon::Paste, false, has_clipboard, false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.files.paste();
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+                tool_btn(
+                    "files-act-paste".into(),
+                    Icon::Paste,
+                    false,
+                    has_clipboard,
+                    false,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    this.files.paste();
+                    cx.notify();
+                }))
+                .into_any_element(),
             );
             actions.push(
                 tool_btn("files-act-newfolder".into(), Icon::Plus, false, true, false)
@@ -252,12 +264,18 @@ impl Omall {
             );
         } else {
             actions.push(
-                tool_btn("files-act-refresh-recycle".into(), Icon::Refresh, false, true, false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                        this.files.refresh();
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+                tool_btn(
+                    "files-act-refresh-recycle".into(),
+                    Icon::Refresh,
+                    false,
+                    true,
+                    false,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    this.files.refresh();
+                    cx.notify();
+                }))
+                .into_any_element(),
             );
         }
 
@@ -279,9 +297,11 @@ impl Omall {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .when(active, |d| d.bg(theme::panel_bg()).border_1().border_color(line))
+                    .when(active, |d| {
+                        d.bg(theme::panel_bg()).border_1().border_color(line)
+                    })
                     .when(!active, |d| d.hover(move |s| s.bg(soft)))
                     .child(assets::icon(icon, 15., if active { accent } else { ink2 }))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -297,7 +317,7 @@ impl Omall {
             .gap(px(1.))
             .h(px(30.))
             .px(px(3.))
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .bg(theme::window_bg())
             .border_1()
             .border_color(line)
@@ -310,7 +330,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(Icon::ChevronDown, 12., ink2))
@@ -325,11 +345,12 @@ impl Omall {
             .items_center()
             .gap(px(1.))
             .child(
-                tool_btn("files-sort".into(), Icon::Sort, false, true, false)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                tool_btn("files-sort".into(), Icon::Sort, false, true, false).on_click(
+                    cx.listener(|this, _: &ClickEvent, _window, cx| {
                         this.files.toggle_sort_direction();
                         cx.notify();
-                    })),
+                    }),
+                ),
             )
             .child(
                 div()
@@ -340,7 +361,7 @@ impl Omall {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(Icon::ChevronDown, 11., ink2))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -354,34 +375,39 @@ impl Omall {
                         cx.notify();
                     })),
             )
-            .child(
-                div().w(px(1.)).h(px(18.)).bg(line),
-            );
+            .child(div().w(px(1.)).h(px(18.)).bg(line));
 
-        let preview_btn = tool_btn("files-preview".into(), Icon::PreviewPane, preview_open, true, false)
-            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                this.files.toggle_preview();
-                cx.notify();
-            }));
+        let preview_btn = tool_btn(
+            "files-preview".into(),
+            Icon::PreviewPane,
+            preview_open,
+            true,
+            false,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+            this.files.toggle_preview();
+            cx.notify();
+        }));
         let split_btn = tool_btn("files-split".into(), Icon::SplitPane, split, true, false)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.files.toggle_split(window, cx);
                 cx.notify();
             }));
 
-        let up_btn = tool_btn("files-up".into(), Icon::Up, false, can_up, false)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+        let up_btn = tool_btn("files-up".into(), Icon::Up, false, can_up, false).on_click(
+            cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.files.last_click = None;
                 this.files.go_up(window, cx);
                 cx.notify();
-            }));
+            }),
+        );
 
         div()
             .h(px(54.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(theme::space_sm())
             .px(px(14.))
             .bg(card)
             .border_b_1()
@@ -420,12 +446,17 @@ impl Omall {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .px(px(12.))
+                    .gap(theme::space_sm())
+                    .px(theme::space_md())
                     .bg(card)
                     .border_b_1()
                     .border_color(line)
-                    .child(div().text_size(px(12.)).text_color(ink2).child(crate::i18n::t("重命名为")))
+                    .child(
+                        div()
+                            .text_size(theme::text_meta())
+                            .text_color(ink2)
+                            .child(crate::i18n::t("重命名为")),
+                    )
                     .child(
                         div().w(px(260.)).child(
                             Input::new(&self.files.rename_input)
@@ -433,8 +464,8 @@ impl Omall {
                                 .bordered(true)
                                 .w_full()
                                 .h(px(28.))
-                                .px(px(8.))
-                                .text_size(px(12.)),
+                                .px(theme::space_sm())
+                                .text_size(theme::text_meta()),
                         ),
                     )
                     .child(
@@ -444,10 +475,10 @@ impl Omall {
                             .px(px(11.))
                             .flex()
                             .items_center()
-                            .rounded(px(7.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(accent.opacity(0.16))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(accent)
                             .child(crate::i18n::t("确定"))
@@ -463,10 +494,10 @@ impl Omall {
                             .px(px(11.))
                             .flex()
                             .items_center()
-                            .rounded(px(7.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(soft)
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
                             .child(crate::i18n::t("取消"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -493,7 +524,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .px(px(12.))
+                    .px(theme::space_md())
                     .bg(danger.opacity(0.08))
                     .border_b_1()
                     .border_color(line)
@@ -501,7 +532,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -515,13 +546,17 @@ impl Omall {
                             .px(px(11.))
                             .flex()
                             .items_center()
-                            .rounded(px(7.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(danger.opacity(0.16))
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(danger)
-                            .child(crate::i18n::t(if permanent { "永久删除" } else { "移入回收站" }))
+                            .child(crate::i18n::t(if permanent {
+                                "永久删除"
+                            } else {
+                                "移入回收站"
+                            }))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.confirm_delete();
                                 cx.notify();
@@ -534,10 +569,10 @@ impl Omall {
                             .px(px(11.))
                             .flex()
                             .items_center()
-                            .rounded(px(7.))
+                            .rounded(theme::radius_sm())
                             .cursor_pointer()
                             .bg(soft)
-                            .text_size(px(12.))
+                            .text_size(theme::text_meta())
                             .text_color(ink2)
                             .child(crate::i18n::t("取消"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -567,7 +602,7 @@ impl Omall {
                 div()
                     .px(px(10.))
                     .py(px(5.))
-                    .text_size(px(11.))
+                    .text_size(theme::text_micro())
                     .text_color(ink2)
                     .child(crate::i18n::t("暂无收藏，右键文件或文件夹可加入"))
                     .into_any_element(),
@@ -582,12 +617,12 @@ impl Omall {
                     .id(SharedString::from(format!("files-path-menu-fav-{fi}")))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .h(px(28.))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink)
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(fav.icon, 13., fav.color))
@@ -621,12 +656,12 @@ impl Omall {
                     .id(SharedString::from(format!("files-path-menu-{i}")))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(theme::space_sm())
                     .h(px(28.))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(theme::radius_xs())
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(ink)
                     .hover(move |s| s.bg(soft))
                     .child(label)
@@ -649,16 +684,16 @@ impl Omall {
             .flex_col()
             .gap(px(1.))
             .p(px(6.))
-            .rounded(px(9.))
+            .rounded(theme::radius_md())
             .bg(card)
             .border_1()
             .border_color(line)
             .children(rows)
             .child(
                 div()
-                    .px(px(8.))
-                    .pt(px(4.))
-                    .text_size(px(10.5))
+                    .px(theme::space_sm())
+                    .pt(theme::space_xs())
+                    .text_size(theme::text_micro())
                     .text_color(ink2)
                     .child(crate::i18n::t("收藏夹 · 此电脑 · 最近浏览")),
             )

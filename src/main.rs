@@ -1,11 +1,26 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// 历史 GPUI 视图与归档逻辑沿用现有风格，以下结构类 lint 不阻塞 CI；其余告警按 -D warnings 严格拦截。
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::enum_variant_names,
+    clippy::unnecessary_sort_by,
+    clippy::field_reassign_with_default,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::while_let_loop,
+    clippy::vec_init_then_push
+)]
 
-mod app;
 mod ai;
 mod ai_tools;
+mod app;
 mod archive;
+mod assets;
 mod assoc;
 mod autostart;
+mod clean;
+mod clipboard;
+mod desktop;
 mod dialog;
 mod dir_watch;
 mod docx;
@@ -15,10 +30,6 @@ mod everything;
 mod file_copy;
 mod files;
 mod fullscreen;
-mod assets;
-mod clean;
-mod clipboard;
-mod desktop;
 mod history;
 mod hotkey;
 mod i18n;
@@ -41,9 +52,10 @@ mod style_fonts;
 mod taskbar_monitor;
 mod theme;
 mod tray;
-mod window_frame;
+mod ui;
 mod update;
 mod views;
+mod window_frame;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

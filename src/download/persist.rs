@@ -52,4 +52,3 @@ pub(super) fn read_persist(sibling: &Option<PathBuf>, fallback: &Path) -> Persis
     }
     PersistFile::default()
 }
-

@@ -28,9 +28,10 @@ impl ImageView {
             }
         }
         paths.sort_by(|a, b| gallery_name_cmp(a, b));
-        let active = paths
-            .iter()
-            .position(|p| p.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy()));
+        let active = paths.iter().position(|p| {
+            p.to_string_lossy()
+                .eq_ignore_ascii_case(&path.to_string_lossy())
+        });
         self.gallery = paths
             .iter()
             .map(|p| GalleryItem {
@@ -109,8 +110,14 @@ pub(super) enum ThumbMsg {
 }
 
 pub(super) fn gallery_name_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
-    let an = a.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let bn = b.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let an = a
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let bn = b
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     an.cmp(&bn)
 }
 

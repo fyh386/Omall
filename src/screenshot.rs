@@ -149,7 +149,7 @@ pub fn capture_virtual_screen() -> Result<(RgbaImage, (i32, i32)), String> {
                 let len = (w as usize) * (h as usize) * 4;
                 let raw = std::slice::from_raw_parts(bits as *const u8, len);
                 let mut rgba = Vec::with_capacity(len);
-                for pixel in raw.chunks_exact(4) {
+                for pixel in raw.as_chunks::<4>().0 {
                     rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
                 }
                 RgbaImage::from_raw(w as u32, h as u32, rgba)
@@ -347,10 +347,11 @@ fn apply_mosaic(img: &mut RgbaImage, rect: PRect, block: i32) {
                 }
             }
             if count > 0 {
+                let divisor = count.max(1);
                 let avg = [
-                    (sum[0] / count) as u8,
-                    (sum[1] / count) as u8,
-                    (sum[2] / count) as u8,
+                    (sum[0] / divisor) as u8,
+                    (sum[1] / divisor) as u8,
+                    (sum[2] / divisor) as u8,
                 ];
                 for y in by..y_end {
                     for x in bx..x_end {
@@ -539,16 +540,54 @@ mod tests {
         let mut full = RgbaImage::from_pixel(300, 200, Rgba([240, 240, 240, 255]));
         for y in 40..80 {
             for x in 40..120 {
-                full.put_pixel(x, y, Rgba([(x % 2 * 200) as u8, (y % 2 * 150) as u8, 40, 255]));
+                full.put_pixel(
+                    x,
+                    y,
+                    Rgba([(x % 2 * 200) as u8, (y % 2 * 150) as u8, 40, 255]),
+                );
             }
         }
-        let selection = PRect { x: 20, y: 20, w: 200, h: 120 };
+        let selection = PRect {
+            x: 20,
+            y: 20,
+            w: 200,
+            h: 120,
+        };
         let anns = vec![
-            Annotation::Mosaic { rect: PRect { x: 20, y: 20, w: 100, h: 44 }, block: 8 },
-            Annotation::Redact { rect: PRect { x: 130, y: 10, w: 40, h: 20 } },
-            Annotation::Rect { rect: PRect { x: 5, y: 5, w: 30, h: 20 } },
-            Annotation::Arrow { from: (10.0, 80.0), to: (80.0, 80.0) },
-            Annotation::Text { pos: (10.0, 90.0), text: "测试 Text".into(), size: 18.0 },
+            Annotation::Mosaic {
+                rect: PRect {
+                    x: 20,
+                    y: 20,
+                    w: 100,
+                    h: 44,
+                },
+                block: 8,
+            },
+            Annotation::Redact {
+                rect: PRect {
+                    x: 130,
+                    y: 10,
+                    w: 40,
+                    h: 20,
+                },
+            },
+            Annotation::Rect {
+                rect: PRect {
+                    x: 5,
+                    y: 5,
+                    w: 30,
+                    h: 20,
+                },
+            },
+            Annotation::Arrow {
+                from: (10.0, 80.0),
+                to: (80.0, 80.0),
+            },
+            Annotation::Text {
+                pos: (10.0, 90.0),
+                text: "测试 Text".into(),
+                size: 18.0,
+            },
         ];
         let out = render_selection(&full, (0, 0), selection, &anns, 1.0);
         assert_eq!(out.dimensions(), (200, 120));
@@ -562,7 +601,10 @@ mod tests {
                 p[0] as i32 > p[1] as i32 + 20 && p[0] > 120
             })
             .count();
-        assert!(text_pixels > 5, "text annotation did not draw: {text_pixels}");
+        assert!(
+            text_pixels > 5,
+            "text annotation did not draw: {text_pixels}"
+        );
         // 马赛克区域出现方块平均色变化
         let mosaic_pixels = (20..64)
             .flat_map(|y| (20..120).map(move |x| (x, y)))

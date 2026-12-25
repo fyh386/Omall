@@ -31,11 +31,11 @@ impl Render for FilesDragGhost {
         div()
             .px(px(10.))
             .py(px(5.))
-            .rounded(px(8.))
+            .rounded(theme::radius_sm())
             .bg(theme::panel_bg())
             .border_1()
             .border_color(theme::accent())
-            .text_size(px(12.))
+            .text_size(theme::text_meta())
             .text_color(theme::ink())
             .child(self.label.clone())
     }
@@ -209,8 +209,13 @@ impl FilesState {
             self.create_shortcuts_into(&drag.paths, &dest);
             return;
         }
-        let default_move =
-            same_volume(drag.paths.first().map(PathBuf::as_path).unwrap_or(Path::new("")), &dest);
+        let default_move = same_volume(
+            drag.paths
+                .first()
+                .map(PathBuf::as_path)
+                .unwrap_or(Path::new("")),
+            &dest,
+        );
         let is_move = if keys.ctrl {
             false
         } else if keys.shift {
@@ -348,9 +353,9 @@ impl Omall {
                 .items_center()
                 .h(px(30.))
                 .px(px(10.))
-                .rounded(px(7.))
+                .rounded(theme::radius_sm())
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(theme::text_meta())
                 .text_color(ink)
                 .hover(move |s| s.bg(soft))
                 .child(label)
@@ -381,7 +386,7 @@ impl Omall {
                         .top(px(y.clamp(8.0, 600.0)))
                         .w(px(220.))
                         .p(px(6.))
-                        .rounded(px(10.))
+                        .rounded(theme::radius_md())
                         .bg(theme::panel_bg())
                         .border_1()
                         .border_color(line)
@@ -391,9 +396,9 @@ impl Omall {
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(
                             div()
-                                .px(px(8.))
-                                .py(px(4.))
-                                .text_size(px(11.))
+                                .px(theme::space_sm())
+                                .py(theme::space_xs())
+                                .text_size(theme::text_micro())
                                 .text_color(muted)
                                 .child(format!("{count} 个项目 → {dest_name}")),
                         )
@@ -407,7 +412,6 @@ impl Omall {
     }
 }
 
-
 /// 给文件条目挂上拖拽源（内部拖拽 + 拖出到系统）与可选文件夹落点。
 pub(super) fn with_item_drag(
     el: Stateful<Div>,
@@ -419,32 +423,34 @@ pub(super) fn with_item_drag(
 ) -> Stateful<Div> {
     let mut el = el
         .when(highlighted, |d| d.bg(theme::accent().opacity(0.22)))
-        .on_drag(drag, |drag, _, _, cx| {
-            cx.new(|_| FilesDragGhost::new(drag))
-        })
+        .on_drag(drag, |drag, _, _, cx| cx.new(|_| FilesDragGhost::new(drag)))
         .external_drag_payload::<FilesDrag>(|drag, _window, _cx| {
-            let entries: Vec<(PathBuf, bool)> = drag
-                .paths
-                .iter()
-                .map(|p| (p.clone(), p.is_dir()))
-                .collect();
+            let entries: Vec<(PathBuf, bool)> =
+                drag.paths.iter().map(|p| (p.clone(), p.is_dir())).collect();
             Some(gpui_kit::ExternalDragPayload::Files(
                 gpui_kit::FileDragPaths::new(entries),
             ))
         });
     let hover_path = path.clone();
-    el = el.on_drag_move(cx.listener(move |this, e: &DragMoveEvent<FilesDrag>, _window, cx| {
-        let keys = DragKeys::from_modifiers(&e.event.modifiers);
-        this.files.set_drag_keys(&e.event.modifiers);
-        this.files.drag_hover = if is_dir { Some(hover_path.clone()) } else { None };
-        this.files.drag_special_hover = None;
-        let _ = keys;
-        cx.notify();
-    }));
+    el = el.on_drag_move(
+        cx.listener(move |this, e: &DragMoveEvent<FilesDrag>, _window, cx| {
+            let keys = DragKeys::from_modifiers(&e.event.modifiers);
+            this.files.set_drag_keys(&e.event.modifiers);
+            this.files.drag_hover = if is_dir {
+                Some(hover_path.clone())
+            } else {
+                None
+            };
+            this.files.drag_special_hover = None;
+            let _ = keys;
+            cx.notify();
+        }),
+    );
     if is_dir {
         let dest = path;
         el = el.on_drop(cx.listener(move |this, drag: &FilesDrag, _window, cx| {
-            this.files.perform_drop_on_folder(drag.clone(), dest.clone());
+            this.files
+                .perform_drop_on_folder(drag.clone(), dest.clone());
             cx.stop_propagation();
             cx.notify();
         }));
@@ -460,18 +466,21 @@ pub(super) fn with_folder_target(
     highlighted: bool,
 ) -> Stateful<Div> {
     let hover_dest = dest.clone();
-    let el = el
-        .when(highlighted, |d| d.bg(theme::accent().opacity(0.22)))
-        .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<FilesDrag>, _window, cx| {
-            this.files.hover_folder_target(Some(hover_dest.clone()), &e.event.modifiers);
-            cx.notify();
-        }))
+
+    el.when(highlighted, |d| d.bg(theme::accent().opacity(0.22)))
+        .on_drag_move(
+            cx.listener(move |this, e: &DragMoveEvent<FilesDrag>, _window, cx| {
+                this.files
+                    .hover_folder_target(Some(hover_dest.clone()), &e.event.modifiers);
+                cx.notify();
+            }),
+        )
         .on_drop(cx.listener(move |this, drag: &FilesDrag, _window, cx| {
-            this.files.perform_drop_on_folder(drag.clone(), dest.clone());
+            this.files
+                .perform_drop_on_folder(drag.clone(), dest.clone());
             cx.stop_propagation();
             cx.notify();
-        }));
-    el
+        }))
 }
 
 pub(super) fn with_special_target(
@@ -481,16 +490,18 @@ pub(super) fn with_special_target(
     highlighted: bool,
 ) -> Stateful<Div> {
     let key_owned = key.to_string();
-    let el = el
-        .when(highlighted, |d| d.bg(theme::accent().opacity(0.22)))
-        .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<FilesDrag>, _window, cx| {
-            this.files.hover_special_target(&key_owned, &e.event.modifiers);
-            cx.notify();
-        }))
+
+    el.when(highlighted, |d| d.bg(theme::accent().opacity(0.22)))
+        .on_drag_move(
+            cx.listener(move |this, e: &DragMoveEvent<FilesDrag>, _window, cx| {
+                this.files
+                    .hover_special_target(&key_owned, &e.event.modifiers);
+                cx.notify();
+            }),
+        )
         .on_drop(cx.listener(move |this, drag: &FilesDrag, _window, cx| {
             this.files.perform_drop_recycle(drag.clone());
             cx.stop_propagation();
             cx.notify();
-        }));
-    el
+        }))
 }

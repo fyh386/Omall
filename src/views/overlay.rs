@@ -761,9 +761,9 @@ impl OverlayView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(theme::radius_xs())
             .cursor_pointer()
-            .text_size(px(11.5))
+            .text_size(theme::text_caption())
             .text_color(if active {
                 theme::white(0.98)
             } else {
@@ -798,16 +798,17 @@ impl Render for OverlayView {
                 notice: sess.notice.clone(),
             }
         };
-        if snapshot.phase == Phase::Annotating && snapshot.owner == Some(self.index) {
-            if self.preview.as_ref().map(|(rev, _)| *rev) != Some(snapshot.preview_rev) {
-                let png = lock(&session).preview_png.clone();
-                self.preview = png.map(|bytes| {
-                    (
-                        snapshot.preview_rev,
-                        Arc::new(Image::from_bytes(ImageFormat::Png, bytes)),
-                    )
-                });
-            }
+        if snapshot.phase == Phase::Annotating
+            && snapshot.owner == Some(self.index)
+            && self.preview.as_ref().map(|(rev, _)| *rev) != Some(snapshot.preview_rev)
+        {
+            let png = lock(&session).preview_png.clone();
+            self.preview = png.map(|bytes| {
+                (
+                    snapshot.preview_rev,
+                    Arc::new(Image::from_bytes(ImageFormat::Png, bytes)),
+                )
+            });
         }
         let window_bounds = window.bounds();
         let win_w = window_bounds.size.width.as_f32().max(1.0);
@@ -1038,142 +1039,150 @@ impl Render for OverlayView {
             }))
             .child(canvas_el);
 
-        if snapshot.phase == Phase::Selecting && snapshot.owner == Some(index) {
-            if let (Some(a), Some(b)) = (snapshot.drag_anchor, snapshot.drag_cur) {
-                let r = PRect::from_points(a.0, a.1, b.0, b.1);
-                if r.w > 0 && r.h > 0 {
-                    let lx = (r.x - screen_rect.x) as f32 / self.scale;
-                    let ly = (r.y - screen_rect.y) as f32 / self.scale;
-                    let lh = r.h as f32 / self.scale;
-                    let label_x = (lx + 4.0).clamp(4.0, (win_w - 96.0).max(4.0));
-                    let label_y = if ly > 24.0 {
-                        ly - 22.0
-                    } else {
-                        (ly + lh + 4.0).min(win_h - 22.0)
-                    };
-                    root = root.child(
-                        div()
-                            .absolute()
-                            .left(px(label_x))
-                            .top(px(label_y))
-                            .px(px(6.))
-                            .h(px(18.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(4.))
-                            .bg(theme::black(0.65))
-                            .text_size(px(11.))
-                            .text_color(theme::white(0.95))
-                            .child(format!("{} × {}", r.w, r.h)),
-                    );
-                }
+        if snapshot.phase == Phase::Selecting
+            && snapshot.owner == Some(index)
+            && let (Some(a), Some(b)) = (snapshot.drag_anchor, snapshot.drag_cur)
+        {
+            let r = PRect::from_points(a.0, a.1, b.0, b.1);
+            if r.w > 0 && r.h > 0 {
+                let lx = (r.x - screen_rect.x) as f32 / self.scale;
+                let ly = (r.y - screen_rect.y) as f32 / self.scale;
+                let lh = r.h as f32 / self.scale;
+                let label_x = (lx + 4.0).clamp(4.0, (win_w - 96.0).max(4.0));
+                let label_y = if ly > 24.0 {
+                    ly - 22.0
+                } else {
+                    (ly + lh + 4.0).min(win_h - 22.0)
+                };
+                root = root.child(
+                    div()
+                        .absolute()
+                        .left(px(label_x))
+                        .top(px(label_y))
+                        .px(px(6.))
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(4.))
+                        .bg(theme::black(0.65))
+                        .text_size(theme::text_micro())
+                        .text_color(theme::white(0.95))
+                        .child(format!("{} × {}", r.w, r.h)),
+                );
             }
         }
 
-        if snapshot.phase == Phase::Annotating && snapshot.owner == Some(index) {
-            if let Some(sel) = snapshot.selection {
-                let sel_lx = (sel.x - screen_rect.x) as f32 / self.scale;
-                let sel_ly = (sel.y - screen_rect.y) as f32 / self.scale;
-                let sel_lw = sel.w as f32 / self.scale;
-                let sel_lh = sel.h as f32 / self.scale;
-                if let Some((ax, ay)) = snapshot.text_anchor {
-                    let tx = (sel_lx + ax / self.scale).clamp(0.0, (win_w - 200.0).max(0.0));
-                    let ty = (sel_ly + ay / self.scale).clamp(0.0, (win_h - 30.0).max(0.0));
-                    root = root.child(
-                        div()
-                            .absolute()
-                            .left(px(tx))
-                            .top(px(ty))
-                            .w(px(200.))
-                            .h(px(28.))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .child(
-                                Input::new(&self.text_input)
-                                    .appearance(false)
-                                    .bordered(true)
-                                    .w_full()
-                                    .h(px(28.))
-                                    .px(px(6.))
-                                    .text_size(px(12.)),
-                            ),
-                    );
-                }
-                let bar_w = 452.0;
-                let bar_h = 38.0;
-                let bx = (sel_lx + sel_lw - bar_w).clamp(8.0, (win_w - bar_w - 8.0).max(8.0));
-                let by = if sel_ly + sel_lh + bar_h + 8.0 <= win_h {
-                    sel_ly + sel_lh + 8.0
-                } else {
-                    (sel_ly - bar_h - 8.0).max(8.0)
-                };
-                let tool = snapshot.tool;
-                let toolbar =
+        if snapshot.phase == Phase::Annotating
+            && snapshot.owner == Some(index)
+            && let Some(sel) = snapshot.selection
+        {
+            let sel_lx = (sel.x - screen_rect.x) as f32 / self.scale;
+            let sel_ly = (sel.y - screen_rect.y) as f32 / self.scale;
+            let sel_lw = sel.w as f32 / self.scale;
+            let sel_lh = sel.h as f32 / self.scale;
+            if let Some((ax, ay)) = snapshot.text_anchor {
+                let tx = (sel_lx + ax / self.scale).clamp(0.0, (win_w - 200.0).max(0.0));
+                let ty = (sel_ly + ay / self.scale).clamp(0.0, (win_h - 30.0).max(0.0));
+                root = root.child(
                     div()
-                        .id("capture-toolbar")
                         .absolute()
-                        .left(px(bx))
-                        .top(px(by))
-                        .h(px(bar_h))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .rounded(px(10.))
-                        .bg(theme::black(0.82))
-                        .border_1()
-                        .border_color(theme::white(0.16))
+                        .left(px(tx))
+                        .top(px(ty))
+                        .w(px(200.))
+                        .h(px(28.))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| {
                             cx.stop_propagation();
                         })
                         .child(
-                            Self::toolbar_button("cap-tool-rect", "矩形", tool == Tool::Rect)
-                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
-                                    view.select_tool(Tool::Rect, window, cx);
-                                })),
-                        )
-                        .child(
-                            Self::toolbar_button("cap-tool-arrow", "箭头", tool == Tool::Arrow)
-                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
-                                    view.select_tool(Tool::Arrow, window, cx);
-                                })),
-                        )
-                        .child(
-                            Self::toolbar_button("cap-tool-text", "文字", tool == Tool::Text)
-                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
-                                    view.select_tool(Tool::Text, window, cx);
-                                })),
-                        )
-                        .child(
-                            Self::toolbar_button("cap-tool-mosaic", "打码", tool == Tool::Mosaic)
-                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
-                                    view.select_tool(Tool::Mosaic, window, cx);
-                                })),
-                        )
-                        .child(
-                            Self::toolbar_button("cap-tool-redact", "涂黑", tool == Tool::Redact)
-                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
-                                    view.select_tool(Tool::Redact, window, cx);
-                                })),
-                        )
-                        .child(Self::toolbar_button("cap-undo", "撤销", false).on_click(
-                            cx.listener(|view, _: &ClickEvent, _window, cx| {
-                                view.undo(cx);
-                            }),
-                        ))
-                        .child(Self::toolbar_button("cap-finish", "完成", true).on_click(
-                            cx.listener(|view, _: &ClickEvent, window, cx| {
-                                view.finish_screenshot(window, cx);
-                            }),
-                        ))
-                        .child(Self::toolbar_button("cap-cancel", "取消", false).on_click(
-                            cx.listener(|view, _: &ClickEvent, _window, cx| {
-                                view.cancel(cx);
-                            }),
-                        ));
-                root = root.child(toolbar);
+                            Input::new(&self.text_input)
+                                .appearance(false)
+                                .bordered(true)
+                                .w_full()
+                                .h(px(28.))
+                                .px(px(6.))
+                                .text_size(theme::text_meta()),
+                        ),
+                );
             }
+            let bar_w = 452.0;
+            let bar_h = 38.0;
+            let bx = (sel_lx + sel_lw - bar_w).clamp(8.0, (win_w - bar_w - 8.0).max(8.0));
+            let by = if sel_ly + sel_lh + bar_h + 8.0 <= win_h {
+                sel_ly + sel_lh + 8.0
+            } else {
+                (sel_ly - bar_h - 8.0).max(8.0)
+            };
+            let tool = snapshot.tool;
+            let toolbar =
+                div()
+                    .id("capture-toolbar")
+                    .absolute()
+                    .left(px(bx))
+                    .top(px(by))
+                    .h(px(bar_h))
+                    .px(theme::space_sm())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(theme::radius_md())
+                    .bg(theme::black(0.82))
+                    .border_1()
+                    .border_color(theme::white(0.16))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        Self::toolbar_button("cap-tool-rect", "矩形", tool == Tool::Rect).on_click(
+                            cx.listener(|view, _: &ClickEvent, window, cx| {
+                                view.select_tool(Tool::Rect, window, cx);
+                            }),
+                        ),
+                    )
+                    .child(
+                        Self::toolbar_button("cap-tool-arrow", "箭头", tool == Tool::Arrow)
+                            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                                view.select_tool(Tool::Arrow, window, cx);
+                            })),
+                    )
+                    .child(
+                        Self::toolbar_button("cap-tool-text", "文字", tool == Tool::Text).on_click(
+                            cx.listener(|view, _: &ClickEvent, window, cx| {
+                                view.select_tool(Tool::Text, window, cx);
+                            }),
+                        ),
+                    )
+                    .child(
+                        Self::toolbar_button("cap-tool-mosaic", "打码", tool == Tool::Mosaic)
+                            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                                view.select_tool(Tool::Mosaic, window, cx);
+                            })),
+                    )
+                    .child(
+                        Self::toolbar_button("cap-tool-redact", "涂黑", tool == Tool::Redact)
+                            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                                view.select_tool(Tool::Redact, window, cx);
+                            })),
+                    )
+                    .child(
+                        Self::toolbar_button("cap-undo", "撤销", false).on_click(cx.listener(
+                            |view, _: &ClickEvent, _window, cx| {
+                                view.undo(cx);
+                            },
+                        )),
+                    )
+                    .child(
+                        Self::toolbar_button("cap-finish", "完成", true).on_click(cx.listener(
+                            |view, _: &ClickEvent, window, cx| {
+                                view.finish_screenshot(window, cx);
+                            },
+                        )),
+                    )
+                    .child(Self::toolbar_button("cap-cancel", "取消", false).on_click(
+                        cx.listener(|view, _: &ClickEvent, _window, cx| {
+                            view.cancel(cx);
+                        }),
+                    ));
+            root = root.child(toolbar);
         }
 
         if let Some(notice) = snapshot.notice {
@@ -1184,9 +1193,9 @@ impl Render for OverlayView {
                     .bottom(px(16.))
                     .px(px(10.))
                     .py(px(6.))
-                    .rounded(px(8.))
+                    .rounded(theme::radius_sm())
                     .bg(theme::black(0.75))
-                    .text_size(px(12.))
+                    .text_size(theme::text_meta())
                     .text_color(theme::white(0.95))
                     .child(notice),
             );

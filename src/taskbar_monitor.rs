@@ -3,8 +3,8 @@
 //! 右键监控区域直接关闭监控。
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -178,10 +178,10 @@ mod imp {
     use windows_sys::Win32::Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
         BLENDFUNCTION, BeginPaint, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection,
-        CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT, DT_SINGLELINE, DT_VCENTER,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, DrawTextW, EndPaint, GetDC, GetTextExtentPoint32W,
-        HDC, HFONT, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject,
-        SetBkMode, SetTextColor, TRANSPARENT, VARIABLE_PITCH,
+        CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE,
+        DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, GetDC, GetTextExtentPoint32W, HDC,
+        HFONT, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, ScreenToClient, SelectObject, SetBkMode,
+        SetTextColor, TRANSPARENT, VARIABLE_PITCH,
     };
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_TABLE2,
@@ -193,9 +193,9 @@ mod imp {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
         FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect, MA_NOACTIVATE, MSG,
-        PostQuitMessage, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
-        SWP_SHOWWINDOW, SetTimer, SetWindowPos, SetWindowsHookExW, ShowWindow, TranslateMessage,
-        ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WM_CLOSE, WM_DESTROY,
+        PostQuitMessage, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
+        SetTimer, SetWindowPos, SetWindowsHookExW, ShowWindow, TranslateMessage, ULW_ALPHA,
+        UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WM_CLOSE, WM_DESTROY,
         WM_MOUSEACTIVATE, WM_PAINT, WM_RBUTTONDOWN, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_EX_LAYERED,
         WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     };
@@ -401,10 +401,7 @@ mod imp {
                 return None;
             }
             let mut tb = RECT::default();
-            if GetWindowRect(taskbar, &mut tb) == 0
-                || tb.right <= tb.left
-                || tb.bottom <= tb.top
-            {
+            if GetWindowRect(taskbar, &mut tb) == 0 || tb.right <= tb.left || tb.bottom <= tb.top {
                 return None;
             }
             let tray = FindWindowExW(
@@ -478,7 +475,13 @@ mod imp {
         total
     }
 
-    unsafe fn render_layered(hwnd: HWND, cfg: &MonitorConfig, rows: &Rows, width: i32, height: i32) {
+    unsafe fn render_layered(
+        hwnd: HWND,
+        cfg: &MonitorConfig,
+        rows: &Rows,
+        width: i32,
+        height: i32,
+    ) {
         if width <= 0 || height <= 0 {
             return;
         }
@@ -505,14 +508,7 @@ mod imp {
                 ..Default::default()
             };
             let mut bits: *mut c_void = ptr::null_mut();
-            let dib = CreateDIBSection(
-                mem_dc,
-                &bmi,
-                DIB_RGB_COLORS,
-                &mut bits,
-                ptr::null_mut(),
-                0,
-            );
+            let dib = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
             if dib.is_null() || bits.is_null() {
                 DeleteDC(mem_dc);
                 ReleaseDC(ptr::null_mut(), screen_dc);
@@ -667,10 +663,7 @@ mod imp {
         }
 
         fn cfg(&self) -> MonitorConfig {
-            self.config
-                .lock()
-                .map(|c| c.clone())
-                .unwrap_or_default()
+            self.config.lock().map(|c| c.clone()).unwrap_or_default()
         }
 
         fn reposition_and_render(&mut self, hwnd: HWND, cfg: &MonitorConfig) {
@@ -803,19 +796,14 @@ mod imp {
                 return unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) };
             }
             let (l, t, r, b) = HIT_RECT.with(|c| c.get());
-            if r > l
-                && cursor.x >= l
-                && cursor.x < r
-                && cursor.y >= t
-                && cursor.y < b
-            {
+            if r > l && cursor.x >= l && cursor.x < r && cursor.y >= t && cursor.y < b {
                 let hwnd = HIT_HWND.with(|c| c.get());
                 if !hwnd.is_null() {
                     STATE.with(|cell| {
-                        if let Ok(b) = cell.try_borrow() {
-                            if let Some(st) = b.as_ref() {
-                                st.close_requested.store(true, Ordering::SeqCst);
-                            }
+                        if let Ok(b) = cell.try_borrow()
+                            && let Some(st) = b.as_ref()
+                        {
+                            st.close_requested.store(true, Ordering::SeqCst);
                         }
                     });
                     clear_hit_rect();
@@ -841,10 +829,10 @@ mod imp {
                 WM_TIMER => {
                     if wparam == WM_USER_TIMER {
                         STATE.with(|cell| {
-                            if let Ok(mut b) = cell.try_borrow_mut() {
-                                if let Some(st) = b.as_mut() {
-                                    st.tick(hwnd);
-                                }
+                            if let Ok(mut b) = cell.try_borrow_mut()
+                                && let Some(st) = b.as_mut()
+                            {
+                                st.tick(hwnd);
                             }
                         });
                     }
@@ -926,10 +914,10 @@ mod imp {
             let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), hinst, 0);
             SetTimer(hwnd, WM_USER_TIMER, 500, None);
             STATE.with(|cell| {
-                if let Ok(mut b) = cell.try_borrow_mut() {
-                    if let Some(st) = b.as_mut() {
-                        st.tick(hwnd);
-                    }
+                if let Ok(mut b) = cell.try_borrow_mut()
+                    && let Some(st) = b.as_mut()
+                {
+                    st.tick(hwnd);
                 }
             });
             let mut msg = MSG::default();

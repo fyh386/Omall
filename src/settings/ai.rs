@@ -46,31 +46,26 @@ impl SettingsView {
             );
         }
 
-        let input_row =
-            |label: &'static str, state: &Entity<InputState>, hint: &'static str| {
-                let input = div()
-                    .w(px(360.))
-                    .h(px(32.))
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .bg(theme::panel_bg())
-                    .child(
-                        Input::new(state)
-                            .appearance(false)
-                            .bordered(false)
-                            .w_full()
-                            .text_size(px(12.)),
-                    );
-                Self::setting_row_with_hint(
-                    label,
-                    Some(hint),
-                    vec![input.into_any_element()],
-                )
-            };
+        let input_row = |label: &'static str, state: &Entity<InputState>, hint: &'static str| {
+            let input = div()
+                .w(px(360.))
+                .h(px(32.))
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .rounded(theme::radius_xs())
+                .border_1()
+                .border_color(theme::stroke())
+                .bg(theme::panel_bg())
+                .child(
+                    Input::new(state)
+                        .appearance(false)
+                        .bordered(false)
+                        .w_full()
+                        .text_size(theme::text_meta()),
+                );
+            Self::setting_row_with_hint(label, Some(hint), vec![input.into_any_element()])
+        };
 
         let test_label = if self.ai_testing {
             "测试中…"
@@ -142,8 +137,8 @@ impl SettingsView {
                 cx.notify();
             }));
 
-        let save = Self::general_action("ai-save", "保存配置", true)
-            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+        let save = Self::general_action("ai-save", "保存配置", true).on_click(cx.listener(
+            |this, _: &ClickEvent, _window, cx| {
                 let base = this.ai_inputs.base.read(cx).value().trim().to_string();
                 let model = this.ai_inputs.model.read(cx).value().trim().to_string();
                 let key = this.ai_inputs.key.read(cx).value().trim().to_string();
@@ -164,7 +159,8 @@ impl SettingsView {
                 }
                 cx.refresh_windows();
                 cx.notify();
-            }));
+            },
+        ));
 
         let mut children: Vec<AnyElement> = vec![
             Self::setting_row_with_hint(
@@ -196,8 +192,8 @@ impl SettingsView {
         if let Some(msg) = &self.message {
             children.push(
                 div()
-                    .pt(px(4.))
-                    .text_size(px(12.))
+                    .pt(theme::space_xs())
+                    .text_size(theme::text_meta())
                     .line_height(relative(1.55))
                     .text_color(theme::accent())
                     .child(msg.clone())
