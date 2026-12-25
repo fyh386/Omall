@@ -342,7 +342,7 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(8.))
             .cursor_pointer()
             .text_size(px(17.))
             .text_color(ink2)
@@ -360,7 +360,7 @@ impl Omall {
                 div()
                     .w(px(34.))
                     .h(px(34.))
-                    .rounded(px(9.))
+                    .rounded(px(10.))
                     .bg(accent.opacity(0.14))
                     .flex()
                     .items_center()
@@ -413,13 +413,13 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(10.))
+                        .text_size(px(11.))
                         .text_color(theme::white(1.0))
                         .child(if all_selected { "✓" } else { "" }),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
                         .child(crate::i18n::t("全选")),
@@ -437,7 +437,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .rounded(px(5.))
+                        .rounded(px(6.))
                         .cursor_pointer()
                         .hover(|s| s.bg(soft))
                         .child(
@@ -452,7 +452,7 @@ impl Omall {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_size(px(10.))
+                                .text_size(px(11.))
                                 .text_color(theme::white(1.0))
                                 .child(if on { "✓" } else { "" }),
                         )
@@ -460,7 +460,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .text_color(ink)
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -470,7 +470,7 @@ impl Omall {
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(11.))
+                                .text_size(px(12.))
                                 .text_color(muted)
                                 .child(size_text),
                         )
@@ -514,7 +514,7 @@ impl Omall {
                         .child(toggle_all)
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .text_color(ink2)
                                 .child(summary),
                         ),
@@ -522,7 +522,7 @@ impl Omall {
                 .when(!hint.is_empty(), |d| {
                     d.child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(muted)
                             .child(hint),
                     )
@@ -552,7 +552,7 @@ impl Omall {
                 assets::icon(Icon::Download, 24., accent).into_any_element()
             } else {
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .font_weight(FontWeight::BOLD)
                     .text_color(accent)
                     .child(ext_label.clone())
@@ -608,7 +608,7 @@ impl Omall {
                         .h(px(52.))
                         .flex_shrink_0()
                         .rounded(px(12.))
-                        .bg(accent.opacity(0.12))
+                        .bg(theme::accent_soft())
                         .border_1()
                         .border_color(line)
                         .flex()
@@ -635,7 +635,7 @@ impl Omall {
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(ink2)
                                 .child(meta_text),
                         ),
@@ -644,9 +644,9 @@ impl Omall {
                     div()
                         .px(px(7.))
                         .py(px(3.))
-                        .rounded(px(5.))
+                        .rounded(px(6.))
                         .bg(soft)
-                        .text_size(px(10.5))
+                        .text_size(px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink2)
                         .child(type_badge),
@@ -664,7 +664,7 @@ impl Omall {
             .items_center()
             .rounded(px(6.))
             .cursor_pointer()
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(accent)
             .bg(accent.opacity(0.14))
@@ -699,7 +699,7 @@ impl Omall {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(ink2)
                     .child(crate::i18n::t("下载到")),
             )
@@ -710,7 +710,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(9.))
-                    .rounded(px(9.))
+                    .rounded(px(10.))
                     .bg(card_bg)
                     .border_1()
                     .border_color(line)
@@ -719,7 +719,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .text_color(ink)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -731,7 +731,7 @@ impl Omall {
 
         let notice = prompt.notice.as_ref().map(|msg| {
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(theme::danger())
                 .child(msg.clone())
                 .into_any_element()
@@ -744,10 +744,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(9.))
+            .rounded(px(10.))
             .cursor_pointer()
             .bg(soft)
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
             .hover(|s| s.bg(theme::stroke()))
@@ -762,10 +762,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(9.))
+            .rounded(px(10.))
             .cursor_pointer()
             .bg(accent)
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::white(1.0))
             .hover(|s| s.opacity(0.88))

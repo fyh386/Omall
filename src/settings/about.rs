@@ -149,7 +149,7 @@ impl SettingsView {
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(if matches!(self.update_state, UpdateUiState::Error(_)) {
                                     theme::danger()
                                 } else {
@@ -177,7 +177,7 @@ impl SettingsView {
                 .child(
                     div()
                         .flex_1()
-                        .text_size(px(12.5))
+                        .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .child(title),
@@ -194,7 +194,7 @@ impl SettingsView {
                         .border_1()
                         .border_color(theme::stroke())
                         .bg(theme::panel_bg())
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .hover(|s| s.bg(theme::card()))
@@ -214,11 +214,11 @@ impl SettingsView {
                         .px(px(9.))
                         .flex()
                         .items_center()
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .cursor_pointer()
                         .border_1()
                         .border_color(theme::stroke())
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .hover(|s| s.bg(theme::hover_strong()))
                         .child(crate::i18n::t("忽略此版本"))
@@ -234,8 +234,8 @@ impl SettingsView {
             update_children.push(
                 div()
                     .p(px(12.))
-                    .rounded(px(9.))
-                    .bg(theme::accent().opacity(0.08))
+                    .rounded(px(10.))
+                    .bg(theme::accent_soft())
                     .border_1()
                     .border_color(theme::accent().opacity(0.22))
                     .flex()
@@ -245,7 +245,7 @@ impl SettingsView {
                     .when(!published.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.5))
                                 .text_color(theme::ink2().opacity(0.8))
                                 .child(format!("发布时间：{published}")),
                         )
@@ -257,9 +257,9 @@ impl SettingsView {
                                 .max_h(px(220.))
                                 .overflow_y_scroll()
                                 .p(px(9.))
-                                .rounded(px(7.))
+                                .rounded(px(8.))
                                 .bg(theme::window_bg())
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .line_height(relative(1.6))
                                 .text_color(theme::ink2())
                                 .child(body_text.chars().take(4000).collect::<String>()),
@@ -268,7 +268,7 @@ impl SettingsView {
                     .when(body_text.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t("暂无更新说明")),
                         )
@@ -306,7 +306,7 @@ impl SettingsView {
         if let Some(version) = ignored {
             update_children.push(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::ink2())
                     .child(format!("已忽略版本：{version}"))
                     .into_any_element(),
@@ -344,7 +344,7 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .line_height(relative(1.7))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(*b)),
@@ -402,7 +402,7 @@ impl SettingsView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(px(12.5))
                                             .text_color(theme::ink2())
                                             .child(format!(
                                                 "v{}{}",
@@ -412,7 +412,7 @@ impl SettingsView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(px(12.5))
                                             .text_color(theme::ink2())
                                             .child(crate::i18n::t(
                                                 "作者 @fangyihang · 全程使用 deepseek-flash 制作",

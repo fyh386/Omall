@@ -46,7 +46,7 @@ impl Omall {
                 .justify_center()
                 .rounded(px(8.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(accent.opacity(0.12)))
+                .when(active, |d| d.bg(theme::accent_soft()))
                 .when(!enabled, |d| d.opacity(0.45))
                 .hover(move |s| s.bg(soft))
                 .child(assets::icon(icon, 16., fg))

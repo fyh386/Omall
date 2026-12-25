@@ -120,6 +120,7 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, tab: SettingsTab) -> Self {
+        window.on_next_frame(|window, _| crate::window_frame::install(window));
         let prefs = cx.global::<Prefs>().clone();
         let assoc_inputs = assoc::FEATURES
             .iter()
@@ -408,32 +409,32 @@ impl SettingsView {
 
     fn render_title_bar(window: &Window) -> Div {
         div()
-            .h(px(38.))
+            .h(px(44.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .pl(px(13.))
-            .bg(theme::card())
+            .pl(px(14.))
+            .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .child(img(assets::brand_image()).w(px(19.)).h(px(19.)))
+                    .gap(px(9.))
+                    .child(img(assets::brand_image()).w(px(22.)).h(px(22.)))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child("omall"),
                     ),
             )
-            .child(div().w(px(1.)).h(px(13.)).mx(px(10.)).bg(theme::stroke()))
+            .child(div().w(px(1.)).h(px(14.)).mx(px(12.)).bg(theme::stroke()))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("设置")),
             )
@@ -575,7 +576,7 @@ impl SettingsView {
                     theme::accent().opacity(0.0)
                 })
                 .cursor_pointer()
-                .text_size(px(12.0 * ui))
+                .text_size(px(12.5 * ui))
                 .font_weight(if active {
                     FontWeight::SEMIBOLD
                 } else {
@@ -638,7 +639,7 @@ impl SettingsView {
                     .pt(px(11.))
                     .pb(px(4.))
                     .px(px(8.))
-                    .text_size(px(9.5))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink2().opacity(0.8))
                     .child(crate::i18n::t(group))
@@ -653,7 +654,7 @@ impl SettingsView {
                 div()
                     .px(px(10.))
                     .py(px(14.))
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("没有匹配的设置"))
                     .into_any_element(),
@@ -691,7 +692,7 @@ impl SettingsView {
                             .bordered(false)
                             .w_full()
                             .h(px(26.))
-                            .text_size(px(11.5)),
+                            .text_size(px(12.)),
                     ),
             )
             .child(
@@ -714,7 +715,7 @@ impl SettingsView {
                     .border_t_1()
                     .border_color(theme::stroke())
                     .px(px(4.))
-                    .text_size(px(10.))
+                    .text_size(px(11.))
                     .text_color(theme::ink2())
                     .child(concat!("omall v", env!("CARGO_PKG_VERSION")))
                     .child(
@@ -750,7 +751,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(5.))
-            .rounded(px(5.))
+            .rounded(px(6.))
             .border_1()
             .border_color(if active {
                 theme::stroke()
@@ -758,7 +759,7 @@ impl SettingsView {
                 theme::accent().opacity(0.0)
             })
             .cursor_pointer()
-            .text_size(px(11.))
+            .text_size(px(12.))
             .font_weight(if active {
                 FontWeight::MEDIUM
             } else {
@@ -776,7 +777,7 @@ impl SettingsView {
             .items_center()
             .p(px(2.))
             .gap(px(2.))
-            .rounded(px(7.))
+            .rounded(px(8.))
             .bg(theme::card())
             .border_1()
             .border_color(theme::stroke())
@@ -853,7 +854,7 @@ impl SettingsView {
                         .w(px(28.))
                         .h(px(28.))
                         .flex_shrink_0()
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .bg(theme::panel_bg())
                         .border_1()
                         .border_color(theme::stroke())
@@ -872,14 +873,14 @@ impl SettingsView {
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(title)),
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(desc)),
@@ -938,7 +939,7 @@ impl SettingsView {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(label)),
@@ -946,7 +947,7 @@ impl SettingsView {
                     .when_some(hint, |d, hint| {
                         d.child(
                             div()
-                                .text_size(px(10.8))
+                                .text_size(px(11.5))
                                 .line_height(relative(1.5))
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t(hint)),
@@ -1004,7 +1005,7 @@ impl SettingsView {
                             .w(px(30.))
                             .h(px(30.))
                             .flex_shrink_0()
-                            .rounded(px(7.))
+                            .rounded(px(8.))
                             .bg(theme::card())
                             .border_1()
                             .border_color(theme::stroke())
@@ -1017,7 +1018,7 @@ impl SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(name)),
@@ -1040,7 +1041,7 @@ impl SettingsView {
                     .w_full()
                     .max_h(px(34.))
                     .overflow_hidden()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .line_height(relative(1.55))
                     .text_color(theme::ink2())
                     .child(crate::i18n::s(desc)),
@@ -1056,7 +1057,7 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(theme::ink2())
                             .child(
                                 div()
@@ -1064,7 +1065,7 @@ impl SettingsView {
                                     .h(px(5.))
                                     .rounded_full()
                                     .bg(if enabled {
-                                        theme::hex(0x1a7f37)
+                                        theme::success_press()
                                     } else {
                                         theme::ink2().opacity(0.5)
                                     }),
@@ -1079,9 +1080,9 @@ impl SettingsView {
                             .gap(px(3.))
                             .h(px(24.))
                             .px(px(6.))
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .text_color(theme::ink2())
                             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                             .child(crate::i18n::t("设置"))
@@ -1243,7 +1244,7 @@ impl Render for SettingsView {
                 .gap(px(5.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(theme::ink2())
                 .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                 .child(assets::icon(Icon::Refresh, 12., theme::ink2().opacity(0.75)))
@@ -1269,14 +1270,14 @@ impl Render for SettingsView {
                         .gap(px(4.))
                         .child(
                             div()
-                                .text_size(px(10.))
+                                .text_size(px(11.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::ink2().opacity(0.75))
                                 .child(format!("SETTINGS · {}", tab_number(display_tab))),
                         )
                         .child(
                             div()
-                                .text_size(px(23.0 * ui))
+                                .text_size(px(20.0 * ui))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::ink())
                                 .child(crate::i18n::t(title)),
@@ -1284,7 +1285,7 @@ impl Render for SettingsView {
                         .child(
                             div()
                                 .max_w(px(660.))
-                                .text_size(px(12.0 * ui))
+                                .text_size(px(12.5 * ui))
                                 .line_height(relative(1.6))
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t(desc)),
@@ -1301,7 +1302,7 @@ impl Render for SettingsView {
                 .bg(theme::accent().opacity(0.07))
                 .border_1()
                 .border_color(theme::accent().opacity(0.2))
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .line_height(relative(1.55))
                 .text_color(theme::accent())
                 .child(crate::i18n::s(&msg))

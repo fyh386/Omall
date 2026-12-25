@@ -63,7 +63,7 @@ impl SettingsView {
                             .appearance(false)
                             .bordered(false)
                             .w_full()
-                            .text_size(px(11.5)),
+                            .text_size(px(12.)),
                     );
                 Self::setting_row_with_hint(
                     label,
@@ -197,7 +197,7 @@ impl SettingsView {
             children.push(
                 div()
                     .pt(px(4.))
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .line_height(relative(1.55))
                     .text_color(theme::accent())
                     .child(msg.clone())

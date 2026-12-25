@@ -542,23 +542,32 @@ impl Omall {
                             .pb(px(28.))
                             .child(
                                 div()
-                                    .w(px(64.))
-                                    .h(px(64.))
+                                    .w(px(68.))
+                                    .h(px(68.))
                                     .rounded(px(16.))
-                                    .bg(theme::panel_bg())
+                                    .bg(theme::card())
                                     .border_1()
-                                    .border_color(line)
+                                    .border_dashed()
+                                    .border_color(theme::stroke_strong())
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(assets::icon(Icon::File, 26., ink2)),
+                                    .child(assets::icon(Icon::File, 28., ink2)),
                             )
                             .child(
                                 div()
                                     .text_size(px(13.5))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(ink2)
+                                    .text_color(ink)
                                     .child(crate::i18n::t("选择一个文件以预览")),
+                            )
+                            .child(
+                                div()
+                                    .max_w(px(210.))
+                                    .text_size(px(12.))
+                                    .line_height(relative(1.55))
+                                    .text_color(ink2)
+                                    .child(crate::i18n::t("单击选中文件，双击直接打开；也可以把文件拖到这里快速预览。")),
                             )
                             .into_any_element()
                     }

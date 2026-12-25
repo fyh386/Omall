@@ -871,12 +871,12 @@ fn copy_chip(id: String, text: String, label: &'static str) -> Stateful<Div> {
         .flex()
         .items_center()
         .gap(px(4.))
-        .rounded(px(5.))
+        .rounded(px(6.))
         .cursor_pointer()
         .bg(theme::layer())
         .border_1()
         .border_color(theme::stroke().opacity(0.7))
-        .text_size(px(10.5))
+        .text_size(px(11.5))
         .text_color(theme::ink2())
         .hover(|s| s.bg(theme::hover_strong()))
         .child(assets::icon(Icon::Copy, 10., theme::ink2()))
@@ -966,7 +966,7 @@ fn render_tool_file_rows(
                     .gap(px(1.))
                     .child(
                         div()
-                            .text_size(px(11.5 * scale))
+                            .text_size(px(12. * scale))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .overflow_hidden()
@@ -977,7 +977,7 @@ fn render_tool_file_rows(
                     .when(!path.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(10.2 * scale))
+                                .text_size(px(11. * scale))
                                 .text_color(theme::ink2())
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -990,7 +990,7 @@ fn render_tool_file_rows(
             row = row.child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(10.5 * scale))
+                    .text_size(px(11.5 * scale))
                     .text_color(theme::ink2())
                     .child(crate::views::format_size(size.min(usize::MAX as u64) as usize)),
             );
@@ -999,7 +999,7 @@ fn render_tool_file_rows(
             row = row.child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(10.2 * scale))
+                    .text_size(px(11. * scale))
                     .text_color(theme::accent())
                     .child(extra.to_string()),
             );
@@ -1012,7 +1012,7 @@ fn render_tool_file_rows(
     if items.len() > 80 {
         rows.push(
             div()
-                .text_size(px(10.5 * scale))
+                .text_size(px(11.5 * scale))
                 .text_color(theme::ink2())
                 .child(format!("…… 其余 {} 项未显示", items.len() - 80))
                 .into_any_element(),
@@ -1041,7 +1041,7 @@ fn render_tool_card(
     let status_color = if result.is_none() {
         accent
     } else if ok {
-        theme::hex(0x1a7f37)
+        theme::success_press()
     } else {
         theme::danger()
     };
@@ -1063,7 +1063,7 @@ fn render_tool_card(
         .gap(px(4. * scale))
         .rounded(px(5. * scale))
         .cursor_pointer()
-        .text_size(px(10.5 * scale))
+        .text_size(px(11.5 * scale))
         .text_color(muted)
         .hover(|s| s.bg(theme::hover_strong()))
         .child(assets::icon(
@@ -1097,7 +1097,7 @@ fn render_tool_card(
                     div()
                         .flex_shrink_0()
                         .font_family(theme::FONT_MONO)
-                        .text_size(px(11. * scale))
+                        .text_size(px(12. * scale))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
                         .child(call.name.clone()),
@@ -1111,7 +1111,7 @@ fn render_tool_card(
                         .items_center()
                         .rounded(px(4. * scale))
                         .bg(status_color.opacity(0.12))
-                        .text_size(px(10.))
+                        .text_size(px(11.))
                         .text_color(status_color)
                         .child(status_text),
                 )
@@ -1122,7 +1122,7 @@ fn render_tool_card(
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(px(10.5 * scale))
+                        .text_size(px(11.5 * scale))
                         .text_color(muted)
                         .child(if display_summary.is_empty() {
                             args_text.clone()
@@ -1143,7 +1143,7 @@ fn render_tool_card(
         if let Some(err) = &err {
             body = body.child(
                 div()
-                    .text_size(px(11. * scale))
+                    .text_size(px(12. * scale))
                     .text_color(theme::danger())
                     .child(err.clone()),
             );
@@ -1185,7 +1185,7 @@ fn render_tool_card(
                             .bg(surface)
                             .border_1()
                             .border_color(theme::stroke().opacity(0.6))
-                            .text_size(px(11. * scale))
+                            .text_size(px(12. * scale))
                             .child(
                                 div()
                                     .flex_shrink_0()
@@ -1205,7 +1205,7 @@ fn render_tool_card(
                 if hits.len() > 80 {
                     body = body.child(
                         div()
-                            .text_size(px(10.5 * scale))
+                            .text_size(px(11.5 * scale))
                             .text_color(muted)
                             .child(format!("…… 其余 {} 条命中未显示", hits.len() - 80)),
                     );
@@ -1220,7 +1220,7 @@ fn render_tool_card(
                                 .flex()
                                 .items_center()
                                 .gap(px(6. * scale))
-                                .text_size(px(10.5 * scale))
+                                .text_size(px(11.5 * scale))
                                 .child(div().flex_1().min_w_0().text_color(ink).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string()))
                                 .child(copy_chip(format!("{idp}-th-{ri}"), digest.to_string(), "复制")),
                         );
@@ -1232,16 +1232,16 @@ fn render_tool_card(
                         let name = ent.get("name").and_then(Value::as_str).unwrap_or_default();
                         let status = ent.get("status").and_then(Value::as_str).unwrap_or("");
                         let status_color = match status {
-                            "added" => theme::hex(0x1a7f37),
+                            "added" => theme::success_press(),
                             "removed" => theme::danger(),
-                            _ => theme::hex(0x9a6700),
+                            _ => theme::warning(),
                         };
                         body = body.child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap(px(6. * scale))
-                                .text_size(px(11. * scale))
+                                .text_size(px(12. * scale))
                                 .child(div().px(px(5.)).rounded(px(4.)).bg(status_color.opacity(0.12)).text_color(status_color).child(status.to_string()))
                                 .child(div().flex_1().min_w_0().text_color(ink).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string())),
                         );
@@ -1249,7 +1249,7 @@ fn render_tool_card(
                             let mut lines = Vec::new();
                             for line in patch.lines().take(120) {
                                 let color = if line.starts_with('+') {
-                                    theme::hex(0x1a7f37)
+                                    theme::success_press()
                                 } else if line.starts_with('-') {
                                     theme::danger()
                                 } else if line.starts_with('@') {
@@ -1260,7 +1260,7 @@ fn render_tool_card(
                                 lines.push(
                                     div()
                                         .font_family(theme::FONT_MONO)
-                                        .text_size(px(10.2 * scale))
+                                        .text_size(px(11. * scale))
                                         .text_color(color)
                                         .whitespace_nowrap()
                                         .child(line.to_string())
@@ -1297,7 +1297,7 @@ fn render_tool_card(
                             .flex()
                             .items_start()
                             .gap(px(8. * scale))
-                            .text_size(px(11. * scale))
+                            .text_size(px(12. * scale))
                             .child(div().w(px(110. * scale)).flex_shrink_0().text_color(muted).child(k.clone()))
                             .child(div().flex_1().min_w_0().text_color(ink).child(val)),
                     );
@@ -1306,7 +1306,7 @@ fn render_tool_card(
                 body = body.child(
                     div()
                         .font_family(theme::FONT_MONO)
-                        .text_size(px(10.5 * scale))
+                        .text_size(px(11.5 * scale))
                         .text_color(ink)
                         .child(serde_json::to_string_pretty(data).unwrap_or_else(|_| data.to_string())),
                 );
@@ -1373,7 +1373,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                 .cursor_pointer()
                 .border_1()
                 .border_color(if primary { accent.opacity(0.22) } else { line.opacity(0.8) })
-                .bg(if primary { accent.opacity(0.10) } else { surface })
+                .bg(if primary { theme::accent_soft() } else { surface })
                 .text_size(px(ui_small))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if primary { accent } else { ink })
@@ -1459,7 +1459,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                 .h(px(30. * scale))
                 .flex_shrink_0()
                 .rounded(px(9. * scale))
-                .bg(accent.opacity(0.10))
+                .bg(theme::accent_soft())
                 .border_1()
                 .border_color(accent.opacity(0.16))
                 .flex()
@@ -1476,7 +1476,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                 .gap(px(1. * scale))
                 .child(
                     div()
-                        .text_size(px(13. * scale))
+                        .text_size(px(13.5 * scale))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(crate::i18n::t("AI 对话")),
@@ -1496,7 +1496,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                                 .bg(if streaming {
                                     accent
                                 } else if configured {
-                                    theme::hex(0x1a7f37)
+                                    theme::success_press()
                                 } else {
                                     muted.opacity(0.55)
                                 }),
@@ -1651,7 +1651,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
                                     .text_color(theme::ink2())
                                     .child(lang.unwrap_or_default()),
                             )
@@ -1663,12 +1663,12 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                                     .flex()
                                     .items_center()
                                     .gap(px(4.))
-                                    .rounded(px(5.))
+                                    .rounded(px(6.))
                                     .cursor_pointer()
                                     .bg(theme::layer())
                                     .border_1()
                                     .border_color(theme::stroke().opacity(0.7))
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(theme::ink2())
                                     .hover(|s| s.bg(theme::hover_strong()))
                                     .child(assets::icon(Icon::Copy, 10., theme::ink2()))
@@ -1687,12 +1687,12 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                             .flex()
                             .items_center()
                             .gap(px(4.))
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .cursor_pointer()
                             .bg(theme::layer())
                             .border_1()
                             .border_color(theme::stroke().opacity(0.7))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(theme::ink2())
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(assets::icon(Icon::Copy, 10., theme::ink2()))
@@ -1728,7 +1728,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                                 .gap(px(4. * scale))
                                 .rounded(px(5. * scale))
                                 .cursor_pointer()
-                                .text_size(px(10.5 * scale))
+                                .text_size(px(11.5 * scale))
                                 .text_color(muted)
                                 .hover(|s| s.bg(theme::hover_strong()))
                                 .child(assets::icon(Icon::Copy, 10., muted))
@@ -1748,7 +1748,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                                     .gap(px(4. * scale))
                                     .rounded(px(5. * scale))
                                     .cursor_pointer()
-                                    .text_size(px(10.5 * scale))
+                                    .text_size(px(11.5 * scale))
                                     .text_color(muted)
                                     .hover(|s| s.bg(theme::hover_strong()))
                                     .child(assets::icon(Icon::Refresh, 10., muted))
@@ -1774,7 +1774,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                         .h(px(26. * scale))
                         .flex_shrink_0()
                         .rounded(px(8. * scale))
-                        .bg(accent.opacity(0.10))
+                        .bg(theme::accent_soft())
                         .border_1()
                         .border_color(accent.opacity(0.14))
                         .flex()
@@ -1840,7 +1840,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                 .gap(px(6. * scale))
                 .rounded(px(8. * scale))
                 .cursor_pointer()
-                .bg(accent.opacity(0.10))
+                .bg(theme::accent_soft())
                 .border_1()
                 .border_color(accent.opacity(0.16))
                 .text_size(px(ui_small))
@@ -1873,7 +1873,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                             .w(px(58. * scale))
                             .h(px(58. * scale))
                             .rounded(px(17. * scale))
-                            .bg(accent.opacity(0.10))
+                            .bg(theme::accent_soft())
                             .border_1()
                             .border_color(accent.opacity(0.16))
                             .flex()
@@ -1966,7 +1966,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
     } else {
         let handler = actions.clone();
         let send_bg = if input_empty {
-            accent.opacity(0.10)
+            theme::accent_soft()
         } else {
             accent
         };
@@ -1995,8 +1995,8 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
 
     let permission_card: Option<AnyElement> = source.pending_tool().map(|pending| {
         let risk_color = match pending.risk {
-            Risk::Read => theme::hex(0x1a7f37),
-            Risk::Write | Risk::External => theme::hex(0x9a6700),
+            Risk::Read => theme::success_press(),
+            Risk::Write | Risk::External => theme::warning(),
             Risk::Destructive => theme::danger(),
         };
         let btn = |actions: &AiActionHandler,
@@ -2059,7 +2059,7 @@ fn render_ai_panel<S: AiPanelSource + ?Sized>(
                             .items_center()
                             .rounded(px(4. * scale))
                             .bg(risk_color.opacity(0.12))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(risk_color)
                             .child(crate::i18n::t(pending.risk.label())),
                     ),
@@ -2328,7 +2328,7 @@ impl Omall {
                             .w(px(58. * scale))
                             .h(px(58. * scale))
                             .rounded(px(17. * scale))
-                            .bg(accent.opacity(0.10))
+                            .bg(theme::accent_soft())
                             .border_1()
                             .border_color(accent.opacity(0.16))
                             .flex()
@@ -2424,6 +2424,7 @@ impl AiDockView {
         shared: Arc<AiDockShared>,
         draft: String,
     ) -> Self {
+        window.on_next_frame(|window, _| crate::window_frame::install(window));
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
@@ -2483,7 +2484,7 @@ impl AiDockView {
                     .child(assets::icon(Icon::Ai, 14., accent))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ink)
                             .child("AI 对话"),
@@ -2506,7 +2507,7 @@ impl AiDockView {
                     .gap(px(5.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(ink)
                     .hover(|s| s.bg(theme::hover_strong()))

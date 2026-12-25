@@ -551,7 +551,7 @@ impl Omall {
             .filter_map(|f| field_value(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -569,7 +569,7 @@ impl Omall {
             .border_color(line)
             .children(status_fields)
             .when_some(notice, |d, n| {
-                d.child(div().text_size(px(11.5)).text_color(accent).child(n))
+                d.child(div().text_size(px(12.)).text_color(accent).child(n))
             })
             .child(div().flex_1());
 
@@ -590,13 +590,13 @@ impl Omall {
                 .items_center()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .bg(theme::hex(0x1f883d))
-                .text_size(px(11.5))
+                .bg(theme::success())
+                .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::hex(0xffffff))
                 .when(downloading, |s| s.opacity(0.55))
                 .when(!downloading, move |s| {
-                    s.hover(move |s| s.bg(theme::hex(0x1a7f37)))
+                    s.hover(move |s| s.bg(theme::success_press()))
                 })
                 .child(button_label)
                 .when(!downloading, |d| {
@@ -630,7 +630,7 @@ impl Omall {
                 .child(
                     div()
                         .max_w(px(640.))
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .line_height(relative(1.6))
                         .text_color(muted)
                         .child(err),
@@ -659,7 +659,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(muted)
                         .child(crate::i18n::t("支持 MP4 / MKV / MOV / AVI / WebM 与 MP3 / FLAC / WAV / AAC 等常见格式")),
                 )
@@ -674,7 +674,7 @@ impl Omall {
                         .rounded(px(8.))
                         .cursor_pointer()
                         .bg(accent.opacity(0.14))
-                        .text_size(px(12.5))
+                        .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(accent)
                         .hover(move |s| s.bg(accent.opacity(0.22)))
@@ -759,7 +759,7 @@ impl Omall {
                         .w(px(88.))
                         .h(px(88.))
                         .rounded(px(24.))
-                        .bg(accent.opacity(0.12))
+                        .bg(theme::accent_soft())
                         .border_1()
                         .border_color(accent.opacity(0.28))
                         .flex()
@@ -776,14 +776,14 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(px(13.))
                         .text_color(muted)
                         .child(headline),
                 )
                 .when(!detail.is_empty(), |d| {
                     d.child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(muted.opacity(0.85))
                             .child(detail),
                     )
@@ -835,10 +835,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(8.))
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
-            .text_size(px(13.))
+            .text_size(px(13.5))
             .text_color(muted)
             .child("−")
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -852,10 +852,10 @@ impl Omall {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(8.))
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
-            .text_size(px(13.))
+            .text_size(px(13.5))
             .text_color(muted)
             .child("+")
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -937,7 +937,7 @@ impl Omall {
             .cursor_pointer()
             .border_1()
             .border_color(line)
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if (self.media.speed - 1.0).abs() > 0.01 {
                 accent
@@ -964,10 +964,10 @@ impl Omall {
             } else {
                 line
             })
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if hw_active { accent } else { muted })
-            .when(hw_active, |d| d.bg(accent.opacity(0.08)))
+            .when(hw_active, |d| d.bg(theme::accent_soft()))
             .hover(move |s| s.bg(hover_bg))
             .child(hw_label)
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
@@ -985,7 +985,7 @@ impl Omall {
         let time_text = |v: String| {
             div()
                 .flex_shrink_0()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(muted)
                 .child(v)
         };

@@ -94,7 +94,7 @@ impl Omall {
             .child(
                 div()
                     .font_family(theme::FONT_MONO)
-                    .text_size(px(10.5))
+                    .text_size(px(11.5))
                     .text_color(muted)
                     .child(rec.version),
             )
@@ -103,8 +103,8 @@ impl Omall {
                     .px(px(7.))
                     .py(px(2.))
                     .rounded_full()
-                    .bg(accent.opacity(0.12))
-                    .text_size(px(10.5))
+                    .bg(theme::accent_soft())
+                    .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(accent)
                     .child(crate::i18n::t(rec.category)),
@@ -121,7 +121,7 @@ impl Omall {
                     .py(px(1.))
                     .rounded(px(4.))
                     .bg(theme::card())
-                    .text_size(px(10.))
+                    .text_size(px(11.))
                     .text_color(muted)
                     .child(format!("GitHub ★ {}", rec.stars)),
             )
@@ -131,7 +131,7 @@ impl Omall {
                     .py(px(1.))
                     .rounded(px(4.))
                     .bg(theme::card())
-                    .text_size(px(10.))
+                    .text_size(px(11.))
                     .text_color(muted)
                     .child(rec.license),
             )
@@ -141,7 +141,7 @@ impl Omall {
                     .py(px(1.))
                     .rounded(px(4.))
                     .bg(theme::card())
-                    .text_size(px(10.))
+                    .text_size(px(11.))
                     .text_color(muted)
                     .child(rec.updated),
             );
@@ -166,7 +166,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .line_height(relative(1.6))
                             .text_color(muted)
                             .child(crate::i18n::s(item)),
@@ -188,7 +188,7 @@ impl Omall {
             .border_color(line)
             .cursor_pointer()
             .bg(paper)
-            .text_size(px(11.))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
             .hover(move |s| s.bg(theme::card()))
@@ -208,11 +208,11 @@ impl Omall {
             .gap(px(5.))
             .rounded(px(6.))
             .cursor_pointer()
-            .bg(theme::hex(0x1f883d))
-            .text_size(px(11.))
+            .bg(theme::success())
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::hex(0xffffff))
-            .hover(|s| s.bg(theme::hex(0x1a7f37)))
+            .hover(|s| s.bg(theme::success_press()))
             .child(assets::icon(Icon::Download, 12., theme::hex(0xffffff)))
             .child(crate::i18n::t("下载最新版"))
             .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -235,7 +235,7 @@ impl Omall {
                     .flex_shrink_0()
                     .pt(px(4.))
                     .font_family(theme::FONT_MONO)
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(muted.opacity(0.7))
                     .child(format!("{:02}", index + 1)),
             )
@@ -249,7 +249,7 @@ impl Omall {
                     .child(
                         div()
                             .mt(px(6.))
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .line_height(relative(1.65))
                             .text_color(ink.opacity(0.78))
                             .child(crate::i18n::s(rec.tagline)),
@@ -268,7 +268,7 @@ impl Omall {
                     .child(
                         div()
                             .mt(px(6.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(muted)
                             .child(crate::i18n::s(rec.download_label)),
                     ),
@@ -303,7 +303,7 @@ impl Omall {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(9.5))
+                            .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(muted.opacity(0.8))
                             .child("SELECTED NATIVE SOFTWARE"),
@@ -320,7 +320,7 @@ impl Omall {
                         div()
                             .mt(px(7.))
                             .max_w(px(560.))
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .line_height(relative(1.65))
                             .text_color(muted)
                             .child(crate::i18n::t(
@@ -336,7 +336,7 @@ impl Omall {
                     .border_1()
                     .border_color(line)
                     .bg(paper)
-                    .text_size(px(10.5))
+                    .text_size(px(11.5))
                     .text_color(muted)
                     .child(format!(
                         "{} {} · {}",
@@ -369,7 +369,7 @@ impl Omall {
                     .border_1()
                     .border_color(line)
                     .bg(theme::card())
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(ink)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -382,7 +382,7 @@ impl Omall {
         inner.push(
             div()
                 .py(px(18.))
-                .text_size(px(10.5))
+                .text_size(px(11.5))
                 .text_color(muted)
                 .child(crate::i18n::t(
                     "推荐信息与版本号来自各项目 GitHub Releases（2026-12-22 快照）；点击「下载最新版」将打开对应发布文件，细节以项目发布页为准。",

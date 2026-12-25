@@ -146,6 +146,7 @@ pub struct MiniAppView {
 
 impl MiniAppView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, info: MiniAppInfo) -> Self {
+        window.on_next_frame(|window, _| crate::window_frame::install(window));
         let task = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(60))
@@ -286,7 +287,7 @@ impl MiniAppView {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(title),
@@ -332,7 +333,7 @@ impl MiniAppView {
                 .items_center()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .text_color(theme::ink())
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(crate::i18n::t(label))
@@ -409,7 +410,7 @@ impl MiniAppView {
             .text_color(theme::ink2())
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(px(13.))
                     .child(crate::i18n::t(if err.is_some() {
                         "小程序加载失败"
                     } else {
@@ -422,7 +423,7 @@ impl MiniAppView {
                     div()
                         .max_w(px(560.))
                         .text_center()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(theme::danger())
                         .child(err),
                 )
@@ -435,11 +436,11 @@ impl MiniAppView {
                         .items_center()
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .bg(theme::hex(0x1f883d))
-                        .text_size(px(11.5))
+                        .bg(theme::success())
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::hex(0xffffff))
-                        .hover(|s| s.bg(theme::hex(0x1a7f37)))
+                        .hover(|s| s.bg(theme::success_press()))
                         .child(crate::i18n::t("重试"))
                         .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                             view.retry(window, cx);
@@ -483,7 +484,8 @@ pub struct MiniAppHomeView {
 }
 
 impl MiniAppHomeView {
-    pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, _cx: &mut Context<Self>) -> Self {
+        window.on_next_frame(|window, _| crate::window_frame::install(window));
         Self {
             apps: list_miniapps(),
             windows: HashMap::new(),
@@ -573,7 +575,7 @@ impl MiniAppHomeView {
                     .child(assets::icon(Icon::Miniapp, 14., theme::accent()))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(crate::i18n::t("小程序")),
@@ -651,7 +653,7 @@ impl MiniAppHomeView {
                             .items_center()
                             .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .text_color(theme::ink())
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(crate::i18n::t("刷新列表"))
@@ -669,7 +671,7 @@ impl MiniAppHomeView {
                             .items_center()
                             .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .text_color(theme::ink())
                             .hover(|s| s.bg(theme::hover_strong()))
                             .child(crate::i18n::t("关闭"))
@@ -728,7 +730,7 @@ impl Render for MiniAppHomeView {
                                     .gap(px(2.))
                                     .child(
                                         div()
-                                            .text_size(px(13.))
+                                            .text_size(px(13.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme::ink())
                                             .overflow_hidden()
@@ -738,7 +740,7 @@ impl Render for MiniAppHomeView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(10.5))
+                                            .text_size(px(11.5))
                                             .text_color(theme::ink2())
                                             .child(crate::i18n::t(if local { "本地" } else { "内置" })),
                                     ),
@@ -746,7 +748,7 @@ impl Render for MiniAppHomeView {
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(app.description.clone()),
@@ -795,7 +797,7 @@ impl Render for MiniAppHomeView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::ink2())
                                     .child(crate::i18n::t(
                                         "静态 HTML + JS 小程序，复用内置浏览器 WebView 运行",
@@ -806,7 +808,7 @@ impl Render for MiniAppHomeView {
                     .child(
                         div()
                             .mt(px(2.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(theme::ink2().opacity(0.85))
                             .child(format!(
                                 "{}：{}",

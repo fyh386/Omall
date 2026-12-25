@@ -58,7 +58,7 @@ impl SettingsView {
                             .child(assets::icon(icon, 13., theme::ink2().opacity(0.7)))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::ink())
                                     .child(pref.label()),
@@ -70,7 +70,7 @@ impl SettingsView {
                                         .flex()
                                         .items_center()
                                         .gap(px(4.))
-                                        .text_size(px(10.))
+                                        .text_size(px(11.))
                                         .text_color(theme::accent())
                                         .child(
                                             div()
@@ -87,7 +87,7 @@ impl SettingsView {
                         div()
                             .px(px(4.))
                             .pb(px(2.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(pref.description()),
@@ -159,14 +159,14 @@ impl SettingsView {
             .border_color(theme::stroke())
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(13.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink())
                     .child(crate::i18n::t("自定义样式注入")),
             )
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .line_height(relative(1.65))
                     .text_color(theme::ink2())
                     .child(hint),
@@ -185,7 +185,7 @@ impl SettingsView {
                             .min_h(px(108.))
                             .px(px(9.))
                             .py(px(6.))
-                            .text_size(px(12.)),
+                            .text_size(px(12.5)),
                     ),
             )
             .child(
@@ -199,7 +199,7 @@ impl SettingsView {
         if let Some(msg) = &self.message {
             injection = injection.child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(theme::accent())
                     .child(msg.clone()),
             );

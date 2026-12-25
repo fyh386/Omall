@@ -720,7 +720,7 @@ impl Omall {
                 .child(
                     div()
                         .max_w(px(520.))
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .line_height(relative(1.6))
                         .text_color(muted)
                         .child(e),
@@ -743,7 +743,7 @@ impl Omall {
                     .child(assets::icon(Icon::Archive, 30., muted))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(ink)
                             .child(crate::i18n::t("正在读取压缩包…")),
@@ -770,7 +770,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(muted)
                         .child(crate::i18n::t("支持 zip / 7z / rar / tar / tar.gz / tar.xz / tar.zst / tar.bz2 / gz / xz / zst / bz2")),
                 )
@@ -784,11 +784,11 @@ impl Omall {
                         .items_center()
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .bg(theme::hex(0x1f883d))
-                        .text_size(px(11.5))
+                        .bg(theme::success())
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::hex(0xffffff))
-                        .hover(|s| s.bg(theme::hex(0x1a7f37)))
+                        .hover(|s| s.bg(theme::success_press()))
                         .child(crate::i18n::t("打开压缩包"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.handle_command("archive.open", window, cx);
@@ -837,9 +837,9 @@ impl Omall {
                     .h(px(30.))
                     .px(px(12.))
                     .cursor_pointer()
-                    .text_size(px(12.5))
+                    .text_size(px(13.))
                     .text_color(ink)
-                    .when(is_sel, |d| d.bg(accent.opacity(0.08)))
+                    .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(softer_bg))
                     .child(assets::icon(icon, 14., if is_sel { accent } else { muted }))
                     .child(
@@ -854,7 +854,7 @@ impl Omall {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .text_color(muted)
                             .child(size_text),
                     )
@@ -906,9 +906,9 @@ impl Omall {
                         .px(px(6.))
                         .flex()
                         .items_center()
-                        .rounded(px(5.))
+                        .rounded(px(6.))
                         .cursor_pointer()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .when(root_active, |d| d.font_weight(FontWeight::MEDIUM))
                         .text_color(if root_active { ink } else { muted })
                         .hover(move |s| s.bg(softer_bg))
@@ -933,9 +933,9 @@ impl Omall {
                             .px(px(6.))
                             .flex()
                             .items_center()
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .when(last, |d| d.font_weight(FontWeight::MEDIUM))
                             .text_color(if last { ink } else { muted })
                             .hover(move |s| s.bg(softer_bg))
@@ -972,7 +972,7 @@ impl Omall {
                             .child(assets::icon(Icon::Up, 13., if at_root { muted } else { ink }))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(if at_root { muted } else { ink })
                                     .child(crate::i18n::t("上一级")),
                             )
@@ -995,7 +995,7 @@ impl Omall {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .text_color(muted)
                             .child(crate::i18n::archive_items(items.len())),
                     )
@@ -1007,9 +1007,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .text_color(ink)
                             .hover(move |s| s.bg(softer_bg))
                             .child(crate::i18n::t("测试"))
@@ -1034,9 +1034,9 @@ impl Omall {
                             .px(px(7.))
                             .flex()
                             .items_center()
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .text_color(ink)
                             .hover(move |s| s.bg(softer_bg))
                             .child(crate::i18n::t("哈希"))
@@ -1065,7 +1065,7 @@ impl Omall {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .text_color(muted)
                                 .child(crate::i18n::t("当前文件夹为空")),
                         )
@@ -1080,7 +1080,7 @@ impl Omall {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .text_color(muted)
                 .child(crate::i18n::t("选择左侧条目预览"))
                 .into_any_element(),
@@ -1104,7 +1104,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
@@ -1117,7 +1117,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(muted)
                         .child(crate::i18n::t("正在生成预览…")),
                 )
@@ -1148,7 +1148,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
@@ -1156,7 +1156,7 @@ impl Omall {
                         .when(*truncated, |d| {
                             d.child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(muted)
                                     .child(crate::i18n::t("已截断预览")),
                             )
@@ -1172,7 +1172,7 @@ impl Omall {
                         .child(
                             div()
                                 .font_family(theme::FONT_MONO)
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .line_height(relative(1.65))
                                 .text_color(ink)
                                 .child(text.clone()),
@@ -1206,14 +1206,14 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.5))
                                 .text_color(muted)
                                 .child(format!("{w} × {h}")),
                         ),
@@ -1259,7 +1259,7 @@ impl Omall {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
                                 .child(name.clone()),
@@ -1278,7 +1278,7 @@ impl Omall {
                         .child(assets::icon(Icon::Brand, 26., muted))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .text_color(muted)
                                 .child(text.clone()),
                         ),
@@ -1335,7 +1335,7 @@ fn fields_status(
         if let Some(t) = text {
             items.push(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -1360,7 +1360,7 @@ fn fields_status(
         .when_some(notice, |d, n| {
             d.child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(accent)
                     .child(n),
             )
@@ -1405,7 +1405,7 @@ impl Omall {
                     .px(px(9.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(ink)
                     .hover(move |s| s.bg(soft))
                     .child(label)
@@ -1438,7 +1438,7 @@ impl Omall {
                     .top(px(top))
                     .w(px(CONTEXT_MENU_W))
                     .p(px(5.))
-                    .rounded(px(9.))
+                    .rounded(px(10.))
                     .bg(card)
                     .border_1()
                     .border_color(line)

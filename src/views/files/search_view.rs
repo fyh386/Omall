@@ -87,7 +87,7 @@ impl Omall {
                     .px(px(6.))
                     .py(px(1.))
                     .rounded(px(5.))
-                    .bg(accent.opacity(0.10))
+                    .bg(theme::accent_soft())
                     .text_size(px(10.5))
                     .text_color(accent)
                     .child(filters_summary)
@@ -211,7 +211,7 @@ impl Omall {
                     .rounded(px(5.))
                     .cursor_pointer()
                     .when(is_sel, |d| d.bg(accent.opacity(0.14)))
-                    .hover(move |s| s.bg(accent.opacity(0.08)))
+                    .hover(move |s| s.bg(theme::accent_soft()))
                     .child(assets::icon(icon, 15., if hit.is_dir { accent } else { ink2 }))
                     .child(
                         div()

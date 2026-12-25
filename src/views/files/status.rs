@@ -76,7 +76,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .rounded(px(6.))
-                        .bg(accent.opacity(0.08))
+                        .bg(theme::accent_soft())
                         .text_size(px(11.5))
                         .text_color(accent)
                         .overflow_hidden()

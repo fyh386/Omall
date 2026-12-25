@@ -95,7 +95,7 @@ impl Omall {
                 .px(px(10.))
                 .rounded(px(8.))
                 .cursor_pointer()
-                .when(home_active, |d| d.bg(accent.opacity(0.09)))
+                .when(home_active, |d| d.bg(theme::accent_soft()))
                 .hover(move |s| s.bg(soft))
                 .child(assets::icon(Icon::Home, 16., if home_active { accent } else { ink2 }))
                 .child(
@@ -157,7 +157,7 @@ impl Omall {
                     .px(px(10.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .when(is_sel, |d| d.bg(accent.opacity(0.09)))
+                    .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(fav.icon, 16., if is_sel { accent } else { ink2 }))
                     .child(
@@ -243,7 +243,7 @@ impl Omall {
                         .px(px(10.))
                         .rounded(px(8.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.09)))
+                        .when(is_sel, |d| d.bg(theme::accent_soft()))
                         .hover(move |s| s.bg(soft))
                         .child(assets::icon(fav.icon, 16., if is_sel { accent } else { ink2 }))
                         .child(
@@ -307,7 +307,7 @@ impl Omall {
                 .px(px(10.))
                 .rounded(px(8.))
                 .cursor_pointer()
-                .when(recycle_active, |d| d.bg(accent.opacity(0.09)))
+                .when(recycle_active, |d| d.bg(theme::accent_soft()))
                 .hover(move |s| s.bg(soft))
                 .child(assets::icon(Icon::Trash, 16., if recycle_active { accent } else { ink2 }))
                 .child(
@@ -361,7 +361,7 @@ impl Omall {
                     .pr(px(8.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .when(is_sel, |d| d.bg(accent.opacity(0.09)))
+                    .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(soft))
                     .child(
                         div()
@@ -425,7 +425,7 @@ impl Omall {
                                 .pr(px(8.))
                                 .rounded(px(7.))
                                 .cursor_pointer()
-                                .when(sel, |d| d.bg(accent.opacity(0.09)))
+                                .when(sel, |d| d.bg(theme::accent_soft()))
                                 .hover(move |s| s.bg(soft))
                                 .child(assets::icon(Icon::Files, 14., if sel { accent } else { ink2 }))
                                 .child(
@@ -488,7 +488,7 @@ impl Omall {
                             .pr(px(8.))
                             .rounded(px(8.))
                             .cursor_pointer()
-                            .when(is_sel, |d| d.bg(accent.opacity(0.09)))
+                            .when(is_sel, |d| d.bg(theme::accent_soft()))
                             .hover(move |s| s.bg(soft))
                             .child(
                                 div()
@@ -600,7 +600,7 @@ impl Omall {
                                         .pr(px(8.))
                                         .rounded(px(7.))
                                         .cursor_pointer()
-                                        .when(sel, |d| d.bg(accent.opacity(0.09)))
+                                        .when(sel, |d| d.bg(theme::accent_soft()))
                                         .hover(move |s| s.bg(soft))
                                         .child(assets::icon(Icon::Files, 14., if sel { accent } else { ink2 }))
                                         .child(
@@ -702,7 +702,7 @@ impl Omall {
                     .px(px(10.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .when(active, |d| d.bg(accent.opacity(0.09)))
+                    .when(active, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(soft))
                     .child(assets::icon(Icon::Files, 15., if active { accent } else { ink2 }))
                     .child(

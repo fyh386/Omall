@@ -327,7 +327,7 @@ fn office_markdown_view(
                                     .py(px(6.))
                                     .rounded(px(6.))
                                     .bg(colors.soft)
-                                    .text_size(px(12.))
+                                    .text_size(px(12.5))
                                     .text_color(colors.muted)
                                     .child(label),
                             )
@@ -498,7 +498,7 @@ impl Omall {
                 .child(
                     div()
                         .max_w(px(520.))
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .line_height(relative(1.6))
                         .text_color(muted)
                         .child(err),
@@ -547,7 +547,7 @@ impl Omall {
                         .child(
                             div()
                                 .max_w(px(520.))
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .line_height(relative(1.6))
                                 .text_color(muted)
                                 .child(msg.clone()),
@@ -584,7 +584,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(muted)
                         .child(crate::i18n::t("支持 DOCX / XLSX / PPTX 内嵌预览（含图片）；DOC / XLS / PPT 可点击工具栏「编辑」用系统 Office 打开")),
                 )
@@ -598,11 +598,11 @@ impl Omall {
                         .items_center()
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .bg(theme::hex(0x1f883d))
-                        .text_size(px(11.5))
+                        .bg(theme::success())
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::hex(0xffffff))
-                        .hover(|s| s.bg(theme::hex(0x1a7f37)))
+                        .hover(|s| s.bg(theme::success_press()))
                         .child(crate::i18n::t("打开 Office 文件"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.handle_command("office.open", window, cx);
@@ -623,7 +623,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -642,7 +642,7 @@ impl Omall {
             .children(status_items)
             .child(div().flex_1())
             .when_some(notice, |d, n| {
-                d.child(div().text_size(px(11.5)).text_color(accent).child(n))
+                d.child(div().text_size(px(12.)).text_color(accent).child(n))
             });
 
         card.when_some(find_bar, |d, bar| d.child(bar))

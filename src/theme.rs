@@ -299,23 +299,43 @@ impl ThemeState {
                 },
                 None,
             ),
-            ThemePref::Dark => (
-                true,
-                ShellPalette {
-                    window_bg: hex(0x202020),
-                    card: hex(0x27282c),
-                    panel_bg: hex(0x2b2c31),
-                    layer: white(0.035),
-                    ink: hex(0xf1f2f6),
-                    ink2: hex(0xa9adbb),
-                    accent: hex(0x4cc2ff),
-                    hover_strong: white(0.08),
-                    press: white(0.03),
-                    stroke: white(0.07),
-                    stroke_strong: white(0.12),
-                },
-                None,
-            ),
+            ThemePref::Dark => {
+                let c = ContentPalette {
+                    paper: hex(0x171c23),
+                    toolbar: hex(0x0f1319),
+                    layer: hex(0x1d242e),
+                    stroke: hex(0x232b36),
+                    ink: hex(0xe9eef5),
+                    muted: hex(0x96a3b4),
+                    accent: hex(0x6f9fff),
+                    line: hex(0x232b36),
+                    code_bg: hex(0x1d242e),
+                    soft: white(0.05),
+                    softer: white(0.03),
+                    active_tab: hex(0x232b36),
+                    hover_text: hex(0xf2f6fb),
+                    canvas: hex(0x12161c),
+                    view_panel: hex(0x171c23),
+                    view_soft: white(0.06),
+                };
+                (
+                    true,
+                    ShellPalette {
+                        window_bg: hex(0x0f1319),
+                        card: hex(0x171c23),
+                        panel_bg: hex(0x171c23),
+                        layer: hex(0x1d242e),
+                        ink: hex(0xe9eef5),
+                        ink2: hex(0x9aa6b5),
+                        accent: hex(0x6f9fff),
+                        hover_strong: white(0.065),
+                        press: white(0.04),
+                        stroke: hex(0x232b36),
+                        stroke_strong: hex(0x2f3948),
+                    },
+                    Some(c),
+                )
+            }
             ThemePref::OneDark => {
                 let c = ContentPalette {
                     paper: hex(0x282c34),
@@ -505,20 +525,20 @@ impl ThemeState {
                 let c = ContentPalette {
                     paper: hex(0xffffff),
                     toolbar: hex(0xf7f8fa),
-                    layer: white(1.0),
+                    layer: hex(0xf7f8fa),
                     stroke: hex(0xe7eaf0),
                     ink: hex(0x1b2028),
-                    muted: hex(0x6b7482),
+                    muted: hex(0x8a93a1),
                     accent: hex(0x2f6be6),
                     line: hex(0xe7eaf0),
-                    code_bg: black(0.045),
-                    soft: black(0.045),
+                    code_bg: hex(0xf6f8fb),
+                    soft: black(0.04),
                     softer: black(0.025),
                     active_tab: hex(0xffffff),
                     hover_text: hex(0x1b2028),
                     canvas: hex(0xf7f8fa),
                     view_panel: hex(0xffffff),
-                    view_soft: black(0.045),
+                    view_soft: black(0.04),
                 };
                 (
                     false,
@@ -526,7 +546,7 @@ impl ThemeState {
                         window_bg: hex(0xf4f6f9),
                         card: hex(0xffffff),
                         panel_bg: hex(0xffffff),
-                        layer: hex(0xffffff),
+                        layer: hex(0xf7f8fa),
                         ink: hex(0x1b2028),
                         ink2: hex(0x5f6875),
                         accent: hex(0x2f6be6),
@@ -743,8 +763,27 @@ pub fn stroke_strong() -> Hsla {
     let s = state();
     s.custom.stroke_strong.unwrap_or(s.shell.stroke_strong)
 }
-pub fn danger() -> Hsla { hex(0xc42b1c) }
-pub fn danger_press() -> Hsla { hex(0xa8251a) }
+pub fn success() -> Hsla {
+    if is_dark() { hex(0x2f9b6b) } else { hex(0x1f8a5b) }
+}
+
+pub fn success_press() -> Hsla {
+    if is_dark() { hex(0x26835a) } else { hex(0x18754d) }
+}
+
+pub fn warning() -> Hsla {
+    if is_dark() { hex(0xe0a44a) } else { hex(0xa66a12) }
+}
+
+pub fn accent_soft() -> Hsla {
+    if is_dark() { hex(0x1b2a4a) } else { hex(0xeaf1ff) }
+}
+
+pub fn danger() -> Hsla {
+    if is_dark() { hex(0xd9544d) } else { hex(0xcf4a43) }
+}
+
+pub fn danger_press() -> Hsla { hex(0xb33a35) }
 pub fn danger_ink() -> Hsla { hex(0xffffff) }
 
 pub fn radius_card() -> Pixels { px(12.) }
@@ -864,7 +903,7 @@ pub fn component_palette() -> ComponentPalette {
             background: st.custom.paper.unwrap_or(c.paper),
             foreground: st.custom.content_ink.unwrap_or(c.ink),
             primary,
-            primary_foreground: hex(0xffffff),
+            primary_foreground: if st.dark { hex(0x0f1319) } else { hex(0xffffff) },
             border: st.custom.content_line.unwrap_or(c.line),
             muted: st.custom.toolbar.unwrap_or(c.toolbar),
             muted_foreground: st.custom.content_muted.unwrap_or(c.muted),

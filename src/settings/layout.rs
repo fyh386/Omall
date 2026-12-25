@@ -62,7 +62,7 @@ fn labeled_input(label: &'static str, state: &Entity<InputState>) -> AnyElement 
         .gap(px(4.))
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(label)),
         )
@@ -78,7 +78,7 @@ fn labeled_input(label: &'static str, state: &Entity<InputState>) -> AnyElement 
                         .w_full()
                         .h(px(32.))
                         .px(px(9.))
-                        .text_size(px(12.)),
+                        .text_size(px(12.5)),
                 ),
         )
         .into_any_element()
@@ -97,7 +97,7 @@ fn action_btn(id: String, label: &'static str) -> Stateful<Div> {
         .bg(theme::panel_bg())
         .border_1()
         .border_color(theme::stroke())
-        .text_size(px(11.5))
+        .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::ink())
         .hover(|s| s.bg(theme::card()))
@@ -228,7 +228,7 @@ impl SettingsView {
                     .bg(theme::card())
                     .border_b_1()
                     .border_color(theme::stroke())
-                    .text_size(px(13.))
+                    .text_size(px(13.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::ink())
                     .child(crate::i18n::t(title)),
@@ -319,7 +319,7 @@ impl SettingsView {
                         ),
                         div()
                             .pb(px(10.))
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .line_height(relative(1.65))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t("选择「每次询问」时，点击关闭按钮会弹出提示，可勾选「下次不再提醒」记住本次选择；选择「最小化到任务栏」后窗口隐藏到任务栏通知区域，点击托盘图标可恢复。"))
@@ -329,7 +329,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .line_height(relative(1.7))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("关闭某项功能后，打开对应类型文件时会提示前往此处重新开启。")),
@@ -351,9 +351,9 @@ impl SettingsView {
             )
         } else {
             (
-                theme::hex(0x1f883d),
+                theme::success(),
                 theme::hex(0xffffff),
-                theme::hex(0x1f883d),
+                theme::success(),
                 "开启该功能",
             )
         };
@@ -366,7 +366,7 @@ impl SettingsView {
             .px(px(8.))
             .rounded(px(6.))
             .cursor_pointer()
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .text_color(theme::ink2())
             .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
             .child(assets::icon(Icon::Prev, 12., theme::ink2()))
@@ -385,7 +385,7 @@ impl SettingsView {
             .border_1()
             .border_color(t_border)
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(px(12.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(t_fg)
             .bg(t_bg)
@@ -413,7 +413,7 @@ impl SettingsView {
         if let Some(msg) = self.message.clone() {
             sections.push(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(theme::accent())
                     .child(msg)
                     .into_any_element(),
@@ -448,7 +448,7 @@ impl SettingsView {
                     .child(
                         div()
                             .max_w(px(720.))
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .line_height(relative(1.6))
                             .text_color(theme::ink2())
                             .child(crate::i18n::s(desc)),
@@ -555,7 +555,7 @@ impl SettingsView {
                 ));
                 rows.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child(crate::i18n::s(&format!(
@@ -624,7 +624,7 @@ impl SettingsView {
                 rows.push(Self::setting_row("应用到", scope));
                 rows.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("点击切换；未勾选的功能不显示文件历史栏。文件管理、记事本、AI 对话与系统清理等工具页不参与。"))
@@ -733,7 +733,7 @@ impl SettingsView {
                     .px(px(8.))
                     .flex()
                     .items_center()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::window_bg())
@@ -742,7 +742,7 @@ impl SettingsView {
                             .appearance(false)
                             .bordered(false)
                             .w_full()
-                            .text_size(px(11.5)),
+                            .text_size(px(12.)),
                     );
                 let pick_btn = action_btn("layout-media-mpv-pick".into(), "选择 DLL").on_click(
                     cx.listener(|_this, _: &ClickEvent, window, cx| {
@@ -812,7 +812,7 @@ impl SettingsView {
                 ));
                 rows.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child("可指定 libmpv-2.dll 文件或其所在目录；留空时依次查找 OMALL_MPV_DLL、程序同目录与 mpv 子目录。修改后对后续加载生效。")
@@ -854,7 +854,7 @@ impl SettingsView {
                 rows.push(Self::setting_row("右键菜单", menu_controls));
                 rows.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .line_height(relative(1.65))
                         .text_color(theme::ink2())
                         .child("点击切换；未勾选的项目不会出现在文件管理右键菜单中。")
@@ -1134,7 +1134,7 @@ impl SettingsView {
                 .min_w(px(0.))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .flex_shrink_0()
                         .child(crate::i18n::t("默认保存目录")),
@@ -1143,7 +1143,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::ink())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -1162,7 +1162,7 @@ impl SettingsView {
                 .gap(px(4.))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("下载代理（HTTP / HLS；留空使用系统代理）")),
                 )
@@ -1178,7 +1178,7 @@ impl SettingsView {
                                 .w_full()
                                 .h(px(32.))
                                 .px(px(9.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.5)),
                         ),
                 )
                 .into_any_element(),
@@ -1190,7 +1190,7 @@ impl SettingsView {
                 .gap(px(4.))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("附加请求头 / Cookie（每行一个 Key: Value）")),
                 )
@@ -1203,7 +1203,7 @@ impl SettingsView {
                         .max_h(px(120.))
                         .px(px(9.))
                         .py(px(6.))
-                        .text_size(px(12.)),
+                        .text_size(px(12.5)),
                 )
                 .into_any_element(),
         );
@@ -1246,7 +1246,7 @@ impl SettingsView {
         ));
         out.push(
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .line_height(relative(1.65))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(
@@ -1267,7 +1267,7 @@ impl SettingsView {
                 .gap(px(8.))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .child(crate::i18n::t("下载引擎设置")),
@@ -1287,7 +1287,7 @@ impl SettingsView {
                         .gap(px(4.))
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t(
                                     "BT Tracker 列表（每行一个 http / https / udp 地址）",
@@ -1302,7 +1302,7 @@ impl SettingsView {
                                 .max_h(px(120.))
                                 .px(px(9.))
                                 .py(px(6.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.5)),
                         ),
                 )
                 .child(labeled_input("BT 监听端口（重启后生效）", &bt_port_state))
@@ -1463,7 +1463,7 @@ impl SettingsView {
             "样式注入",
             vec![
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .line_height(relative(1.65))
                     .text_color(theme::ink2())
                     .child(hint)
@@ -1481,7 +1481,7 @@ impl SettingsView {
                             .min_h(px(96.))
                             .px(px(9.))
                             .py(px(6.))
-                            .text_size(px(12.)),
+                            .text_size(px(12.5)),
                     )
                     .into_any_element(),
                 div()

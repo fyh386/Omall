@@ -40,14 +40,14 @@ impl SettingsView {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(crate::i18n::t(title)),
                     )
                     .child(
                         div()
-                            .text_size(px(10.8))
+                            .text_size(px(11.5))
                             .line_height(relative(1.5))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(desc)),
@@ -149,7 +149,7 @@ impl SettingsView {
                     .appearance(false)
                     .bordered(false)
                     .w_full()
-                    .text_size(px(12.)),
+                    .text_size(px(12.5)),
             );
         let accent_apply = Self::general_action("accent-apply-custom", "应用", true)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -330,7 +330,7 @@ impl SettingsView {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::ink2())
                                 .child(bg_label),
                         )

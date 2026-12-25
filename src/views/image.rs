@@ -1934,7 +1934,7 @@ impl Omall {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(12.5))
+                        .text_size(px(13.))
                         .text_color(muted)
                         .child(crate::i18n::t("正在加载图片…")),
                 )
@@ -1956,7 +1956,7 @@ impl Omall {
             .filter_map(|f| field_value(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -1968,7 +1968,7 @@ impl Omall {
             .filter_map(|f| field_value(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -1987,7 +1987,7 @@ impl Omall {
             .border_color(line)
             .children(left_fields)
             .when_some(notice, |d, n| {
-                d.child(div().text_size(px(11.5)).text_color(accent).child(n))
+                d.child(div().text_size(px(12.)).text_color(accent).child(n))
             })
             .child(div().flex_1())
             .children(right_fields);
@@ -2029,9 +2029,9 @@ impl Omall {
                         .gap(px(8.))
                         .h(px(56.))
                         .px(px(6.))
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.08)))
+                        .when(is_sel, |d| d.bg(theme::accent_soft()))
                         .hover(move |s| s.bg(soft))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                             this.image.activate_gallery(i);
@@ -2053,7 +2053,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .when(is_sel, |d| d.font_weight(FontWeight::MEDIUM))
                                 .text_color(if is_sel { ink } else { muted })
                                 .overflow_hidden()
@@ -2085,7 +2085,7 @@ impl Omall {
                             .border_color(line)
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(muted)
                                     .child(crate::i18n::sibling_gallery(gallery_len)),
@@ -2129,7 +2129,7 @@ impl Omall {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.))
+                                            .text_size(px(12.))
                                             .text_color(muted)
                                             .child(format!(
                                                 "{} / {}",
@@ -2174,14 +2174,14 @@ impl Omall {
                 .gap(px(6.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .text_color(fg)
                 .hover(move |s| s.bg(soft))
                 .child(
                     div()
                         .w(px(12.))
                         .flex_shrink_0()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(accent)
                         .child(if checked { "✓" } else { "" }),
                 )
@@ -2213,7 +2213,7 @@ impl Omall {
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .rounded(px(9.))
+                .rounded(px(10.))
                 .bg(panel_bg)
                 .border_1()
                 .border_color(line)
@@ -2222,7 +2222,7 @@ impl Omall {
                     div()
                         .px(px(8.))
                         .py(px(4.))
-                        .text_size(px(10.5))
+                        .text_size(px(11.5))
                         .text_color(muted)
                         .child(crate::i18n::t("滚轮操作")),
                 )
@@ -2321,7 +2321,7 @@ impl Omall {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(muted)
                                     .child(crate::i18n::t("支持 png / jpg / jpeg / gif / webp / bmp / pdf")),
                             ),

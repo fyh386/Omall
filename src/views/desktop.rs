@@ -688,7 +688,7 @@ impl Render for DesktopDragGhost {
             .bg(theme::black(0.78))
             .border_1()
             .border_color(theme::white(0.24))
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .text_color(theme::white(0.92))
             .child(self.label.clone())
     }
@@ -2277,7 +2277,7 @@ impl Render for FenceView {
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::white(0.95))
                     .overflow_hidden()
@@ -2288,7 +2288,7 @@ impl Render for FenceView {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(10.5))
+                    .text_size(px(11.5))
                     .text_color(muted)
                     .child(format!("{}", self.items.len())),
             )
@@ -2321,7 +2321,7 @@ impl Render for FenceView {
                         .flex()
                         .items_center()
                         .cursor_pointer()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
@@ -2365,7 +2365,7 @@ impl Render for FenceView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(muted)
                 .child(crate::i18n::t(if fence.kind == FenceKind::Smart {
                     "没有符合条件的项目"
@@ -2392,7 +2392,7 @@ impl Render for FenceView {
                             .gap(px(8.))
                             .h(px(22.))
                             .px(px(8.))
-                            .text_size(px(10.))
+                            .text_size(px(11.))
                             .text_color(theme::white(0.42))
                             .child(div().flex_1().child(crate::i18n::t("名称")))
                             .child(div().w(px(72.)).flex_shrink_0().child(crate::i18n::t("大小")))
@@ -2495,7 +2495,7 @@ impl Render for FenceView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .text_color(theme::white(0.90))
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -2508,7 +2508,7 @@ impl Render for FenceView {
                                 div()
                                     .w(px(72.))
                                     .flex_shrink_0()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(muted)
                                     .child(if item.is_dir {
                                         "—".to_string()
@@ -2520,7 +2520,7 @@ impl Render for FenceView {
                                 div()
                                     .w(px(92.))
                                     .flex_shrink_0()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(muted)
                                     .child(format_item_time(item.modified)),
                             );
@@ -2567,7 +2567,7 @@ impl Render for FenceView {
                         .items_center()
                         .gap(px(4.))
                         .p(px(6.))
-                        .rounded(px(9.))
+                        .rounded(px(10.))
                         .cursor_pointer()
                         .when(selected, |d| d.bg(accent.opacity(0.20)))
                         .hover(|s| s.bg(theme::white(0.10)))
@@ -2637,7 +2637,7 @@ impl Render for FenceView {
                         .child(
                             div()
                                 .w_full()
-                                .text_size(px(10.8))
+                                .text_size(px(11.5))
                                 .text_color(theme::white(0.88))
                                 .text_center()
                                 .overflow_hidden()
@@ -2678,7 +2678,7 @@ impl Render for FenceView {
                 div()
                     .px(px(12.))
                     .pb(px(4.))
-                    .text_size(px(10.5))
+                    .text_size(px(11.5))
                     .text_color(accent)
                     .child(msg.clone())
                     .into_any_element()
@@ -2938,7 +2938,7 @@ impl Render for FenceView {
                         .top(px(my))
                         .w(px(mw))
                         .p(px(4.))
-                        .rounded(px(9.))
+                        .rounded(px(10.))
                         .bg(theme::black(0.86))
                         .border_1()
                         .border_color(theme::white(0.18))
@@ -2981,7 +2981,7 @@ impl Render for FenceView {
                         .items_center()
                         .px(px(2.))
                         .cursor_pointer()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
@@ -3034,7 +3034,7 @@ impl Render for FenceView {
             };
             let error_el = edit.error.clone().map(|e| {
                 div()
-                    .text_size(px(10.5))
+                    .text_size(px(11.5))
                     .text_color(theme::hex(0xff8080))
                     .child(e)
                     .into_any_element()
@@ -3066,7 +3066,7 @@ impl Render for FenceView {
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::white(0.95))
                                 .child(title),
@@ -3078,7 +3078,7 @@ impl Render for FenceView {
                                 .w_full()
                                 .h(px(30.))
                                 .px(px(8.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.5)),
                         )
                         .children(error_el)
                         .child(
@@ -3230,9 +3230,9 @@ fn menu_button(
         .px(px(9.))
         .flex()
         .items_center()
-        .rounded(px(5.))
+        .rounded(px(6.))
         .cursor_pointer()
-        .text_size(px(11.5))
+        .text_size(px(12.))
         .text_color(theme::white(0.9))
         .hover(|s| s.bg(theme::white(0.14)))
         .child(label.to_string())
@@ -3244,10 +3244,10 @@ fn menu_button(
 fn action_btn(id: String, label: &str, primary: bool) -> Stateful<Div> {
     let (bg, hover_bg, fg, border) = if primary {
         (
-            theme::hex(0x1f883d),
-            theme::hex(0x1a7f37),
+            theme::success(),
+            theme::success_press(),
             theme::hex(0xffffff),
-            theme::hex(0x1f883d),
+            theme::success(),
         )
     } else {
         (
@@ -3269,7 +3269,7 @@ fn action_btn(id: String, label: &str, primary: bool) -> Stateful<Div> {
         .border_1()
         .border_color(border)
         .cursor_pointer()
-        .text_size(px(11.5))
+        .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
@@ -3326,7 +3326,7 @@ fn row(label: &'static str, controls: Vec<AnyElement>) -> AnyElement {
         .flex_wrap()
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(label)),
         )
@@ -3550,7 +3550,7 @@ impl Omall {
                     .px(px(8.))
                     .flex()
                     .items_center()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .border_1()
                     .border_color(theme::stroke())
                     .bg(theme::window_bg())
@@ -3559,7 +3559,7 @@ impl Omall {
                             .appearance(false)
                             .bordered(false)
                             .w_full()
-                            .text_size(px(11.5)),
+                            .text_size(px(12.)),
                     ),
             )
             .child(add_virtual)
@@ -3640,7 +3640,7 @@ impl Omall {
                     .flex_wrap()
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(ink2)
                             .child(status_text),
                     )
@@ -3658,7 +3658,7 @@ impl Omall {
                     vec![div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(ink2)
                         .overflow_hidden()
                         .text_ellipsis()
@@ -3767,7 +3767,7 @@ impl Omall {
                     .px(px(8.))
                     .rounded(px(8.))
                     .bg(if selected {
-                        accent.opacity(0.10)
+                        theme::accent_soft()
                     } else {
                         theme::layer()
                     })
@@ -3778,16 +3778,16 @@ impl Omall {
                             .flex_shrink_0()
                             .px(px(6.))
                             .py(px(2.))
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .bg(accent.opacity(0.14))
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(accent)
                             .child(fence.kind.label()),
                     )
                     .child(
                         div()
                             .min_w(px(120.))
-                            .text_size(px(12.))
+                            .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .overflow_hidden()
@@ -3797,14 +3797,14 @@ impl Omall {
                     )
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(ink2)
                             .child(format!("{}×{} @ {},{}", fence.w as i32, fence.h as i32, fence.x as i32, fence.y as i32)),
                     )
                     .when(fence.kind == FenceKind::Virtual, |d| {
                         d.child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.5))
                                 .text_color(ink2)
                                 .child(format!("{} 项", config.assignments.values().filter(|v| **v == id).count())),
                         )
@@ -3817,7 +3817,7 @@ impl Omall {
         if fence_rows.is_empty() {
             fence_rows.push(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(ink2)
                     .child(crate::i18n::t("暂无栅栏，点击上方「新建栅栏」开始整理桌面"))
                     .into_any_element(),
@@ -3906,7 +3906,7 @@ impl Omall {
                 }
                 opts.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .child(format!("当前栅栏：{}（id {}）", fence.title, fence.id))
@@ -4035,7 +4035,7 @@ impl Omall {
             "智能栅栏（保存的搜索）",
             vec![
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(ink2)
                     .child(crate::i18n::t(
                         "智能栅栏实时显示符合条件的桌面项（不移动文件）；点击模板立即创建：",
@@ -4097,7 +4097,7 @@ impl Omall {
                     .border_color(theme::stroke())
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink())
                             .child(rule.name.clone()),
@@ -4106,7 +4106,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(ink2)
                             .overflow_hidden()
                             .text_ellipsis()
@@ -4149,7 +4149,7 @@ impl Omall {
         if rule_children.is_empty() {
             rule_children.push(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(ink2)
                     .child(crate::i18n::t("暂无规则"))
                     .into_any_element(),
@@ -4186,7 +4186,7 @@ impl Omall {
         }
         rule_children.push(
             div()
-                .text_size(px(11.))
+                .text_size(px(12.))
                 .text_color(ink2)
                 .child(crate::i18n::t("添加预设规则（目标为第一个虚拟栅栏）："))
                 .into_any_element(),
@@ -4219,7 +4219,7 @@ impl Omall {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::ink())
                             .child(format!("{} · {} 个栅栏", snap.name, snap.fence_count)),
                     )
@@ -4263,7 +4263,7 @@ impl Omall {
         if snap_children.is_empty() {
             snap_children.push(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(ink2)
                     .child(crate::i18n::t("暂无布局快照"))
                     .into_any_element(),
@@ -4277,7 +4277,7 @@ impl Omall {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(ink2)
                         .child(format!("{} · {}", latest.name, crate::large_text::format_size(latest.size)))
                         .into_any_element(),
@@ -4368,7 +4368,7 @@ impl Omall {
         };
         let mut icon_children = vec![
             div()
-                .text_size(px(11.))
+                .text_size(px(12.))
                 .text_color(ink2)
                 .child(crate::i18n::t(icon_hint))
                 .into_any_element(),
@@ -4386,7 +4386,7 @@ impl Omall {
                         .px(px(8.))
                         .flex()
                         .items_center()
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .border_1()
                         .border_color(theme::stroke())
                         .bg(theme::window_bg())
@@ -4395,7 +4395,7 @@ impl Omall {
                                 .appearance(false)
                                 .bordered(false)
                                 .w_full()
-                                .text_size(px(11.5)),
+                                .text_size(px(12.)),
                         )
                         .into_any_element(),
                     text_pattern_btn.into_any_element(),
@@ -4408,7 +4408,7 @@ impl Omall {
                 "历史备份",
                 vec![
                     div()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(ink2)
                         .child(format!("共 {} 份，可恢复到任意一份（保留最近 50 份）", history.len()))
                         .into_any_element(),
@@ -4432,7 +4432,7 @@ impl Omall {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(11.))
+                                .text_size(px(12.))
                                 .text_color(ink2)
                                 .child(desc),
                         )
@@ -4454,7 +4454,7 @@ impl Omall {
 
         let notice_el = notice.map(|n| {
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(accent)
                 .child(n)
                 .into_any_element()
@@ -4478,7 +4478,7 @@ impl Omall {
             .child(snapshot_card)
             .child(
                 div()
-                    .text_size(px(10.5))
+                    .text_size(px(11.5))
                     .text_color(ink2)
                     .child(crate::i18n::t(
                         "提示：桌面栅栏窗口可直接拖动标题栏移动、拖动边缘缩放、双击标题栏收起/展开；在设置 → 功能开关中关闭「桌面」会停止管理并恢复 Windows 桌面图标。",

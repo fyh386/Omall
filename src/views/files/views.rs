@@ -24,7 +24,7 @@ fn icon_and_color(entry: &FileEntry) -> (Icon, Hsla) {
         "md" | "markdown" | "mdown" | "mkd" => (Icon::Markdown, theme::hex(0x2563eb)),
         "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "txz" | "zst" | "zstd" | "tzst"
         | "bz2" | "tbz2" | "iso" => (Icon::Archive, theme::hex(0xb45309)),
-        "pdf" => (Icon::Read, theme::hex(0xdc2626)),
+        "pdf" => (Icon::Read, theme::danger()),
         "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "wps" => {
             (Icon::Office, theme::hex(0x2563eb))
         }
@@ -1102,7 +1102,7 @@ impl Omall {
                     .items_center()
                     .flex_shrink_0()
                     .cursor_pointer()
-                    .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                    .when(is_sel, |d| d.bg(theme::accent_soft()))
                     .hover(move |s| s.bg(accent.opacity(0.05)))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1251,7 +1251,7 @@ impl Omall {
                         .px(px(8. * s))
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                        .when(is_sel, |d| d.bg(theme::accent_soft()))
                         .hover(move |s| s.bg(accent.opacity(0.05)))
                         .child(icon_el)
                         .child(
@@ -1364,7 +1364,7 @@ impl Omall {
                         .gap(px(5. * s))
                         .rounded(px(8.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                        .when(is_sel, |d| d.bg(theme::accent_soft()))
                         .hover(move |s| s.bg(accent.opacity(0.05)))
                         .child(icon_el)
                         .child(
@@ -1516,7 +1516,7 @@ impl Omall {
                         .p(px(6. * s))
                         .rounded(px(9.))
                         .cursor_pointer()
-                        .when(is_sel, |d| d.bg(accent.opacity(0.10)))
+                        .when(is_sel, |d| d.bg(theme::accent_soft()))
                         .hover(move |s| s.bg(accent.opacity(0.05)))
                         .child(
                             div()

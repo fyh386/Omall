@@ -570,7 +570,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -591,7 +591,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(accent)
                         .child(n),
                 )
@@ -701,7 +701,7 @@ impl Omall {
                 div()
                     .px(px(16.))
                     .py(px(10.))
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(muted)
                     .child(crate::i18n::t("（空文件）"))
                     .into_any_element(),
@@ -720,7 +720,7 @@ impl Omall {
                 .border_1()
                 .border_color(theme::stroke())
                 .cursor_pointer()
-                .text_size(px(11.))
+                .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::ink())
                 .bg(theme::panel_bg())
@@ -740,11 +740,11 @@ impl Omall {
             .items_center()
             .rounded(px(6.))
             .cursor_pointer()
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::hex(0xffffff))
-            .bg(theme::hex(0x1f883d))
-            .hover(move |s| s.bg(theme::hex(0x1a7f37)))
+            .bg(theme::success())
+            .hover(move |s| s.bg(theme::success_press()))
             .child(crate::i18n::t("跳转"))
             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                 this.text.apply_goto(cx);
@@ -762,7 +762,7 @@ impl Omall {
             .border_color(line)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(muted)
                     .child(crate::i18n::t("跳转到")),
             )
@@ -773,7 +773,7 @@ impl Omall {
                         .bordered(true)
                         .h(px(30.))
                         .px(px(8.))
-                        .text_size(px(12.)),
+                        .text_size(px(12.5)),
                 ),
             )
             .child(jump_btn)
@@ -793,7 +793,7 @@ impl Omall {
             .child(div().flex_1())
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(crate::i18n::t("行号 / +100 / -100 / 50% / $")),
             );
@@ -966,7 +966,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -986,7 +986,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(accent)
                         .child(n),
                 )

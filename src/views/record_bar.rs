@@ -307,7 +307,7 @@ impl Render for RecordBarView {
                     .bg(if self.stop_requested {
                         theme::white(0.12)
                     } else {
-                        theme::hex(0xE5484D)
+                        theme::danger()
                     })
                     .hover(|style| style.opacity(0.85))
                     .child(label)

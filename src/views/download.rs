@@ -393,7 +393,7 @@ fn action_button(
         .items_center()
         .rounded(px(6.))
         .cursor_pointer()
-        .text_size(px(11.))
+        .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
@@ -467,10 +467,10 @@ impl Omall {
         let make_btn = |id: &'static str, label: &'static str, primary: bool| {
             let (bg, hover_bg, fg, border) = if primary {
                 (
-                    theme::hex(0x1f883d),
-                    theme::hex(0x1a7f37),
+                    theme::success(),
+                    theme::success_press(),
                     theme::hex(0xffffff),
-                    theme::hex(0x1f883d),
+                    theme::success(),
                 )
             } else {
                 (theme::panel_bg(), theme::card(), ink, line)
@@ -487,7 +487,7 @@ impl Omall {
                 .border_1()
                 .border_color(border)
                 .cursor_pointer()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg)
                 .bg(bg)
@@ -503,7 +503,7 @@ impl Omall {
                 .w_full()
                 .h(px(32.))
                 .px(px(9.))
-                .text_size(px(11.5)),
+                .text_size(px(12.)),
         );
         let add_btn = make_btn("download-add", "下载", true).on_click(
             cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -571,7 +571,7 @@ impl Omall {
             .cursor_pointer()
             .border_1()
             .border_color(line)
-            .text_size(px(11.))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(ink)
             .bg(theme::panel_bg())
@@ -593,7 +593,7 @@ impl Omall {
             .border_color(line)
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(crate::i18n::t("保存到")),
             )
@@ -601,7 +601,7 @@ impl Omall {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(ink)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -738,7 +738,7 @@ impl Omall {
                             .flex()
                             .items_center()
                             .gap(px(7.))
-                            .rounded(px(5.))
+                            .rounded(px(6.))
                             .cursor_pointer()
                             .hover(|s| s.bg(soft))
                             .child(
@@ -753,7 +753,7 @@ impl Omall {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
                                     .text_color(theme::white(1.0))
                                     .child(if on { "✓" } else { "" }),
                             )
@@ -761,7 +761,7 @@ impl Omall {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(ink)
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -771,7 +771,7 @@ impl Omall {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(muted)
                                     .child(size),
                             )
@@ -799,7 +799,7 @@ impl Omall {
                         .items_center()
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(fg)
                         .bg(bg)
@@ -823,7 +823,7 @@ impl Omall {
                                 .gap(px(8.))
                                 .child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .text_size(px(12.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(ink)
                                         .child(format!(
@@ -868,7 +868,7 @@ impl Omall {
                         )
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.5))
                                 .text_color(muted)
                                 .child(format!("{hint}，取消勾选的文件不会下载")),
                         )
@@ -930,9 +930,9 @@ impl Omall {
                                 div()
                                     .px(px(7.))
                                     .py(px(2.))
-                                    .rounded(px(5.))
+                                    .rounded(px(6.))
                                     .bg(accent.opacity(0.13))
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(accent)
                                     .child(info.kind.label()),
@@ -941,7 +941,7 @@ impl Omall {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(13.))
+                                    .text_size(px(13.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(ink)
                                     .overflow_hidden()
@@ -953,9 +953,9 @@ impl Omall {
                                 div()
                                     .px(px(7.))
                                     .py(px(2.))
-                                    .rounded(px(5.))
+                                    .rounded(px(6.))
                                     .bg(status_bg)
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(status_fg)
                                     .child(if info.selecting {
@@ -993,7 +993,7 @@ impl Omall {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(muted)
                             .child(meta)
                             .when_some(info.error.clone(), |d, err| {
@@ -1011,7 +1011,7 @@ impl Omall {
                     )
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(muted.opacity(0.85))
                             .overflow_hidden()
                             .text_ellipsis()
@@ -1040,7 +1040,7 @@ impl Omall {
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(muted)
                         .child(crate::i18n::t("支持 HTTP/HTTPS 链接、m3u8 视频链接、magnet 磁力链接与 .torrent 种子文件")),
                 )
@@ -1090,7 +1090,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -1110,7 +1110,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(accent)
                         .overflow_hidden()
                         .text_ellipsis()

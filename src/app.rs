@@ -554,6 +554,7 @@ impl Omall {
         cli: CliRequest,
         ipc_rx: Option<Receiver<CliRequest>>,
     ) -> Self {
+        window.on_next_frame(|window, _| crate::window_frame::install(window));
         crate::startup::mark("omall.new.begin");
         let _ = crate::ai_tools::load_config();
         let manifests = manifest::builtin().clone();
@@ -2548,7 +2549,7 @@ impl Omall {
     fn render_more_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let tile = |id: &'static str,
                     icon: Icon,
-                    color: Hsla,
+                    _color: Hsla,
                     label: &'static str,
                     target: &'static str,
                     cx: &mut Context<Self>| {
@@ -2556,29 +2557,31 @@ impl Omall {
             div()
                 .id(id)
                 .w_full()
-                .h(px(124.))
+                .h(px(112.))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(10.))
-                .rounded(px(16.))
+                .gap(px(9.))
+                .rounded(px(12.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(
                     div()
-                        .w(px(68.))
-                        .h(px(68.))
-                        .rounded(px(18.))
-                        .bg(color.opacity(0.13))
+                        .w(px(54.))
+                        .h(px(54.))
+                        .rounded(px(12.))
+                        .bg(theme::layer())
+                        .border_1()
+                        .border_color(theme::stroke())
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(assets::icon(icon, 34., color)),
+                        .child(assets::icon(icon, 25., theme::ink2())),
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(px(13.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::ink())
                         .child(crate::i18n::t(label)),
@@ -2718,7 +2721,7 @@ impl Omall {
             .child(
                 div()
                     .text_center()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::ink2().opacity(0.8))
                     .child(crate::i18n::t("后续更多功能将陆续加入")),
             );
@@ -3286,12 +3289,12 @@ impl Omall {
             let mut row = div()
                 .id(SharedString::from(format!("app-tab-{id}")))
                 .max_w(px(210.))
-                .h(px(27.))
-                .px(px(9.))
+                .h(px(28.))
+                .px(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .rounded(px(6.))
+                .rounded(px(8.))
                 .border_1()
                 .border_color(if active {
                     theme::stroke()
@@ -3299,9 +3302,9 @@ impl Omall {
                     theme::accent().opacity(0.0)
                 })
                 .cursor_pointer()
-                .text_size(px(11.))
+                .text_size(px(12.))
                 .when(active, |d| {
-                    d.bg(theme::panel_bg())
+                    d.bg(theme::card())
                         .text_color(theme::ink())
                         .font_weight(FontWeight::SEMIBOLD)
                 })
@@ -3382,13 +3385,13 @@ impl Omall {
         }
         Some(
             div()
-                .h(px(36.))
+                .h(px(38.))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
-                .gap(px(2.))
+                .gap(px(4.))
                 .px(px(10.))
-                .bg(theme::card())
+                .bg(theme::window_bg())
                 .border_b_1()
                 .border_color(theme::stroke())
                 .overflow_hidden()
@@ -3522,7 +3525,7 @@ impl Omall {
             .flex()
             .items_center()
             .pl(px(14.))
-            .bg(theme::card())
+            .bg(theme::window_bg())
             .border_b_1()
             .border_color(theme::stroke())
             .child(
@@ -3530,7 +3533,7 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(9.))
-                    .child(img(assets::brand_image()).w(px(20.)).h(px(20.)))
+                    .child(img(assets::brand_image()).w(px(22.)).h(px(22.)))
                     .child(
                         div()
                             .text_size(px(13.5))
@@ -3594,7 +3597,7 @@ impl Omall {
             let icon = command_icon(&cmd.id);
             let label = crate::i18n::s(&cmd.title);
             let is_open = cmd.id.ends_with(".open");
-            let fg = if is_open { theme::ink() } else { theme::ink2() };
+            let fg = if is_open { theme::accent() } else { theme::ink2() };
             let cmd_id = cmd.id.clone();
             els.push(
                 div()
@@ -3602,19 +3605,20 @@ impl Omall {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .h(px(28.))
-                    .px(px(8.))
-                    .rounded(px(5.))
+                    .h(px(34.))
+                    .px(px(10.))
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(11.))
+                    .text_size(px(12.5))
                     .font_weight(if is_open {
                         FontWeight::MEDIUM
                     } else {
                         FontWeight::NORMAL
                     })
                     .text_color(fg)
-                    .hover(|s| s.bg(theme::card()).text_color(theme::ink()))
-                    .child(assets::icon(icon, 15., fg))
+                    .when(is_open, |d| d.bg(theme::accent_soft()))
+                    .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
+                    .child(assets::icon(icon, 16., fg))
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.handle_command(&cmd_id, window, cx);
@@ -3624,13 +3628,13 @@ impl Omall {
         }
 
         div()
-            .h(px(42.))
+            .h(px(54.))
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(3.))
-            .px(px(10.))
-            .bg(theme::panel_bg())
+            .gap(px(4.))
+            .px(px(14.))
+            .bg(theme::card())
             .border_b_1()
             .border_color(theme::stroke())
             .children(els)
@@ -3639,14 +3643,14 @@ impl Omall {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .h(px(24.))
                     .px(px(4.))
-                    .child(assets::icon(tab_icon, 12., theme::ink2().opacity(0.7)))
+                    .child(assets::icon(tab_icon, 13., theme::ink2().opacity(0.75)))
                     .child(
                         div()
-                            .text_size(px(10.5))
-                            .text_color(theme::ink2().opacity(0.85))
+                            .text_size(px(11.5))
+                            .text_color(theme::ink2())
                             .child(format!("{title} · v{version}")),
                     ),
             )
@@ -4172,11 +4176,11 @@ impl Omall {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .h(px(34.))
+                .h(px(36.))
                 .px(px(10.))
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(px(13.))
                 .text_color(theme::ink())
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(Icon::Files, 15., theme::ink2()))
@@ -4194,11 +4198,11 @@ impl Omall {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .h(px(34.))
+                .h(px(36.))
                 .px(px(10.))
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(px(13.))
                 .text_color(theme::ink())
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(Icon::Browser, 15., theme::ink2()))
@@ -4216,11 +4220,11 @@ impl Omall {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .h(px(34.))
+                .h(px(36.))
                 .px(px(10.))
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(px(13.))
                 .text_color(theme::ink())
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(Icon::Miniapp, 15., theme::ink2()))

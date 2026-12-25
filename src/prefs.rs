@@ -1140,7 +1140,7 @@ impl Prefs {
     }
 
     pub fn files_preview_width(&self) -> f32 {
-        self.files_preview_width.clamp(280.0, 760.0)
+        self.files_preview_width.clamp(292.0, 760.0)
     }
 
     pub fn rules_for(&self, feature: &str) -> Vec<String> {

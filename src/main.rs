@@ -41,6 +41,7 @@ mod style_fonts;
 mod taskbar_monitor;
 mod theme;
 mod tray;
+mod window_frame;
 mod update;
 mod views;
 

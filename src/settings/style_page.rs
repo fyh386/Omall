@@ -24,9 +24,9 @@ fn style_button(id: &'static str, label: &'static str, primary: bool) -> Statefu
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.))
+        .rounded(px(8.))
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if primary { theme::accent() } else { theme::ink() })
         .bg(if primary {
@@ -64,7 +64,7 @@ fn style_section(title: &'static str, hint: &'static str, rows: Vec<AnyElement>)
         )
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .line_height(relative(1.65))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(hint)),
@@ -85,7 +85,7 @@ fn style_field(
         .gap(px(5.))
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(theme::ink2())
                 .child(crate::i18n::t(label)),
         )
@@ -108,7 +108,7 @@ fn style_field(
                                 .w_full()
                                 .h(px(32.))
                                 .px(px(9.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.5)),
                         ),
                 )
                 .children(extras),
@@ -197,7 +197,7 @@ impl SettingsView {
                     .items_center()
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(theme::ink())
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(font)
@@ -243,7 +243,7 @@ impl SettingsView {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(12.))
+                                .text_size(px(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::ink())
                                 .child(title),
@@ -253,9 +253,9 @@ impl SettingsView {
                                 .id("style-font-picker-close")
                                 .px(px(8.))
                                 .py(px(2.))
-                                .rounded(px(5.))
+                                .rounded(px(6.))
                                 .cursor_pointer()
-                                .text_size(px(11.))
+                                .text_size(px(12.))
                                 .text_color(theme::ink2())
                                 .hover(|s| s.bg(theme::hover_strong()))
                                 .child(crate::i18n::t("关闭"))
@@ -272,7 +272,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .bg(theme::window_bg())
                         .border_1()
                         .border_color(theme::stroke())
@@ -282,7 +282,7 @@ impl SettingsView {
                                 .appearance(false)
                                 .bordered(false)
                                 .w_full()
-                                .text_size(px(12.)),
+                                .text_size(px(12.5)),
                         ),
                 )
                 .child(
@@ -407,7 +407,7 @@ impl SettingsView {
                 &global_size_state,
                 150.0,
                 vec![div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("图标大小会随默认字体大小同步缩放"))
                     .into_any_element()],
@@ -442,7 +442,7 @@ impl SettingsView {
         if !global_file_hint.is_empty() {
             global_rows.push(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::ink2())
                     .child(format!("当前字体文件：{global_file_hint}"))
                     .into_any_element(),
@@ -506,7 +506,7 @@ impl SettingsView {
         if !text_file_hint.is_empty() {
             editor_rows.push(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::ink2())
                     .child(format!("当前文本字体文件：{text_file_hint}"))
                     .into_any_element(),
@@ -661,7 +661,7 @@ impl SettingsView {
                     .child(reset_btn)
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::accent())
                             .child(self.message.clone().unwrap_or_default()),
                     ),

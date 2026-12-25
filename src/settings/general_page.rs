@@ -27,10 +27,10 @@ impl SettingsView {
         let danger = !primary && (label.contains("删除") || label.contains("恢复默认"));
         let (bg, hover_bg, fg, border) = if primary {
             (
-                theme::hex(0x1f883d),
-                theme::hex(0x1a7f37),
+                theme::success(),
+                theme::success_press(),
                 theme::hex(0xffffff),
-                theme::hex(0x1f883d),
+                theme::success(),
             )
         } else if danger {
             (
@@ -59,7 +59,7 @@ impl SettingsView {
             .border_1()
             .border_color(border)
             .cursor_pointer()
-            .text_size(px(11.5))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
             .bg(bg)
@@ -94,7 +94,7 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .text_size(px(10.8))
+                            .text_size(px(11.5))
                             .text_color(theme::ink2())
                             .child(
                                 div()
@@ -102,7 +102,7 @@ impl SettingsView {
                                     .h(px(5.))
                                     .rounded_full()
                                     .bg(if auto_start {
-                                        theme::hex(0x1a7f37)
+                                        theme::success_press()
                                     } else {
                                         theme::ink2().opacity(0.5)
                                     }),
@@ -188,7 +188,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -245,7 +245,7 @@ impl SettingsView {
                     .border_1()
                     .border_color(theme::stroke())
                     .font_family(theme::FONT_MONO)
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .line_height(relative(1.55))
                     .text_color(theme::ink())
                     .child(shown)
@@ -373,7 +373,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .line_height(relative(1.6))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t(
@@ -388,7 +388,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .overflow_hidden()
                         .text_ellipsis()
@@ -440,7 +440,7 @@ impl SettingsView {
             if self.monitor_samples.is_empty() {
                 monitor_children.push(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t(
                             "暂无监控记录：开启监控并等待采样后点击“查看记录”刷新。",
@@ -458,7 +458,7 @@ impl SettingsView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::ink())
                                 .child(crate::i18n::monitor_summary(
                                     sum.count,
@@ -495,7 +495,7 @@ impl SettingsView {
                         div()
                             .w(px(widths[i]))
                             .flex_shrink_0()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(label)),
@@ -517,7 +517,7 @@ impl SettingsView {
                             div()
                                 .w(px(widths[i]))
                                 .flex_shrink_0()
-                                .text_size(px(11.))
+                                .text_size(px(12.))
                                 .text_color(theme::ink())
                                 .overflow_hidden()
                                 .text_ellipsis()
@@ -530,7 +530,7 @@ impl SettingsView {
                 if self.monitor_samples.len() > 60 {
                     monitor_children.push(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .text_color(theme::ink2())
                             .child(crate::i18n::t(
                                 "仅展示最近 60 条，较早记录已保存到记录文件。",

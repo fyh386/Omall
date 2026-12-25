@@ -226,6 +226,7 @@ fn display_title_for_url(url: &str) -> String {
 
 impl BrowserView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, initial_url: Option<String>) -> Self {
+        window.on_next_frame(|window, _| crate::window_frame::install(window));
         let (events_tx, events_rx) = mpsc::channel();
         let address_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::i18n::t("输入网址或搜索内容"))
@@ -874,7 +875,7 @@ impl BrowserView {
                 .items_center()
                 .gap(px(6.))
                 .px(px(9.))
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
                 .bg(theme::hover_strong())
                 .hover(|s| s.bg(theme::press()))
@@ -885,7 +886,7 @@ impl BrowserView {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
@@ -905,7 +906,7 @@ impl BrowserView {
                         .justify_center()
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .text_size(px(13.))
+                        .text_size(px(13.5))
                         .text_color(theme::ink2())
                         .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                         .child("×")
@@ -935,7 +936,7 @@ impl BrowserView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(8.))
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover_strong()))
             .child(assets::icon(Icon::Plus, 13., theme::ink2()))
@@ -1005,7 +1006,7 @@ impl BrowserView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::hover_strong()))
                 .child(assets::icon(icon, 14., theme::ink2()))
@@ -1043,7 +1044,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(assets::icon(
@@ -1079,7 +1080,7 @@ impl BrowserView {
                                 .appearance(false)
                                 .bordered(false)
                                 .w_full()
-                                .text_size(px(12.)),
+                                .text_size(px(12.5)),
                         ),
                     )
                     .child(
@@ -1117,7 +1118,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::hover_strong()))
                     .child(assets::icon(Icon::ArrowRight, 14., theme::accent()))
@@ -1136,7 +1137,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .cursor_pointer()
                     .when(panel_open, |d| d.bg(theme::hover_strong()))
                     .hover(|s| s.bg(theme::hover_strong()))
@@ -1181,9 +1182,9 @@ impl BrowserView {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
-                .text_size(px(11.5))
+                .text_size(px(12.))
                 .text_color(if active { theme::accent() } else { theme::ink2() })
                 .when(active, |d| d.bg(theme::accent().opacity(0.12)))
                 .hover(|s| s.bg(theme::hover_strong()))
@@ -1198,7 +1199,7 @@ impl BrowserView {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(13.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::ink())
                     .child(crate::i18n::t("浏览器")),
@@ -1232,9 +1233,9 @@ impl BrowserView {
                     .px(px(9.))
                     .flex()
                     .items_center()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(theme::ink2())
                     .hover(|s| s.bg(theme::hover_strong()).text_color(theme::ink()))
                     .child(crate::i18n::t("清空历史"))
@@ -1251,7 +1252,7 @@ impl BrowserView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .cursor_pointer()
                 .text_size(px(14.))
                 .text_color(theme::ink2())
@@ -1276,7 +1277,7 @@ impl BrowserView {
             let can_set = is_history_url(&current);
             let mut body = div().flex().flex_col().gap(px(12.)).pt(px(4.)).child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t("打开新标签页时自动进入主页；未设置时打开默认起始页")),
             );
@@ -1289,7 +1290,7 @@ impl BrowserView {
                         .bg(theme::card())
                         .px(px(12.))
                         .py(px(12.))
-                        .text_size(px(12.))
+                        .text_size(px(12.5))
                         .text_color(theme::ink2())
                         .child(crate::i18n::t("尚未设置主页")),
                 );
@@ -1315,7 +1316,7 @@ impl BrowserView {
                                 .gap(px(2.))
                                 .child(
                                     div()
-                                        .text_size(px(12.5))
+                                        .text_size(px(13.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::ink())
                                         .overflow_hidden()
@@ -1325,7 +1326,7 @@ impl BrowserView {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.))
+                                        .text_size(px(12.))
                                         .text_color(theme::ink2())
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -1343,7 +1344,7 @@ impl BrowserView {
                                 .rounded(px(6.))
                                 .cursor_pointer()
                                 .bg(theme::accent().opacity(0.12))
-                                .text_size(px(11.))
+                                .text_size(px(12.))
                                 .text_color(theme::accent())
                                 .hover(|s| s.bg(theme::accent().opacity(0.2)))
                                 .child(crate::i18n::t("打开主页"))
@@ -1367,12 +1368,12 @@ impl BrowserView {
                             .items_center()
                             .rounded(px(6.))
                             .cursor_pointer()
-                            .bg(theme::hex(0x1f883d))
-                            .text_size(px(11.5))
+                            .bg(theme::success())
+                            .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::hex(0xffffff))
                             .when(can_set, |d| {
-                                d.hover(|s| s.bg(theme::hex(0x1a7f37)))
+                                d.hover(|s| s.bg(theme::success_press()))
                             })
                             .when(!can_set, |d| d.opacity(0.45))
                             .child(crate::i18n::t("设当前页为主页"))
@@ -1393,7 +1394,7 @@ impl BrowserView {
                                 .border_color(theme::stroke())
                                 .cursor_pointer()
                                 .bg(theme::panel_bg())
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::ink())
                                 .hover(|s| s.bg(theme::card()))
                                 .child(crate::i18n::t("清除主页"))
@@ -1412,7 +1413,7 @@ impl BrowserView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(theme::ink2())
                     .child(crate::i18n::t(match panel {
                         BrowserPanel::Favorites => "暂无收藏",
@@ -1454,7 +1455,7 @@ impl BrowserView {
                             .cursor_pointer()
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(12.5))
                                     .text_color(theme::ink())
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1463,7 +1464,7 @@ impl BrowserView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(theme::ink2())
                                     .overflow_hidden()
                                     .text_ellipsis()
@@ -1559,7 +1560,7 @@ impl BrowserView {
             .text_color(theme::ink2())
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(px(13.))
                     .child(crate::i18n::t(if err.is_some() {
                         "浏览器初始化失败"
                     } else {
@@ -1572,7 +1573,7 @@ impl BrowserView {
                     div()
                         .max_w(px(560.))
                         .text_center()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
                         .text_color(theme::danger())
                         .child(err),
                 )
@@ -1583,10 +1584,10 @@ impl BrowserView {
                         .px(px(12.))
                         .flex()
                         .items_center()
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .cursor_pointer()
                         .bg(theme::accent().opacity(0.14))
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(theme::accent())
                         .hover(|s| s.bg(theme::accent().opacity(0.22)))
                         .child(crate::i18n::t("重试"))

@@ -1279,7 +1279,7 @@ fn render_md_image(
                 .py(px(6.))
                 .rounded(px(6.))
                 .bg(code_bg)
-                .text_size(px(12.))
+                .text_size(px(12.5))
                 .text_color(color.opacity(0.7))
                 .child(label)
                 .into_any_element()
@@ -1518,7 +1518,7 @@ impl Omall {
                 div()
                     .px(px(14.))
                     .py(px(8.))
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .text_color(muted)
                     .child(crate::i18n::t("暂无标题"))
                     .into_any_element(),
@@ -1541,7 +1541,7 @@ impl Omall {
                     .rounded(px(6.))
                     .overflow_hidden()
                     .cursor_pointer()
-                    .text_size(px(12.5))
+                    .text_size(px(13.))
                     .text_color(if selected { accent } else { ink })
                     .when(selected, |d| d.bg(soft_bg))
                     .hover(move |s| s.bg(softer_bg))
@@ -1575,7 +1575,7 @@ impl Omall {
                     .px(px(14.))
                     .pt(px(12.))
                     .pb(px(8.))
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
                     .child(crate::i18n::t("大纲")),
@@ -1612,7 +1612,7 @@ impl Omall {
                     .px(px(11.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active { ink } else { muted })
                     .when(active, |d| d.bg(active_tab_bg).border_1().border_color(line))
@@ -1648,7 +1648,7 @@ impl Omall {
             .child(div().flex_1())
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(match mode {
                         MdMode::Read => "衬线阅读预览",
@@ -1750,7 +1750,7 @@ impl Omall {
                         .when(!lang.is_empty(), |d| {
                             d.child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.5))
                                     .text_color(muted)
                                     .child(lang.clone()),
                             )
@@ -1758,7 +1758,7 @@ impl Omall {
                         .child(
                             div()
                                 .font_family(mono.clone())
-                                .text_size(px(12.5))
+                                .text_size(px(13.))
                                 .line_height(relative(1.65))
                                 .text_color(ink)
                                 .child(text.clone()),
@@ -2028,7 +2028,7 @@ impl Omall {
                         .items_center()
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink)
                         .hover(move |s| s.bg(softer_bg))
@@ -2090,7 +2090,7 @@ impl Omall {
             .filter_map(|f| field_text(f))
             .map(|v| {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(muted)
                     .child(v)
                     .into_any_element()
@@ -2110,7 +2110,7 @@ impl Omall {
             .when_some(notice, |d, n| {
                 d.child(div().flex_1()).child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.))
                         .text_color(accent)
                         .child(n),
                 )

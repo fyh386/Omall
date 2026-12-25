@@ -66,7 +66,7 @@ impl SettingsView {
             theme::ink2()
         };
         let tag_bg = if enabled {
-            theme::accent().opacity(0.08)
+            theme::accent_soft()
         } else {
             theme::panel_bg()
         };
@@ -90,7 +90,7 @@ impl SettingsView {
                     .w(px(32.))
                     .h(px(32.))
                     .flex_shrink_0()
-                    .rounded(px(7.))
+                    .rounded(px(8.))
                     .bg(theme::panel_bg())
                     .border_1()
                     .border_color(theme::stroke())
@@ -113,7 +113,7 @@ impl SettingsView {
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink())
                                     .child(crate::i18n::s(name)),
@@ -122,7 +122,7 @@ impl SettingsView {
                                 d.child(
                                     div()
                                         .font_family(theme::FONT_MONO)
-                                        .text_size(px(9.5))
+                                        .text_size(px(11.))
                                         .text_color(theme::ink2())
                                         .child(version.to_string()),
                                 )
@@ -134,11 +134,11 @@ impl SettingsView {
                                     .px(px(7.))
                                     .flex()
                                     .items_center()
-                                    .rounded(px(5.))
+                                    .rounded(px(6.))
                                     .border_1()
                                     .border_color(tag_border)
                                     .bg(tag_bg)
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(tag_fg)
                                     .child(crate::i18n::s(tag)),
@@ -149,7 +149,7 @@ impl SettingsView {
                             .w_full()
                             .max_h(px(34.))
                             .overflow_hidden()
-                            .text_size(px(10.5))
+                            .text_size(px(11.5))
                             .line_height(relative(1.55))
                             .text_color(theme::ink2())
                             .child(crate::i18n::s(desc)),
