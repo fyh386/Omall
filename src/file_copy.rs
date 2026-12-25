@@ -20,6 +20,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// 全局复制互斥：同一时刻只允许一个顶层复制任务读写 journal / 临时文件，避免并发覆盖与误删。
+static COPY_SERIAL: Mutex<()> = Mutex::new(());
+
 #[derive(Clone, Debug)]
 pub struct CopyOptions {
     pub verify: bool,
@@ -47,6 +50,16 @@ impl CopyOptions {
             verify: prefs.copy_verify_after,
             journal,
             journal_file,
+        }
+    }
+
+    /// 恢复上次未完成的复制：强制启用 journal 并使用默认日志路径。
+    pub fn resume_default() -> Self {
+        let prefs = crate::prefs::Prefs::load();
+        Self {
+            verify: prefs.copy_verify_after,
+            journal: true,
+            journal_file: crate::prefs::Prefs::dir().join(JOURNAL_FILE),
         }
     }
 }
@@ -182,8 +195,30 @@ impl Journal {
     }
 }
 
-/// 读取未完成的复制日志并给出一句提示；已完成或不存在时返回 None。
-pub fn interrupted_notice(journal_file: &Path) -> Option<String> {
+/// 未完成复制日志的可读快照，用于恢复入口与提示。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingCopy {
+    pub src: PathBuf,
+    pub dst: PathBuf,
+    pub total: usize,
+    pub done: usize,
+    pub started_ms: u64,
+}
+
+impl PendingCopy {
+    /// 重新粘贴同一源到同一目标父目录时，可直接走恢复链路而不再进入冲突改名。
+    pub fn matches_paste(&self, sources: &[PathBuf], dest: &Path) -> bool {
+        sources.len() == 1
+            && path_key(&sources[0]) == path_key(&self.src)
+            && self
+                .dst
+                .parent()
+                .is_some_and(|parent| path_key(parent) == path_key(dest))
+    }
+}
+
+/// 读取未完成复制日志；已完成或不存在时返回 None。
+pub fn pending_copy(journal_file: &Path) -> Option<PendingCopy> {
     let text = fs::read_to_string(journal_file).ok()?;
     let mut lines = text.lines();
     let header: JournalHeader = serde_json::from_str(lines.next()?).ok()?;
@@ -195,9 +230,24 @@ pub fn interrupted_notice(journal_file: &Path) -> Option<String> {
             Err(_) => {}
         }
     }
+    Some(PendingCopy {
+        src: PathBuf::from(header.src),
+        dst: PathBuf::from(header.dst),
+        total: header.total,
+        done,
+        started_ms: header.started_ms,
+    })
+}
+
+/// 读取未完成的复制日志并给出一句提示；已完成或不存在时返回 None。
+pub fn interrupted_notice(journal_file: &Path) -> Option<String> {
+    let pending = pending_copy(journal_file)?;
     Some(format!(
-        "上次复制未完成（已复制 {done}/{} 个文件：{} → {}）；重新粘贴相同内容可跳过已完成文件",
-        header.total, header.src, header.dst
+        "上次复制未完成（已复制 {}/{} 个文件）：{} → {}",
+        pending.done,
+        pending.total,
+        pending.src.display(),
+        pending.dst.display()
     ))
 }
 
@@ -274,6 +324,36 @@ fn order_tasks(tasks: Vec<CopyTask>) -> Vec<CopyTask> {
 }
 
 pub fn copy_path(src: &Path, dst: &Path, opts: &CopyOptions) -> Result<(), String> {
+    let _serial = lock(&COPY_SERIAL);
+    copy_path_inner(src, dst, opts)
+}
+
+/// 显式恢复入口：沿用未完成日志中的源/目标与原目录顺序，跳过已完成文件并补完剩余文件。
+pub fn resume_pending_copy(opts: &CopyOptions) -> Result<Option<String>, String> {
+    let _serial = lock(&COPY_SERIAL);
+    let Some(pending) = pending_copy(&opts.journal_file) else {
+        return Ok(None);
+    };
+    if !pending.src.exists() {
+        return Err(format!(
+            "上次复制的源已不存在，无法继续：{}",
+            pending.src.display()
+        ));
+    }
+    let resume_opts = CopyOptions {
+        verify: opts.verify,
+        journal: true,
+        journal_file: opts.journal_file.clone(),
+    };
+    copy_path_inner(&pending.src, &pending.dst, &resume_opts)?;
+    Ok(Some(format!(
+        "已继续上次复制：{} → {}",
+        pending.src.display(),
+        pending.dst.display()
+    )))
+}
+
+fn copy_path_inner(src: &Path, dst: &Path, opts: &CopyOptions) -> Result<(), String> {
     let meta =
         fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
     if !meta.is_dir() {
@@ -536,6 +616,137 @@ mod tests {
         assert_eq!(fs::read(dst.join("b.txt")).unwrap(), b"bbb");
         assert!(!o.journal_file.exists());
         assert!(interrupted_notice(&o.journal_file).is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pending_copy_resume_skips_completed_and_never_renames() {
+        let root = std::env::temp_dir().join(format!("omall_copy_resume_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dst = root.join("dst");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a.txt"), b"aaa").unwrap();
+        fs::write(src.join("b.txt"), b"bbb").unwrap();
+        let o = opts(&root, false, true);
+        let header = JournalHeader {
+            src: src.to_string_lossy().to_string(),
+            dst: dst.to_string_lossy().to_string(),
+            total: 2,
+            started_ms: 1,
+        };
+        let done = JournalLine::Done {
+            dst: path_key(&dst.join("a.txt")),
+        };
+        fs::write(
+            &o.journal_file,
+            format!(
+                "{}\n{}\n",
+                serde_json::to_string(&header).unwrap(),
+                serde_json::to_string(&done).unwrap()
+            ),
+        )
+        .unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(dst.join("a.txt"), b"AAA").unwrap();
+
+        let pending = pending_copy(&o.journal_file).expect("pending copy snapshot");
+        assert_eq!(pending.total, 2);
+        assert_eq!(pending.done, 1);
+        assert!(pending.matches_paste(std::slice::from_ref(&src), &root));
+        assert!(!pending.matches_paste(&[src.join("other")], &root));
+
+        let msg = resume_pending_copy(&o).unwrap().expect("resumed");
+        assert!(msg.contains("已继续上次复制"));
+        assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"AAA");
+        assert_eq!(fs::read(dst.join("b.txt")).unwrap(), b"bbb");
+        assert!(!dst.join("a (2).txt").exists());
+        assert!(!o.journal_file.exists());
+        assert!(pending_copy(&o.journal_file).is_none());
+        assert!(resume_pending_copy(&o).unwrap().is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_failure_keeps_journal_then_resume_recovers() {
+        let root =
+            std::env::temp_dir().join(format!("omall_copy_failresume_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dst = root.join("dst");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a.txt"), b"aaa").unwrap();
+        fs::write(src.join("b.txt"), b"bbb").unwrap();
+        fs::create_dir_all(dst.join("b.txt")).unwrap(); // 目标同名目录制造真实复制失败
+        let o = opts(&root, false, true);
+
+        let err = copy_path(&src, &dst, &o).unwrap_err();
+        assert!(!err.is_empty());
+        assert!(o.journal_file.exists());
+        let pending = pending_copy(&o.journal_file).expect("journal kept after failure");
+        assert_eq!(pending.src, src);
+        assert_eq!(pending.dst, dst);
+        assert!(interrupted_notice(&o.journal_file).is_some());
+
+        fs::remove_dir_all(dst.join("b.txt")).unwrap();
+        let msg = resume_pending_copy(&o).unwrap().expect("resume result");
+        assert!(msg.contains("已继续上次复制"));
+        assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"aaa");
+        assert_eq!(fs::read(dst.join("b.txt")).unwrap(), b"bbb");
+        assert!(!o.journal_file.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn concurrent_copies_serialize_shared_journal() {
+        use std::sync::{Arc, Barrier};
+        let root = std::env::temp_dir().join(format!("omall_copy_serial_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src_a = root.join("src_a");
+        let src_b = root.join("src_b");
+        let dst_a = root.join("dst_a");
+        let dst_b = root.join("dst_b");
+        for (src, tag) in [(&src_a, "a"), (&src_b, "b")] {
+            fs::create_dir_all(src).unwrap();
+            for i in 0..12 {
+                fs::write(src.join(format!("{tag}-{i}.txt")), format!("{tag}-{i}")).unwrap();
+            }
+        }
+        let journal_file = root.join("shared_journal.jsonl");
+        let opts_a = CopyOptions {
+            verify: false,
+            journal: true,
+            journal_file: journal_file.clone(),
+        };
+        let opts_b = CopyOptions {
+            verify: false,
+            journal: true,
+            journal_file: journal_file.clone(),
+        };
+        let barrier = Arc::new(Barrier::new(3));
+        let b1 = barrier.clone();
+        let b2 = barrier.clone();
+        let t1 = {
+            let (src_a, dst_a, opts_a) = (src_a.clone(), dst_a.clone(), opts_a.clone());
+            std::thread::spawn(move || {
+                b1.wait();
+                copy_path(&src_a, &dst_a, &opts_a)
+            })
+        };
+        let t2 = {
+            let (src_b, dst_b, opts_b) = (src_b.clone(), dst_b.clone(), opts_b.clone());
+            std::thread::spawn(move || {
+                b2.wait();
+                copy_path(&src_b, &dst_b, &opts_b)
+            })
+        };
+        barrier.wait();
+        assert!(t1.join().unwrap().is_ok());
+        assert!(t2.join().unwrap().is_ok());
+        assert_eq!(fs::read(dst_a.join("a-0.txt")).unwrap(), b"a-0");
+        assert_eq!(fs::read(dst_b.join("b-11.txt")).unwrap(), b"b-11");
+        assert!(!journal_file.exists());
+        assert!(pending_copy(&journal_file).is_none());
         let _ = fs::remove_dir_all(&root);
     }
 

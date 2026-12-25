@@ -1,7 +1,7 @@
 use super::*;
 
 impl Omall {
-    pub(super) fn render_files_status_bar(&self) -> AnyElement {
+    pub(super) fn render_files_status_bar(&mut self, cx: &mut Context<Omall>) -> AnyElement {
         let accent = theme::accent();
         let pane = self.files.active_pane();
         let mut parts: Vec<String> = Vec::new();
@@ -57,16 +57,19 @@ impl Omall {
             parts.push(line_text);
         }
         let notice = self.files.notice.clone();
+        let has_pending_copy = self.files.pending_copy.is_some();
         crate::ui::status_bar()
             .children(
                 parts
                     .into_iter()
                     .map(|p| crate::ui::status_text(p).into_any_element()),
             )
+            .child(div().flex_1())
             .when_some(notice, |d, n| {
-                d.child(div().flex_1()).child(
+                d.child(
                     div()
                         .h(px(22.))
+                        .min_w_0()
                         .px(theme::space_sm())
                         .flex()
                         .items_center()
@@ -78,6 +81,29 @@ impl Omall {
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .child(n),
+                )
+            })
+            .when(has_pending_copy, |d| {
+                d.child(
+                    div()
+                        .id("files-resume-copy")
+                        .h(px(22.))
+                        .flex_shrink_0()
+                        .px(theme::space_sm())
+                        .flex()
+                        .items_center()
+                        .rounded(theme::radius_xs())
+                        .bg(accent)
+                        .text_size(theme::text_caption())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::white(1.))
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.88))
+                        .child(crate::i18n::t("继续上次复制"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.resume_interrupted_copy();
+                            cx.notify();
+                        })),
                 )
             })
             .into_any_element()

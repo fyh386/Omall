@@ -86,7 +86,7 @@ impl Omall {
             .when_some(preview_resizer, |d, r| d.child(r))
             .when_some(preview_el, |d, p| d.child(p));
 
-        let status_bar = self.render_files_status_bar();
+        let status_bar = self.render_files_status_bar(cx);
         let path_menu = if self.files.path_menu_open {
             Some(self.render_files_path_menu(window, cx))
         } else {

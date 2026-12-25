@@ -1634,6 +1634,20 @@ fn replace_target(
     }
 }
 
+/// 顺序执行一组文件动作（正向/反向），供 UI 与流程级测试共用同一执行出口。
+pub fn apply_actions(actions: &[FileAction], reverse: bool) -> Result<(), String> {
+    if reverse {
+        for action in actions.iter().rev() {
+            action.apply(true)?;
+        }
+    } else {
+        for action in actions {
+            action.apply(false)?;
+        }
+    }
+    Ok(())
+}
+
 impl FileAction {
     pub fn apply(&self, reverse: bool) -> Result<(), String> {
         match self {
@@ -2893,9 +2907,7 @@ mod tests {
         assert_eq!(scan.conflicts.len(), 1);
         assert_eq!(scan.conflicts[0].rel, "sub\\y.txt");
         let settled = settle_transfer(&scan, &[ConflictChoice::KeepBoth]);
-        for a in &settled.actions {
-            a.apply(false).unwrap();
-        }
+        apply_actions(&settled.actions, false).unwrap();
         assert_eq!(fs::read(dest.join("sub").join("x.txt")).unwrap(), b"x");
         assert_eq!(
             fs::read(dest.join("sub").join("y (2).txt")).unwrap(),
@@ -2984,6 +2996,153 @@ mod tests {
         // 真正同名的其他文件仍应拒绝
         fs::write(root.join("bar.txt"), b"y").unwrap();
         assert!(plan_rename(&root.join("foo.txt"), "bar.txt").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flow_mixed_multi_item_paste_applies_user_choices() {
+        let root = std::env::temp_dir().join(format!("omall_flow_mixed_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dest = root.join("dest");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(dest.join("sub")).unwrap();
+        fs::write(src.join("free.txt"), b"free").unwrap();
+        fs::write(src.join("dup.txt"), b"newdup").unwrap();
+        fs::write(src.join("keep.txt"), b"newkeep").unwrap();
+        fs::write(src.join("sub").join("x.txt"), b"newx").unwrap();
+        fs::write(src.join("sub").join("y.txt"), b"newy").unwrap();
+        fs::write(dest.join("dup.txt"), b"olddup").unwrap();
+        fs::write(dest.join("keep.txt"), b"oldkeep").unwrap();
+        fs::write(dest.join("sub").join("x.txt"), b"oldx").unwrap();
+
+        let sources = vec![
+            src.join("free.txt"),
+            src.join("dup.txt"),
+            src.join("keep.txt"),
+            src.join("sub"),
+        ];
+        let scan = scan_transfer(&sources, &dest, false);
+        assert_eq!(scan.conflicts.len(), 3);
+        let choices: Vec<ConflictChoice> = scan
+            .conflicts
+            .iter()
+            .map(|c| match c.rel.as_str() {
+                "dup.txt" => ConflictChoice::Skip,
+                "keep.txt" => ConflictChoice::KeepBoth,
+                "sub\\x.txt" => ConflictChoice::Replace,
+                other => panic!("unexpected conflict {other}"),
+            })
+            .collect();
+        let settled = settle_transfer(&scan, &choices);
+        assert_eq!(settled.skipped, 1);
+        assert_eq!(settled.replaced, 1);
+        assert_eq!(settled.placed, 4);
+        apply_actions(&settled.actions, false).unwrap();
+
+        assert_eq!(fs::read(dest.join("free.txt")).unwrap(), b"free");
+        assert_eq!(fs::read(dest.join("dup.txt")).unwrap(), b"olddup");
+        assert!(!dest.join("dup (2).txt").exists());
+        assert_eq!(fs::read(dest.join("keep.txt")).unwrap(), b"oldkeep");
+        assert_eq!(fs::read(dest.join("keep (2).txt")).unwrap(), b"newkeep");
+        assert_eq!(fs::read(dest.join("sub").join("x.txt")).unwrap(), b"newx");
+        assert_eq!(fs::read(dest.join("sub").join("y.txt")).unwrap(), b"newy");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flow_multi_subitem_paste_failure_stops_and_retry_succeeds() {
+        let root = std::env::temp_dir().join(format!("omall_flow_retry_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dest = root.join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(src.join("a.txt"), b"newA").unwrap();
+        fs::write(src.join("b.txt"), b"newB").unwrap();
+        let sources = vec![src.join("a.txt"), src.join("b.txt")];
+
+        let scan = scan_transfer(&sources, &dest, false);
+        let settled = settle_transfer(&scan, &[]);
+        assert_eq!(settled.actions.len(), 2);
+        // 决策完成后目标被其他程序占用：真实执行路径必须报错并停止后续动作
+        fs::write(dest.join("a.txt"), b"blocker").unwrap();
+        let err = apply_actions(&settled.actions, false).unwrap_err();
+        assert!(err.contains("目标已存在"));
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"blocker");
+        assert!(!dest.join("b.txt").exists());
+
+        // 解决冲突后重试同一任务：走真实扫描 → 决策 → 执行链路
+        fs::remove_file(dest.join("a.txt")).unwrap();
+        let retry = scan_transfer(&sources, &dest, false);
+        assert!(retry.conflicts.is_empty());
+        let settled = settle_transfer(&retry, &[]);
+        apply_actions(&settled.actions, false).unwrap();
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"newA");
+        assert_eq!(fs::read(dest.join("b.txt")).unwrap(), b"newB");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flow_replace_failure_restores_target_and_retry_succeeds() {
+        let root = std::env::temp_dir().join(format!("omall_flow_replace_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let dest = root.join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(src.join("a.txt"), b"new").unwrap();
+        fs::write(dest.join("a.txt"), b"old").unwrap();
+        let sources = vec![src.join("a.txt")];
+
+        let scan = scan_transfer(&sources, &dest, false);
+        assert_eq!(scan.conflicts.len(), 1);
+        assert!(scan.conflicts[0].replaceable);
+        let settled = settle_transfer(&scan, &[ConflictChoice::Replace]);
+        // 决策后源文件消失：替换写入失败时必须恢复原目标且无备份残留
+        fs::remove_file(src.join("a.txt")).unwrap();
+        assert!(apply_actions(&settled.actions, false).is_err());
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"old");
+        let leftovers = fs::read_dir(&dest)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".omall-backup-")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+
+        // 源恢复后重试 Replace：目标被正确替换
+        fs::write(src.join("a.txt"), b"new").unwrap();
+        let scan = scan_transfer(&sources, &dest, false);
+        let settled = settle_transfer(&scan, &[ConflictChoice::Replace]);
+        apply_actions(&settled.actions, false).unwrap();
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flow_duplicate_incoming_sources_get_distinct_names() {
+        let root = std::env::temp_dir().join(format!("omall_flow_dupname_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let a = root.join("a");
+        let b = root.join("b");
+        let dest = root.join("dest");
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(a.join("same.txt"), b"fromA").unwrap();
+        fs::write(b.join("same.txt"), b"fromB").unwrap();
+        let sources = vec![a.join("same.txt"), b.join("same.txt")];
+
+        let scan = scan_transfer(&sources, &dest, false);
+        assert_eq!(scan.conflicts.len(), 1);
+        let settled = settle_transfer(&scan, &[ConflictChoice::KeepBoth]);
+        apply_actions(&settled.actions, false).unwrap();
+        assert_eq!(fs::read(dest.join("same.txt")).unwrap(), b"fromA");
+        assert_eq!(fs::read(dest.join("same (2).txt")).unwrap(), b"fromB");
         let _ = fs::remove_dir_all(&root);
     }
 }

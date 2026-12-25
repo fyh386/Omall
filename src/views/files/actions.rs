@@ -1,6 +1,41 @@
 use super::*;
 
 impl FilesState {
+    /// 同一时刻只允许一个文件操作/传输扫描在途，防止覆盖 op_pending 与并发写 journal。
+    pub(super) fn reject_if_busy(&mut self) -> bool {
+        if self.op_pending.is_some()
+            || self.transfer_scan_pending.is_some()
+            || self.conflict_dialog.is_some()
+        {
+            self.notice = Some("已有文件操作正在进行，请稍候".into());
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn refresh_pending_copy(&mut self) {
+        let journal = Prefs::dir().join(crate::file_copy::JOURNAL_FILE);
+        self.pending_copy = crate::file_copy::pending_copy(&journal);
+    }
+
+    /// 明确恢复入口：绕过冲突扫描与改名，按未完成日志续传同一源/目标。
+    pub fn resume_interrupted_copy(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
+        if self.pending_copy.is_none() {
+            self.notice = Some("没有未完成的复制任务".into());
+            return;
+        }
+        let opts = crate::file_copy::CopyOptions::resume_default();
+        self.spawn_op(
+            move || match crate::file_copy::resume_pending_copy(&opts)? {
+                Some(msg) => Ok(msg),
+                None => Err("没有可恢复的复制任务".into()),
+            },
+        );
+    }
+
     pub(super) fn selected_targets(&self) -> Vec<DeleteTarget> {
         self.selected_entries()
             .into_iter()
@@ -13,6 +48,9 @@ impl FilesState {
     }
 
     pub fn new_folder(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(dir) = self.active_pane().location.dir().cloned() else {
             self.notice = Some("请先进入一个文件夹".into());
             return;
@@ -38,6 +76,9 @@ impl FilesState {
     }
 
     pub fn begin_rename(&mut self, window: &mut Window, cx: &mut App) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(entry) = self.selected_entry() else {
             self.notice = Some("请先选择一个文件或文件夹".into());
             return;
@@ -70,6 +111,9 @@ impl FilesState {
     }
 
     pub fn confirm_rename(&mut self, cx: &App) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(old) = self.rename_target.take() else {
             return;
         };
@@ -127,6 +171,9 @@ impl FilesState {
     }
 
     pub fn confirm_delete(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         if self.delete_targets.is_empty() {
             return;
         }
@@ -261,6 +308,18 @@ impl FilesState {
             self.notice = Some("没有可操作的项目".into());
             return;
         }
+        if self.reject_if_busy() {
+            return;
+        }
+        if !cut
+            && self
+                .pending_copy
+                .as_ref()
+                .is_some_and(|pending| pending.matches_paste(&paths, &dest))
+        {
+            self.resume_interrupted_copy();
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         self.transfer_scan_pending = Some(rx);
         self.notice = Some("正在检查目标文件夹…".into());
@@ -277,6 +336,9 @@ impl FilesState {
         scan: files::TransferScan,
         choices: &[files::ConflictChoice],
     ) {
+        if self.reject_if_busy() {
+            return;
+        }
         let cut = scan.is_move;
         let sources = scan.sources.clone();
         let settled = files::settle_transfer(&scan, choices);
@@ -332,6 +394,9 @@ impl FilesState {
             self.notice = Some(notice);
             return;
         }
+        if self.reject_if_busy() {
+            return;
+        }
         self.notice = Some(notice.clone());
         if blocked {
             self.pending_blocked = Some(verb.to_string());
@@ -343,14 +408,15 @@ impl FilesState {
             });
         }
         self.spawn_op(move || {
-            for a in &actions {
-                a.apply(false)?;
-            }
+            files::apply_actions(&actions, false)?;
             Ok(notice)
         });
     }
 
     pub fn undo(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(entry) = self.undo_entries.pop() else {
             self.notice = Some("没有可撤销的操作".into());
             return;
@@ -374,9 +440,7 @@ impl FilesState {
                     },
                 ));
                 self.spawn_op(move || {
-                    for a in acts.iter().rev() {
-                        a.apply(true)?;
-                    }
+                    files::apply_actions(&acts, true)?;
                     Ok(verb_msg)
                 });
             }
@@ -384,6 +448,9 @@ impl FilesState {
     }
 
     pub fn redo(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(entry) = self.redo_entries.pop() else {
             self.notice = Some("没有可重做的操作".into());
             return;
@@ -407,9 +474,7 @@ impl FilesState {
                     },
                 ));
                 self.spawn_op(move || {
-                    for a in &acts {
-                        a.apply(false)?;
-                    }
+                    files::apply_actions(&acts, false)?;
                     Ok(verb_msg)
                 });
             }
@@ -540,6 +605,9 @@ impl FilesState {
     }
 
     pub fn move_to_new_folder(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(dir) = self.active_pane().location.dir().cloned() else {
             self.notice = Some("请先进入一个文件夹".into());
             return;
@@ -697,6 +765,9 @@ impl FilesState {
     }
 
     pub fn compress_selected_to_zip(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(dir) = self.active_pane().location.dir().cloned() else {
             self.notice = Some("请先进入一个文件夹".into());
             return;
@@ -788,6 +859,9 @@ impl FilesState {
     }
 
     pub fn restore_all_recycle(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let items = files::list_recycle_bin();
         if items.is_empty() {
             self.notice = Some("回收站为空".into());
@@ -814,6 +888,9 @@ impl FilesState {
     }
 
     pub fn empty_recycle_bin(&mut self) {
+        if self.reject_if_busy() {
+            return;
+        }
         let items = files::list_recycle_bin();
         if items.is_empty() {
             self.notice = Some("回收站为空".into());
@@ -884,6 +961,9 @@ impl FilesState {
     }
 
     pub(super) fn restore_recycle_entry(&mut self, entry: &FileEntry) {
+        if self.reject_if_busy() {
+            return;
+        }
         let Some(item) = self.recycle_lookup.get(&entry.path).cloned() else {
             self.notice = Some("未找到回收站记录".into());
             return;

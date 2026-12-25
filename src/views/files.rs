@@ -383,6 +383,8 @@ pub struct FilesState {
     next_history_id: u64,
     transfer_scan_pending: Option<Receiver<Result<files::TransferScan, String>>>,
     conflict_dialog: Option<ConflictDialogState>,
+    /// 上次未完成复制的日志快照（用于状态栏「继续上次复制」入口与同任务重粘自动续传）。
+    pub(super) pending_copy: Option<crate::file_copy::PendingCopy>,
     pending_after_op: Option<PendingAfterOp>,
     pending_rename: Option<PathBuf>,
     drag_hover: Option<PathBuf>,
@@ -643,6 +645,7 @@ impl FilesState {
             next_history_id: 0,
             transfer_scan_pending: None,
             conflict_dialog: None,
+            pending_copy: None,
             pending_after_op: None,
             pending_rename: None,
             drag_hover: None,
@@ -790,8 +793,9 @@ impl FilesState {
         self.ensure_drives_loaded();
         if !self.started {
             self.started = true;
+            let journal = Prefs::dir().join(crate::file_copy::JOURNAL_FILE);
+            self.pending_copy = crate::file_copy::pending_copy(&journal);
             if self.notice.is_none() {
-                let journal = Prefs::dir().join(crate::file_copy::JOURNAL_FILE);
                 self.notice = crate::file_copy::interrupted_notice(&journal);
             }
             self.load_active_pane(true);
@@ -1473,6 +1477,7 @@ impl FilesState {
                     pane.cursor = None;
                     pane.anchor = None;
                 }
+                self.refresh_pending_copy();
                 self.load_active_pane(false);
                 changed = true;
             }
@@ -1492,6 +1497,7 @@ impl FilesState {
                 } else {
                     self.notice = Some(format!("操作失败：{e}"));
                 }
+                self.refresh_pending_copy();
                 changed = true;
             }
             Some(Err(TryRecvError::Empty)) => {}
@@ -1504,6 +1510,8 @@ impl FilesState {
                     let verb = entry.verb().to_string();
                     self.push_history(HistoryEntry::Blocked { id: 0, verb });
                 }
+                self.refresh_pending_copy();
+                changed = true;
             }
             None => {}
         }
