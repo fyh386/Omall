@@ -961,7 +961,7 @@ impl SettingsView {
             PanelId::Ai => Icon::Ai,
             PanelId::Clean => Icon::Clean,
             PanelId::Notes => Icon::Markdown,
-            PanelId::Taskbar => Icon::Chip,
+            PanelId::Monitor => Icon::Chip,
             PanelId::Clipboard => Icon::Clipboard,
             PanelId::Desktop => Icon::Desktop,
             PanelId::Recommend => Icon::Recommend,

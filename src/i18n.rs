@@ -205,6 +205,25 @@ pub fn monitor_summary(
         ],
     )
 }
+pub fn port_summary(listening: usize, established: usize, udp: usize, processes: usize) -> String {
+    tf(
+        "监听 {listen} · 已连接 {established} · UDP {udp} · 进程 {processes}",
+        &[
+            ("listen", &listening.to_string()),
+            ("established", &established.to_string()),
+            ("udp", &udp.to_string()),
+            ("processes", &processes.to_string()),
+        ],
+    )
+}
+
+pub fn port_matched(shown: usize, total: usize) -> String {
+    tf(
+        "显示 {shown}/{total}",
+        &[("shown", &shown.to_string()), ("total", &total.to_string())],
+    )
+}
+
 pub fn task_count(count: usize) -> String {
     tf("共 {n} 个任务", &[("n", &count.to_string())])
 }
@@ -1026,8 +1045,8 @@ static EN_ENTRIES: &[(&str, &str)] = &[
         "No images or videos in this folder",
     ),
     (
-        "支持 png / jpg / jpeg / gif / webp / bmp / pdf",
-        "Supports png / jpg / jpeg / gif / webp / bmp / pdf",
+        "支持 png / jpg / jpeg / jfif / gif / webp / bmp / pdf",
+        "Supports png / jpg / jpeg / jfif / gif / webp / bmp / pdf",
     ),
     ("正在生成…", "Generating…"),
     ("有什么可以帮你？", "How can I help?"),
@@ -2234,4 +2253,80 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("已保存", "Saved"),
     ("录制失败", "Recording failed"),
     ("录屏启动失败", "Could not start recording"),
+    // 系统监控（端口占用 + 任务栏监控）
+    ("系统监控", "System monitor"),
+    (
+        "查看本机进程占用的 TCP / UDP 端口与网络连接（标准用户权限，无需管理员）",
+        "Inspect TCP / UDP ports and network connections owned by local processes (standard user, no administrator rights)",
+    ),
+    (
+        "Argus Network 风格端口占用页：查看各进程监听的 TCP / UDP 端口与连接（标准用户权限，无需管理员）；内置任务栏 CPU / 内存 / 网速实时监控设置",
+        "Argus Network-style port view: inspect TCP / UDP ports and connections owned by processes (standard user, no administrator rights), with taskbar CPU / memory / network settings built in",
+    ),
+    (
+        "主页面展示 TCP 监听与 UDP 绑定的端口占用，并可切换查看已连接与全部连接；每 2 秒自动刷新，离开页面或关闭功能后停止采集。",
+        "The page shows TCP listeners and bound UDP ports, and can switch to established or all connections. It refreshes every 2 seconds and stops while the page is hidden or the feature is disabled.",
+    ),
+    ("搜索端口、地址或进程…", "Search port, address or process…"),
+    ("刷新端口", "Refresh ports"),
+    ("刷新", "Refresh"),
+    ("刷新中…", "Refreshing…"),
+    ("状态", "State"),
+    ("协议", "Protocol"),
+    ("占用端口", "Occupied ports"),
+    ("全部协议", "All protocols"),
+    ("已绑定", "Bound"),
+    ("未知进程", "Unknown process"),
+    ("读取端口占用失败", "Couldn’t read port usage"),
+    ("正在读取端口占用…", "Reading port usage…"),
+    (
+        "后台采集 TCP / UDP 端口表与所属进程",
+        "Collecting TCP / UDP port tables and owning processes in the background",
+    ),
+    (
+        "点击「刷新」重试；该功能仅使用标准用户权限",
+        "Click Refresh to retry; this feature only uses standard user permissions",
+    ),
+    ("暂无端口占用数据", "No port usage data"),
+    (
+        "点击「刷新」重新采集本机 TCP / UDP 端口",
+        "Click Refresh to collect local TCP / UDP ports again",
+    ),
+    ("没有匹配的端口或进程", "No matching ports or processes"),
+    (
+        "调整搜索关键词或筛选条件后重试",
+        "Try changing the search keywords or filters",
+    ),
+    ("清除筛选", "Clear filters"),
+    ("监听", "Listening"),
+    ("正在连接", "Connecting"),
+    ("正在接受", "Accepting"),
+    ("已连接", "Established"),
+    ("正在关闭", "Closing"),
+    ("等待关闭", "Close wait"),
+    ("等待超时", "Time wait"),
+    ("进程", "Process"),
+    ("本地地址", "Local address"),
+    ("本地端口", "Local port"),
+    ("远程地址", "Remote address"),
+    ("远程端口", "Remote port"),
+    (
+        "监听 {listen} · 已连接 {established} · UDP {udp} · 进程 {processes}",
+        "Listening {listen} · Established {established} · UDP {udp} · Processes {processes}",
+    ),
+    ("显示 {shown}/{total}", "Showing {shown}/{total}"),
+    ("读取端口占用", "Read port usage"),
+    (
+        "列出本机进程占用的 TCP / UDP 端口与连接（按状态、协议或关键词筛选）",
+        "List TCP / UDP ports and connections owned by local processes (filter by state, protocol or keyword)",
+    ),
+    (
+        "状态筛选：listen / established / all，默认 listen",
+        "State filter: listen / established / all, defaults to listen",
+    ),
+    (
+        "协议筛选：all / tcp / udp，默认 all",
+        "Protocol filter: all / tcp / udp, defaults to all",
+    ),
+    ("端口、地址或进程关键词", "Port, address or process keyword"),
 ];

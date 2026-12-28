@@ -335,6 +335,11 @@ impl Omall {
             if cmd.id == "md.toggle" {
                 continue;
             }
+            if cmd.id == "text.format_json"
+                && !(self.active == Tab::Text && self.text.large.is_none() && self.text.is_json())
+            {
+                continue;
+            }
             let icon = command_icon(&cmd.id);
             let label = crate::i18n::s(&cmd.title);
             let is_open = cmd.id.ends_with(".open");
@@ -670,10 +675,10 @@ impl Omall {
             PanelId::Ai => (self.manifests.ai.name.clone(), Icon::Ai),
             PanelId::Clean => (self.manifests.clean.name.clone(), Icon::Clean),
             PanelId::Notes => (self.manifests.notes.name.clone(), Icon::Markdown),
+            PanelId::Monitor => (self.manifests.monitor.name.clone(), Icon::Chip),
             PanelId::Clipboard => (self.manifests.clipboard.name.clone(), Icon::Clipboard),
             PanelId::Desktop => (self.manifests.desktop.name.clone(), Icon::Desktop),
             PanelId::Recommend => (self.manifests.recommend.name.clone(), Icon::Recommend),
-            PanelId::Taskbar => ("任务栏监控".into(), Icon::Chip),
         };
         let mut header = div()
             .h(px(34.))
@@ -765,10 +770,10 @@ impl Omall {
             PanelId::Ai => self.render_ai(window, cx),
             PanelId::Clean => self.render_clean(window, cx),
             PanelId::Notes => self.render_notes(window, cx),
+            PanelId::Monitor => self.render_monitor(window, cx),
             PanelId::Clipboard => self.render_clipboard(window, cx),
             PanelId::Desktop => self.render_desktop(window, cx),
             PanelId::Recommend => self.render_recommend(window, cx),
-            PanelId::Taskbar => div().into_any_element(),
         };
         div()
             .size_full()
@@ -897,6 +902,7 @@ impl Render for Omall {
                 Tab::Ai => self.render_ai(window, cx),
                 Tab::Clean => self.render_clean(window, cx),
                 Tab::Notes => self.render_notes(window, cx),
+                Tab::Monitor => self.render_monitor(window, cx),
                 Tab::Clipboard => self.render_clipboard(window, cx),
                 Tab::Desktop => self.render_desktop(window, cx),
                 Tab::Recommend => self.render_recommend(window, cx),

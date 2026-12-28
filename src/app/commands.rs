@@ -106,6 +106,10 @@ impl Omall {
                 self.clean.request_clean();
                 cx.notify();
             }
+            "monitor.refresh" => {
+                self.monitor.refresh();
+                cx.notify();
+            }
             "ai.settings" => {
                 self.open_settings(window, cx, SettingsTab::Ai);
             }
@@ -154,6 +158,10 @@ impl Omall {
             }
             "text.find" => self.open_text_find(false, window, cx),
             "text.replace" => self.open_text_find(true, window, cx),
+            "text.format_json" => {
+                self.text.format_json(window, cx);
+                cx.notify();
+            }
             "text.save" => {
                 if self.text.path.is_some() {
                     self.text.save(cx);

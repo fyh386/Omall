@@ -325,6 +325,7 @@ impl Omall {
                         "notes" => this.show_notes_tab(window, cx),
                         "ai" => this.show_ai_tab(window, cx),
                         "clean" => this.show_clean_tab(window, cx),
+                        "monitor" => this.show_monitor_tab(window, cx),
                         "download" => this.show_download_tab(window, cx),
                         "clipboard" => this.show_clipboard_tab(window, cx),
                         "desktop" => this.show_desktop_tab(window, cx),
@@ -447,6 +448,14 @@ impl Omall {
                             theme::hex(0x10b981),
                             "系统清理",
                             "clean",
+                            cx,
+                        ))
+                        .child(tile(
+                            "more-monitor",
+                            Icon::Chip,
+                            theme::hex(0x0ea5e9),
+                            "系统监控",
+                            "monitor",
                             cx,
                         )),
                 ),

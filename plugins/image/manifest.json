@@ -3,7 +3,7 @@
   "version": "1.2.0",
   "description": "打开即看，支持同级图片目录与缩略图面板、拖拽图片/PDF 到窗口打开、右键设置滚轮缩放或上一张下一张、缩放旋转、PDF 页面渲染与设为壁纸；白天主题跟随浅色背景。",
   "file_bindings": [
-    { "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf"], "priority": 100 }
+    { "extensions": ["png", "jpg", "jpeg", "jfif", "gif", "webp", "bmp", "pdf"], "priority": 100 }
   ],
   "commands": [
     { "id": "image.open", "title": "打开图片", "shortcut": "Ctrl+O" },

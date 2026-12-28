@@ -22,6 +22,7 @@ pub mod image;
 pub mod markdown;
 pub mod media;
 pub mod miniapp;
+pub mod monitor;
 pub mod notes;
 pub mod office;
 pub mod overlay;
@@ -108,7 +109,7 @@ impl ImageAssetCache {
 }
 
 /// 统一的可预览图片扩展名（与 image 插件的 file_bindings 对齐）。
-pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "jfif", "gif", "webp", "bmp"];
 pub const VIDEO_EXTS: &[&str] = &[
     "mp4", "m4v", "mkv", "mov", "avi", "wmv", "flv", "webm", "ts", "m2ts",
 ];
@@ -401,4 +402,14 @@ pub(crate) fn render_find_bar(
             cx.listener(move |this, _: &ClickEvent, window, cx| on_close(this, window, cx)),
         ))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_image_ext;
+
+    #[test]
+    fn jfif_is_recognized_as_image() {
+        assert!(is_image_ext("jfif"));
+    }
 }

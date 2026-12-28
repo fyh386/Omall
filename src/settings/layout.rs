@@ -115,7 +115,7 @@ impl SettingsView {
             PanelId::Ai => "AI 对话",
             PanelId::Clean => "系统清理",
             PanelId::Notes => "记事本",
-            PanelId::Taskbar => "任务栏监控",
+            PanelId::Monitor => "系统监控",
             PanelId::Clipboard => "剪贴板",
             PanelId::Desktop => "桌面整理",
             PanelId::Recommend => "软件推荐",
@@ -158,8 +158,8 @@ impl SettingsView {
             PanelId::Notes => {
                 "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存"
             }
-            PanelId::Taskbar => {
-                "在任务栏通知区域左侧显示 CPU / 内存 / 网络实时读数（无需管理员权限）；关闭后停止后台采样并移除监控窗口，右键监控区域可关闭"
+            PanelId::Monitor => {
+                "Argus Network 风格端口占用页：查看各进程监听的 TCP / UDP 端口与连接（标准用户权限，无需管理员）；内置任务栏 CPU / 内存 / 网速实时监控设置"
             }
             PanelId::Clipboard => {
                 "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式"
@@ -287,7 +287,7 @@ impl SettingsView {
             PanelId::Ai,
             PanelId::Clean,
             PanelId::Notes,
-            PanelId::Taskbar,
+            PanelId::Monitor,
             PanelId::Clipboard,
             PanelId::Desktop,
             PanelId::Recommend,
@@ -679,19 +679,34 @@ impl SettingsView {
                     |p, v| p.image_gallery_pinned = v,
                 ),
             ],
-            PanelId::Text => vec![Self::choice_row(
-                cx,
-                "大文件只读阈值",
-                "layout-text-threshold",
-                prefs.text_large_threshold_kb,
-                &[
-                    (512u32, "512 KB"),
-                    (1024, "1 MB"),
-                    (2048, "2 MB"),
-                    (4096, "4 MB"),
-                ],
-                |p, v| p.text_large_threshold_kb = v,
-            )],
+            PanelId::Text => vec![
+                Self::choice_row(
+                    cx,
+                    "大文件只读阈值",
+                    "layout-text-threshold",
+                    prefs.text_large_threshold_kb,
+                    &[
+                        (512u32, "512 KB"),
+                        (1024, "1 MB"),
+                        (2048, "2 MB"),
+                        (4096, "4 MB"),
+                    ],
+                    |p, v| p.text_large_threshold_kb = v,
+                ),
+                Self::choice_row(
+                    cx,
+                    "JSON 只读阈值",
+                    "layout-json-threshold",
+                    prefs.json_large_threshold_kb,
+                    &[
+                        (256u32, "256 KB"),
+                        (512, "512 KB"),
+                        (1024, "1 MB"),
+                        (2048, "2 MB"),
+                    ],
+                    |p, v| p.json_large_threshold_kb = v,
+                ),
+            ],
             PanelId::Markdown => {
                 let mode_val: u8 = if prefs.markdown_default_split {
                     2
@@ -925,8 +940,31 @@ impl SettingsView {
                     |p, v| p.clipboard_filter_secrets = v,
                 ),
             ],
-            PanelId::Taskbar => {
+            PanelId::Monitor => {
                 let mut rows = vec![
+                    Self::choice_row(
+                        cx,
+                        "任务栏监控",
+                        "layout-monitor-taskbar",
+                        prefs.layout.taskbar.enabled,
+                        &[(true, "开启"), (false, "关闭")],
+                        |p, v| p.layout.taskbar.enabled = v,
+                    ),
+                    Self::setting_row(
+                        "端口占用",
+                        vec![
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::text_meta())
+                                .line_height(relative(1.6))
+                                .text_color(theme::ink2())
+                                .child(crate::i18n::t(
+                                    "主页面展示 TCP 监听与 UDP 绑定的端口占用，并可切换查看已连接与全部连接；每 2 秒自动刷新，离开页面或关闭功能后停止采集。",
+                                ))
+                                .into_any_element(),
+                        ],
+                    ),
                     Self::choice_row(
                         cx,
                         "显示 CPU",

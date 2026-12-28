@@ -220,7 +220,7 @@ pub fn all_tools() -> Vec<ToolDef> {
             "切换到指定功能页面",
             Read,
             schema(
-                json!({"tab": {"type": "string", "enum": ["files","download","ai","clean","notes","clipboard","desktop","recommend","browser","settings","image","text","markdown","office","archive","media"]}}),
+                json!({"tab": {"type": "string", "enum": ["files","download","ai","clean","monitor","notes","clipboard","desktop","recommend","browser","settings","image","text","markdown","office","archive","media"]}}),
                 &["tab"]
             )
         ),
@@ -1240,6 +1240,20 @@ pub fn all_tools() -> Vec<ToolDef> {
             schema(json!({}), &[])
         ),
         tool!(
+            "system.ports_list",
+            "读取端口占用",
+            "列出本机进程占用的 TCP / UDP 端口与连接（按状态、协议或关键词筛选）",
+            Read,
+            schema(
+                json!({
+                    "state": s("状态筛选：listen / established / all，默认 listen"),
+                    "protocol": s("协议筛选：all / tcp / udp，默认 all"),
+                    "query": s("端口、地址或进程关键词")
+                }),
+                &[]
+            )
+        ),
+        tool!(
             "system.check_update",
             "检查更新",
             "访问 GitHub Releases 检查新版本",
@@ -1570,6 +1584,7 @@ fn exec_app(
                 "download" => omall.show_download_tab(window, cx),
                 "ai" => omall.show_ai_tab(window, cx),
                 "clean" => omall.show_clean_tab(window, cx),
+                "monitor" => omall.show_monitor_tab(window, cx),
                 "notes" => omall.show_notes_tab(window, cx),
                 "clipboard" => omall.show_clipboard_tab(window, cx),
                 "desktop" => omall.show_desktop_tab(window, cx),
@@ -3096,6 +3111,58 @@ fn exec_system(
         "system.monitor_clear" => {
             let removed = crate::self_monitor::clear_records()?;
             Ok(json!({"removed": removed}))
+        }
+        "system.ports_list" => {
+            let state = match args
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("listen")
+            {
+                "listen" | "occupied" => crate::system_monitor::PortStateFilter::Occupied,
+                "established" => crate::system_monitor::PortStateFilter::Established,
+                "all" => crate::system_monitor::PortStateFilter::All,
+                other => return Err(format!("未知状态筛选：{other}")),
+            };
+            let protocol = match args
+                .get("protocol")
+                .and_then(Value::as_str)
+                .unwrap_or("all")
+            {
+                "all" => crate::system_monitor::PortProtocolFilter::All,
+                "tcp" => crate::system_monitor::PortProtocolFilter::Tcp,
+                "udp" => crate::system_monitor::PortProtocolFilter::Udp,
+                other => return Err(format!("未知协议筛选：{other}")),
+            };
+            let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+            let entries = crate::system_monitor::list_ports()?;
+            let stats = crate::system_monitor::stats(&entries);
+            let matched = crate::system_monitor::filter_ports(&entries, state, protocol, query);
+            let items: Vec<Value> = matched
+                .iter()
+                .map(|entry| {
+                    json!({
+                        "process": entry.process,
+                        "pid": entry.pid,
+                        "protocol": entry.protocol.key(),
+                        "local_address": entry.local_addr,
+                        "local_port": entry.local_port,
+                        "remote_address": entry.remote_addr,
+                        "remote_port": entry.remote_port,
+                        "state": entry.state.map(|s| s.key()),
+                        "state_label": entry.state_label(),
+                        "occupied": entry.occupies_port(),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "total": entries.len(),
+                "matched": items.len(),
+                "listening": stats.listening,
+                "established": stats.established,
+                "udp": stats.udp,
+                "processes": stats.processes,
+                "entries": items,
+            }))
         }
         "system.check_update" => {
             let info = crate::update::fetch_latest()?;

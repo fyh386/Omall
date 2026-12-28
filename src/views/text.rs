@@ -19,6 +19,12 @@ const VIEW_PAD_Y: f32 = 8.0;
 const DEFAULT_VISIBLE_ROWS: usize = 40;
 const MAX_VISIBLE_ROWS: usize = 400;
 
+fn is_json_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+}
+
 #[derive(Clone, Copy)]
 enum JumpTarget {
     Line(u64),
@@ -152,7 +158,16 @@ impl TextState {
         crate::startup::mark("text.open.begin");
         self.notice = None;
         let size = std::fs::metadata(&path).map(|m| m.len()).ok().unwrap_or(0);
-        let threshold = cx.global::<Prefs>().text_large_threshold_kb.max(1) as u64 * 1024;
+        let json = is_json_path(&path);
+        let threshold_kb = {
+            let prefs = cx.global::<Prefs>();
+            if json {
+                prefs.json_large_threshold_kb.max(1)
+            } else {
+                prefs.text_large_threshold_kb.max(1)
+            }
+        };
+        let threshold = threshold_kb as u64 * 1024;
         if size >= threshold {
             match LargeTextDoc::open(&path) {
                 Ok(doc) => {
@@ -164,7 +179,13 @@ impl TextState {
                     self.path = Some(path);
                     self.editor
                         .update(cx, |state, cx| state.set_value("", window, cx));
-                    self.notice = Some("大文件只读模式：只渲染可见行，后台正在建立行索引".into());
+                    self.notice = Some(if json {
+                        format!(
+                            "JSON 大文件只读模式（超过 {threshold_kb} KB）：只渲染可见行，后台正在建立行索引"
+                        )
+                    } else {
+                        "大文件只读模式：只渲染可见行，后台正在建立行索引".into()
+                    });
                     return;
                 }
                 Err(e) => {
@@ -188,6 +209,42 @@ impl TextState {
             self.file_name = name.to_string_lossy().to_string();
         }
         self.path = Some(path);
+    }
+
+    pub fn is_json(&self) -> bool {
+        self.path.as_deref().is_some_and(is_json_path)
+    }
+
+    /// 格式化当前可编辑 JSON：保留键顺序与转义，2 空格缩进；成功时写回原文件并刷新编辑器。
+    pub fn format_json(&mut self, window: &mut Window, cx: &mut App) {
+        if self.large.is_some() {
+            self.notice = Some("大文件只读模式：无法格式化 JSON".into());
+            return;
+        }
+        if !self.is_json() {
+            self.notice = Some("当前文件不是 JSON".into());
+            return;
+        }
+        let raw = self.editor.read(cx).value().to_string();
+        match crate::json_format::format_json_text(&raw) {
+            Ok(formatted) => {
+                self.editor.update(cx, |state, cx| {
+                    state.set_value(formatted.clone(), window, cx)
+                });
+                self.cached_value = SharedString::default();
+                let mut save_error = None;
+                if let Some(path) = self.path.clone()
+                    && let Err(e) = std::fs::write(&path, formatted.as_bytes())
+                {
+                    save_error = Some(e.to_string());
+                }
+                self.notice = Some(match save_error {
+                    Some(e) => format!("JSON 已格式化，但保存失败：{e}"),
+                    None => "JSON 已格式化并保存".into(),
+                });
+            }
+            Err(e) => self.notice = Some(format!("JSON 格式化失败：{e}")),
+        }
     }
 
     pub fn save(&mut self, cx: &mut App) {

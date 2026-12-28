@@ -180,6 +180,8 @@ impl LargeTextDoc {
                 .write()
                 .unwrap_or_else(|e| e.into_inner())
                 .extend(entries);
+            // 让出 CPU，避免超大 JSON/文本后台索引时与界面绘制争抢导致滚动卡顿。
+            std::thread::yield_now();
         }
         if !self.cancel.load(Ordering::Relaxed) {
             self.done.store(true, Ordering::Release);

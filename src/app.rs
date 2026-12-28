@@ -57,6 +57,7 @@ pub enum Tab {
     Files,
     Ai,
     Clean,
+    Monitor,
     Notes,
     Clipboard,
     Desktop,
@@ -75,7 +76,7 @@ impl Tab {
         Tab::Download,
     ];
     /// 插件市场的展示顺序。
-    pub const ALL: [Tab; 14] = [
+    pub const ALL: [Tab; 15] = [
         Tab::Image,
         Tab::Text,
         Tab::Markdown,
@@ -85,6 +86,7 @@ impl Tab {
         Tab::Download,
         Tab::Ai,
         Tab::Clean,
+        Tab::Monitor,
         Tab::Files,
         Tab::Notes,
         Tab::Clipboard,
@@ -104,6 +106,7 @@ impl Tab {
             Tab::Files => "files",
             Tab::Ai => "ai",
             Tab::Clean => "clean",
+            Tab::Monitor => "monitor",
             Tab::Notes => "notes",
             Tab::Clipboard => "clipboard",
             Tab::Desktop => "desktop",
@@ -123,6 +126,7 @@ impl Tab {
             "files" => Some(Tab::Files),
             "ai" => Some(Tab::Ai),
             "clean" => Some(Tab::Clean),
+            "monitor" => Some(Tab::Monitor),
             "notes" => Some(Tab::Notes),
             "clipboard" => Some(Tab::Clipboard),
             "desktop" => Some(Tab::Desktop),
@@ -147,6 +151,7 @@ impl Tab {
             Tab::Files => Icon::Files,
             Tab::Ai => Icon::Ai,
             Tab::Clean => Icon::Clean,
+            Tab::Monitor => Icon::Chip,
             Tab::Notes => Icon::Markdown,
             Tab::Clipboard => Icon::Clipboard,
             Tab::Desktop => Icon::Desktop,
@@ -166,6 +171,7 @@ impl Tab {
             Tab::Files => PanelId::Files,
             Tab::Ai => PanelId::Ai,
             Tab::Clean => PanelId::Clean,
+            Tab::Monitor => PanelId::Monitor,
             Tab::Notes => PanelId::Notes,
             Tab::Clipboard => PanelId::Clipboard,
             Tab::Desktop => PanelId::Desktop,
@@ -189,6 +195,7 @@ impl Tab {
             Tab::Files => &manifests.files,
             Tab::Ai => &manifests.ai,
             Tab::Clean => &manifests.clean,
+            Tab::Monitor => &manifests.monitor,
             Tab::Notes => &manifests.notes,
             Tab::Clipboard => &manifests.clipboard,
             Tab::Desktop => &manifests.desktop,
@@ -304,6 +311,7 @@ pub struct Omall {
     ai_dock_opening: bool,
     main_window: AnyWindowHandle,
     pub clean: CleanState,
+    pub monitor: crate::views::monitor::MonitorState,
     pub notes: NotesState,
     pub clipboard: crate::views::clipboard::ClipboardState,
     pub desktop: crate::views::desktop::DesktopState,
@@ -341,7 +349,7 @@ pub struct Omall {
     pending_cli_extract: Option<std::path::PathBuf>,
     cli_extract_delay: u8,
     /// 上一轮各功能开关状态；开→关时触发该功能后台清理。
-    feature_enabled: [bool; 14],
+    feature_enabled: [bool; 15],
     /// 单实例设置窗口句柄与视图，保证设置窗口始终只有一个。
     settings_window: Option<(AnyWindowHandle, Entity<SettingsView>)>,
     settings_opening: bool,
@@ -402,6 +410,7 @@ fn command_icon(id: &str) -> Icon {
         "image.fit" => Icon::Fit,
         "image.set_wallpaper" => Icon::Wallpaper,
         "text.save" | "md.save" => Icon::Save,
+        "text.format_json" => Icon::ViewList,
         "md.toggle" => Icon::Edit,
         "archive.extract_all" => Icon::Extract,
         "archive.create" => Icon::Archive,
@@ -422,6 +431,7 @@ fn command_icon(id: &str) -> Icon {
         "files.delete" => Icon::Trash,
         "clean.scan" => Icon::Refresh,
         "clean.clean" => Icon::Trash,
+        "monitor.refresh" => Icon::Refresh,
         "recommend.open_ibisoffice"
         | "recommend.open_argus"
         | "recommend.open_lightc"
@@ -457,6 +467,7 @@ impl Omall {
         crate::startup::mark("omall.download_done");
         let ai = AiState::new(window, cx);
         let clean = CleanState::new();
+        let monitor = crate::views::monitor::MonitorState::new(window, cx);
         let notes = NotesState::new(window, cx);
         let clipboard = crate::views::clipboard::ClipboardState::new(window, cx);
         let desktop = crate::views::desktop::DesktopState::new(window, cx);
@@ -661,6 +672,15 @@ impl Omall {
                     this.drain_file_nav_events();
                     let layout = cx.global::<Prefs>().layout;
                     let mut changed = false;
+                    if this.monitor.poll() {
+                        changed = true;
+                    }
+                    if this.active == Tab::Monitor
+                        && layout.panel(Tab::Monitor.panel_id()).enabled
+                        && this.monitor.maybe_refresh()
+                    {
+                        changed = true;
+                    }
                     // 功能开关由开→关：清理该功能的后台线程/引擎/任务。
                     for (i, tab) in Tab::ALL.iter().enumerate() {
                         let enabled = layout.panel(tab.panel_id()).enabled;
@@ -842,7 +862,7 @@ impl Omall {
                     {
                         let prefs = cx.global::<Prefs>();
                         let tb = &prefs.taskbar_monitor;
-                        let enabled = prefs.layout.taskbar.enabled;
+                        let enabled = prefs.layout.monitor.enabled && prefs.layout.taskbar.enabled;
                         let dark = prefs.is_dark();
                         let font = tb.font_family.trim();
                         let font = if font.is_empty() {
@@ -935,6 +955,7 @@ impl Omall {
             files,
             ai,
             clean,
+            monitor,
             notes,
             clipboard,
             desktop,
@@ -1138,6 +1159,7 @@ impl Omall {
                 Tab::Files
                 | Tab::Ai
                 | Tab::Clean
+                | Tab::Monitor
                 | Tab::Notes
                 | Tab::Clipboard
                 | Tab::Desktop
@@ -1175,6 +1197,7 @@ impl Omall {
                         | Tab::Download
                         | Tab::Ai
                         | Tab::Clean
+                        | Tab::Monitor
                         | Tab::Notes
                         | Tab::Clipboard
                         | Tab::Desktop
@@ -1257,6 +1280,7 @@ impl Omall {
             | Tab::Files
             | Tab::Ai
             | Tab::Clean
+            | Tab::Monitor
             | Tab::Notes
             | Tab::Clipboard
             | Tab::Desktop
@@ -1357,6 +1381,10 @@ impl Omall {
                 self.clean.ensure_started();
                 self.active = Tab::Clean;
             }
+            Tab::Monitor => {
+                self.monitor.ensure_started();
+                self.active = Tab::Monitor;
+            }
             Tab::Notes => {
                 self.notes.ensure_started(window, cx);
                 self.active = Tab::Notes;
@@ -1426,6 +1454,7 @@ impl Omall {
                 self.ai.shutdown(window, cx);
             }
             Tab::Clean => self.clean.cancel(),
+            Tab::Monitor => self.monitor.shutdown(),
             Tab::Notes => self.notes.shutdown(window, cx),
             Tab::Clipboard => self.clipboard.shutdown(window, cx),
             Tab::Desktop => self.desktop.shutdown(),
@@ -1556,6 +1585,7 @@ impl Omall {
             Tab::Files => "文件管理",
             Tab::Ai => "AI 对话",
             Tab::Clean => "系统清理",
+            Tab::Monitor => "系统监控",
             Tab::Notes => "记事本",
             Tab::Clipboard => "剪贴板",
             Tab::Desktop => "桌面整理",
@@ -1586,6 +1616,11 @@ impl Omall {
 
     pub(crate) fn show_clean_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.ensure_app_tab(Tab::Clean, None, "系统清理".into());
+        self.activate_app_tab(id, window, cx);
+    }
+
+    pub(crate) fn show_monitor_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.ensure_app_tab(Tab::Monitor, None, "系统监控".into());
         self.activate_app_tab(id, window, cx);
     }
 
@@ -1738,6 +1773,7 @@ impl Omall {
             Tab::Files => self.files.file_name.clone(),
             Tab::Ai => self.ai.file_name.clone(),
             Tab::Clean => self.clean.file_name.clone(),
+            Tab::Monitor => self.monitor.file_name.clone(),
             Tab::Notes => self.notes.file_name.clone(),
             Tab::Clipboard => self.clipboard.file_name.clone(),
             Tab::Desktop => self.desktop.file_name.clone(),
@@ -1763,6 +1799,7 @@ impl Omall {
             || self.download.is_active()
             || self.media.is_active()
             || self.clean.is_active()
+            || self.monitor.is_loading()
             || self.notes.dirty
         {
             100

@@ -35,6 +35,7 @@ mod history;
 mod hotkey;
 mod i18n;
 mod instance;
+mod json_format;
 mod large_text;
 mod logging;
 mod manifest;
@@ -50,6 +51,7 @@ mod self_monitor;
 mod settings;
 mod startup;
 mod style_fonts;
+mod system_monitor;
 mod taskbar_monitor;
 mod theme;
 mod tray;
@@ -114,7 +116,7 @@ fn main() {
             assoc::refresh_capabilities_async(cx.global::<prefs::Prefs>().assoc_rules.clone());
             folder_handler::repair_if_enabled_async();
             startup::mark("ui.assoc_spawned");
-            let bounds = WindowBounds::centered(None, size(px(1280.), px(840.)), cx);
+            let bounds = WindowBounds::centered(None, size(px(1664.), px(1092.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(bounds),
                 titlebar: Some(TitlebarOptions {

@@ -717,7 +717,9 @@ impl Omall {
                                     .child(crate::i18n::t("松开鼠标打开图片")),
                             )
                             .child(div().text_size(theme::text_meta()).text_color(muted).child(
-                                crate::i18n::t("支持 png / jpg / jpeg / gif / webp / bmp / pdf"),
+                                crate::i18n::t(
+                                    "支持 png / jpg / jpeg / jfif / gif / webp / bmp / pdf",
+                                ),
                             )),
                     )
                     .into_any_element(),

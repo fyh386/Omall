@@ -1395,8 +1395,9 @@ impl ImageView {
                 format!("已通过拖拽打开 {} 个文件", opened.len())
             });
         } else if skipped > 0 {
-            self.notice =
-                Some("仅支持拖入图片（png / jpg / jpeg / gif / webp / bmp）或 PDF 文件".into());
+            self.notice = Some(
+                "仅支持拖入图片（png / jpg / jpeg / jfif / gif / webp / bmp）或 PDF 文件".into(),
+            );
         }
         opened
     }

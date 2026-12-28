@@ -290,7 +290,7 @@ pub enum PanelId {
     Ai,
     Clean,
     Notes,
-    Taskbar,
+    Monitor,
     Clipboard,
     Desktop,
     Recommend,
@@ -311,7 +311,7 @@ impl PanelId {
             PanelId::Ai => "ai",
             PanelId::Clean => "clean",
             PanelId::Notes => "notes",
-            PanelId::Taskbar => "taskbar",
+            PanelId::Monitor => "monitor",
             PanelId::Clipboard => "clipboard",
             PanelId::Desktop => "desktop",
             PanelId::Recommend => "recommend",
@@ -355,6 +355,9 @@ pub struct LayoutPrefs {
     pub clean: PanelLayout,
     #[serde(default = "default_notes")]
     pub notes: PanelLayout,
+    #[serde(default = "default_monitor")]
+    pub monitor: PanelLayout,
+    /// 兼容旧配置：任务栏监控现在是系统监控功能内的子开关。
     #[serde(default = "default_taskbar")]
     pub taskbar: PanelLayout,
     #[serde(default = "default_clipboard_panel")]
@@ -380,6 +383,7 @@ impl Default for LayoutPrefs {
             ai: default_ai(),
             clean: default_clean(),
             notes: default_notes(),
+            monitor: default_monitor(),
             taskbar: default_taskbar(),
             clipboard: default_clipboard_panel(),
             desktop: default_desktop_panel(),
@@ -473,6 +477,14 @@ fn default_notes() -> PanelLayout {
     }
 }
 
+fn default_monitor() -> PanelLayout {
+    PanelLayout {
+        enabled: true,
+        side: DockSide::Bottom,
+        mode: PanelMode::Docked,
+    }
+}
+
 fn default_taskbar() -> PanelLayout {
     PanelLayout {
         enabled: true,
@@ -521,7 +533,7 @@ impl LayoutPrefs {
             PanelId::Ai => self.ai,
             PanelId::Clean => self.clean,
             PanelId::Notes => self.notes,
-            PanelId::Taskbar => self.taskbar,
+            PanelId::Monitor => self.monitor,
             PanelId::Clipboard => self.clipboard,
             PanelId::Desktop => self.desktop,
             PanelId::Recommend => self.recommend,
@@ -542,7 +554,7 @@ impl LayoutPrefs {
             PanelId::Ai => &mut self.ai,
             PanelId::Clean => &mut self.clean,
             PanelId::Notes => &mut self.notes,
-            PanelId::Taskbar => &mut self.taskbar,
+            PanelId::Monitor => &mut self.monitor,
             PanelId::Clipboard => &mut self.clipboard,
             PanelId::Desktop => &mut self.desktop,
             PanelId::Recommend => &mut self.recommend,
@@ -787,6 +799,8 @@ pub struct Prefs {
     pub image_wheel_mode: ImageWheelMode,
     #[serde(default = "default_text_threshold_kb")]
     pub text_large_threshold_kb: u32,
+    #[serde(default = "default_json_threshold_kb")]
+    pub json_large_threshold_kb: u32,
     #[serde(default)]
     pub markdown_default_edit: bool,
     #[serde(default = "default_true")]
@@ -915,6 +929,10 @@ fn default_files_preview_width() -> f32 {
 
 fn default_text_threshold_kb() -> u32 {
     1024
+}
+
+fn default_json_threshold_kb() -> u32 {
+    512
 }
 
 fn default_true() -> bool {
@@ -1200,6 +1218,7 @@ impl Default for Prefs {
             files_favorites: Vec::new(),
             image_wheel_mode: ImageWheelMode::default(),
             text_large_threshold_kb: default_text_threshold_kb(),
+            json_large_threshold_kb: default_json_threshold_kb(),
             markdown_default_edit: false,
             markdown_default_split: true,
             notes_show_outline: true,
