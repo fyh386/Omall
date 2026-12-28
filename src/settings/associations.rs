@@ -319,6 +319,91 @@ impl SettingsView {
             );
         }
 
+        let folder_status = crate::folder_handler::status();
+        let folder_enabled = folder_status.enabled;
+        let win_e_enabled = folder_status.win_e;
+        let folder_toggle = Self::general_action(
+            "folder-handler-toggle",
+            if folder_enabled {
+                "关闭接管并还原资源管理器"
+            } else {
+                "用 omall 打开文件夹"
+            },
+            !folder_enabled,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+            let result = if folder_enabled {
+                crate::folder_handler::restore()
+            } else {
+                crate::folder_handler::apply(false)
+            };
+            this.message = Some(match result {
+                Ok(()) if folder_enabled => {
+                    "已关闭文件夹接管并恢复开启前的注册表设置".into()
+                }
+                Ok(()) => "已启用文件夹接管：从其他程序、浏览器「在文件夹中显示」等打开的文件夹将由 omall 接管".into(),
+                Err(e) => format!("文件夹接管失败：{e}"),
+            });
+            cx.refresh_windows();
+            cx.notify();
+        }));
+        let win_e_toggle = Self::general_action(
+            "folder-handler-win-e",
+            if win_e_enabled {
+                "Win+E 恢复打开资源管理器"
+            } else {
+                "Win+E 也打开 omall"
+            },
+            win_e_enabled,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+            if !folder_enabled {
+                this.message = Some("请先开启「用 omall 打开文件夹」".into());
+                cx.notify();
+                return;
+            }
+            let result = crate::folder_handler::apply(!win_e_enabled);
+            this.message = Some(match result {
+                Ok(()) if win_e_enabled => {
+                    "Win+E 已恢复为打开资源管理器；文件夹接管保持开启".into()
+                }
+                Ok(()) => {
+                    "已启用 Win+E 接管（任务栏资源管理器图标请取消固定后改固定 omall）".into()
+                }
+                Err(e) => format!("Win+E 接管失败：{e}"),
+            });
+            cx.refresh_windows();
+            cx.notify();
+        }));
+        let folder_card = Self::settings_card(
+            "接管系统文件管理",
+            "参考 Arke 的当前用户文件夹接管：写入 HKCU\\Software\\Classes 的 Folder 动词，开启前备份原值，关闭时精确还原；不写 HKLM、不需要管理员权限。",
+            vec![
+                Self::setting_row_with_hint(
+                    "用 omall 打开文件夹",
+                    Some("接管 open / explore / opennewwindow；浏览器「在文件夹中显示」等标准文件夹调用会交由 omall。"),
+                    vec![
+                        div()
+                            .text_size(theme::text_meta())
+                            .text_color(if folder_enabled { theme::accent() } else { theme::ink2() })
+                            .child(if folder_enabled { "已接管" } else { "未接管" })
+                            .into_any_element(),
+                        folder_toggle.into_any_element(),
+                    ],
+                ),
+                Self::setting_row_with_hint(
+                    "Win+E 也打开 omall",
+                    Some("默认保持 Windows 资源管理器；部分新版 Windows 的任务栏资源管理器图标需自行取消固定并改固定 omall。"),
+                    vec![win_e_toggle.into_any_element()],
+                ),
+                div()
+                    .text_size(theme::text_meta())
+                    .line_height(relative(1.65))
+                    .text_color(theme::ink2())
+                    .child(crate::i18n::t("控制面板、回收站等虚拟位置会自动转交资源管理器；需要管理员权限的程序（如任务管理器「打开文件位置」）仍可能由资源管理器处理。命令行 omall.exe --restore-explorer 可随时还原接管。"))
+                    .into_any_element(),
+            ],
+        );
         let mut page = div()
             .flex()
             .flex_col()
@@ -357,6 +442,7 @@ impl SettingsView {
                             .child(crate::i18n::t("系统照片等受保护的默认应用需由你在系统设置中确认，程序无法静默替换")),
                     ),
             );
+        page = page.child(folder_card);
         if let Some(msg) = &self.message {
             let is_err = msg.contains("失败")
                 || msg.contains("冲突")

@@ -2,27 +2,27 @@ use super::*;
 
 impl SettingsView {
     pub(super) fn maybe_auto_update(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.update_state, UpdateUiState::Idle) || !self.prefs.auto_check_update {
-            return;
+        let (auto_check, auto_update, interval, last_check) = (
+            self.prefs.auto_check_update,
+            self.prefs.auto_update,
+            self.prefs.update_interval_hours,
+            self.prefs.last_update_check_unix,
+        );
+        let _ = crate::update::drive_background(auto_check, auto_update, interval, last_check);
+        let phase = crate::update::phase();
+        if phase != self.update_state {
+            self.update_state = phase;
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let interval = (self.prefs.update_interval_hours.max(1) as i64) * 3600;
-        if self.prefs.last_update_check_unix > 0
-            && now - self.prefs.last_update_check_unix < interval
-        {
-            return;
-        }
-        self.start_update_check(cx);
+        let _ = cx;
     }
 
     fn start_update_check(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.update_state, UpdateUiState::Checking) {
+        if matches!(
+            self.update_state,
+            UpdateUiState::Checking | UpdateUiState::Downloading { .. }
+        ) {
             return;
         }
-        self.update_state = UpdateUiState::Checking;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -31,54 +31,9 @@ impl SettingsView {
         prefs.last_update_check_unix = now;
         super::commit_prefs(cx, &prefs);
         self.prefs = prefs;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("omall-update-check".into())
-            .spawn(move || {
-                let _ = tx.send(crate::update::fetch_latest());
-            });
-        let weak = cx.entity().downgrade();
-        cx.spawn(async move |_this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(150))
-                    .await;
-                match rx.try_recv() {
-                    Ok(result) => {
-                        let _ = weak.update(cx, |view: &mut SettingsView, cx| {
-                            view.finish_update_check(result, cx);
-                        });
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => continue,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        let _ = weak.update(cx, |view: &mut SettingsView, cx| {
-                            view.finish_update_check(Err("更新检查线程意外退出".into()), cx);
-                        });
-                        break;
-                    }
-                }
-            }
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn finish_update_check(
-        &mut self,
-        result: Result<crate::update::UpdateInfo, String>,
-        cx: &mut Context<Self>,
-    ) {
-        self.update_state = match result {
-            Ok(info) => {
-                if crate::update::is_newer(&info.version, crate::update::current_version()) {
-                    UpdateUiState::Available(info)
-                } else {
-                    UpdateUiState::Latest(info)
-                }
-            }
-            Err(err) => UpdateUiState::Error(err),
-        };
+        let auto_update = self.prefs.auto_update;
+        crate::update::request_check(auto_update);
+        self.update_state = crate::update::phase();
         cx.notify();
     }
 
@@ -102,9 +57,35 @@ impl SettingsView {
             UpdateUiState::Available(info) => {
                 format!("{} {}", crate::i18n::t("发现新版本"), info.version)
             }
+            UpdateUiState::Downloading { info, done, total } => {
+                let pct = if *total > 0 {
+                    (*done as f64 * 100.0 / *total as f64).clamp(0.0, 100.0)
+                } else {
+                    0.0
+                };
+                format!(
+                    "{} {} · {:.0}%（{} / {}）",
+                    crate::i18n::t("正在下载更新"),
+                    info.version,
+                    pct,
+                    crate::large_text::format_size(*done),
+                    crate::large_text::format_size(*total)
+                )
+            }
+            UpdateUiState::Ready { info, .. } => {
+                format!(
+                    "{} {} · {}",
+                    crate::i18n::t("更新已就绪"),
+                    info.version,
+                    crate::i18n::t("等待安装")
+                )
+            }
             UpdateUiState::Error(err) => format!("{}：{err}", crate::i18n::t("检查失败")),
         };
-        let checking = matches!(self.update_state, UpdateUiState::Checking);
+        let checking = matches!(
+            self.update_state,
+            UpdateUiState::Checking | UpdateUiState::Downloading { .. }
+        );
         let check_label = if checking {
             "正在检查…"
         } else {
@@ -119,6 +100,9 @@ impl SettingsView {
         let release_info = match &self.update_state {
             UpdateUiState::Latest(info) => Some((info.clone(), false)),
             UpdateUiState::Available(info) if ignored.as_deref() != Some(info.version.as_str()) => {
+                Some((info.clone(), true))
+            }
+            UpdateUiState::Downloading { info, .. } | UpdateUiState::Ready { info, .. } => {
                 Some((info.clone(), true))
             }
             _ => None,
@@ -161,6 +145,7 @@ impl SettingsView {
         if let Some((info, is_newer)) = release_info {
             let url = info.html_url.clone();
             let ignore_version = info.version.clone();
+            let release_version = info.version.clone();
             let published = info.published_at.clone();
             let title = if is_newer {
                 format!("{} {}", crate::i18n::t("新版本"), info.version)
@@ -203,6 +188,65 @@ impl SettingsView {
                             );
                         })),
                 );
+            let can_download = is_newer
+                && matches!(
+                    &self.update_state,
+                    UpdateUiState::Available(info) if info.asset.is_some()
+                )
+                && ignored.as_deref() != Some(release_version.as_str());
+            let can_install = is_newer
+                && matches!(&self.update_state, UpdateUiState::Ready { .. })
+                && ignored.as_deref() != Some(release_version.as_str());
+            if can_download {
+                header = header.child(
+                    div()
+                        .id("about-download-update")
+                        .h(px(26.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(theme::radius_xs())
+                        .cursor_pointer()
+                        .bg(theme::accent())
+                        .text_size(theme::text_meta())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::white(1.))
+                        .hover(|s| s.opacity(0.88))
+                        .child(crate::i18n::t("下载更新"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            crate::update::request_download();
+                            this.update_state = crate::update::phase();
+                            cx.notify();
+                        })),
+                );
+            }
+            if can_install {
+                header = header.child(
+                    div()
+                        .id("about-install-update")
+                        .h(px(26.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(theme::radius_xs())
+                        .cursor_pointer()
+                        .bg(theme::accent())
+                        .text_size(theme::text_meta())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::white(1.))
+                        .hover(|s| s.opacity(0.88))
+                        .child(crate::i18n::t("重启并更新"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            match crate::update::install_ready() {
+                                Ok(()) => cx.quit(),
+                                Err(e) => {
+                                    this.message = Some(format!("安装更新失败：{e}"));
+                                    cx.notify();
+                                }
+                            }
+                        })),
+                );
+            }
             if is_newer {
                 header = header.child(
                     div()
@@ -304,6 +348,18 @@ impl SettingsView {
             "检查频率",
             vec![Self::seg_group(interval_controls)],
         ));
+        let auto_update_switch = Self::toggle_switch(
+            SharedString::from("update-auto-install"),
+            self.prefs.auto_update,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+            this.apply_prefs_change(cx, |p| p.auto_update = !p.auto_update);
+        }));
+        update_children.push(Self::setting_row_with_hint(
+            "自动更新",
+            Some("后台下载并校验 SHA-256，退出程序时替换并在下次启动生效；程序目录不可写时回退为手动更新。"),
+            vec![auto_update_switch.into_any_element()],
+        ));
         if let Some(version) = ignored {
             update_children.push(
                 div()
@@ -316,7 +372,7 @@ impl SettingsView {
 
         let update_card = Self::settings_card(
             "软件更新",
-            "从 GitHub Releases 检查最新版本；下载后手动替换程序即可。",
+            "从 GitHub Releases 检查并下载更新；校验 SHA-256 后可自动在退出时替换执行文件。",
             update_children,
         );
 

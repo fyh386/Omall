@@ -29,6 +29,7 @@ mod encoding;
 mod everything;
 mod file_copy;
 mod files;
+mod folder_handler;
 mod fullscreen;
 mod history;
 mod hotkey;
@@ -68,7 +69,26 @@ fn main() {
     if startup::enabled() {
         startup::mark_detail("process.enter", &format!("pid={}", std::process::id()));
     }
-    let cli = instance::CliRequest::from_env();
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if raw_args
+        .iter()
+        .any(|a| a.to_str() == Some(folder_handler::CLI_RESTORE_FLAG))
+    {
+        match folder_handler::restore_from_cli() {
+            Ok(()) => crate::logging::info("已通过命令行恢复 Windows 文件夹接管"),
+            Err(e) => crate::logging::info(format!("恢复 Windows 文件夹接管失败：{e}")),
+        }
+        return;
+    }
+    let cli = instance::CliRequest::from_args(raw_args.into_iter());
+    if let Some(path) = &cli.path
+        && folder_handler::is_virtual_shell_path(path)
+    {
+        if let Err(e) = folder_handler::open_with_explorer(path) {
+            crate::logging::info(e);
+        }
+        return;
+    }
     let ipc_rx = match instance::startup(&cli) {
         instance::Startup::Forwarded => {
             crate::logging::info("单实例转发到已有窗口");
@@ -92,6 +112,7 @@ fn main() {
             ));
             startup::mark("ui.prefs_init");
             assoc::refresh_capabilities_async(cx.global::<prefs::Prefs>().assoc_rules.clone());
+            folder_handler::repair_if_enabled_async();
             startup::mark("ui.assoc_spawned");
             let bounds = WindowBounds::centered(None, size(px(1280.), px(840.)), cx);
             let options = WindowOptions {

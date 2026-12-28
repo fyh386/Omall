@@ -141,7 +141,7 @@ fn exe_paths() -> Result<(String, String), String> {
     Ok((exe_display, command))
 }
 
-fn notify_shell() {
+pub(crate) fn notify_shell() {
     unsafe {
         windows_sys::Win32::UI::Shell::SHChangeNotify(
             windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,

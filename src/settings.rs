@@ -51,14 +51,7 @@ impl ShortcutCaptureTarget {
     }
 }
 
-#[derive(Clone)]
-pub(super) enum UpdateUiState {
-    Idle,
-    Checking,
-    Latest(crate::update::UpdateInfo),
-    Available(crate::update::UpdateInfo),
-    Error(String),
-}
+pub(super) use crate::update::UpdatePhase as UpdateUiState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StyleFontTarget {
@@ -1128,6 +1121,7 @@ impl SettingsView {
             SettingsTab::General => {
                 prefs.close_action = CloseAction::default();
                 prefs.auto_check_update = true;
+                prefs.auto_update = false;
                 prefs.update_interval_hours = 24;
                 prefs.ignored_update_version = None;
                 prefs.last_update_check_unix = 0;
@@ -1196,6 +1190,7 @@ impl SettingsView {
             SettingsTab::Market => {}
             SettingsTab::About => {
                 prefs.auto_check_update = true;
+                prefs.auto_update = false;
                 prefs.update_interval_hours = 24;
                 prefs.ignored_update_version = None;
                 prefs.last_update_check_unix = 0;

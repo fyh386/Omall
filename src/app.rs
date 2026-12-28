@@ -779,6 +779,8 @@ impl Omall {
                                 changed = true;
                             }
                             TrayEvent::Quit => {
+                                let auto_update = cx.global::<Prefs>().auto_update;
+                                crate::update::install_on_exit_if_ready(auto_update);
                                 this.close_ai_dock(cx);
                                 this.tray.stop();
                                 this.hotkey.stop();
@@ -889,6 +891,24 @@ impl Omall {
                     }
                     this.self_monitor
                         .sync(cx.global::<Prefs>().self_monitor_enabled);
+                    let (auto_check, auto_update, interval, last_check) = {
+                        let prefs = cx.global::<Prefs>();
+                        (
+                            prefs.auto_check_update,
+                            prefs.auto_update,
+                            prefs.update_interval_hours,
+                            prefs.last_update_check_unix,
+                        )
+                    };
+                    if crate::update::drive_background(
+                        auto_check,
+                        auto_update,
+                        interval,
+                        last_check,
+                    ) {
+                        cx.refresh_windows();
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -1023,6 +1043,10 @@ impl Omall {
     /// 处理首次启动与后续单实例转发的命令行请求：文件按格式开标签页，目录切到文件管理。
     fn handle_cli_request(&mut self, req: CliRequest, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = req.path else {
+            self.show_files_tab(window, cx);
+            self.files.open_home(window, cx);
+            window.activate_window();
+            cx.notify();
             return;
         };
         if path.is_file() {
@@ -2097,6 +2121,8 @@ impl Omall {
         let action = cx.global::<Prefs>().close_action;
         match action {
             CloseAction::Exit => {
+                let auto_update = cx.global::<Prefs>().auto_update;
+                crate::update::install_on_exit_if_ready(auto_update);
                 self.close_ai_dock(cx);
                 self.tray.stop();
                 self.hotkey.stop();
@@ -2153,6 +2179,8 @@ impl Omall {
         match action {
             CloseAction::MinimizeToTray => self.minimize_to_tray(window, cx),
             CloseAction::Exit => {
+                let auto_update = cx.global::<Prefs>().auto_update;
+                crate::update::install_on_exit_if_ready(auto_update);
                 self.tray.stop();
                 self.hotkey.stop();
                 crate::record::shutdown();

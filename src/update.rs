@@ -1,22 +1,475 @@
-//! 检查 GitHub Release 更新：后台抓取最新版本、比较语义版本号并解析更新日志。
+//! 检查 GitHub Release 更新、后台下载校验并在退出时替换执行文件。
 
-use std::time::Duration;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 const DEFAULT_API: &str = "https://api.github.com/repos/fyh386/Omall/releases/latest";
 const DEFAULT_FEED: &str = "https://github.com/fyh386/Omall/releases.atom";
 const RELEASES_URL: &str = "https://github.com/fyh386/Omall/releases";
 const RELEASE_LINK_PREFIX: &str = "https://github.com/fyh386/Omall/";
+const ASSET_URL_PREFIX: &str = "https://github.com/fyh386/Omall/releases/download/";
+const PENDING_FILE: &str = "pending.json";
+const HELPER_SCRIPT: &str = "apply-update.ps1";
+const LAST_CHECK_FILE: &str = "last_check.txt";
+
 const API_ENV: &str = "OMALL_UPDATE_API_URL";
 const FEED_ENV: &str = "OMALL_UPDATE_FEED_URL";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateAsset {
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateInfo {
     pub version: String,
     pub html_url: String,
     pub body: String,
     pub published_at: String,
+    #[serde(default)]
+    pub asset: Option<UpdateAsset>,
+}
+
+/// 更新下载与安装阶段，供主窗口轮询与设置页展示。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdatePhase {
+    Idle,
+    Checking,
+    Latest(UpdateInfo),
+    Available(UpdateInfo),
+    Downloading {
+        info: UpdateInfo,
+        done: u64,
+        total: u64,
+    },
+    Ready {
+        info: UpdateInfo,
+        path: PathBuf,
+    },
+    Error(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PendingUpdate {
+    info: UpdateInfo,
+    path: PathBuf,
+}
+
+struct DriveState {
+    initialized: bool,
+    last_drive: Instant,
+}
+
+static PHASE: OnceLock<Mutex<UpdatePhase>> = OnceLock::new();
+static GEN: AtomicU64 = AtomicU64::new(0);
+static DRIVE: OnceLock<Mutex<DriveState>> = OnceLock::new();
+
+fn phase_lock() -> MutexGuard<'static, UpdatePhase> {
+    PHASE
+        .get_or_init(|| Mutex::new(UpdatePhase::Idle))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn phase() -> UpdatePhase {
+    phase_lock().clone()
+}
+
+fn set_phase(phase: UpdatePhase) {
+    let mut guard = phase_lock();
+    if *guard != phase {
+        *guard = phase;
+        GEN.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn updates_dir() -> PathBuf {
+    match std::env::var_os("LOCALAPPDATA") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir).join("omall").join("updates"),
+        _ => crate::prefs::Prefs::dir().join("updates"),
+    }
+}
+
+fn exe_old_path(exe: &Path) -> PathBuf {
+    let mut name = exe.as_os_str().to_os_string();
+    name.push(".old");
+    PathBuf::from(name)
+}
+
+fn read_last_check() -> i64 {
+    std::fs::read_to_string(updates_dir().join(LAST_CHECK_FILE))
+        .ok()
+        .and_then(|t| t.trim().parse::<i64>().ok())
+        .unwrap_or(0)
+}
+
+fn write_last_check(ts: i64) {
+    let dir = updates_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join(LAST_CHECK_FILE), ts.to_string());
+}
+
+fn init_runtime(pref_last_check: i64) {
+    let mut guard = DRIVE
+        .get_or_init(|| {
+            Mutex::new(DriveState {
+                initialized: false,
+                last_drive: Instant::now(),
+            })
+        })
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if guard.initialized {
+        return;
+    }
+    guard.initialized = true;
+    drop(guard);
+
+    if let Ok(exe) = std::env::current_exe() {
+        let old = exe_old_path(&exe);
+        if old.is_file() {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    let dir = updates_dir();
+    let pending_path = dir.join(PENDING_FILE);
+    if let Ok(text) = std::fs::read_to_string(&pending_path)
+        && let Ok(pending) = serde_json::from_str::<PendingUpdate>(&text)
+    {
+        if is_newer(&pending.info.version, current_version()) && pending.path.is_file() {
+            let path = pending.path.clone();
+            set_phase(UpdatePhase::Ready {
+                info: pending.info,
+                path,
+            });
+            return;
+        }
+        let _ = std::fs::remove_file(&pending_path);
+        let _ = std::fs::remove_file(&pending.path);
+    }
+    if pref_last_check > 0 && read_last_check() == 0 {
+        write_last_check(pref_last_check);
+    }
+}
+
+/// 后台驱动：到间隔自动检查，开启自动更新时自动下载；阶段变化返回 true。
+pub fn drive_background(
+    auto_check: bool,
+    auto_update: bool,
+    interval_hours: u32,
+    pref_last_check: i64,
+) -> bool {
+    init_runtime(pref_last_check);
+    {
+        let mut guard = DRIVE
+            .get_or_init(|| {
+                Mutex::new(DriveState {
+                    initialized: true,
+                    last_drive: Instant::now(),
+                })
+            })
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard.last_drive.elapsed() < Duration::from_secs(2) {
+            return false;
+        }
+        guard.last_drive = Instant::now();
+    }
+    let before = GEN.load(Ordering::SeqCst);
+    let interval = (interval_hours.max(1) as i64) * 3600;
+    let last = read_last_check().max(pref_last_check);
+    let now = now_unix();
+    match phase() {
+        UpdatePhase::Idle | UpdatePhase::Latest(_) => {
+            if auto_check && (last == 0 || now - last >= interval) {
+                request_check(auto_update);
+            }
+        }
+        UpdatePhase::Available(info) if auto_update && info.asset.is_some() => {
+            request_download();
+        }
+        _ => {}
+    }
+    GEN.load(Ordering::SeqCst) != before
+}
+
+/// 手动触发检查；`auto_update` 为 true 时发现带摘要的更新会自动下载。
+pub fn request_check(auto_update: bool) -> bool {
+    init_runtime(0);
+    {
+        let mut guard = phase_lock();
+        if matches!(
+            &*guard,
+            UpdatePhase::Checking | UpdatePhase::Downloading { .. }
+        ) {
+            return false;
+        }
+        *guard = UpdatePhase::Checking;
+        GEN.fetch_add(1, Ordering::SeqCst);
+    }
+    write_last_check(now_unix());
+    let _ = std::thread::Builder::new()
+        .name("omall-update-check".into())
+        .spawn(move || match fetch_latest() {
+            Ok(info) => {
+                if is_newer(&info.version, current_version()) {
+                    set_phase(UpdatePhase::Available(info.clone()));
+                    if auto_update && info.asset.is_some() {
+                        request_download();
+                    }
+                } else {
+                    set_phase(UpdatePhase::Latest(info));
+                }
+            }
+            Err(err) => set_phase(UpdatePhase::Error(err)),
+        });
+    true
+}
+
+/// 下载当前可用更新到 `%LOCALAPPDATA%\omall\updates`，校验 SHA-256 后标记 Ready。
+pub fn request_download() -> bool {
+    let info = match phase() {
+        UpdatePhase::Available(info) if info.asset.is_some() => info,
+        _ => return false,
+    };
+    let total = info.asset.as_ref().map(|a| a.size).unwrap_or(0);
+    set_phase(UpdatePhase::Downloading {
+        info: info.clone(),
+        done: 0,
+        total,
+    });
+    let _ = std::thread::Builder::new()
+        .name("omall-update-download".into())
+        .spawn(move || {
+            let mut last_push = Instant::now();
+            let result = download_update_file(&info, &mut |done, total| {
+                if last_push.elapsed() >= Duration::from_millis(150) || done == total {
+                    set_phase(UpdatePhase::Downloading {
+                        info: info.clone(),
+                        done,
+                        total,
+                    });
+                    last_push = Instant::now();
+                }
+            });
+            match result {
+                Ok(path) => {
+                    let pending = PendingUpdate {
+                        info: info.clone(),
+                        path: path.clone(),
+                    };
+                    let dir = updates_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    if let Ok(text) = serde_json::to_string_pretty(&pending) {
+                        let _ = std::fs::write(dir.join(PENDING_FILE), text);
+                    }
+                    set_phase(UpdatePhase::Ready { info, path });
+                }
+                Err(err) => set_phase(UpdatePhase::Error(format!("下载更新失败：{err}"))),
+            }
+        });
+    true
+}
+
+fn download_update_file(
+    info: &UpdateInfo,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    let asset = info
+        .asset
+        .as_ref()
+        .ok_or_else(|| "该发布没有可校验的 omall.exe 资产".to_string())?;
+    let dir = updates_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建更新目录失败：{e}"))?;
+    let safe_version: String = info
+        .version
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let final_path = dir.join(format!("omall-{safe_version}.exe"));
+    let part_path = dir.join(format!("omall-{safe_version}.exe.part"));
+    let _ = std::fs::remove_file(&part_path);
+    let total = asset.size;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("创建下载运行时失败：{e}"))?;
+    let result: Result<(), String> = rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .user_agent(format!("omall/{}", current_version()))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(600))
+            .build()
+            .map_err(|e| format!("创建网络客户端失败：{e}"))?;
+        let mut resp = client
+            .get(&asset.url)
+            .send()
+            .await
+            .map_err(|e| format!("下载更新失败：{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载更新失败：HTTP {}", resp.status()));
+        }
+        let mut file =
+            std::fs::File::create(&part_path).map_err(|e| format!("创建更新文件失败：{e}"))?;
+        let mut hasher = Sha256::new();
+        let mut done = 0u64;
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("下载更新中断：{e}"))?
+        {
+            let bytes: &[u8] = chunk.as_ref();
+            hasher.update(bytes);
+            file.write_all(bytes)
+                .map_err(|e| format!("写入更新文件失败：{e}"))?;
+            done += bytes.len() as u64;
+            progress(done, total.max(done));
+            crate::self_monitor::add_rx(bytes.len() as u64);
+        }
+        file.flush().map_err(|e| format!("写入更新文件失败：{e}"))?;
+        let digest = hasher.finalize();
+        let actual = hex_lower(digest.as_slice());
+        if !actual.eq_ignore_ascii_case(&asset.sha256) {
+            return Err(format!(
+                "更新文件 SHA-256 校验失败（期望 {}，实际 {actual}）",
+                asset.sha256
+            ));
+        }
+        Ok(())
+    });
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(err);
+    }
+    let _ = std::fs::remove_file(&final_path);
+    std::fs::rename(&part_path, &final_path).map_err(|e| format!("保存更新文件失败：{e}"))?;
+    Ok(final_path)
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn verify_file_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("读取更新文件失败：{e}"))?;
+    let digest = Sha256::digest(&bytes);
+    let actual = hex_lower(digest.as_slice());
+    if actual.eq_ignore_ascii_case(expected) {
+        Ok(())
+    } else {
+        Err(format!("更新文件校验失败：期望 {expected}，实际 {actual}"))
+    }
+}
+
+const HELPER_SCRIPT_TEXT: &str = r#"param([int]$OldPid, [string]$Exe, [string]$Staged, [string]$Backup)
+$deadline = (Get-Date).AddSeconds(30)
+while (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) {
+  if ((Get-Date) -ge $deadline) { exit 3 }
+  Start-Sleep -Milliseconds 150
+}
+try {
+  if (Test-Path -LiteralPath $Backup) { Remove-Item -LiteralPath $Backup -Force }
+  Move-Item -LiteralPath $Exe -Destination $Backup -Force
+  Move-Item -LiteralPath $Staged -Destination $Exe -Force
+  $proc = Start-Process -FilePath $Exe -PassThru
+  Start-Sleep -Seconds 2
+  if ($proc.HasExited) { throw "new process exited" }
+} catch {
+  if (Test-Path -LiteralPath $Backup) {
+    if (Test-Path -LiteralPath $Exe) { Remove-Item -LiteralPath $Exe -Force }
+    Move-Item -LiteralPath $Backup -Destination $Exe -Force
+    Start-Process -FilePath $Exe
+  }
+  exit 1
+}
+"#;
+
+/// 校验已下载文件与程序目录可写性，并启动退出后替换执行文件的 helper。
+pub fn install_ready() -> Result<(), String> {
+    let (info, downloaded) = match phase() {
+        UpdatePhase::Ready { info, path } => (info, path),
+        _ => return Err("没有已下载的更新".into()),
+    };
+    let Some(asset) = info.asset.as_ref() else {
+        return Err("更新缺少校验信息，已拒绝安装".into());
+    };
+    verify_file_sha256(&downloaded, &asset.sha256)?;
+    let exe = std::env::current_exe().map_err(|e| format!("读取程序路径失败：{e}"))?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "无法定位程序所在目录".to_string())?;
+    let staged = exe_dir.join("omall.exe.update");
+    std::fs::copy(&downloaded, &staged)
+        .map_err(|e| format!("程序目录不可写，无法自动更新，请手动下载：{e}"))?;
+    let dir = updates_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建更新目录失败：{e}"))?;
+    let script = dir.join(HELPER_SCRIPT);
+    std::fs::write(&script, HELPER_SCRIPT_TEXT)
+        .map_err(|e| format!("写入更新 helper 失败：{e}"))?;
+    let backup = exe_old_path(&exe);
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-File",
+    ])
+    .arg(&script)
+    .arg("-OldPid")
+    .arg(std::process::id().to_string())
+    .arg("-Exe")
+    .arg(&exe)
+    .arg("-Staged")
+    .arg(&staged)
+    .arg("-Backup")
+    .arg(&backup);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.spawn()
+        .map_err(|e| format!("启动更新 helper 失败：{e}"))?;
+    crate::logging::info(format!("已启动更新替换 helper，准备安装 v{}", info.version));
+    Ok(())
+}
+
+/// 应用正常退出时调用：自动更新开启且更新已就绪则启动替换 helper。
+pub fn install_on_exit_if_ready(auto_update: bool) -> bool {
+    if !auto_update || !matches!(phase(), UpdatePhase::Ready { .. }) {
+        return false;
+    }
+    match install_ready() {
+        Ok(()) => true,
+        Err(err) => {
+            crate::logging::info(format!("退出时安装更新失败：{err}"));
+            false
+        }
+    }
 }
 
 pub fn current_version() -> &'static str {
@@ -110,7 +563,11 @@ async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInf
         let detail = text.chars().take(300).collect::<String>();
         return Err(format!("检查更新失败（{status}）：{detail}"));
     }
-    let value: Value = serde_json::from_str(&text).map_err(|e| format!("解析更新信息失败：{e}"))?;
+    parse_api_release(&text)
+}
+
+fn parse_api_release(text: &str) -> Result<UpdateInfo, String> {
+    let value: Value = serde_json::from_str(text).map_err(|e| format!("解析更新信息失败：{e}"))?;
     let tag = value
         .get("tag_name")
         .and_then(|v| v.as_str())
@@ -120,6 +577,15 @@ async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInf
     if tag.is_empty() {
         return Err("更新信息缺少版本号".into());
     }
+    let asset = value
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .and_then(|assets| {
+            assets
+                .iter()
+                .find(|a| a.get("name").and_then(|v| v.as_str()) == Some("omall.exe"))
+        })
+        .and_then(parse_asset);
     Ok(UpdateInfo {
         version: normalize_version(&tag),
         html_url: safe_release_url(
@@ -138,7 +604,31 @@ async fn fetch_from_api(client: &reqwest::Client, url: &str) -> Result<UpdateInf
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
+        asset,
     })
+}
+
+fn safe_asset_url(raw: &str) -> Option<String> {
+    let url = raw.trim();
+    if url.starts_with(ASSET_URL_PREFIX) {
+        Some(url.to_string())
+    } else {
+        None
+    }
+}
+
+fn parse_asset(value: &Value) -> Option<UpdateAsset> {
+    let url = safe_asset_url(value.get("browser_download_url")?.as_str()?)?;
+    let size = value.get("size")?.as_u64()?;
+    if size == 0 {
+        return None;
+    }
+    let digest = value.get("digest")?.as_str()?;
+    let sha256 = digest.strip_prefix("sha256:")?.to_ascii_lowercase();
+    if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(UpdateAsset { url, size, sha256 })
 }
 
 async fn fetch_from_feed(client: &reqwest::Client, url: &str) -> Result<UpdateInfo, String> {
@@ -269,6 +759,7 @@ fn parse_feed_latest(xml: &str) -> Result<UpdateInfo, String> {
         html_url: safe_release_url(&href),
         body: html_to_text(&content),
         published_at,
+        asset: None,
     })
 }
 
@@ -340,5 +831,44 @@ mod tests {
         let xml = r#"<feed><entry><title>v0.23.0</title><link rel="alternate" href="https://evil.example/release"/></entry></feed>"#;
         let info = parse_feed_latest(xml).unwrap();
         assert_eq!(info.html_url, RELEASES_URL);
+    }
+
+    #[test]
+    fn parses_release_asset_digest_and_rejects_untrusted() {
+        let sha = "9eaf2c2fd919638f527c128e830c380211fae7b838569012301ac8144f2c00fd";
+        let json = format!(
+            r#"{{"tag_name":"v0.34.0","html_url":"https://github.com/fyh386/Omall/releases/tag/v0.34.0","assets":[{{"name":"omall.exe","size":12345,"digest":"sha256:{sha}","browser_download_url":"https://github.com/fyh386/Omall/releases/download/v0.34.0/omall.exe"}}]}}"#
+        );
+        let info = parse_api_release(&json).unwrap();
+        let asset = info.asset.expect("asset");
+        assert_eq!(asset.size, 12345);
+        assert_eq!(asset.sha256, sha);
+
+        let bad_url = json.replace(
+            "https://github.com/fyh386/Omall/releases/download/v0.34.0/omall.exe",
+            "https://evil.example/omall.exe",
+        );
+        assert!(parse_api_release(&bad_url).unwrap().asset.is_none());
+        let bad_digest = json.replace(&format!("sha256:{sha}"), "md5:abc");
+        assert!(parse_api_release(&bad_digest).unwrap().asset.is_none());
+        let missing = r#"{"tag_name":"v0.34.0","assets":[{"name":"omall.exe","size":1,"browser_download_url":"https://github.com/fyh386/Omall/releases/download/v0.34.0/omall.exe"}]}"#;
+        assert!(parse_api_release(missing).unwrap().asset.is_none());
+    }
+
+    #[test]
+    fn verifies_downloaded_sha256_and_helper_has_rollback() {
+        let root = std::env::temp_dir().join(format!("omall_update_hash_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("omall.exe");
+        std::fs::write(&path, b"new omall binary").unwrap();
+        let sha = hex_lower(&Sha256::digest(b"new omall binary"));
+        assert!(verify_file_sha256(&path, &sha).is_ok());
+        let wrong = hex_lower(&Sha256::digest(b"other"));
+        assert!(verify_file_sha256(&path, &wrong).is_err());
+        assert!(HELPER_SCRIPT_TEXT.contains("Move-Item -LiteralPath $Exe -Destination $Backup"));
+        assert!(HELPER_SCRIPT_TEXT.contains("Move-Item -LiteralPath $Backup -Destination $Exe"));
+        assert!(HELPER_SCRIPT_TEXT.contains("Start-Process -FilePath $Exe"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

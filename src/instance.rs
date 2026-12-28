@@ -15,21 +15,25 @@ pub struct CliRequest {
 }
 
 impl CliRequest {
-    pub fn from_args(mut args: impl Iterator<Item = OsString>) -> Self {
+    pub fn from_args(args: impl Iterator<Item = OsString>) -> Self {
         let mut extract = false;
-        let mut first = args.next();
-        if first.as_ref().and_then(|s| s.to_str()) == Some(CLI_EXTRACT_FLAG) {
-            extract = true;
-            first = args.next();
+        let mut path = None;
+        for arg in args {
+            if arg
+                .to_str()
+                .is_some_and(|text| matches!(text, "--new-window" | "--home"))
+            {
+                continue;
+            }
+            if arg.to_str() == Some(CLI_EXTRACT_FLAG) {
+                extract = true;
+                continue;
+            }
+            if path.is_none() {
+                path = Some(PathBuf::from(arg));
+            }
         }
-        Self {
-            path: first.map(PathBuf::from),
-            extract,
-        }
-    }
-
-    pub fn from_env() -> Self {
-        Self::from_args(std::env::args_os().skip(1))
+        Self { path, extract }
     }
 }
 
@@ -365,6 +369,11 @@ mod tests {
         assert!(req.extract);
         assert_eq!(req.path, Some(PathBuf::from("a.zip")));
         let req = CliRequest::from_args(std::iter::empty());
+        assert_eq!(req, CliRequest::default());
+        let req = CliRequest::from_args(["--new-window".into(), "D:\\资料".into()].into_iter());
+        assert_eq!(req.path, Some(PathBuf::from("D:\\资料")));
+        assert!(!req.extract);
+        let req = CliRequest::from_args(["--home".into()].into_iter());
         assert_eq!(req, CliRequest::default());
     }
 

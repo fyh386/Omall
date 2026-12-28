@@ -863,6 +863,8 @@ pub struct Prefs {
     pub files_background_opacity: f32,
     #[serde(default = "default_true")]
     pub auto_check_update: bool,
+    #[serde(default)]
+    pub auto_update: bool,
     #[serde(default = "default_update_interval_hours")]
     pub update_interval_hours: u32,
     #[serde(default)]
@@ -1236,6 +1238,7 @@ impl Default for Prefs {
             files_background_image: None,
             files_background_opacity: default_files_bg_opacity(),
             auto_check_update: true,
+            auto_update: false,
             update_interval_hours: default_update_interval_hours(),
             ignored_update_version: None,
             last_update_check_unix: 0,
