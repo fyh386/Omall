@@ -396,6 +396,20 @@ pub fn all_tools() -> Vec<ToolDef> {
             External,
             schema(json!({"dir": s("目录路径")}), &["dir"])
         ),
+        tool!(
+            "files.lockers",
+            "查看文件占用",
+            "查询占用指定文件或文件夹的进程（Restart Manager，标准用户）",
+            Read,
+            schema(json!({"paths": arr("文件或文件夹路径列表")}), &["paths"])
+        ),
+        tool!(
+            "files.unlock",
+            "解除文件占用",
+            "结束占用指定文件或文件夹的进程以解除占用（可能丢失未保存内容，需配置文件开启破坏性工具）",
+            Destructive,
+            schema(json!({"paths": arr("文件或文件夹路径列表")}), &["paths"])
+        ),
         // ---- 图像 / PDF ----
         tool!(
             "image.open",
@@ -1847,6 +1861,35 @@ fn exec_files(
             let dir = get_path(args, "dir")?;
             crate::files::open_terminal(&dir)?;
             Ok(json!({"ok": true}))
+        }
+        "files.lockers" | "files.unlock" => {
+            let paths = paths_arg(args, "paths")?;
+            if name == "files.lockers" {
+                let report = crate::file_locks::find_holders(&paths)?;
+                let holders: Vec<Value> = report
+                    .holders
+                    .iter()
+                    .map(|holder| {
+                        json!({
+                            "pid": holder.pid,
+                            "name": holder.display_name(),
+                            "app_name": holder.app_name,
+                            "service": holder.service,
+                            "kind": holder.kind,
+                            "kind_label": holder.kind_label(),
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "files_checked": report.files_checked,
+                    "unchecked": report.unchecked,
+                    "truncated": report.truncated,
+                    "holders": holders,
+                }))
+            } else {
+                let closed = crate::file_locks::unlock_holders(&paths)?;
+                Ok(json!({"closed": closed}))
+            }
         }
         _ => Err(format!("未知工具：{name}")),
     }

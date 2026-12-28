@@ -11,7 +11,7 @@ const HISTORY_SCOPE_OPTIONS: [(&str, &str); 7] = [
     ("download", "下载"),
 ];
 
-const CONTEXT_MENU_OPTIONS: [(&str, &str); 25] = [
+const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
     ("files-ctx-open-dir", "打开文件夹"),
     ("files-ctx-omall-extract", "使用 omall 解压…"),
     ("files-ctx-system-open", "用系统默认程序打开"),
@@ -24,6 +24,8 @@ const CONTEXT_MENU_OPTIONS: [(&str, &str); 25] = [
     ("files-ctx-copy-other-pane", "复制到另一窗格"),
     ("files-ctx-move-other-pane", "移到另一窗格"),
     ("files-ctx-compress-zip", "压缩为 ZIP"),
+    ("files-ctx-lockers", "查看占用"),
+    ("files-ctx-unlock", "解除占用"),
     ("files-ctx-favorite", "加入收藏夹"),
     ("files-ctx-reveal", "在资源管理器中显示"),
     ("files-ctx-copy-path", "复制路径"),

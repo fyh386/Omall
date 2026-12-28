@@ -28,6 +28,7 @@ mod download;
 mod encoding;
 mod everything;
 mod file_copy;
+mod file_locks;
 mod files;
 mod folder_handler;
 mod fullscreen;

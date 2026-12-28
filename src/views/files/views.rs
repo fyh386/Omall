@@ -244,6 +244,11 @@ impl Omall {
             cx.notify();
             return handled;
         }
+        if self.files.lock_dialog.is_some() {
+            let handled = self.files.handle_lock_key(ev);
+            cx.notify();
+            return handled;
+        }
         let key = ev.keystroke.key.as_str();
         let ctrl = ev.keystroke.modifiers.control;
         let shift = ev.keystroke.modifiers.shift;

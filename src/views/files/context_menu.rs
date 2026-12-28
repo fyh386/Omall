@@ -347,6 +347,26 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
+            if entries.iter().any(|e| !e.is_drive) {
+                rows.push(
+                    item("files-ctx-lockers", "查看占用".into(), false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.begin_view_lockers();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+                rows.push(
+                    item("files-ctx-unlock", "解除占用".into(), false)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            this.files.begin_unlock_lockers();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
             if single.is_some() {
                 rows.push(
                     item("files-ctx-reveal", "在资源管理器中显示".into(), false)

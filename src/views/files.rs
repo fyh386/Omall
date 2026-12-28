@@ -22,6 +22,7 @@ mod actions;
 mod conflict;
 mod context_menu;
 mod dnd;
+mod locks;
 pub(crate) mod preview;
 mod render;
 mod search_view;
@@ -446,6 +447,8 @@ pub struct FilesState {
     path_editing: bool,
     path_menu_open: bool,
     context_menu: Option<(f32, f32)>,
+    lock_dialog: Option<locks::LockDialogState>,
+    lock_pending: Option<Receiver<locks::LockMsg>>,
     root_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     viewport: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     last_viewport: Option<(f32, f32, f32, f32)>,
@@ -707,6 +710,8 @@ impl FilesState {
             path_editing: false,
             path_menu_open: false,
             context_menu: None,
+            lock_dialog: None,
+            lock_pending: None,
             root_bounds: Rc::new(Cell::new(None)),
             viewport: Rc::new(Cell::new(None)),
             last_viewport: None,
@@ -1123,6 +1128,9 @@ impl FilesState {
 
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        if self.poll_lock() {
+            changed = true;
+        }
         if thumbs::take_clear_request() {
             self.image_thumbs.clear();
             self.video_thumbs.clear();

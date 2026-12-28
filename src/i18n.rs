@@ -205,6 +205,17 @@ pub fn monitor_summary(
         ],
     )
 }
+pub fn lock_selection_title(count: usize) -> String {
+    tf("{n} 个项目", &[("n", &count.to_string())])
+}
+
+pub fn lock_released(count: usize) -> String {
+    tf(
+        "已解除占用：已请求关闭 {n} 个占用进程",
+        &[("n", &count.to_string())],
+    )
+}
+
 pub fn port_summary(listening: usize, established: usize, udp: usize, processes: usize) -> String {
     tf(
         "监听 {listen} · 已连接 {established} · UDP {udp} · 进程 {processes}",
@@ -2329,4 +2340,56 @@ static EN_ENTRIES: &[(&str, &str)] = &[
         "Protocol filter: all / tcp / udp, defaults to all",
     ),
     ("端口、地址或进程关键词", "Port, address or process keyword"),
+    // 文件占用
+    ("查看占用", "View locks"),
+    ("解除占用", "Release locks"),
+    ("正在检查占用…", "Checking file locks…"),
+    ("正在解除占用…", "Releasing file locks…"),
+    ("未发现占用进程", "No locking processes found"),
+    ("对象", "Target"),
+    ("请选择一个文件或文件夹", "Select a file or folder first"),
+    (
+        "无法启动占用检查线程",
+        "Could not start the lock check thread",
+    ),
+    (
+        "占用检查线程异常退出",
+        "The lock check thread exited unexpectedly",
+    ),
+    ("无法启动解除占用线程", "Could not start the unlock thread"),
+    (
+        "目录内文件较多，仅检查了部分文件",
+        "The folder has many files; only some were checked",
+    ),
+    (
+        "部分文件无法检查（可能为系统或受保护文件）",
+        "Some files could not be checked (system or protected files)",
+    ),
+    (
+        "解除占用将结束以下占用进程，未保存的内容可能丢失；系统或受保护进程可能无法关闭。",
+        "Releasing locks will end the following locking processes; unsaved changes may be lost. System or protected processes may not be closable.",
+    ),
+    ("确认解除占用", "Confirm release"),
+    ("重新检查", "Check again"),
+    ("应用", "Application"),
+    ("服务", "Service"),
+    ("资源管理器", "Explorer"),
+    ("控制台", "Console"),
+    ("关键进程", "Critical process"),
+    ("其他", "Other"),
+    ("{n} 个项目", "{n} items"),
+    (
+        "已解除占用：已请求关闭 {n} 个占用进程",
+        "Locks released: requested shutdown of {n} locking processes",
+    ),
+    ("查看文件占用", "Check file locks"),
+    (
+        "查询占用指定文件或文件夹的进程（Restart Manager，标准用户）",
+        "List processes locking the specified files or folders (Restart Manager, standard user)",
+    ),
+    ("解除文件占用", "Release file locks"),
+    (
+        "结束占用指定文件或文件夹的进程以解除占用（可能丢失未保存内容，需配置文件开启破坏性工具）",
+        "End processes locking the specified files or folders to release locks (unsaved changes may be lost; requires destructive tools enabled in config)",
+    ),
 ];
