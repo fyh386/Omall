@@ -168,6 +168,10 @@ fn verb_key(verb: &str) -> String {
     classes_key(&format!(r"Folder\shell\{verb}\command"))
 }
 
+fn shell_default_key() -> String {
+    classes_key(r"Folder\shell")
+}
+
 fn home_key(clsid: &str) -> String {
     classes_key(&format!(r"CLSID\{clsid}\shell\{NEW_WINDOW_VERB}"))
 }
@@ -216,6 +220,13 @@ fn standard_specs(exe: &Path) -> Vec<Spec> {
             data: ValueData::Sz(String::new()),
         });
     }
+    // 第三方（如 360 文件浏览器）可能把 Folder\shell 的默认动词改成自己的 verb，
+    // 仅覆盖 open 不会影响双击；这里把默认动词固定为 open，并在关闭时备份还原。
+    out.push(Spec {
+        key: shell_default_key(),
+        value: "",
+        data: ValueData::Sz("open".into()),
+    });
     out
 }
 
@@ -424,20 +435,40 @@ fn key_text(hkcu: &RegKey, key: &str, value: &str) -> Option<String> {
     raw_text(&data)
 }
 
+fn open_command_is_ours(hkcu: &RegKey, exe: &Path) -> bool {
+    key_text(hkcu, &verb_key("open"), "")
+        .as_deref()
+        .and_then(command_exe)
+        .is_some_and(|got| {
+            got.to_string_lossy()
+                .eq_ignore_ascii_case(&exe.to_string_lossy())
+        })
+}
+
+fn shell_default_is_ours(hkcu: &RegKey) -> bool {
+    key_text(hkcu, &shell_default_key(), "")
+        .is_none_or(|value| value.trim().eq_ignore_ascii_case("open"))
+}
+
+fn backup_has_win_e(backup: &Backup) -> bool {
+    backup
+        .entries
+        .iter()
+        .any(|entry| entry.key.eq_ignore_ascii_case(&win_e_key()))
+}
+
 /// 读取当前接管状态（是否由当前 omall.exe 接管、是否含 Win+E）。
 pub fn status() -> FolderHandlerStatus {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let exe = current_exe().ok();
-    let current = exe.as_ref().map(|p| p.to_string_lossy().to_lowercase());
-    let folder_cmd = key_text(&hkcu, &verb_key("open"), "");
-    let enabled = match (&current, folder_cmd.as_deref().and_then(command_exe)) {
-        (Some(want), Some(got)) => got.to_string_lossy().eq_ignore_ascii_case(want),
-        _ => false,
-    };
-    let win_e = match (&current, key_text(&hkcu, &win_e_key(), "")) {
-        (Some(want), Some(cmd)) => {
-            command_exe(&cmd).is_some_and(|got| got.to_string_lossy().eq_ignore_ascii_case(want))
-        }
+    let enabled = exe
+        .as_deref()
+        .is_some_and(|want| open_command_is_ours(&hkcu, want) && shell_default_is_ours(&hkcu));
+    let win_e = match (&exe, key_text(&hkcu, &win_e_key(), "")) {
+        (Some(want), Some(cmd)) => command_exe(&cmd).is_some_and(|got| {
+            got.to_string_lossy()
+                .eq_ignore_ascii_case(&want.to_string_lossy())
+        }),
         _ => false,
     };
     FolderHandlerStatus { enabled, win_e }
@@ -446,13 +477,19 @@ pub fn status() -> FolderHandlerStatus {
 /// 启动时如果接管曾启用但 exe 路径变了（移动/更新），后台修复为新路径。
 pub fn repair_if_enabled_async() {
     let status = status();
-    if !status.enabled {
+    let Some(exe) = current_exe().ok() else {
+        return;
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if !open_command_is_ours(&hkcu, &exe) {
         return;
     }
+    let had_backup = load_backup(&backup_path());
+    let win_e = status.win_e || had_backup.as_ref().is_some_and(backup_has_win_e);
     let _ = std::thread::Builder::new()
         .name("omall-folder-handler-repair".into())
         .spawn(move || {
-            let _ = apply(status.win_e);
+            let _ = apply(win_e);
         });
 }
 
@@ -521,6 +558,11 @@ mod tests {
         assert!(
             matches!(&win_e[0].data, ValueData::Sz(t) if t == r#""C:\Tools\omall.exe" --home"#)
         );
+        let default_verb = folder
+            .iter()
+            .find(|s| s.key == shell_default_key() && s.value.is_empty())
+            .unwrap();
+        assert!(matches!(&default_verb.data, ValueData::Sz(t) if t == "open"));
     }
 
     #[test]

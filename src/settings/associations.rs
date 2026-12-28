@@ -332,13 +332,14 @@ impl SettingsView {
             !folder_enabled,
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-            let result = if folder_enabled {
+            let current = crate::folder_handler::status();
+            let result = if current.enabled {
                 crate::folder_handler::restore()
             } else {
                 crate::folder_handler::apply(false)
             };
             this.message = Some(match result {
-                Ok(()) if folder_enabled => {
+                Ok(()) if current.enabled => {
                     "已关闭文件夹接管并恢复开启前的注册表设置".into()
                 }
                 Ok(()) => "已启用文件夹接管：从其他程序、浏览器「在文件夹中显示」等打开的文件夹将由 omall 接管".into(),
@@ -357,19 +358,21 @@ impl SettingsView {
             win_e_enabled,
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-            if !folder_enabled {
-                this.message = Some("请先开启「用 omall 打开文件夹」".into());
-                cx.notify();
-                return;
-            }
-            let result = crate::folder_handler::apply(!win_e_enabled);
+            let current = crate::folder_handler::status();
+            let result = if !current.enabled || !current.win_e {
+                crate::folder_handler::apply(true).map(|_| {
+                    if current.enabled {
+                        "已启用 Win+E 接管（任务栏资源管理器图标请取消固定后改固定 omall）"
+                    } else {
+                        "已启用文件夹接管与 Win+E 接管（任务栏资源管理器图标请取消固定后改固定 omall）"
+                    }
+                })
+            } else {
+                crate::folder_handler::apply(false)
+                    .map(|_| "Win+E 已恢复为打开资源管理器；文件夹接管保持开启")
+            };
             this.message = Some(match result {
-                Ok(()) if win_e_enabled => {
-                    "Win+E 已恢复为打开资源管理器；文件夹接管保持开启".into()
-                }
-                Ok(()) => {
-                    "已启用 Win+E 接管（任务栏资源管理器图标请取消固定后改固定 omall）".into()
-                }
+                Ok(msg) => msg.into(),
                 Err(e) => format!("Win+E 接管失败：{e}"),
             });
             cx.refresh_windows();
