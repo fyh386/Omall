@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
 use cbc::Decryptor;
-use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+use cbc::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
@@ -1624,7 +1624,7 @@ mod tests {
 
     #[test]
     fn hls_playlist_and_decrypt_roundtrip() {
-        use cbc::cipher::{BlockEncryptMut, KeyIvInit};
+        use cbc::cipher::{BlockModeEncrypt, KeyIvInit};
         let key = [7u8; 16];
         let iv = default_iv(5);
         let plain = b"hello hls segment data";
@@ -1632,7 +1632,7 @@ mod tests {
         let mut tmp = plain.to_vec();
         tmp.resize(plain.len() + 16, 0);
         let ct_len = cipher
-            .encrypt_padded_mut::<Pkcs7>(&mut tmp, plain.len())
+            .encrypt_padded::<Pkcs7>(&mut tmp, plain.len())
             .unwrap()
             .len();
         tmp.truncate(ct_len);
@@ -1990,7 +1990,7 @@ mod tests {
 
     #[test]
     fn hls_aes128_concurrent_download_merge() {
-        use cbc::cipher::{BlockEncryptMut, KeyIvInit};
+        use cbc::cipher::{BlockModeEncrypt, KeyIvInit};
         let dir = std::env::temp_dir().join(format!("omall_dl_hls_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -2007,7 +2007,7 @@ mod tests {
             let mut buf = plain.clone();
             buf.resize(plain.len() + 16, 0);
             let ct_len = cipher
-                .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+                .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
                 .unwrap()
                 .len();
             buf.truncate(ct_len);

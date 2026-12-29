@@ -541,7 +541,7 @@ fn open_reader(path: &Path, fmt: Format) -> Result<Box<dyn Read>, String> {
                 .map_err(|e| format!("zstd 解码失败：{e}"))?,
         ),
         Format::TarBz2 | Format::Bz2 => {
-            Box::new(bzip2_rs::DecoderReader::new(BufReader::new(file)))
+            Box::new(bzip2::bufread::BzDecoder::new(BufReader::new(file)))
         }
         Format::TarLz4 | Format::Lz4 => {
             Box::new(lz4_flex::frame::FrameDecoder::new(BufReader::new(file)))
@@ -987,7 +987,7 @@ fn open_rpm_payload(path: &Path) -> Result<Box<dyn Read>, String> {
                 .map_err(|e| format!("zstd 解码失败：{e}"))?,
         )
     } else if magic.starts_with(b"BZh") {
-        Box::new(bzip2_rs::DecoderReader::new(BufReader::new(file)))
+        Box::new(bzip2::bufread::BzDecoder::new(BufReader::new(file)))
     } else if magic.starts_with(b"070701") || magic.starts_with(b"070702") {
         Box::new(BufReader::new(file))
     } else {

@@ -305,7 +305,7 @@ pub(super) fn decrypt_hls_segment(
     let mut buf = data;
     let len = {
         let pt = cipher
-            .decrypt_padded_mut::<Pkcs7>(&mut buf)
+            .decrypt_padded::<Pkcs7>(&mut buf)
             .map_err(|_| "AES-128 解密失败（密钥/IV 或填充无效）".to_string())?;
         pt.len()
     };
