@@ -1015,6 +1015,36 @@ fn system_info_cards(info: &SystemInfoReport) -> AnyElement {
             (crate::i18n::t("内部版本").to_string(), sys.os_build.clone()),
             (crate::i18n::t("系统架构").to_string(), sys.os_arch.clone()),
             (
+                crate::i18n::t("安装类型").to_string(),
+                sys.install_type.clone(),
+            ),
+            (
+                crate::i18n::t("产品 ID").to_string(),
+                sys.product_id.clone(),
+            ),
+            (
+                crate::i18n::t("固件类型").to_string(),
+                sys.firmware_type.clone(),
+            ),
+            (
+                crate::i18n::t("安全启动").to_string(),
+                match sys.secure_boot.as_str() {
+                    "enabled" => crate::i18n::t("开启").to_string(),
+                    "disabled" => crate::i18n::t("关闭").to_string(),
+                    _ => String::new(),
+                },
+            ),
+            (crate::i18n::t("系统区域").to_string(), sys.locale.clone()),
+            (
+                crate::i18n::t("界面语言").to_string(),
+                sys.ui_language.clone(),
+            ),
+            (crate::i18n::t("时区").to_string(), sys.timezone.clone()),
+            (
+                crate::i18n::t("启动时间").to_string(),
+                sys.boot_time.clone(),
+            ),
+            (
                 crate::i18n::t("运行时间").to_string(),
                 crate::i18n::sysinfo_uptime(days, hours, minutes),
             ),
@@ -1059,35 +1089,53 @@ fn system_info_cards(info: &SystemInfoReport) -> AnyElement {
     );
 
     let mem = &info.memory;
-    push_info_card(
-        &mut cards,
-        crate::i18n::t("内存"),
-        vec![
-            (
-                crate::i18n::t("总容量").to_string(),
-                format_size(mem.total_bytes),
+    let mut mem_rows = vec![
+        (
+            crate::i18n::t("总容量").to_string(),
+            format_size(mem.total_bytes),
+        ),
+        (
+            crate::i18n::t("已用").to_string(),
+            format_size(mem.used_bytes),
+        ),
+        (
+            crate::i18n::t("可用").to_string(),
+            format_size(mem.available_bytes),
+        ),
+        (
+            crate::i18n::t("使用率").to_string(),
+            format!("{}%", mem.load_percent),
+        ),
+        (
+            crate::i18n::t("页面文件").to_string(),
+            crate::i18n::disk_space(
+                &format_size(mem.pagefile_available_bytes),
+                &format_size(mem.pagefile_total_bytes),
             ),
-            (
-                crate::i18n::t("已用").to_string(),
-                format_size(mem.used_bytes),
-            ),
-            (
-                crate::i18n::t("可用").to_string(),
-                format_size(mem.available_bytes),
-            ),
-            (
-                crate::i18n::t("使用率").to_string(),
-                format!("{}%", mem.load_percent),
-            ),
-            (
-                crate::i18n::t("页面文件").to_string(),
-                crate::i18n::disk_space(
-                    &format_size(mem.pagefile_available_bytes),
-                    &format_size(mem.pagefile_total_bytes),
-                ),
-            ),
-        ],
-    );
+        ),
+    ];
+    for (i, module) in mem.modules.iter().enumerate() {
+        let label = if module.slot.trim().is_empty() {
+            format!("{} {}", crate::i18n::t("内存条"), i + 1)
+        } else {
+            module.slot.trim().to_string()
+        };
+        let mut parts = vec![format_size(module.size_bytes)];
+        if !module.memory_type.is_empty() {
+            parts.push(module.memory_type.clone());
+        }
+        if module.speed_mts > 0 {
+            parts.push(format!("{} MT/s", module.speed_mts));
+        }
+        if !module.manufacturer.is_empty() {
+            parts.push(module.manufacturer.clone());
+        }
+        if !module.part_number.is_empty() {
+            parts.push(module.part_number.clone());
+        }
+        mem_rows.push((label, parts.join(" · ")));
+    }
+    push_info_card(&mut cards, crate::i18n::t("内存"), mem_rows);
 
     let fw = &info.firmware;
     push_info_card(
@@ -1238,6 +1286,63 @@ fn system_info_cards(info: &SystemInfoReport) -> AnyElement {
         }
         push_info_card(&mut cards, crate::i18n::t("显示器"), rows);
     }
+
+    let pwr = &info.power;
+    let mut power_rows: Vec<(String, String)> = Vec::new();
+    if pwr.ac_online {
+        power_rows.push((
+            crate::i18n::t("供电状态").to_string(),
+            crate::i18n::t("交流电源").to_string(),
+        ));
+    } else if pwr.battery_present {
+        power_rows.push((
+            crate::i18n::t("供电状态").to_string(),
+            crate::i18n::t("电池供电").to_string(),
+        ));
+    }
+    if pwr.battery_present {
+        if let Some(pct) = pwr.battery_percent {
+            power_rows.push((crate::i18n::t("电池电量").to_string(), format!("{pct}%")));
+        }
+        power_rows.push((
+            crate::i18n::t("充电状态").to_string(),
+            crate::i18n::t(if pwr.battery_charging {
+                "充电中"
+            } else {
+                "未充电"
+            })
+            .to_string(),
+        ));
+        if let Some(secs) = pwr.battery_time_remaining_secs {
+            let (d, h, m) = system_info::uptime_parts(secs.saturating_mul(1000));
+            power_rows.push((
+                crate::i18n::t("预计剩余续航").to_string(),
+                crate::i18n::sysinfo_duration(d, h, m),
+            ));
+        }
+    } else {
+        power_rows.push((
+            crate::i18n::t("电池").to_string(),
+            crate::i18n::t("未检测到电池").to_string(),
+        ));
+    }
+    push_info_card(&mut cards, crate::i18n::t("电源与电池"), power_rows);
+
+    let snd = &info.sound;
+    let mut sound_rows: Vec<(String, String)> = Vec::new();
+    if !snd.render.is_empty() {
+        sound_rows.push((
+            crate::i18n::t("播放设备").to_string(),
+            snd.render.join(" · "),
+        ));
+    }
+    if !snd.capture.is_empty() {
+        sound_rows.push((
+            crate::i18n::t("录音设备").to_string(),
+            snd.capture.join(" · "),
+        ));
+    }
+    push_info_card(&mut cards, crate::i18n::t("音频设备"), sound_rows);
 
     div()
         .id("monitor-sysinfo-scroll")

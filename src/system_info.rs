@@ -14,6 +14,8 @@ pub struct SystemInfoReport {
     pub disks: Vec<DiskInfo>,
     pub networks: Vec<NetworkInfo>,
     pub displays: Vec<DisplayInfo>,
+    pub power: PowerSection,
+    pub sound: SoundSection,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -25,8 +27,16 @@ pub struct SystemSection {
     pub os_build: String,
     pub os_arch: String,
     pub uptime_secs: u64,
+    pub boot_time: String,
     pub omall_version: String,
     pub process_arch: String,
+    pub install_type: String,
+    pub product_id: String,
+    pub locale: String,
+    pub ui_language: String,
+    pub timezone: String,
+    pub firmware_type: String,
+    pub secure_boot: String,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -49,6 +59,32 @@ pub struct MemorySection {
     pub load_percent: u32,
     pub pagefile_total_bytes: u64,
     pub pagefile_available_bytes: u64,
+    pub modules: Vec<MemoryModule>,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct MemoryModule {
+    pub slot: String,
+    pub size_bytes: u64,
+    pub memory_type: String,
+    pub speed_mts: u32,
+    pub manufacturer: String,
+    pub part_number: String,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct PowerSection {
+    pub ac_online: bool,
+    pub battery_present: bool,
+    pub battery_percent: Option<u8>,
+    pub battery_charging: bool,
+    pub battery_time_remaining_secs: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct SoundSection {
+    pub render: Vec<String>,
+    pub capture: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -212,6 +248,159 @@ pub fn parse_storage_descriptor(buf: &[u8]) -> (String, String, u32) {
     (model, bus_type_label(bus).to_string(), bus)
 }
 
+pub fn memory_type_label(code: u8) -> &'static str {
+    match code {
+        0x0F => "SDRAM",
+        0x11 => "RDRAM",
+        0x12 => "DDR",
+        0x13 => "DDR2",
+        0x14 => "DDR2 FB-DIMM",
+        0x18 => "DDR3",
+        0x1A => "DDR4",
+        0x1B => "LPDDR",
+        0x1C => "LPDDR2",
+        0x1D => "LPDDR3",
+        0x1E => "LPDDR4",
+        0x1F => "NV-DIMM",
+        0x20 => "HBM",
+        0x21 => "HBM2",
+        0x22 => "DDR5",
+        0x23 => "LPDDR5",
+        0x24 => "HBM3",
+        _ => "",
+    }
+}
+
+fn clean_smbios_text(raw: &str) -> String {
+    let text = raw.trim().trim_matches(char::from(0)).trim();
+    let lower = text.to_ascii_lowercase();
+    const PLACEHOLDERS: &[&str] = &[
+        "to be filled by o.e.m.",
+        "default string",
+        "not specified",
+        "not available",
+        "unknown",
+        "none",
+        "n/a",
+        "o.e.m.",
+    ];
+    if lower.is_empty() || PLACEHOLDERS.contains(&lower.as_str()) {
+        return String::new();
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn smbios_string(strings: &[String], idx: u8) -> String {
+    if idx == 0 {
+        return String::new();
+    }
+    strings
+        .get((idx - 1) as usize)
+        .map(|s| clean_smbios_text(s))
+        .unwrap_or_default()
+}
+
+/// 读取 SMBIOS 字符串集（位于格式化区之后，以 0x00 0x00 结尾），返回 (字符串表, 下一个结构起始)。
+fn smbios_strings(raw: &[u8], start: usize, end: usize) -> (Vec<String>, usize) {
+    let mut list = Vec::new();
+    if start >= end {
+        return (list, end);
+    }
+    if raw[start] == 0 {
+        return (list, (start + 2).min(end));
+    }
+    let mut cur = start;
+    let mut i = start;
+    while i < end {
+        if raw[i] == 0 {
+            list.push(String::from_utf8_lossy(&raw[cur..i]).into_owned());
+            if i + 1 < end && raw[i + 1] == 0 {
+                return (list, i + 2);
+            }
+            cur = i + 1;
+        }
+        i += 1;
+    }
+    (list, end)
+}
+
+fn parse_memory_device(f: &[u8], strings: &[String]) -> Option<MemoryModule> {
+    if f.len() < 0x15 {
+        return None;
+    }
+    let size_raw = u16::from_le_bytes([f[0x0C], f[0x0D]]);
+    let ext_size = if f.len() >= 0x20 { le_u32(f, 0x1C) } else { 0 };
+    let size_mb: u64 = if size_raw == 0 || size_raw == 0xFFFF {
+        0
+    } else if size_raw == 0x7FFF {
+        (ext_size & 0x7FFF_FFFF) as u64
+    } else if size_raw & 0x8000 != 0 {
+        // SMBIOS 3.1+ 单位 KB
+        ((size_raw & 0x7FFF) as u64).div_ceil(1024)
+    } else {
+        size_raw as u64
+    };
+    if size_mb == 0 {
+        return None;
+    }
+    let memory_type = memory_type_label(f.get(0x12).copied().unwrap_or(0)).to_string();
+    let speed = if f.len() >= 0x17 {
+        u16::from_le_bytes([f[0x15], f[0x16]]) as u32
+    } else {
+        0
+    };
+    let configured = if f.len() >= 0x22 {
+        u16::from_le_bytes([f[0x20], f[0x21]]) as u32
+    } else {
+        0
+    };
+    let speed_mts = if configured > 0 { configured } else { speed };
+    let locator = smbios_string(strings, f.get(0x10).copied().unwrap_or(0));
+    let bank = smbios_string(strings, f.get(0x11).copied().unwrap_or(0));
+    let slot = if locator.is_empty() { bank } else { locator };
+    Some(MemoryModule {
+        slot,
+        size_bytes: size_mb.saturating_mul(1024 * 1024),
+        memory_type,
+        speed_mts,
+        manufacturer: smbios_string(strings, f.get(0x17).copied().unwrap_or(0)),
+        part_number: smbios_string(strings, f.get(0x1A).copied().unwrap_or(0)),
+    })
+}
+
+/// 解析 GetSystemFirmwareTable('RSMB') 原始缓冲中的 SMBIOS Type 17 内存设备条目。
+pub fn parse_smbios_memory(raw: &[u8]) -> Vec<MemoryModule> {
+    let mut modules = Vec::new();
+    if raw.len() < 8 {
+        return modules;
+    }
+    let table_len = le_u32(raw, 4) as usize;
+    let end = 8usize.saturating_add(table_len).min(raw.len());
+    let mut pos = 8usize;
+    while pos + 4 <= end {
+        let typ = raw[pos];
+        let len = raw[pos + 1] as usize;
+        if len < 4 || pos + len > end {
+            break;
+        }
+        let formatted = &raw[pos..pos + len];
+        let (strings, next) = smbios_strings(raw, pos + len, end);
+        if typ == 127 {
+            break;
+        }
+        if typ == 17
+            && let Some(module) = parse_memory_device(formatted, &strings)
+        {
+            modules.push(module);
+        }
+        if next <= pos {
+            break;
+        }
+        pos = next;
+    }
+    modules
+}
+
 pub fn collect() -> SystemInfoReport {
     #[cfg(windows)]
     {
@@ -231,6 +420,12 @@ mod imp {
     use std::ptr;
 
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Globalization::{
+        GetUserDefaultLocaleName, GetUserDefaultUILanguage, LCIDToLocaleName,
+    };
+
+    /// Windows 区域名称最大长度（LOCALE_NAME_MAX_LENGTH）。
+    const LOCALE_NAME_MAX: usize = 85;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
         GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH,
@@ -243,10 +438,12 @@ mod imp {
         CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetVolumeInformationW, OPEN_EXISTING,
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows_sys::Win32::System::SystemInformation::{
-        CACHE_DESCRIPTOR, GetLogicalProcessorInformation, GetNativeSystemInfo, GetTickCount64,
-        GlobalMemoryStatusEx, MEMORYSTATUSEX, RelationCache, RelationProcessorCore, SYSTEM_INFO,
-        SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
+        CACHE_DESCRIPTOR, FirmwareTypeBios, FirmwareTypeUefi, GetFirmwareType,
+        GetLogicalProcessorInformation, GetNativeSystemInfo, GetSystemFirmwareTable,
+        GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX, RSMB, RelationCache,
+        RelationProcessorCore, SYSTEM_INFO, SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
     };
     use winreg::RegKey;
     use winreg::enums::HKEY_LOCAL_MACHINE;
@@ -286,6 +483,8 @@ mod imp {
             disks: collect_disks(),
             networks: collect_networks(),
             displays: collect_displays(),
+            power: collect_power(),
+            sound: collect_sound(),
         }
     }
 
@@ -311,6 +510,38 @@ mod imp {
         let sys_info = native_system_info();
         let arch = cpu_arch_label(sys_info.0);
         let uptime_secs = unsafe { GetTickCount64() } / 1000;
+        let boot_time = {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            crate::history::History::format_time(now.saturating_sub(uptime_secs))
+        };
+        let timezone = {
+            let tz = reg_string(
+                &hklm,
+                r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+                "TimeZoneKeyName",
+            );
+            if tz.is_empty() {
+                reg_string(
+                    &hklm,
+                    r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+                    "StandardName",
+                )
+            } else {
+                tz
+            }
+        };
+        let secure_boot = match reg_u32(
+            &hklm,
+            r"SYSTEM\CurrentControlSet\Control\SecureBoot\State",
+            "UEFISecureBootEnabled",
+        ) {
+            Some(1) => "enabled".to_string(),
+            Some(0) => "disabled".to_string(),
+            _ => String::new(),
+        };
         SystemSection {
             hostname: env_or("COMPUTERNAME", ""),
             username: env_or("USERNAME", ""),
@@ -323,12 +554,57 @@ mod imp {
                 arch.to_string()
             },
             uptime_secs,
+            boot_time,
             omall_version: env!("CARGO_PKG_VERSION").to_string(),
             process_arch: match std::env::consts::ARCH {
                 "x86_64" => "x64".to_string(),
                 "aarch64" => "ARM64".to_string(),
                 other => other.to_string(),
             },
+            install_type: reg_string(&hklm, CURRENT_VERSION, "InstallationType"),
+            product_id: reg_string(&hklm, CURRENT_VERSION, "ProductId"),
+            locale: user_locale_name(),
+            ui_language: lcid_locale_name(unsafe { GetUserDefaultUILanguage() } as u32),
+            timezone,
+            firmware_type: firmware_type_label(),
+            secure_boot,
+        }
+    }
+
+    fn pwstr_slice_to_string(units: &[u16]) -> String {
+        let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+        String::from_utf16_lossy(&units[..end]).trim().to_string()
+    }
+
+    fn lcid_locale_name(lcid: u32) -> String {
+        let mut buf = [0u16; LOCALE_NAME_MAX];
+        let n = unsafe { LCIDToLocaleName(lcid, buf.as_mut_ptr(), buf.len() as i32, 0) };
+        if n <= 1 {
+            return String::new();
+        }
+        pwstr_slice_to_string(&buf[..(n as usize - 1).min(buf.len())])
+    }
+
+    fn user_locale_name() -> String {
+        let mut buf = [0u16; LOCALE_NAME_MAX];
+        let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+        if n <= 1 {
+            return String::new();
+        }
+        pwstr_slice_to_string(&buf[..(n as usize - 1).min(buf.len())])
+    }
+
+    fn firmware_type_label() -> String {
+        let mut ft = 0i32;
+        if unsafe { GetFirmwareType(&mut ft) } == 0 {
+            return String::new();
+        }
+        if ft == FirmwareTypeUefi {
+            "UEFI".to_string()
+        } else if ft == FirmwareTypeBios {
+            "BIOS".to_string()
+        } else {
+            String::new()
         }
     }
 
@@ -413,7 +689,87 @@ mod imp {
             load_percent: status.dwMemoryLoad as u32,
             pagefile_total_bytes: status.ullTotalPageFile,
             pagefile_available_bytes: status.ullAvailPageFile,
+            modules: collect_memory_modules(),
         }
+    }
+
+    fn collect_memory_modules() -> Vec<MemoryModule> {
+        let mut size = unsafe { GetSystemFirmwareTable(RSMB, 0, ptr::null_mut(), 0) };
+        if size == 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0u8; size as usize];
+        size = unsafe { GetSystemFirmwareTable(RSMB, 0, buf.as_mut_ptr(), buf.len() as u32) };
+        if size == 0 || size as usize > buf.len() {
+            return Vec::new();
+        }
+        parse_smbios_memory(&buf[..size as usize])
+    }
+
+    fn collect_power() -> PowerSection {
+        let mut status = SYSTEM_POWER_STATUS::default();
+        if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+            return PowerSection::default();
+        }
+        let ac_online = status.ACLineStatus == 1;
+        let battery_present = status.BatteryFlag & 128 == 0 && status.BatteryFlag != 255;
+        let battery_percent =
+            (status.BatteryLifePercent != 255).then_some(status.BatteryLifePercent);
+        let battery_charging = status.BatteryFlag & 8 != 0;
+        let battery_time_remaining_secs =
+            (battery_present && !ac_online && status.BatteryLifeTime != u32::MAX)
+                .then_some(status.BatteryLifeTime as u64);
+        PowerSection {
+            ac_online,
+            battery_present,
+            battery_percent,
+            battery_charging,
+            battery_time_remaining_secs,
+        }
+    }
+
+    fn collect_sound() -> SoundSection {
+        SoundSection {
+            render: sound_devices("Render"),
+            capture: sound_devices("Capture"),
+        }
+    }
+
+    fn sound_devices(flow: &str) -> Vec<String> {
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let root = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\{flow}");
+        let Ok(key) = hklm.open_subkey(&root) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = Vec::new();
+        for guid in key.enum_keys().flatten() {
+            let Ok(dev) = key.open_subkey(&guid) else {
+                continue;
+            };
+            let state = dev.get_value::<u32, _>("DeviceState").unwrap_or(0);
+            if state != 1 {
+                continue;
+            }
+            let Ok(props) = dev.open_subkey("Properties") else {
+                continue;
+            };
+            let name = props
+                .get_value::<String, _>("{a45c254e-df1c-4efd-8020-67d146a850e0},2")
+                .or_else(|_| {
+                    props.get_value::<String, _>("{b3f8fa53-0004-438e-9003-51a46e139bfc},6")
+                })
+                .unwrap_or_default();
+            let name = name
+                .trim()
+                .trim_end_matches(char::from(0))
+                .trim()
+                .to_string();
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        names
     }
 
     fn collect_firmware() -> FirmwareSection {
@@ -747,6 +1103,46 @@ mod tests {
         let (model2, bus2, _) = parse_storage_descriptor(&buf2);
         assert_eq!(bus2, "NVMe");
         assert_eq!(model2, "NVMe Disk");
+    }
+
+    #[test]
+    fn parses_smbios_memory_modules() {
+        let mut table = Vec::new();
+        let mut f = vec![0u8; 0x22];
+        f[0] = 17;
+        f[1] = 0x22;
+        f[0x0C..0x0E].copy_from_slice(&16384u16.to_le_bytes());
+        f[0x10] = 1;
+        f[0x11] = 2;
+        f[0x12] = 0x22;
+        f[0x15..0x17].copy_from_slice(&5600u16.to_le_bytes());
+        f[0x17] = 3;
+        f[0x1A] = 4;
+        f[0x20..0x22].copy_from_slice(&5200u16.to_le_bytes());
+        table.extend_from_slice(&f);
+        for text in ["DIMM_A1", "ChannelA", "Samsung", "M378A2K43EB1-CWE"] {
+            table.extend_from_slice(text.as_bytes());
+            table.push(0);
+        }
+        table.push(0);
+        table.extend_from_slice(&[127, 4, 0, 0, 0, 0]);
+        let mut raw = vec![0u8; 8];
+        raw[1] = 3;
+        raw[2] = 2;
+        raw[4..8].copy_from_slice(&(table.len() as u32).to_le_bytes());
+        raw.extend_from_slice(&table);
+        let modules = parse_smbios_memory(&raw);
+        assert_eq!(modules.len(), 1);
+        let m = &modules[0];
+        assert_eq!(m.slot, "DIMM_A1");
+        assert_eq!(m.size_bytes, 16u64 * 1024 * 1024 * 1024);
+        assert_eq!(m.memory_type, "DDR5");
+        assert_eq!(m.speed_mts, 5200);
+        assert_eq!(m.manufacturer, "Samsung");
+        assert_eq!(m.part_number, "M378A2K43EB1-CWE");
+        assert_eq!(memory_type_label(0x1A), "DDR4");
+        assert_eq!(clean_smbios_text("  To Be Filled By O.E.M. "), "");
+        assert_eq!(clean_smbios_text("  Default   String "), "Default String");
     }
 
     #[cfg(windows)]

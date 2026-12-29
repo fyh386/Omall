@@ -235,6 +235,26 @@ pub fn port_matched(shown: usize, total: usize) -> String {
     )
 }
 
+pub fn sysinfo_duration(days: u64, hours: u64, minutes: u64) -> String {
+    if days > 0 {
+        tf(
+            "{d} 天 {h} 小时 {m} 分钟",
+            &[
+                ("d", &days.to_string()),
+                ("h", &hours.to_string()),
+                ("m", &minutes.to_string()),
+            ],
+        )
+    } else if hours > 0 {
+        tf(
+            "{h} 小时 {m} 分钟",
+            &[("h", &hours.to_string()), ("m", &minutes.to_string())],
+        )
+    } else {
+        tf("{m} 分钟", &[("m", &minutes.to_string())])
+    }
+}
+
 pub fn sysinfo_uptime(days: u64, hours: u64, minutes: u64) -> String {
     if days > 0 {
         tf(
@@ -2495,4 +2515,29 @@ static EN_ENTRIES: &[(&str, &str)] = &[
         "返回本机操作系统、CPU、内存、主板固件、显卡、磁盘、网络适配器与显示器信息（标准用户权限）",
         "Return OS, CPU, memory, motherboard/firmware, GPU, disk, network adapter and display information (standard user)",
     ),
+    ("安装类型", "Installation type"),
+    ("产品 ID", "Product ID"),
+    ("固件类型", "Firmware type"),
+    ("安全启动", "Secure Boot"),
+    ("系统区域", "System locale"),
+    ("时区", "Time zone"),
+    ("启动时间", "Boot time"),
+    ("内存条", "Memory module"),
+    ("电源与电池", "Power & battery"),
+    ("供电状态", "Power source"),
+    ("交流电源", "AC power"),
+    ("电池供电", "On battery"),
+    ("电池", "Battery"),
+    ("未检测到电池", "No battery detected"),
+    ("电池电量", "Battery level"),
+    ("充电状态", "Charging state"),
+    ("充电中", "Charging"),
+    ("未充电", "Not charging"),
+    ("预计剩余续航", "Estimated remaining"),
+    ("音频设备", "Audio devices"),
+    ("播放设备", "Playback devices"),
+    ("录音设备", "Recording devices"),
+    ("{d} 天 {h} 小时 {m} 分钟", "{d}d {h}h {m}m"),
+    ("{h} 小时 {m} 分钟", "{h}h {m}m"),
+    ("{m} 分钟", "{m}m"),
 ];
