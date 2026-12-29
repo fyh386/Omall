@@ -1,7 +1,7 @@
 {
   "name": "系统监控",
-  "version": "0.1.0",
-  "description": "查看本机进程占用的 TCP / UDP 端口与网络连接（标准用户权限，无需管理员），并集成任务栏 CPU / 内存 / 网速实时监控。",
+  "version": "0.2.0",
+  "description": "查看本机系统与硬件信息（操作系统、CPU、内存、主板固件、显卡、磁盘、网络适配器、显示器）与进程占用的 TCP / UDP 端口（标准用户权限，无需管理员），并集成任务栏 CPU / 内存 / 网速实时监控。",
   "file_bindings": [],
   "commands": [
     { "id": "monitor.refresh", "title": "刷新端口" }

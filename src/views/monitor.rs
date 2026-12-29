@@ -9,6 +9,8 @@ use gpui_kit::*;
 
 use crate::app::Omall;
 use crate::assets::{self, Icon};
+use crate::large_text::format_size;
+use crate::system_info::{self, SystemInfoReport};
 use crate::system_monitor::{
     self, PortEntry, PortProtocolFilter, PortSort, PortStateFilter, TcpState,
 };
@@ -16,11 +18,28 @@ use crate::theme;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MonitorPage {
+    Ports,
+    SysInfo,
+}
+
+impl MonitorPage {
+    fn key(self) -> &'static str {
+        match self {
+            MonitorPage::Ports => "ports",
+            MonitorPage::SysInfo => "sysinfo",
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum MonitorAction {
     State(PortStateFilter),
     Protocol(PortProtocolFilter),
     ClearFilters,
+    RefreshPorts,
+    RefreshSysInfo,
 }
 
 pub struct MonitorState {
@@ -36,6 +55,11 @@ pub struct MonitorState {
     pub error: Option<String>,
     rx: Option<Receiver<Result<Vec<PortEntry>, String>>>,
     next_refresh: Instant,
+    pub page: MonitorPage,
+    pub sysinfo: Option<SystemInfoReport>,
+    pub sysinfo_loading: bool,
+    pub sysinfo_error: Option<String>,
+    sysinfo_rx: Option<Receiver<Result<SystemInfoReport, String>>>,
     _sub: Subscription,
 }
 
@@ -67,12 +91,17 @@ impl MonitorState {
             error: None,
             rx: None,
             next_refresh: Instant::now() - REFRESH_INTERVAL,
+            page: MonitorPage::Ports,
+            sysinfo: None,
+            sysinfo_loading: false,
+            sysinfo_error: None,
+            sysinfo_rx: None,
             _sub: sub,
         }
     }
 
     pub fn is_loading(&self) -> bool {
-        self.loading
+        self.loading || self.sysinfo_loading
     }
 
     pub fn ensure_started(&mut self) {
@@ -102,8 +131,77 @@ impl MonitorState {
         self.rx = Some(rx);
     }
 
-    /// 页面可见时按间隔自动刷新；返回是否新发起了采集。
+    pub fn switch_page(&mut self, page: MonitorPage) {
+        if self.page == page {
+            return;
+        }
+        self.page = page;
+        if page == MonitorPage::SysInfo {
+            self.ensure_sysinfo();
+        }
+    }
+
+    /// 首次进入系统信息页时懒加载；静态硬件信息不自动轮询，由用户手动刷新。
+    pub fn ensure_sysinfo(&mut self) {
+        if self.sysinfo.is_none() && !self.sysinfo_loading && self.sysinfo_error.is_none() {
+            self.refresh_sysinfo();
+        }
+    }
+
+    pub fn refresh_sysinfo(&mut self) {
+        if self.sysinfo_loading {
+            return;
+        }
+        self.sysinfo_loading = true;
+        self.sysinfo_error = None;
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("omall-system-info".into())
+            .spawn(move || {
+                let _ = tx.send(Ok(crate::system_info::collect()));
+            });
+        if spawned.is_err() {
+            self.sysinfo_loading = false;
+            self.sysinfo_error = Some("无法启动系统信息采集线程".into());
+            return;
+        }
+        self.sysinfo_rx = Some(rx);
+    }
+
+    fn poll_sysinfo(&mut self) -> bool {
+        let result = match self.sysinfo_rx.as_ref() {
+            Some(rx) => rx.try_recv(),
+            None => return false,
+        };
+        match result {
+            Ok(Ok(info)) => {
+                self.sysinfo_rx = None;
+                self.sysinfo_loading = false;
+                self.sysinfo_error = None;
+                self.sysinfo = Some(info);
+                true
+            }
+            Ok(Err(err)) => {
+                self.sysinfo_rx = None;
+                self.sysinfo_loading = false;
+                self.sysinfo_error = Some(err);
+                true
+            }
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.sysinfo_rx = None;
+                self.sysinfo_loading = false;
+                self.sysinfo_error = Some("系统信息采集线程异常退出".into());
+                true
+            }
+        }
+    }
+
+    /// 页面可见时按间隔自动刷新（仅端口占用页）；返回是否新发起了采集。
     pub fn maybe_refresh(&mut self) -> bool {
+        if self.page != MonitorPage::Ports {
+            return false;
+        }
         if self.loading || Instant::now() < self.next_refresh {
             return false;
         }
@@ -113,11 +211,12 @@ impl MonitorState {
 
     /// 轮询后台采集结果；有更新返回 true。
     pub fn poll(&mut self) -> bool {
+        let mut changed = self.poll_sysinfo();
         let result = match self.rx.as_ref() {
             Some(rx) => rx.try_recv(),
-            None => return false,
+            None => return changed,
         };
-        match result {
+        let ports_changed = match result {
             Ok(Ok(mut entries)) => {
                 self.rx = None;
                 self.loading = false;
@@ -142,7 +241,9 @@ impl MonitorState {
                 self.next_refresh = Instant::now() + REFRESH_INTERVAL;
                 true
             }
-        }
+        };
+        changed |= ports_changed;
+        changed
     }
 
     pub fn toggle_sort(&mut self, key: PortSort) {
@@ -168,6 +269,11 @@ impl MonitorState {
         self.entries.clear();
         self.error = None;
         self.next_refresh = Instant::now() + REFRESH_INTERVAL;
+        self.sysinfo_rx = None;
+        self.sysinfo = None;
+        self.sysinfo_loading = false;
+        self.sysinfo_error = None;
+        self.page = MonitorPage::Ports;
     }
 }
 
@@ -206,11 +312,7 @@ fn action_button(
         .text_color(if active { accent } else { ink })
         .hover(move |s| s.bg(theme::card()))
         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-            match action {
-                MonitorAction::State(value) => this.monitor.state_filter = value,
-                MonitorAction::Protocol(value) => this.monitor.protocol_filter = value,
-                MonitorAction::ClearFilters => this.monitor.clear_filters(),
-            }
+            apply_monitor_action(this, action);
             cx.notify();
         }))
         .child(label)
@@ -247,6 +349,10 @@ fn table_cell(
 
 impl Omall {
     pub fn render_monitor(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.monitor.page == MonitorPage::SysInfo {
+            self.monitor.ensure_sysinfo();
+            return self.render_system_info(cx);
+        }
         self.monitor.ensure_started();
         self.monitor.maybe_refresh();
 
@@ -299,33 +405,8 @@ impl Omall {
                     .text_size(theme::text_ui()),
             );
 
-        let refresh_label = if loading {
-            crate::i18n::t("刷新中…").to_string()
-        } else {
-            crate::i18n::t("刷新").to_string()
-        };
-        let refresh_btn = div()
-            .id("monitor-refresh")
-            .h(px(28.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .rounded(theme::radius_xs())
-            .border_1()
-            .border_color(line)
-            .cursor_pointer()
-            .bg(card_bg)
-            .text_size(theme::text_meta())
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(ink)
-            .hover(|s| s.bg(theme::panel_bg()))
-            .child(assets::icon(Icon::Refresh, 13., ink2))
-            .child(refresh_label)
-            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                this.monitor.refresh();
-                cx.notify();
-            }));
+        let refresh_btn =
+            refresh_button("monitor-refresh", loading, cx, MonitorAction::RefreshPorts);
 
         let header = div()
             .flex()
@@ -350,6 +431,7 @@ impl Omall {
                     )),
             )
             .child(div().flex_1())
+            .child(page_tabs(self.monitor.page, cx))
             .child(search_bar)
             .child(refresh_btn);
 
@@ -644,4 +726,537 @@ impl Omall {
             )
             .into_any_element()
     }
+
+    fn render_system_info(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let panel = theme::panel_bg();
+        let card_bg = theme::card();
+        let line = theme::stroke();
+        let ink = theme::ink();
+        let ink2 = theme::ink2();
+        let loading = self.monitor.sysinfo_loading;
+        let error = self.monitor.sysinfo_error.clone();
+        let info = self.monitor.sysinfo.clone();
+
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ink)
+                            .child(crate::i18n::t("系统监控")),
+                    )
+                    .child(div().text_size(theme::text_meta()).text_color(ink2).child(
+                        crate::i18n::t("查看本机系统与硬件信息（标准用户权限，无需管理员）"),
+                    )),
+            )
+            .child(div().flex_1())
+            .child(page_tabs(self.monitor.page, cx))
+            .child(refresh_button(
+                "monitor-sysinfo-refresh",
+                loading,
+                cx,
+                MonitorAction::RefreshSysInfo,
+            ));
+
+        let body: AnyElement = if let Some(info) = info {
+            system_info_cards(&info)
+        } else if loading {
+            centered_state(
+                Icon::Refresh,
+                crate::i18n::t("正在读取系统信息…"),
+                crate::i18n::t("后台采集系统与硬件信息"),
+            )
+        } else {
+            let detail = error
+                .map(|e| format!("{}：{e}", crate::i18n::t("读取系统信息失败")))
+                .unwrap_or_else(|| crate::i18n::t("读取系统信息失败").to_string());
+            centered_state(
+                Icon::Chip,
+                &detail,
+                crate::i18n::t("点击「刷新」重试；该功能仅使用标准用户权限"),
+            )
+        };
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(panel)
+            .p(px(18.))
+            .gap(px(10.))
+            .child(header)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .rounded(theme::radius_lg())
+                    .bg(card_bg)
+                    .border_1()
+                    .border_color(line)
+                    .overflow_hidden()
+                    .child(body),
+            )
+            .into_any_element()
+    }
+}
+
+fn apply_monitor_action(this: &mut Omall, action: MonitorAction) {
+    match action {
+        MonitorAction::State(value) => this.monitor.state_filter = value,
+        MonitorAction::Protocol(value) => this.monitor.protocol_filter = value,
+        MonitorAction::ClearFilters => this.monitor.clear_filters(),
+        MonitorAction::RefreshPorts => this.monitor.refresh(),
+        MonitorAction::RefreshSysInfo => this.monitor.refresh_sysinfo(),
+    }
+}
+
+fn page_tabs(active: MonitorPage, cx: &mut Context<Omall>) -> AnyElement {
+    let line = theme::stroke();
+    let accent = theme::accent();
+    let ink = theme::ink();
+    let card = theme::card();
+    let mut el = div().flex().items_center().gap(px(4.));
+    for (page, label) in [
+        (MonitorPage::Ports, "端口占用"),
+        (MonitorPage::SysInfo, "系统信息"),
+    ] {
+        let is_active = active == page;
+        el = el.child(
+            div()
+                .id(SharedString::from(format!("monitor-page-{}", page.key())))
+                .h(px(28.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::radius_xs())
+                .border_1()
+                .border_color(if is_active {
+                    accent.opacity(0.35)
+                } else {
+                    line
+                })
+                .cursor_pointer()
+                .bg(if is_active {
+                    accent.opacity(0.10)
+                } else {
+                    card
+                })
+                .text_size(theme::text_meta())
+                .font_weight(if is_active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if is_active { accent } else { ink })
+                .hover(|s| s.bg(theme::panel_bg()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                    this.monitor.switch_page(page);
+                    cx.notify();
+                }))
+                .child(crate::i18n::t(label)),
+        );
+    }
+    el.into_any_element()
+}
+
+fn refresh_button(
+    id: &'static str,
+    loading: bool,
+    cx: &mut Context<Omall>,
+    action: MonitorAction,
+) -> AnyElement {
+    let line = theme::stroke();
+    let ink = theme::ink();
+    let ink2 = theme::ink2();
+    let label = if loading {
+        crate::i18n::t("刷新中…").to_string()
+    } else {
+        crate::i18n::t("刷新").to_string()
+    };
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .rounded(theme::radius_xs())
+        .border_1()
+        .border_color(line)
+        .cursor_pointer()
+        .bg(theme::card())
+        .text_size(theme::text_meta())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(ink)
+        .hover(|s| s.bg(theme::panel_bg()))
+        .child(assets::icon(Icon::Refresh, 13., ink2))
+        .child(label)
+        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+            apply_monitor_action(this, action);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+fn centered_state(icon: Icon, title: &str, desc: &str) -> AnyElement {
+    let ink = theme::ink();
+    let ink2 = theme::ink2();
+    div()
+        .flex_1()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .child(assets::icon(icon, 38., ink2))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(ink)
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .max_w(px(480.))
+                .text_size(theme::text_meta())
+                .line_height(relative(1.6))
+                .text_color(ink2)
+                .child(desc.to_string()),
+        )
+        .into_any_element()
+}
+
+fn push_info_card(cards: &mut Vec<AnyElement>, title: &'static str, rows: Vec<(String, String)>) {
+    if rows.iter().any(|(_, value)| !value.trim().is_empty()) {
+        cards.push(info_card(title, rows));
+    }
+}
+
+fn info_card(title: &'static str, rows: Vec<(String, String)>) -> AnyElement {
+    let ink = theme::ink();
+    let ink2 = theme::ink2();
+    let line = theme::stroke();
+    let mut body = div().flex().flex_col().gap(px(6.));
+    for (label, value) in rows {
+        if value.trim().is_empty() {
+            continue;
+        }
+        body = body.child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .w(px(104.))
+                        .flex_shrink_0()
+                        .text_size(theme::text_caption())
+                        .text_color(ink2)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(theme::text_label())
+                        .line_height(relative(1.45))
+                        .text_color(ink)
+                        .child(value),
+                ),
+        );
+    }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .p(px(14.))
+        .rounded(theme::radius_md())
+        .bg(theme::panel_bg())
+        .border_1()
+        .border_color(line)
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child(title),
+        )
+        .child(body)
+        .into_any_element()
+}
+
+fn system_info_cards(info: &SystemInfoReport) -> AnyElement {
+    let mut cards: Vec<AnyElement> = Vec::new();
+    let sys = &info.system;
+    let (days, hours, minutes) = system_info::uptime_parts(sys.uptime_secs.saturating_mul(1000));
+    push_info_card(
+        &mut cards,
+        crate::i18n::t("系统与运行环境"),
+        vec![
+            (crate::i18n::t("计算机名").to_string(), sys.hostname.clone()),
+            (crate::i18n::t("当前用户").to_string(), sys.username.clone()),
+            (crate::i18n::t("操作系统").to_string(), sys.os_name.clone()),
+            (crate::i18n::t("版本").to_string(), sys.os_version.clone()),
+            (crate::i18n::t("内部版本").to_string(), sys.os_build.clone()),
+            (crate::i18n::t("系统架构").to_string(), sys.os_arch.clone()),
+            (
+                crate::i18n::t("运行时间").to_string(),
+                crate::i18n::sysinfo_uptime(days, hours, minutes),
+            ),
+            (
+                crate::i18n::t("程序版本").to_string(),
+                format!("omall {} ({})", sys.omall_version, sys.process_arch),
+            ),
+        ],
+    );
+
+    let cpu = &info.cpu;
+    let cache = [
+        ("L1", cpu.l1_bytes),
+        ("L2", cpu.l2_bytes),
+        ("L3", cpu.l3_bytes),
+    ]
+    .into_iter()
+    .filter(|(_, bytes)| *bytes > 0)
+    .map(|(label, bytes)| format!("{label} {}", format_size(bytes)))
+    .collect::<Vec<_>>()
+    .join(" · ");
+    push_info_card(
+        &mut cards,
+        crate::i18n::t("处理器"),
+        vec![
+            (crate::i18n::t("型号").to_string(), cpu.name.clone()),
+            (
+                crate::i18n::t("物理核心").to_string(),
+                cpu.physical_cores.to_string(),
+            ),
+            (
+                crate::i18n::t("逻辑核心").to_string(),
+                cpu.logical_cores.to_string(),
+            ),
+            (
+                crate::i18n::t("基准频率").to_string(),
+                cpu.base_mhz.map(|m| format!("{m} MHz")).unwrap_or_default(),
+            ),
+            (crate::i18n::t("架构").to_string(), cpu.arch.clone()),
+            (crate::i18n::t("缓存").to_string(), cache),
+        ],
+    );
+
+    let mem = &info.memory;
+    push_info_card(
+        &mut cards,
+        crate::i18n::t("内存"),
+        vec![
+            (
+                crate::i18n::t("总容量").to_string(),
+                format_size(mem.total_bytes),
+            ),
+            (
+                crate::i18n::t("已用").to_string(),
+                format_size(mem.used_bytes),
+            ),
+            (
+                crate::i18n::t("可用").to_string(),
+                format_size(mem.available_bytes),
+            ),
+            (
+                crate::i18n::t("使用率").to_string(),
+                format!("{}%", mem.load_percent),
+            ),
+            (
+                crate::i18n::t("页面文件").to_string(),
+                crate::i18n::disk_space(
+                    &format_size(mem.pagefile_available_bytes),
+                    &format_size(mem.pagefile_total_bytes),
+                ),
+            ),
+        ],
+    );
+
+    let fw = &info.firmware;
+    push_info_card(
+        &mut cards,
+        crate::i18n::t("主板与固件"),
+        vec![
+            (
+                crate::i18n::t("系统厂商").to_string(),
+                fw.system_vendor.clone(),
+            ),
+            (
+                crate::i18n::t("系统型号").to_string(),
+                fw.system_model.clone(),
+            ),
+            (
+                crate::i18n::t("系统家族").to_string(),
+                fw.system_family.clone(),
+            ),
+            (
+                crate::i18n::t("主板厂商").to_string(),
+                fw.board_vendor.clone(),
+            ),
+            (
+                crate::i18n::t("主板型号").to_string(),
+                fw.board_model.clone(),
+            ),
+            (
+                crate::i18n::t("主板版本").to_string(),
+                fw.board_version.clone(),
+            ),
+            (
+                crate::i18n::t("BIOS 厂商").to_string(),
+                fw.bios_vendor.clone(),
+            ),
+            (
+                crate::i18n::t("BIOS 版本").to_string(),
+                fw.bios_version.clone(),
+            ),
+            (
+                crate::i18n::t("BIOS 日期").to_string(),
+                fw.bios_date.clone(),
+            ),
+        ],
+    );
+
+    if !info.gpus.is_empty() {
+        let mut rows = Vec::new();
+        for (i, gpu) in info.gpus.iter().enumerate() {
+            let label = if info.gpus.len() > 1 {
+                format!("{} {}", crate::i18n::t("显卡"), i + 1)
+            } else {
+                crate::i18n::t("显卡").to_string()
+            };
+            rows.push((label, gpu.name.clone()));
+            rows.push((crate::i18n::t("厂商").to_string(), gpu.vendor.clone()));
+            rows.push((
+                crate::i18n::t("驱动版本").to_string(),
+                gpu.driver_version.clone(),
+            ));
+        }
+        push_info_card(&mut cards, crate::i18n::t("显卡"), rows);
+    }
+
+    if !info.disks.is_empty() {
+        let mut rows = Vec::new();
+        for disk in &info.disks {
+            let label = if disk.label.trim().is_empty() {
+                disk.root.clone()
+            } else {
+                format!("{} {}", disk.root, disk.label.trim())
+            };
+            let kind = match disk.kind.as_str() {
+                "local" => crate::i18n::t("本地磁盘"),
+                "removable" => crate::i18n::t("可移动磁盘"),
+                "network" => crate::i18n::t("网络驱动器"),
+                "optical" => crate::i18n::t("光驱"),
+                _ => crate::i18n::t("其他磁盘"),
+            };
+            let mut parts = vec![kind.to_string()];
+            if !disk.filesystem.trim().is_empty() {
+                parts.push(disk.filesystem.trim().to_string());
+            }
+            parts.push(crate::i18n::disk_space(
+                &format_size(disk.free_bytes),
+                &format_size(disk.total_bytes),
+            ));
+            if !disk.model.trim().is_empty() {
+                let mut model = disk.model.trim().to_string();
+                if !disk.bus.trim().is_empty() {
+                    model.push_str(&format!(" · {}", disk.bus.trim()));
+                }
+                parts.push(model);
+            }
+            rows.push((label, parts.join(" · ")));
+        }
+        push_info_card(&mut cards, crate::i18n::t("存储设备"), rows);
+    }
+
+    if !info.networks.is_empty() {
+        let mut rows = Vec::new();
+        for net in &info.networks {
+            let label = if !net.name.trim().is_empty() {
+                net.name.trim().to_string()
+            } else {
+                net.description.trim().to_string()
+            };
+            let mut parts = vec![crate::i18n::t(if net.up { "在线" } else { "离线" }).to_string()];
+            if !net.description.trim().is_empty() && net.description.trim() != label {
+                parts.push(net.description.trim().to_string());
+            }
+            if !net.mac.trim().is_empty() {
+                parts.push(format!("MAC {}", net.mac.trim()));
+            }
+            if !net.ipv4.is_empty() {
+                parts.push(format!("IPv4 {}", net.ipv4.join(", ")));
+            }
+            if !net.ipv6.is_empty() {
+                parts.push(format!("IPv6 {}", net.ipv6.join(", ")));
+            }
+            let speed = system_info::format_link_speed(net.link_speed_bps);
+            if !speed.is_empty() {
+                parts.push(speed);
+            }
+            rows.push((label, parts.join(" · ")));
+        }
+        push_info_card(&mut cards, crate::i18n::t("网络适配器"), rows);
+    }
+
+    if !info.displays.is_empty() {
+        let mut rows = Vec::new();
+        for (i, display) in info.displays.iter().enumerate() {
+            let label = if display.primary {
+                crate::i18n::t("主显示器").to_string()
+            } else {
+                format!("{} {}", crate::i18n::t("显示器"), i + 1)
+            };
+            rows.push((
+                label,
+                format!(
+                    "{} × {} · {} {} × {}",
+                    display.width,
+                    display.height,
+                    crate::i18n::t("工作区"),
+                    display.work_width,
+                    display.work_height
+                ),
+            ));
+        }
+        push_info_card(&mut cards, crate::i18n::t("显示器"), rows);
+    }
+
+    div()
+        .id("monitor-sysinfo-scroll")
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .items_center()
+        .p(px(14.))
+        .child(
+            div()
+                .w_full()
+                .max_w(px(960.))
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .children(cards),
+        )
+        .into_any_element()
 }

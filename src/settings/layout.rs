@@ -161,7 +161,7 @@ impl SettingsView {
                 "Obsidian 风格 Markdown 记事本：层级目录树、新建 / 删除 / 重命名与实时保存"
             }
             PanelId::Monitor => {
-                "Argus Network 风格端口占用页：查看各进程监听的 TCP / UDP 端口与连接（标准用户权限，无需管理员）；内置任务栏 CPU / 内存 / 网速实时监控设置"
+                "Argus Network 风格端口占用页与系统信息页：查看 TCP / UDP 端口占用、系统与硬件信息（标准用户权限，无需管理员）；内置任务栏 CPU / 内存 / 网速实时监控设置"
             }
             PanelId::Clipboard => {
                 "本地剪贴板历史：自动记录文本、链接、图片与文件列表，支持搜索、置顶、删除与一键复制回剪贴板；完整遵守 Windows 隐私排除格式"
@@ -962,7 +962,7 @@ impl SettingsView {
                                 .line_height(relative(1.6))
                                 .text_color(theme::ink2())
                                 .child(crate::i18n::t(
-                                    "主页面展示 TCP 监听与 UDP 绑定的端口占用，并可切换查看已连接与全部连接；每 2 秒自动刷新，离开页面或关闭功能后停止采集。",
+                                    "主页面含「端口占用」「系统信息」两个页签：端口表每 2 秒自动刷新；系统信息首次进入时采集系统与硬件信息并支持手动刷新；离开页面或关闭功能后停止采集。",
                                 ))
                                 .into_any_element(),
                         ],

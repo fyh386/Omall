@@ -53,6 +53,7 @@ mod self_monitor;
 mod settings;
 mod startup;
 mod style_fonts;
+mod system_info;
 mod system_monitor;
 mod taskbar_monitor;
 mod theme;

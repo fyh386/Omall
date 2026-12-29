@@ -1278,6 +1278,13 @@ pub fn all_tools() -> Vec<ToolDef> {
             )
         ),
         tool!(
+            "system.info",
+            "系统与硬件信息",
+            "返回本机操作系统、CPU、内存、主板固件、显卡、磁盘、网络适配器与显示器信息（标准用户权限）",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
             "system.check_update",
             "检查更新",
             "访问 GitHub Releases 检查新版本",
@@ -3324,6 +3331,10 @@ fn exec_system(
         "system.monitor_clear" => {
             let removed = crate::self_monitor::clear_records()?;
             Ok(json!({"removed": removed}))
+        }
+        "system.info" => {
+            let report = crate::system_info::collect();
+            serde_json::to_value(report).map_err(|e| e.to_string())
         }
         "system.ports_list" => {
             let state = match args

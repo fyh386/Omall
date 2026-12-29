@@ -235,6 +235,26 @@ pub fn port_matched(shown: usize, total: usize) -> String {
     )
 }
 
+pub fn sysinfo_uptime(days: u64, hours: u64, minutes: u64) -> String {
+    if days > 0 {
+        tf(
+            "运行时间 {d} 天 {h} 小时 {m} 分钟",
+            &[
+                ("d", &days.to_string()),
+                ("h", &hours.to_string()),
+                ("m", &minutes.to_string()),
+            ],
+        )
+    } else if hours > 0 {
+        tf(
+            "运行时间 {h} 小时 {m} 分钟",
+            &[("h", &hours.to_string()), ("m", &minutes.to_string())],
+        )
+    } else {
+        tf("运行时间 {m} 分钟", &[("m", &minutes.to_string())])
+    }
+}
+
 pub fn task_count(count: usize) -> String {
     tf("共 {n} 个任务", &[("n", &count.to_string())])
 }
@@ -2279,12 +2299,12 @@ static EN_ENTRIES: &[(&str, &str)] = &[
         "Inspect TCP / UDP ports and network connections owned by local processes (standard user, no administrator rights)",
     ),
     (
-        "Argus Network 风格端口占用页：查看各进程监听的 TCP / UDP 端口与连接（标准用户权限，无需管理员）；内置任务栏 CPU / 内存 / 网速实时监控设置",
-        "Argus Network-style port view: inspect TCP / UDP ports and connections owned by processes (standard user, no administrator rights), with taskbar CPU / memory / network settings built in",
+        "Argus Network 风格端口占用页与系统信息页：查看 TCP / UDP 端口占用、系统与硬件信息（标准用户权限，无需管理员）；内置任务栏 CPU / 内存 / 网速实时监控设置",
+        "Argus Network-style port view plus system info: inspect TCP / UDP port usage and system/hardware information (standard user, no administrator rights), with taskbar CPU / memory / network settings built in",
     ),
     (
-        "主页面展示 TCP 监听与 UDP 绑定的端口占用，并可切换查看已连接与全部连接；每 2 秒自动刷新，离开页面或关闭功能后停止采集。",
-        "The page shows TCP listeners and bound UDP ports, and can switch to established or all connections. It refreshes every 2 seconds and stops while the page is hidden or the feature is disabled.",
+        "主页面含「端口占用」「系统信息」两个页签：端口表每 2 秒自动刷新；系统信息首次进入时采集系统与硬件信息并支持手动刷新；离开页面或关闭功能后停止采集。",
+        "The page has Ports and System info tabs: the port table refreshes every 2 seconds, while system and hardware information is collected on first visit and can be refreshed manually. Collection stops while the page is hidden or the feature is disabled.",
     ),
     ("搜索端口、地址或进程…", "Search port, address or process…"),
     ("刷新端口", "Refresh ports"),
@@ -2399,5 +2419,80 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     (
         "结束占用指定文件或文件夹的进程以解除占用（可能丢失未保存内容，需配置文件开启破坏性工具）",
         "End processes locking the specified files or folders to release locks (unsaved changes may be lost; requires destructive tools enabled in config)",
+    ),
+    // 系统信息与硬件信息
+    ("端口占用", "Ports"),
+    ("系统信息", "System info"),
+    (
+        "查看本机系统与硬件信息（标准用户权限，无需管理员）",
+        "Inspect system and hardware information (standard user, no administrator rights)",
+    ),
+    ("正在读取系统信息…", "Reading system information…"),
+    (
+        "后台采集系统与硬件信息",
+        "Collecting system and hardware information in the background",
+    ),
+    ("读取系统信息失败", "Couldn’t read system information"),
+    (
+        "无法启动系统信息采集线程",
+        "Could not start the system info thread",
+    ),
+    (
+        "系统信息采集线程异常退出",
+        "The system info thread exited unexpectedly",
+    ),
+    ("系统与运行环境", "System & runtime"),
+    ("计算机名", "Computer name"),
+    ("当前用户", "Current user"),
+    ("操作系统", "Operating system"),
+    ("版本", "Version"),
+    ("内部版本", "Build"),
+    ("系统架构", "System architecture"),
+    ("运行时间", "Uptime"),
+    ("运行时间 {d} 天 {h} 小时 {m} 分钟", "Uptime {d}d {h}h {m}m"),
+    ("运行时间 {h} 小时 {m} 分钟", "Uptime {h}h {m}m"),
+    ("运行时间 {m} 分钟", "Uptime {m}m"),
+    ("程序版本", "App version"),
+    ("处理器", "Processor"),
+    ("型号", "Model"),
+    ("物理核心", "Physical cores"),
+    ("逻辑核心", "Logical cores"),
+    ("基准频率", "Base clock"),
+    ("架构", "Architecture"),
+    ("缓存", "Cache"),
+    ("总容量", "Total"),
+    ("已用", "Used"),
+    ("可用", "Available"),
+    ("使用率", "Usage"),
+    ("页面文件", "Page file"),
+    ("主板与固件", "Motherboard & firmware"),
+    ("系统厂商", "System vendor"),
+    ("系统型号", "System model"),
+    ("系统家族", "System family"),
+    ("主板厂商", "Board vendor"),
+    ("主板型号", "Board model"),
+    ("主板版本", "Board version"),
+    ("BIOS 厂商", "BIOS vendor"),
+    ("BIOS 版本", "BIOS version"),
+    ("BIOS 日期", "BIOS date"),
+    ("显卡", "Graphics"),
+    ("厂商", "Vendor"),
+    ("驱动版本", "Driver version"),
+    ("存储设备", "Storage"),
+    ("本地磁盘", "Local disk"),
+    ("可移动磁盘", "Removable disk"),
+    ("网络驱动器", "Network drive"),
+    ("光驱", "Optical drive"),
+    ("其他磁盘", "Other disk"),
+    ("网络适配器", "Network adapters"),
+    ("在线", "Online"),
+    ("离线", "Offline"),
+    ("显示器", "Display"),
+    ("主显示器", "Primary display"),
+    ("工作区", "Work area"),
+    ("系统与硬件信息", "System & hardware info"),
+    (
+        "返回本机操作系统、CPU、内存、主板固件、显卡、磁盘、网络适配器与显示器信息（标准用户权限）",
+        "Return OS, CPU, memory, motherboard/firmware, GPU, disk, network adapter and display information (standard user)",
     ),
 ];
