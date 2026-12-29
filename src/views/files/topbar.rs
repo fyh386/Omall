@@ -92,10 +92,18 @@ impl Omall {
                     .flex()
                     .items_center()
                     .rounded(theme::radius_xs())
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
                     .text_size(theme::text_label())
                     .when(is_last, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .text_color(if is_last { ink } else { ink2 })
-                    .child(label);
+                    .child(label)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.files
+                            .navigate_location(seg_loc.clone(), true, window, cx);
+                        cx.notify();
+                    }));
                 crumbs.push(match drop_dir {
                     Some(dir) => super::dnd::with_folder_target(crumb_el, cx, dir, drop_hi)
                         .into_any_element(),
@@ -105,6 +113,20 @@ impl Omall {
                     assets::icon(Icon::ChevronRight, 10., ink2.opacity(0.8)).into_any_element(),
                 );
             }
+            // 层级与分隔符区域整块吞掉点击：点击层级跳转，其余不触发编辑；
+            // 仅最后一个 > 右侧的空白区冒泡到路径栏本体进入编辑。
+            let crumbs_row = div()
+                .id("files-crumbs-row")
+                .h_full()
+                .flex()
+                .items_center()
+                .gap(px(1.))
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    let _ = this;
+                    cx.stop_propagation();
+                }))
+                .children(crumbs)
+                .into_any_element();
             div()
                 .id("files-path-bar")
                 .flex_1()
@@ -120,7 +142,7 @@ impl Omall {
                 .px(px(5.))
                 .overflow_hidden()
                 .cursor(CursorStyle::IBeam)
-                .children(crumbs)
+                .child(crumbs_row)
                 .child(div().flex_1())
                 .child(
                     div()
