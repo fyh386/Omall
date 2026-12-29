@@ -69,6 +69,9 @@ pub struct ToolConfig {
     pub max_rounds: u32,
     #[serde(default)]
     pub disabled_tools: Vec<String>,
+    /// AI 写类工具允许操作的根目录；为空时默认仅允许当前用户主目录。
+    #[serde(default)]
+    pub write_roots: Vec<String>,
 }
 
 fn default_max_rounds() -> u32 {
@@ -82,6 +85,7 @@ impl Default for ToolConfig {
             auto_allow_readonly: false,
             max_rounds: default_max_rounds(),
             disabled_tools: Vec::new(),
+            write_roots: Vec::new(),
         }
     }
 }
@@ -1383,12 +1387,11 @@ pub fn can_auto_allow(
     always: &HashSet<String>,
     session: &HashSet<String>,
 ) -> bool {
-    if def.risk == Risk::Destructive {
+    // 写/外部/破坏性操作涉及任意参数，记忆授权会变成免确认执行任意参数，禁止自动放行。
+    if def.risk != Risk::Read {
         return false;
     }
-    session.contains(def.name)
-        || always.contains(def.name)
-        || (cfg.auto_allow_readonly && def.risk == Risk::Read)
+    session.contains(def.name) || always.contains(def.name) || cfg.auto_allow_readonly
 }
 
 pub fn summarize_call(def: &ToolDef, args: &Value) -> String {
@@ -1497,6 +1500,135 @@ fn paths_arg(v: &Value, key: &str) -> Result<Vec<PathBuf>, String> {
         out.push(PathBuf::from(p));
     }
     Ok(out)
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// 目标路径最深层已存在祖先规范化后的路径（解析符号链接/联接点），不存在的尾部原样追加。
+fn canonical_with_tail(path: &Path) -> PathBuf {
+    let clean = normalize_lexical(path);
+    let mut cur = clean.clone();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(canon) = std::fs::canonicalize(&cur) {
+            let mut out = canon;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        let Some(name) = cur.file_name().map(|n| n.to_os_string()) else {
+            return clean;
+        };
+        tail.push(name);
+        if !cur.pop() {
+            return clean;
+        }
+    }
+}
+
+fn path_within(root: &Path, cand: &Path) -> bool {
+    let key = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    let root = key(root);
+    let cand = key(cand);
+    !root.is_empty() && (cand == root || cand.starts_with(&format!("{root}\\")))
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    norm(a) == norm(b)
+}
+
+pub fn allowed_write_roots(cfg: &ToolConfig) -> Vec<PathBuf> {
+    if !cfg.write_roots.is_empty() {
+        return cfg
+            .write_roots
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .collect();
+    }
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .into_iter()
+        .collect()
+}
+
+fn check_write_path_with(cfg: &ToolConfig, path: &Path) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("写入路径为空".into());
+    }
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("无法解析相对路径：{e}"))?
+            .join(path)
+    };
+    let clean = normalize_lexical(&abs);
+    if clean.file_name().is_none() {
+        return Err(format!("拒绝对根目录直接写入：{}", path.display()));
+    }
+    let roots = allowed_write_roots(cfg);
+    if roots.is_empty() {
+        return Err("未配置 AI 允许写入的目录（ai_tools.json 的 write_roots）".into());
+    }
+    let cand = canonical_with_tail(&clean);
+    for root in &roots {
+        let root_canon = canonical_with_tail(root);
+        if path_within(&root_canon, &cand) {
+            if same_path(&root_canon, &cand) {
+                return Err(format!(
+                    "不允许直接修改 AI 允许目录本身：{}",
+                    path.display()
+                ));
+            }
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "路径不在 AI 允许写入的目录内：{}（可在 ai_tools.json 的 write_roots 配置允许目录）",
+        path.display()
+    ))
+}
+
+/// 校验 AI 写类工具的目标路径位于允许目录内。
+pub fn check_write_path(path: &Path) -> Result<(), String> {
+    let cfg = load_config();
+    check_write_path_with(&cfg, path)
+}
+
+pub fn check_write_paths(paths: &[PathBuf]) -> Result<(), String> {
+    let cfg = load_config();
+    for path in paths {
+        check_write_path_with(&cfg, path)?;
+    }
+    Ok(())
 }
 
 fn lock_desktop(omall: &Omall) -> std::sync::MutexGuard<'_, crate::views::desktop::DesktopRuntime> {
@@ -1713,6 +1845,7 @@ fn exec_files(
         "files.mkdir" => {
             let dir = get_path(args, "dir")?;
             let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
+            check_write_path(&dir.join(name))?;
             let path = crate::files::create_folder(&dir, name)?;
             Ok(json!({"path": path.to_string_lossy()}))
         }
@@ -1722,6 +1855,10 @@ fn exec_files(
                 .get("new_name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            check_write_path(&path)?;
+            if let Some(parent) = path.parent() {
+                check_write_path(&parent.join(new_name))?;
+            }
             let newp = crate::files::rename_entry(&path, new_name)?;
             Ok(json!({"from": path.to_string_lossy(), "to": newp.to_string_lossy()}))
         }
@@ -1746,6 +1883,10 @@ fn exec_files(
                     continue;
                 };
                 let src = PathBuf::from(path);
+                if let Err(e) = check_write_path(&src) {
+                    errors.push(json!({"path": path, "error": e}));
+                    continue;
+                }
                 if dry_run {
                     let parent = src.parent().unwrap_or(Path::new("."));
                     done.push(json!({"from": path, "to": parent.join(new_name).to_string_lossy(), "dry_run": true}));
@@ -1761,6 +1902,10 @@ fn exec_files(
         "files.copy" | "files.move" => {
             let sources = paths_arg(args, "sources")?;
             let dest = get_path(args, "dest_dir")?;
+            check_write_path(&dest)?;
+            if name == "files.move" {
+                check_write_paths(&sources)?;
+            }
             let mut done = Vec::new();
             for src in sources {
                 let res = if name == "files.copy" {
@@ -1777,11 +1922,13 @@ fn exec_files(
         }
         "files.delete" => {
             let paths = paths_arg(args, "paths")?;
+            check_write_paths(&paths)?;
             crate::files::move_many_to_recycle_bin(&paths)?;
             Ok(json!({"deleted_to_recycle": paths.len()}))
         }
         "files.delete_permanent" => {
             let paths = paths_arg(args, "paths")?;
+            check_write_paths(&paths)?;
             crate::files::permanent_delete_many(&paths)?;
             Ok(json!({"deleted": paths.len()}))
         }
@@ -1814,6 +1961,7 @@ fn exec_files(
                             .contains(&key)
                 })
                 .ok_or_else(|| "未找到匹配的回收站项目".to_string())?;
+            check_write_path(&entry.original_path)?;
             let restored = crate::files::restore_recycle_item(&entry)?;
             Ok(json!({"restored": restored.to_string_lossy()}))
         }
@@ -1864,6 +2012,9 @@ fn exec_files(
         }
         "files.lockers" | "files.unlock" => {
             let paths = paths_arg(args, "paths")?;
+            if name == "files.unlock" {
+                check_write_paths(&paths)?;
+            }
             if name == "files.lockers" {
                 let report = crate::file_locks::find_holders(&paths)?;
                 let holders: Vec<Value> = report
@@ -1983,6 +2134,7 @@ fn exec_text(
                 .get("content")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            check_write_path(&path)?;
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
@@ -2016,6 +2168,7 @@ fn exec_text(
                 .get("content")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            check_write_path(&path)?;
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {
@@ -2066,6 +2219,7 @@ fn exec_archive(
         "archive.extract_all" => {
             let path = get_path(args, "path")?;
             let dest = get_path(args, "dest")?;
+            check_write_path(&dest)?;
             std::fs::create_dir_all(&dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
             let sum = crate::archive::extract(&path, &dest)?;
             Ok(json!({"files": sum.files, "bytes": sum.bytes, "skipped": sum.skipped}))
@@ -2077,6 +2231,7 @@ fn exec_archive(
                 .get("entry")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            check_write_path(&dest)?;
             std::fs::create_dir_all(&dest).map_err(|e| format!("创建目标目录失败：{e}"))?;
             let sum = crate::archive::extract_entry(&path, &dest, entry)?;
             Ok(json!({"files": sum.files, "bytes": sum.bytes}))
@@ -2084,6 +2239,7 @@ fn exec_archive(
         "archive.create" => {
             let output = get_path(args, "output")?;
             let sources = paths_arg(args, "sources")?;
+            check_write_path(&output)?;
             let pwd = args.get("password").and_then(Value::as_str);
             let sum = crate::archive::create_archive(&output, &sources, pwd)?;
             Ok(json!({"output": output.to_string_lossy(), "files": sum.files, "bytes": sum.bytes}))
@@ -2129,12 +2285,14 @@ fn exec_archive(
         "archive.add" => {
             let path = get_path(args, "path")?;
             let sources = paths_arg(args, "sources")?;
+            check_write_path(&path)?;
             let pwd = args.get("password").and_then(Value::as_str);
             let sum = crate::archive::add_to_archive(&path, &sources, pwd)?;
             Ok(json!({"files": sum.files, "bytes": sum.bytes}))
         }
         "archive.remove" => {
             let path = get_path(args, "path")?;
+            check_write_path(&path)?;
             let entries: Vec<String> = args
                 .get("entries")
                 .and_then(Value::as_array)
@@ -2152,12 +2310,14 @@ fn exec_archive(
             let path = get_path(args, "path")?;
             let from = args.get("from").and_then(Value::as_str).unwrap_or_default();
             let to = args.get("to").and_then(Value::as_str).unwrap_or_default();
+            check_write_path(&path)?;
             let changed = crate::archive::rename_in_archive(&path, from, to)?;
             Ok(json!({"changed": changed}))
         }
         "archive.convert" => {
             let source = get_path(args, "source")?;
             let output = get_path(args, "output")?;
+            check_write_path(&output)?;
             let pwd = args.get("password").and_then(Value::as_str);
             let sum = crate::archive::convert_archive(&source, &output, pwd)?;
             Ok(json!({"output": output.to_string_lossy(), "files": sum.files, "bytes": sum.bytes}))
@@ -2259,12 +2419,15 @@ fn exec_download(
             if source.is_empty() {
                 return Err("缺少下载链接或种子路径".into());
             }
-            let dir = args
+            let explicit = args
                 .get("save_dir")
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| omall.download.save_dir.clone());
+                .map(PathBuf::from);
+            if let Some(dir) = &explicit {
+                check_write_path(dir)?;
+            }
+            let dir = explicit.unwrap_or_else(|| omall.download.save_dir.clone());
             let id = omall.download.manager.add(source, &dir)?;
             let _ = omall.download.refresh();
             cx.notify();
@@ -3247,6 +3410,7 @@ fn exec_system(
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| Prefs::dir().join("screenshots"));
+            check_write_path(&dir)?;
             let path = crate::screenshot::save_png_bytes(&dir, &png)?;
             Ok(json!({"path": path.to_string_lossy(), "bytes": png.len()}))
         }
@@ -3281,6 +3445,7 @@ fn exec_system(
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| Prefs::dir().join("recordings"));
+            check_write_path(&dir)?;
             crate::record::start(rect, fps, bitrate, dir)?;
             Ok(json!({"recording": true}))
         }

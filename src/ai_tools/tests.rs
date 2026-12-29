@@ -1,6 +1,10 @@
-use super::{ToolConfig, all_tools, available_tools, can_auto_allow, find_tool, validate_args};
+use super::{
+    ToolConfig, all_tools, available_tools, can_auto_allow, check_write_path_with, find_tool,
+    validate_args,
+};
 use serde_json::json;
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 #[test]
 fn destructive_tools_hidden_until_manual_config_enabled() {
@@ -76,4 +80,46 @@ fn schema_validation_rejects_unknown_and_bad_types() {
     assert!(validate_args(&def.schema, &json!({})).is_err());
     assert!(validate_args(&def.schema, &json!({"path": 1})).is_err());
     assert!(validate_args(&def.schema, &json!({"path": "C:/", "x": 1})).is_err());
+}
+
+#[test]
+fn write_and_external_tools_cannot_be_remembered() {
+    let cfg = ToolConfig {
+        auto_allow_readonly: true,
+        allow_destructive: true,
+        ..Default::default()
+    };
+    for name in [
+        "files.delete",
+        "files.write",
+        "text.write",
+        "download.add_url",
+    ] {
+        let Some(def) = find_tool(name) else { continue };
+        let mut always = HashSet::new();
+        always.insert(def.name.to_string());
+        let mut session = HashSet::new();
+        session.insert(def.name.to_string());
+        assert!(
+            !can_auto_allow(&def, &cfg, &always, &session),
+            "{name} 不应可记忆放行"
+        );
+    }
+}
+
+#[test]
+fn write_path_guard_confines_to_allowed_roots() {
+    let tmp = std::env::temp_dir().join(format!("omall_ai_guard_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let cfg = ToolConfig {
+        write_roots: vec![tmp.to_string_lossy().to_string()],
+        ..Default::default()
+    };
+    assert!(check_write_path_with(&cfg, &tmp.join("a.txt")).is_ok());
+    assert!(check_write_path_with(&cfg, &tmp).is_err());
+    assert!(check_write_path_with(&cfg, &tmp.join("sub").join("..").join("b.txt")).is_ok());
+    assert!(check_write_path_with(&cfg, &tmp.join("..").join("escape.txt")).is_err());
+    assert!(check_write_path_with(&cfg, &PathBuf::from(r"C:\")).is_err());
+    assert!(check_write_path_with(&cfg, &PathBuf::from(r"C:\Windows\System32\x.dll")).is_err());
+    let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -1288,12 +1288,22 @@ pub(super) fn render_ai_panel<S: AiPanelSource + ?Sized>(
                     .text_color(ink)
                     .child(pending.summary.clone()),
             )
-            .when(pending.risk == Risk::Destructive, |d| {
+            .when(pending.risk != Risk::Read, |d| {
+                let hint = match pending.risk {
+                    Risk::Destructive => "破坏性操作每次都需要手动确认",
+                    Risk::Write => "写入操作每次都需要手动确认",
+                    _ => "外部操作每次都需要手动确认",
+                };
+                let color = if pending.risk == Risk::Destructive {
+                    theme::danger()
+                } else {
+                    theme::ink2()
+                };
                 d.child(
                     div()
                         .text_size(px(ui_small))
-                        .text_color(theme::danger())
-                        .child(crate::i18n::t("破坏性操作每次都需要手动确认")),
+                        .text_color(color)
+                        .child(crate::i18n::t(hint)),
                 )
             })
             .child(
@@ -1309,7 +1319,7 @@ pub(super) fn render_ai_panel<S: AiPanelSource + ?Sized>(
                         AiToolDecision::AllowOnce,
                         true,
                     ))
-                    .when(pending.risk != Risk::Destructive, |d| {
+                    .when(pending.risk == Risk::Read, |d| {
                         d.child(btn(
                             actions,
                             "tool-allow-session",

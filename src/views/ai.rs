@@ -597,12 +597,16 @@ impl Omall {
         match decision {
             AiToolDecision::AllowOnce => allowed = true,
             AiToolDecision::AllowSession => {
-                self.ai.session_allowed.insert(pending.call.name.clone());
+                if pending.risk == ai_tools::Risk::Read {
+                    self.ai.session_allowed.insert(pending.call.name.clone());
+                }
                 allowed = true;
             }
             AiToolDecision::AllowAlways => {
-                self.ai.session_allowed.insert(pending.call.name.clone());
-                ai_tools::add_always_allowed(&pending.call.name);
+                if pending.risk == ai_tools::Risk::Read {
+                    self.ai.session_allowed.insert(pending.call.name.clone());
+                    ai_tools::add_always_allowed(&pending.call.name);
+                }
                 allowed = true;
             }
             AiToolDecision::Deny => {}

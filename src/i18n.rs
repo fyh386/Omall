@@ -953,6 +953,14 @@ static EN_ENTRIES: &[(&str, &str)] = &[
         "破坏性操作每次都需要手动确认",
         "Destructive operations require manual confirmation every time",
     ),
+    (
+        "写入操作每次都需要手动确认",
+        "Write operations require manual confirmation every time",
+    ),
+    (
+        "外部操作每次都需要手动确认",
+        "External operations require manual confirmation every time",
+    ),
     ("允许一次", "Allow once"),
     ("本会话允许", "Allow for session"),
     ("始终允许", "Always allow"),
