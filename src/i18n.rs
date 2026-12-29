@@ -235,6 +235,13 @@ pub fn port_matched(shown: usize, total: usize) -> String {
     )
 }
 
+pub fn sysinfo_cpu_cores(physical: u32, logical: u32) -> String {
+    tf(
+        "{p} 核心 · {l} 线程",
+        &[("p", &physical.to_string()), ("l", &logical.to_string())],
+    )
+}
+
 pub fn sysinfo_duration(days: u64, hours: u64, minutes: u64) -> String {
     if days > 0 {
         tf(
@@ -2537,6 +2544,7 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("音频设备", "Audio devices"),
     ("播放设备", "Playback devices"),
     ("录音设备", "Recording devices"),
+    ("{p} 核心 · {l} 线程", "{p} cores · {l} threads"),
     ("{d} 天 {h} 小时 {m} 分钟", "{d}d {h}h {m}m"),
     ("{h} 小时 {m} 分钟", "{h}h {m}m"),
     ("{m} 分钟", "{m}m"),
