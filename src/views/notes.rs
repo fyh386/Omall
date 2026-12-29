@@ -708,10 +708,7 @@ fn notes_button(
 impl Omall {
     pub fn render_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.notes.ensure_started(window, cx);
-        let preview_text = self.notes.cached_value.clone();
-
-        let prefs = cx.global::<Prefs>().clone();
-        let show_outline = prefs.notes_show_outline;
+        let show_outline = cx.global::<Prefs>().notes_show_outline;
         let ink = theme::ink();
         let ink2 = theme::ink2();
         let accent = theme::accent();
@@ -1066,7 +1063,7 @@ impl Omall {
                 .py(theme::space_xl())
                 .child(
                     div().w_full().max_w(px(820.)).mx_auto().child(
-                        TextView::markdown(md_id, preview_text.clone())
+                        TextView::markdown(md_id, self.notes.cached_value.clone())
                             .selectable(true)
                             .style(style)
                             .w_full(),

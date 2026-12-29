@@ -524,31 +524,37 @@ pub fn list_desktop_items(dir: &Path) -> Option<Vec<DesktopItem>> {
 fn sorted_items(fence: &Fence, mut items: Vec<DesktopItem>) -> Vec<DesktopItem> {
     let asc = fence.ascending;
     match fence.sort {
-        FenceSort::Name => items.sort_by(|a, b| {
-            let ord = a.name.to_lowercase().cmp(&b.name.to_lowercase());
-            if asc { ord } else { ord.reverse() }
-        }),
-        FenceSort::Size => items.sort_by(|a, b| {
-            let ord = a
-                .size
-                .cmp(&b.size)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-            if asc { ord } else { ord.reverse() }
-        }),
-        FenceSort::Modified => items.sort_by(|a, b| {
-            let ord = a
-                .modified
-                .cmp(&b.modified)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-            if asc { ord } else { ord.reverse() }
-        }),
-        FenceSort::Kind => items.sort_by(|a, b| {
-            let ord = a
-                .ext
-                .cmp(&b.ext)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-            if asc { ord } else { ord.reverse() }
-        }),
+        FenceSort::Name => {
+            if asc {
+                items.sort_by_cached_key(|a| a.name.to_lowercase());
+            } else {
+                items.sort_by_cached_key(|a| std::cmp::Reverse(a.name.to_lowercase()));
+            }
+        }
+        FenceSort::Size => {
+            if asc {
+                items.sort_by_cached_key(|a| (a.size, a.name.to_lowercase()));
+            } else {
+                items.sort_by_cached_key(|a| std::cmp::Reverse((a.size, a.name.to_lowercase())));
+            }
+        }
+        FenceSort::Modified => {
+            if asc {
+                items.sort_by_cached_key(|a| (a.modified, a.name.to_lowercase()));
+            } else {
+                items
+                    .sort_by_cached_key(|a| std::cmp::Reverse((a.modified, a.name.to_lowercase())));
+            }
+        }
+        FenceSort::Kind => {
+            if asc {
+                items.sort_by_cached_key(|a| (a.ext.clone(), a.name.to_lowercase()));
+            } else {
+                items.sort_by_cached_key(|a| {
+                    std::cmp::Reverse((a.ext.clone(), a.name.to_lowercase()))
+                });
+            }
+        }
     }
     items
 }

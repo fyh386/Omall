@@ -736,6 +736,19 @@ pub fn copy_item_to_clipboard(item: &ClipItem) -> Result<(), String> {
     }
 }
 
+/// 按 hash/kind 查找历史条目并写回系统剪贴板（避免 UI 每帧复制整条历史数据）。
+pub fn copy_hash_to_clipboard(hash: &str, kind: ClipKind) -> Result<(), String> {
+    let guard = lock(store_state());
+    let Some(item) = guard
+        .items
+        .iter()
+        .find(|it| it.hash == hash && it.kind == kind)
+    else {
+        return Err("剪贴板条目不存在".into());
+    };
+    copy_item_to_clipboard(item)
+}
+
 /// 标记 omall 自己刚写入剪贴板的序号，监听线程会跳过该次变化。
 pub fn note_self_write() {
     let seq = clipboard_sequence();

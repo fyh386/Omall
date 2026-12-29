@@ -631,14 +631,19 @@ fn run_chat(
             let chunk = chunk.map_err(|e| format!("读取 AI 流失败：{e}"))?;
             crate::self_monitor::add_rx(chunk.len() as u64);
             buffer.extend_from_slice(&chunk);
-            while let Some(pos) = buffer.iter().position(|&b| b == b'\n') {
-                let line_bytes: Vec<u8> = buffer.drain(..=pos).collect();
-                let line = decode_stream_line(&line_bytes);
+            let mut line_start = 0usize;
+            while let Some(rel) = memchr::memchr(b'\n', &buffer[line_start..]) {
+                let line_end = line_start + rel;
+                let line = decode_stream_line(&buffer[line_start..=line_end]);
+                line_start = line_end + 1;
                 let line = line.trim_end_matches(['\r', '\n']);
                 if handle_sse_line(line, config.format, tx, &mut slots)? {
                     stopped = true;
                     break;
                 }
+            }
+            if line_start > 0 {
+                buffer.drain(..line_start);
             }
             if stopped {
                 break;

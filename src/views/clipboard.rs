@@ -26,6 +26,23 @@ fn kind_visual(kind: ClipKind) -> RowVisual {
     }
 }
 
+fn row_matches(item: &ClipItem, q_lower: &str) -> bool {
+    if q_lower.is_empty() {
+        return true;
+    }
+    if item.preview.to_lowercase().contains(q_lower) {
+        return true;
+    }
+    if let Some(text) = &item.text
+        && text.to_lowercase().contains(q_lower)
+    {
+        return true;
+    }
+    item.files
+        .iter()
+        .any(|f| f.to_lowercase().contains(q_lower))
+}
+
 pub struct ClipboardState {
     pub input: Entity<InputState>,
     pub query: String,
@@ -125,28 +142,11 @@ impl ClipboardState {
         self.version = u64::MAX;
     }
 
-    fn row_matches(&self, item: &ClipItem) -> bool {
-        let q = self.query.trim().to_lowercase();
-        if q.is_empty() {
-            return true;
-        }
-        if item.preview.to_lowercase().contains(&q) {
-            return true;
-        }
-        if let Some(text) = &item.text
-            && text.to_lowercase().contains(&q)
-        {
-            return true;
-        }
-        item.files.iter().any(|f| f.to_lowercase().contains(&q))
-    }
-
-    fn thumb_for(&mut self, item: &ClipItem) -> Option<Arc<Image>> {
-        let blob = item.image_blob.as_ref()?;
+    fn thumb_for_blob(&mut self, blob: &str) -> Option<Arc<Image>> {
         if !self.image_cache.contains_key(blob) {
             let handle = clipboard::image_bytes(blob)
                 .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-            self.image_cache.insert(blob.clone(), handle);
+            self.image_cache.insert(blob.to_string(), handle);
         }
         self.image_cache.get(blob).cloned().flatten()
     }
@@ -307,12 +307,14 @@ impl Omall {
             .child(pause_btn)
             .child(clear_btn);
 
-        let filtered: Vec<ClipItem> = self
+        let q_lower = self.clipboard.query.trim().to_lowercase();
+        let filtered: Vec<usize> = self
             .clipboard
             .items
             .iter()
-            .filter(|it| self.clipboard.row_matches(it))
-            .cloned()
+            .enumerate()
+            .filter(|(_, it)| row_matches(it, &q_lower))
+            .map(|(idx, _)| idx)
             .collect();
         let total = self.clipboard.items.len();
         let shown = filtered.len();
@@ -361,25 +363,34 @@ impl Omall {
                     .into_any_element(),
             );
         }
-        for item in filtered {
-            let visual = kind_visual(item.kind);
-            let hash = item.hash.clone();
-            let kind = item.kind;
-            let hash_copy = item.hash.clone();
-            let hash_pin = item.hash.clone();
-            let hash_del = item.hash.clone();
-            let item_copy = item.clone();
-            let pinned = item.pinned;
-            let created = UNIX_EPOCH + Duration::from_secs(item.created_at.max(0) as u64);
+        for idx in filtered {
+            let (hash, kind, pinned, created_at, bytes, preview, image_blob) = {
+                let item = &self.clipboard.items[idx];
+                (
+                    item.hash.clone(),
+                    item.kind,
+                    item.pinned,
+                    item.created_at,
+                    item.bytes,
+                    item.preview.clone(),
+                    item.image_blob.clone(),
+                )
+            };
+            let visual = kind_visual(kind);
+            let hash_copy = hash.clone();
+            let hash_pin = hash.clone();
+            let hash_del = hash.clone();
+            let created = UNIX_EPOCH + Duration::from_secs(created_at.max(0) as u64);
             let time_text = crate::views::files::format_relative_time(Some(created));
-            let size_text = crate::views::format_size(item.bytes as usize);
-            let thumb = if item.kind == ClipKind::Image {
-                self.clipboard.thumb_for(&item)
+            let size_text = crate::views::format_size(bytes as usize);
+            let thumb = if kind == ClipKind::Image {
+                image_blob
+                    .as_deref()
+                    .and_then(|blob| self.clipboard.thumb_for_blob(blob))
             } else {
                 None
             };
-            let preview = item.preview.clone();
-            let kind_label = match item.kind {
+            let kind_label = match kind {
                 ClipKind::Text => crate::i18n::t("文本"),
                 ClipKind::Link => crate::i18n::t("链接"),
                 ClipKind::Image => crate::i18n::t("图片"),
@@ -398,7 +409,7 @@ impl Omall {
                 .cursor_pointer()
                 .hover(move |s| s.bg(card_bg))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                    match clipboard::copy_item_to_clipboard(&item_copy) {
+                    match clipboard::copy_hash_to_clipboard(&hash_copy, kind) {
                         Ok(()) => {
                             this.clipboard.notice =
                                 Some(crate::i18n::t("已复制到剪贴板").to_string());
@@ -430,7 +441,7 @@ impl Omall {
                                     .rounded(theme::radius_xs()),
                             )
                         })
-                        .when(item.kind != ClipKind::Image, |d| {
+                        .when(kind != ClipKind::Image, |d| {
                             d.child(assets::icon(visual.icon, 15., ink2))
                         }),
                 )

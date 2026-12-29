@@ -753,6 +753,12 @@ pub(super) fn render_ai_panel<S: AiPanelSource + ?Sized>(
     text_style.heading_base_font_size = px(ui + 1.);
     let messages = source.messages();
     let last_index = messages.len().saturating_sub(1);
+    // 工具结果按 tool_call_id 建索引，避免每条消息的每个工具调用线性扫描全部消息。
+    let tool_results: HashMap<&str, &ChatMessage> = messages
+        .iter()
+        .filter(|m| m.role == Role::Tool)
+        .filter_map(|m| m.tool_call_id.as_deref().map(|id| (id, m)))
+        .collect();
     for (i, msg) in messages.iter().enumerate() {
         if matches!(msg.role, Role::System | Role::Tool) {
             continue;
@@ -784,9 +790,7 @@ pub(super) fn render_ai_panel<S: AiPanelSource + ?Sized>(
         }
         let mut tool_cards: Vec<AnyElement> = Vec::new();
         for (j, call) in msg.tool_calls.iter().enumerate() {
-            let result_msg = messages.iter().find(|m| {
-                m.role == Role::Tool && m.tool_call_id.as_deref() == Some(call.id.as_str())
-            });
+            let result_msg = tool_results.get(call.id.as_str()).copied();
             let expanded = source.expanded_tools().contains(&call.id);
             tool_cards.push(render_tool_card(
                 call,

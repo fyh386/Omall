@@ -1173,9 +1173,6 @@ mod win {
         }
 
         pub fn msg(&self, msg: u32, wparam: usize, lparam: isize) -> isize {
-            if !self.still_valid() {
-                return 0;
-            }
             let mut out: usize = 0;
             let r = unsafe {
                 SendMessageTimeoutW(
@@ -1195,14 +1192,23 @@ mod win {
         }
 
         pub fn window_style(&self) -> u32 {
+            if !self.still_valid() {
+                return 0;
+            }
             unsafe { GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32 }
         }
 
         pub fn extended_style(&self) -> u32 {
+            if !self.still_valid() {
+                return 0;
+            }
             self.msg(LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0) as u32
         }
 
         pub fn set_extended_style(&self, style: u32) {
+            if !self.still_valid() {
+                return;
+            }
             self.msg(
                 LVM_SETEXTENDEDLISTVIEWSTYLE,
                 LVS_EX_SNAPTOGRID as usize,
@@ -1211,6 +1217,9 @@ mod win {
         }
 
         pub fn read_icons(&self) -> Result<Vec<DesktopIcon>, String> {
+            if !self.still_valid() {
+                return Err("桌面窗口已失效".into());
+            }
             let count = self.msg(LVM_GETITEMCOUNT, 0, 0).max(0) as usize;
             let mut icons = Vec::with_capacity(count);
             let mons = monitor_list();
@@ -1275,6 +1284,9 @@ mod win {
         }
 
         pub fn set_position(&self, idx: usize, lx: i32, ly: i32) -> bool {
+            if !self.still_valid() {
+                return false;
+            }
             if !(-32768..=32767).contains(&lx) || !(-32768..=32767).contains(&ly) {
                 return false;
             }

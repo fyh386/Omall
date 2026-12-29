@@ -782,11 +782,7 @@ impl FilesState {
                 .name("omall-files-column".into())
                 .spawn(move || {
                     let mut entries = files::list_dir(&path, show_hidden).unwrap_or_default();
-                    entries.sort_by(|a, b| {
-                        b.is_dir
-                            .cmp(&a.is_dir)
-                            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                    });
+                    entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
                     entries.truncate(COLUMN_ITEM_LIMIT);
                     let _ = tx.send(ColumnMsg { path, entries });
                 });

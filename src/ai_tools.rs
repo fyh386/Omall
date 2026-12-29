@@ -193,6 +193,12 @@ fn arr(desc: &str) -> Value {
     json!({"type": "array", "items": {"type": "string"}, "description": desc})
 }
 
+/// 共享的静态工具表：schema 为手写 JSON，避免每次查找/列工具时重复构建。
+fn tools_static() -> &'static Vec<ToolDef> {
+    static TOOLS: std::sync::OnceLock<Vec<ToolDef>> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(all_tools)
+}
+
 /// 全部工具定义（未过滤配置）。
 pub fn all_tools() -> Vec<ToolDef> {
     vec![
@@ -1362,14 +1368,15 @@ pub fn all_tools() -> Vec<ToolDef> {
 
 /// 根据配置过滤后的可用工具。
 pub fn available_tools(cfg: &ToolConfig) -> Vec<ToolDef> {
-    all_tools()
-        .into_iter()
+    tools_static()
+        .iter()
         .filter(|t| {
             if t.risk.requires_config() && !cfg.allow_destructive {
                 return false;
             }
             !cfg.disabled_tools.iter().any(|d| d == t.name)
         })
+        .cloned()
         .collect()
 }
 
@@ -1378,7 +1385,7 @@ pub fn tool_specs(cfg: &ToolConfig) -> Vec<ToolSpec> {
 }
 
 pub fn find_tool(name: &str) -> Option<ToolDef> {
-    all_tools().into_iter().find(|t| t.name == name)
+    tools_static().iter().find(|t| t.name == name).cloned()
 }
 
 pub fn can_auto_allow(

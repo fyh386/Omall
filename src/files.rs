@@ -277,40 +277,48 @@ pub fn format_capacity(bytes: u64) -> String {
 }
 
 fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let a: Vec<char> = a.chars().flat_map(|c| c.to_lowercase()).collect();
-    let b: Vec<char> = b.chars().flat_map(|c| c.to_lowercase()).collect();
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() && j < b.len() {
-        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
-            let si = i;
-            while i < a.len() && a[i].is_ascii_digit() {
-                i += 1;
+    let mut ai = a.chars().flat_map(char::to_lowercase).peekable();
+    let mut bi = b.chars().flat_map(char::to_lowercase).peekable();
+    loop {
+        match (ai.peek().copied(), bi.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(ca), Some(cb)) => {
+                if ca.is_ascii_digit() && cb.is_ascii_digit() {
+                    let mut na: Vec<char> = Vec::new();
+                    while ai.peek().is_some_and(|c| c.is_ascii_digit()) {
+                        if let Some(c) = ai.next() {
+                            na.push(c);
+                        }
+                    }
+                    let mut nb: Vec<char> = Vec::new();
+                    while bi.peek().is_some_and(|c| c.is_ascii_digit()) {
+                        if let Some(c) = bi.next() {
+                            nb.push(c);
+                        }
+                    }
+                    let ta_start = na.iter().position(|&c| c != '0').unwrap_or(na.len());
+                    let tb_start = nb.iter().position(|&c| c != '0').unwrap_or(nb.len());
+                    let ta = &na[ta_start..];
+                    let tb = &nb[tb_start..];
+                    let ord = ta
+                        .len()
+                        .cmp(&tb.len())
+                        .then_with(|| ta.cmp(tb))
+                        .then_with(|| na.len().cmp(&nb.len()));
+                    if ord != Ordering::Equal {
+                        return ord;
+                    }
+                } else if ca != cb {
+                    return ca.cmp(&cb);
+                } else {
+                    ai.next();
+                    bi.next();
+                }
             }
-            let sj = j;
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            let na: String = a[si..i].iter().collect();
-            let nb: String = b[sj..j].iter().collect();
-            let ta = na.trim_start_matches('0');
-            let tb = nb.trim_start_matches('0');
-            let ord = ta
-                .len()
-                .cmp(&tb.len())
-                .then_with(|| ta.cmp(tb))
-                .then_with(|| na.len().cmp(&nb.len()));
-            if ord != Ordering::Equal {
-                return ord;
-            }
-        } else {
-            if a[i] != b[j] {
-                return a[i].cmp(&b[j]);
-            }
-            i += 1;
-            j += 1;
         }
     }
-    a.len().cmp(&b.len())
 }
 
 fn wide_null(s: &str) -> Vec<u16> {
@@ -830,6 +838,24 @@ pub fn list_dir_batched(
     Ok(out)
 }
 
+/// 不区分大小写的包含判断；ASCII 走无需分配的字节比较，非 ASCII 回退小写化。
+fn contains_icase(hay: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if hay.is_ascii() && needle_lower.is_ascii() {
+        let h = hay.as_bytes();
+        let n = needle_lower.as_bytes();
+        if n.len() > h.len() {
+            return false;
+        }
+        return h
+            .windows(n.len())
+            .any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b));
+    }
+    hay.to_lowercase().contains(needle_lower)
+}
+
 /// 在后台线程中执行筛选 + 排序（目录优先；支持自然数字排序）。
 pub fn filter_sort(
     entries: &[FileEntry],
@@ -841,9 +867,7 @@ pub fn filter_sort(
     let q = query.trim().to_lowercase();
     let mut v: Vec<FileEntry> = entries
         .iter()
-        .filter(|e| {
-            (show_hidden || !e.hidden) && (q.is_empty() || e.name.to_lowercase().contains(&q))
-        })
+        .filter(|e| (show_hidden || !e.hidden) && contains_icase(&e.name, &q))
         .cloned()
         .collect();
     v.sort_by(|a, b| {

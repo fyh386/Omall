@@ -177,15 +177,12 @@ impl DownloadState {
     pub fn refresh(&mut self) -> bool {
         let snap = self.manager.snapshot();
         let now = Instant::now();
+        let prev_speeds: HashMap<u64, f64> =
+            self.tasks.iter().map(|t| (t.info.id, t.speed)).collect();
         let mut samples = HashMap::new();
         let mut out = Vec::with_capacity(snap.len());
         for info in snap {
-            let prev_speed = self
-                .tasks
-                .iter()
-                .find(|t| t.info.id == info.id)
-                .map(|t| t.speed)
-                .unwrap_or(0.0);
+            let prev_speed = prev_speeds.get(&info.id).copied().unwrap_or(0.0);
             let mut speed = 0.0;
             if info.status == TaskStatus::Downloading
                 && let Some((prev_done, prev_t)) = self.speed_samples.get(&info.id)

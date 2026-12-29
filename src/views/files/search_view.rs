@@ -155,7 +155,7 @@ impl Omall {
         let accent = theme::accent();
         let line = theme::stroke();
         let soft = theme::hover_strong();
-        let hits = self.files.search_results.clone();
+        let hits = &self.files.search_results;
         let selected = self.files.search_selected;
         let running = self.files.search_running;
         let query = self.files.active_pane().query.clone();
@@ -197,7 +197,6 @@ impl Omall {
                 );
             }
             let is_sel = idx == selected;
-            let hit_click = hit.clone();
             let hit_open = hit.clone();
             let icon = if hit.is_dir { Icon::Files } else { Icon::File };
             let modified = super::format_relative_time(hit.modified);
@@ -300,7 +299,6 @@ impl Omall {
                         }),
                     )
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        let _ = &hit_click;
                         this.files.search_selected = idx;
                         cx.notify();
                     }))

@@ -1102,17 +1102,16 @@ impl Omall {
         let max_top = total.saturating_sub(rows);
         let top = top_row.min(max_top);
         let end = (top + rows).min(total);
-        let entries: Vec<FileEntry> = {
-            let pane = &self.files.tabs[tab_i].panes[pane_idx];
-            pane.entries[top..end].to_vec()
-        };
         let selected: Vec<bool> = {
             let pane = &self.files.tabs[tab_i].panes[pane_idx];
             (top..end).map(|i| pane.selected.contains(&i)).collect()
         };
         let mut row_els: Vec<AnyElement> = Vec::new();
         for (offset, i) in (top..end).enumerate() {
-            let entry = entries[offset].clone();
+            let entry = {
+                let pane = &self.files.tabs[tab_i].panes[pane_idx];
+                pane.entries[i].clone()
+            };
             let is_sel = selected[offset];
             let icon_el = self.file_row_icon(&entry, 15. * s);
             let modified = super::format_relative_time(entry.modified);
@@ -1674,11 +1673,14 @@ impl Omall {
         let col_w = (COLUMN_W * s).round();
         let visible_cols = ((vp_w - VP_PAD * 2.0) / col_w).floor().max(1.0) as usize;
         let start_col = chain.len().saturating_sub(visible_cols);
+        let limit = ((vp_h - VP_PAD * 2.0) / row_h).ceil().max(1.0) as usize + 4;
         let mut cols_el: Vec<AnyElement> = Vec::new();
         for (ci, dir) in chain.iter().enumerate().skip(start_col) {
             let is_current = dir == &current_dir;
             let entries: Rc<Vec<FileEntry>> = if is_current {
-                Rc::new(self.files.tabs[tab_i].panes[pane_idx].entries.clone())
+                // 当前列每帧都要渲染，只复制视口可见行数，避免大目录整表深拷贝。
+                let pane = &self.files.tabs[tab_i].panes[pane_idx];
+                Rc::new(pane.entries.iter().take(limit).cloned().collect())
             } else if let Some(cached) = self.files.ensure_column_loaded(dir, show_hidden) {
                 cached
             } else {
@@ -1700,7 +1702,6 @@ impl Omall {
                 );
                 continue;
             };
-            let limit = ((vp_h - VP_PAD * 2.0) / row_h).ceil().max(1.0) as usize + 4;
             let mut rows: Vec<AnyElement> = Vec::new();
             for (ri, entry) in entries.iter().take(limit).enumerate() {
                 let is_child_in_chain = chain.get(ci + 1).is_some_and(|next| next == &entry.path);

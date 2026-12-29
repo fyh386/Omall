@@ -128,15 +128,21 @@ impl History {
     }
 
     pub fn format_time(secs: u64) -> String {
-        let fmt =
+        static TIME_FMT: std::sync::OnceLock<
+            Vec<time::format_description::BorrowedFormatItem<'static>>,
+        > = std::sync::OnceLock::new();
+        let fmt = TIME_FMT.get_or_init(|| {
             time::format_description::parse_borrowed::<2>("[year]-[month]-[day] [hour]:[minute]")
-                .expect("valid time format");
+                .expect("valid time format")
+        });
         let Ok(utc) = time::OffsetDateTime::from_unix_timestamp(secs as i64) else {
             return String::new();
         };
         let offset = cached_local_now()
             .map(|now| now.offset())
             .unwrap_or(time::UtcOffset::UTC);
-        utc.to_offset(offset).format(&fmt).unwrap_or_default()
+        utc.to_offset(offset)
+            .format(fmt.as_slice())
+            .unwrap_or_default()
     }
 }

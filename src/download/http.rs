@@ -1,5 +1,8 @@
 use super::*;
 
+/// 断点侧车落盘最小间隔；完成全部分片时忽略节流立即落盘。
+const SIDECAR_SAVE_INTERVAL_MS: u64 = 1000;
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct HttpSidecar {
     total: u64,
@@ -101,6 +104,8 @@ pub(super) struct HttpCtx {
     done: Mutex<Vec<bool>>,
     next: AtomicUsize,
     sidecar: PathBuf,
+    started: Instant,
+    last_sidecar_ms: std::sync::atomic::AtomicU64,
     progress: Arc<Progress>,
 }
 
@@ -233,16 +238,23 @@ pub(super) async fn http_worker(ctx: Arc<HttpCtx>) -> Result<(), String> {
         if !ok {
             return Err(format!("分片 {} 下载失败：{last_err}", idx + 1));
         }
-        // 在持有 done 锁时原子更新并写出侧车，避免多线程并发写同一 .tmp 文件或旧快照覆盖新快照。
+        // 在持有 done 锁时原子更新；侧车按节流间隔落盘（全部分片完成时立即落盘），
+        // 避免每个分片都同步写盘和 O(n) 序列化阻塞工作线程。
         let mut d = lock(&ctx.done);
         d[idx] = true;
-        let done_list: Vec<u64> = d
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &b)| b.then_some(i as u64))
-            .collect();
-        save_http_sidecar(&ctx.sidecar, ctx.total, ctx.chunk_size, &done_list)
-            .map_err(|e| format!("写入断点信息失败：{e}"))?;
+        let all_done = d.iter().all(|&b| b);
+        let now_ms = ctx.started.elapsed().as_millis() as u64;
+        let last = ctx.last_sidecar_ms.load(Ordering::Relaxed);
+        if all_done || now_ms.saturating_sub(last) >= SIDECAR_SAVE_INTERVAL_MS {
+            ctx.last_sidecar_ms.store(now_ms, Ordering::Relaxed);
+            let done_list: Vec<u64> = d
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &b)| b.then_some(i as u64))
+                .collect();
+            save_http_sidecar(&ctx.sidecar, ctx.total, ctx.chunk_size, &done_list)
+                .map_err(|e| format!("写入断点信息失败：{e}"))?;
+        }
     }
 }
 
@@ -304,6 +316,8 @@ pub(super) async fn run_chunked_http(
         done: Mutex::new(done),
         next: AtomicUsize::new(0),
         sidecar: sidecar.clone(),
+        started: Instant::now(),
+        last_sidecar_ms: std::sync::atomic::AtomicU64::new(0),
         progress: progress.clone(),
     });
     let workers = connections.min(n_chunks).max(1);

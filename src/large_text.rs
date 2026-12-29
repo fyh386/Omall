@@ -189,10 +189,14 @@ impl LargeTextDoc {
     }
 
     pub fn bytes(&self, start: u64, end: u64) -> &[u8] {
+        self.slice_with_len(self.effective_len(), start, end)
+    }
+
+    fn slice_with_len(&self, len: u64, start: u64, end: u64) -> &[u8] {
         let Some(map) = self.mmap.as_ref() else {
             return &[];
         };
-        let len = self.effective_len().min(map.len() as u64);
+        let len = len.min(map.len() as u64);
         let s = start.min(len) as usize;
         let e = end.min(len) as usize;
         if e <= s { &[] } else { &map[s..e] }
@@ -373,12 +377,12 @@ impl LargeTextDoc {
                 break;
             }
             let probe_end = (offset + MAX_LINE_PROBE as u64).min(len);
-            let probe = self.bytes(offset, probe_end);
+            let probe = self.slice_with_len(len, offset, probe_end);
             if let Some(pos) = memchr::memchr(b'\n', probe) {
                 let content_end = offset + pos as u64;
                 let next_offset = content_end + 1;
                 let display_end = content_end.min(offset + MAX_DISPLAY_BYTES as u64);
-                let raw = self.bytes(offset, display_end);
+                let raw = self.slice_with_len(len, offset, display_end);
                 let mut truncated = content_end > display_end;
                 let mut text = crate::encoding::decode_text(raw);
                 if display_end == content_end && text.ends_with('\r') {
@@ -395,7 +399,7 @@ impl LargeTextDoc {
             } else if probe_end >= len {
                 let content_end = len;
                 let display_end = content_end.min(offset + MAX_DISPLAY_BYTES as u64);
-                let raw = self.bytes(offset, display_end);
+                let raw = self.slice_with_len(len, offset, display_end);
                 let mut truncated = content_end > display_end;
                 let text = crate::encoding::decode_text(raw);
                 let text = finalize_line(&text, &mut truncated);
@@ -408,7 +412,7 @@ impl LargeTextDoc {
             } else {
                 // 超长行：只显示有界前缀，下一行起点优先向稀疏索引查询（避免扫描整行）。
                 let display_end = (offset + MAX_DISPLAY_BYTES as u64).min(len);
-                let raw = self.bytes(offset, display_end);
+                let raw = self.slice_with_len(len, offset, display_end);
                 let text = crate::encoding::decode_text(raw);
                 let mut truncated = true;
                 let text = finalize_line(&text, &mut truncated);

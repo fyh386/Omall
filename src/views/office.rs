@@ -266,20 +266,22 @@ fn office_markdown_view(
     let mut text_style = TextViewStyle::default();
     text_style.heading_base_font_size = px(15. * scale);
     text_style.is_dark = colors.is_dark;
+    // 按段落预分桶高亮范围，避免「段落数 × 匹配数」的全量过滤。
+    let mut buckets: Vec<Vec<(usize, usize, bool)>> = vec![Vec::new(); segments.len()];
+    for (i, m) in matches.iter().enumerate() {
+        if let Some(bucket) = buckets.get_mut(m.segment) {
+            bucket.push((m.start, m.end, i == current));
+        }
+    }
     let mut children: Vec<AnyElement> = Vec::new();
     for (idx, seg) in segments.iter().enumerate() {
         match seg {
             OfficeMdSegment::Text(text) => {
-                let seg_ranges: Vec<(usize, usize, bool)> = matches
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| m.segment == idx)
-                    .map(|(i, m)| (m.start, m.end, i == current))
-                    .collect();
+                let seg_ranges = &buckets[idx];
                 let rendered = if seg_ranges.is_empty() {
                     text.clone()
                 } else {
-                    SharedString::from(highlight_office_text(text, &seg_ranges))
+                    SharedString::from(highlight_office_text(text, seg_ranges))
                 };
                 children.push(
                     TextView::markdown(
