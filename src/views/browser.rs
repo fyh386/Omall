@@ -312,6 +312,16 @@ fn is_history_url(url: &str) -> bool {
     u.starts_with("http://") || u.starts_with("https://") || u.starts_with("file://")
 }
 
+fn is_allowed_navigation(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("file://")
+        || lower.starts_with("about:")
+        || lower.starts_with("data:")
+        || lower.starts_with("blob:")
+}
+
 fn normalize_url(input: &str) -> String {
     let s = input.trim();
     if s.is_empty() {
@@ -850,8 +860,8 @@ impl BrowserView {
             .with_focused(false)
             .with_initialization_script(HIDDEN_SCROLLBAR_JS)
             .with_navigation_handler(move |url| {
-                let _ = tx_nav.send(BrowserEvent::Navigating(id, url));
-                true
+                let _ = tx_nav.send(BrowserEvent::Navigating(id, url.clone()));
+                is_allowed_navigation(&url)
             })
             .with_on_page_load_handler(move |event, url| {
                 let finished = matches!(event, wry::PageLoadEvent::Finished);

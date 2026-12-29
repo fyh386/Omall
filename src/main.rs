@@ -25,6 +25,7 @@ mod dialog;
 mod dir_watch;
 mod docx;
 mod download;
+mod dpapi;
 mod encoding;
 mod everything;
 mod file_copy;

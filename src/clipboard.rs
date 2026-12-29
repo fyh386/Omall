@@ -495,8 +495,13 @@ fn capture_image(png: Vec<u8>) {
         return;
     }
     let blob_path = blobs.join(&blob_name);
-    if !blob_path.is_file() && fs::write(&blob_path, &png).is_err() {
-        return;
+    if !blob_path.is_file() {
+        let Ok(protected) = crate::dpapi::protect(&png) else {
+            return;
+        };
+        if fs::write(&blob_path, &protected).is_err() {
+            return;
+        }
     }
     let preview = match png_dimensions(&png) {
         Some((w, h)) => format!("图片 {w}×{h}"),
@@ -584,8 +589,13 @@ fn blobs_dir() -> PathBuf {
 }
 
 fn load_store() -> Store {
-    let Ok(text) = fs::read_to_string(history_file()) else {
+    let Ok(bytes) = fs::read(history_file()) else {
         return Store::default();
+    };
+    // 新格式为 DPAPI 密文；兼容旧版明文 JSON，下次保存时自动转为密文。
+    let text = match crate::dpapi::unprotect(&bytes) {
+        Ok(plain) => String::from_utf8_lossy(&plain).into_owned(),
+        Err(_) => String::from_utf8_lossy(&bytes).into_owned(),
     };
     let items: Vec<ClipItem> = serde_json::from_str(&text).unwrap_or_default();
     let blobs = blobs_dir();
@@ -613,9 +623,12 @@ fn save_store(items: &[ClipItem]) {
     let Ok(text) = serde_json::to_string_pretty(items) else {
         return;
     };
+    let Ok(protected) = crate::dpapi::protect(text.as_bytes()) else {
+        return;
+    };
     let file = history_file();
     let tmp = file.with_extension("json.tmp");
-    if fs::write(&tmp, text).is_ok() && fs::rename(&tmp, &file).is_err() {
+    if fs::write(&tmp, protected).is_ok() && fs::rename(&tmp, &file).is_err() {
         let _ = fs::remove_file(&tmp);
     }
 }
@@ -697,7 +710,8 @@ pub fn clear_all() {
 }
 
 pub fn image_bytes(blob: &str) -> Option<Vec<u8>> {
-    fs::read(blobs_dir().join(blob)).ok()
+    let bytes = fs::read(blobs_dir().join(blob)).ok()?;
+    Some(crate::dpapi::unprotect(&bytes).unwrap_or(bytes))
 }
 
 /// 把历史条目写回系统剪贴板（写入会被自动标记为自写，不重复入历史）。

@@ -31,6 +31,9 @@ pub struct CleanCategoryRule {
     #[serde(default)]
     pub whitelist: Vec<String>,
     pub roots: Vec<String>,
+    /// 白名单目录最近修改距今不足该小时数时跳过，避免删掉正在使用的缓存/临时文件。
+    #[serde(default)]
+    pub min_age_hours: Option<u64>,
 }
 
 fn default_risk() -> u8 {
@@ -236,6 +239,15 @@ fn scan_whitelist(
             }
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
             if white.contains(&name) {
+                if let Some(hours) = rule.min_age_hours
+                    && meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_none_or(|age| age.as_secs() < hours * 3600)
+                {
+                    continue;
+                }
                 if seen.insert(path_key(&path)) {
                     let (size, files) = dir_stats(&path, cancel);
                     targets.push(CleanTarget {
@@ -368,6 +380,7 @@ mod tests {
             max_depth: 3,
             whitelist: vec!["Cache".into()],
             roots: vec![root.to_string_lossy().into_owned()],
+            min_age_hours: None,
         };
         let result = scan_category(&rule, &AtomicBool::new(false));
         assert_eq!(result.targets.len(), 1);

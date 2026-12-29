@@ -33,8 +33,9 @@ mod imp {
     ) -> LRESULT {
         let state = states()
             .lock()
-            .ok()
-            .and_then(|m| m.get(&(hwnd as isize)).map(|s| (s.prev, s.edge)));
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(hwnd as isize))
+            .map(|s| (s.prev, s.edge));
         let Some((prev, edge)) = state else {
             return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
         };

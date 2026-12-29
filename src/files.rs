@@ -1012,10 +1012,12 @@ pub fn validate_new_name(name: &str) -> Result<String, String> {
         return Err("名称不能以点或空格结尾".into());
     }
     let stem = t.split('.').next().unwrap_or(t).to_ascii_uppercase();
+    // Windows 也保留上标数字设备名 COM¹/²/³、LPT¹/²/³。
+    let reserved_digit = |c: char| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³');
     if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit())
+            && stem.chars().count() == 4
+            && stem.chars().nth(3).is_some_and(reserved_digit))
     {
         return Err("名称是 Windows 保留设备名".into());
     }

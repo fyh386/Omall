@@ -146,7 +146,7 @@ pub fn load_api_key() -> String {
     let Ok(data) = std::fs::read(key_file()) else {
         return String::new();
     };
-    unprotect(&data)
+    crate::dpapi::unprotect(&data)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .unwrap_or_default()
@@ -158,84 +158,35 @@ pub fn save_api_key(key: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(file);
         return Ok(());
     }
-    let protected = protect(key.trim().as_bytes())?;
+    let protected = crate::dpapi::protect(key.trim().as_bytes())
+        .map_err(|e| format!("加密 API Key 失败：{e}"))?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败：{e}"))?;
     }
     std::fs::write(file, protected).map_err(|e| format!("保存 API Key 失败：{e}"))
 }
 
-#[cfg(windows)]
-fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
-    };
-
-    unsafe {
-        let input = CRYPT_INTEGER_BLOB {
-            cbData: data.len() as u32,
-            pbData: data.as_ptr() as *mut u8,
-        };
-        let mut output = CRYPT_INTEGER_BLOB {
-            cbData: 0,
-            pbData: std::ptr::null_mut(),
-        };
-        let ok = CryptProtectData(
-            &input,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        );
-        if ok == 0 {
-            return Err(format!(
-                "加密 API Key 失败：{}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        LocalFree(output.pbData as *mut core::ffi::c_void);
-        Ok(bytes)
+/// 只允许 https；本机回环地址允许 http 便于本地模型/测试。
+pub fn validate_base_url(base: &str) -> Result<(), String> {
+    let raw = base.trim();
+    if raw.is_empty() {
+        return Err("未配置 AI 服务地址".into());
     }
-}
-
-#[cfg(windows)]
-fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
-    };
-
-    unsafe {
-        let input = CRYPT_INTEGER_BLOB {
-            cbData: data.len() as u32,
-            pbData: data.as_ptr() as *mut u8,
-        };
-        let mut output = CRYPT_INTEGER_BLOB {
-            cbData: 0,
-            pbData: std::ptr::null_mut(),
-        };
-        let ok = CryptUnprotectData(
-            &input,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        );
-        if ok == 0 {
-            return Err(format!(
-                "解密 API Key 失败：{}",
-                std::io::Error::last_os_error()
-            ));
+    let parsed = url::Url::parse(raw).map_err(|e| format!("AI 服务地址无效：{e}"))?;
+    match parsed.scheme() {
+        "https" => Ok(()),
+        "http"
+            if parsed.host_str().is_some_and(|h| {
+                matches!(
+                    h.to_ascii_lowercase().as_str(),
+                    "localhost" | "127.0.0.1" | "::1" | "[::1]"
+                )
+            }) =>
+        {
+            Ok(())
         }
-        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        LocalFree(output.pbData as *mut core::ffi::c_void);
-        Ok(bytes)
+        "http" => Err("AI 服务地址必须使用 https（仅 localhost/127.0.0.1 允许 http）".into()),
+        other => Err(format!("不支持的 AI 服务地址协议：{other}")),
     }
 }
 
@@ -566,6 +517,7 @@ fn run_chat(
     tx: &Sender<AiEvent>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
+    validate_base_url(&config.base_url)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1389,9 +1341,10 @@ mod tests {
     #[test]
     fn dpapi_roundtrip() {
         let secret = b"sk-test-123";
-        let protected = protect(secret).unwrap();
+        let protected = crate::dpapi::protect(secret).unwrap();
         assert_ne!(protected, secret);
-        assert_eq!(unprotect(&protected).unwrap(), secret);
+        assert_eq!(crate::dpapi::unprotect(&protected).unwrap(), secret);
+        assert!(crate::dpapi::unprotect(b"not dpapi data").is_err());
     }
 }
 /// 设置页「测试连接」：发送极短的非流式请求验证地址、模型与 Key。
@@ -1399,6 +1352,7 @@ pub fn test_connection(config: AiConfig) -> Result<String, String> {
     if !config.is_configured() {
         return Err("请先填写服务地址与模型".into());
     }
+    validate_base_url(&config.base_url)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -1082,7 +1082,7 @@ mod win {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, FindWindowW, GWL_STYLE, GetClassNameW, GetWindowLongPtrW,
-        GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+        GetWindowThreadProcessId, IsWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
     };
 
     pub use windows_sys::Win32::UI::Controls::{LVS_AUTOARRANGE, LVS_EX_SNAPTOGRID};
@@ -1093,6 +1093,7 @@ mod win {
 
     pub struct DesktopListView {
         hwnd: HWND,
+        pid: u32,
         origin: (i32, i32),
         proc: *mut c_void,
         remote: *mut c_void,
@@ -1150,6 +1151,7 @@ mod win {
             }
             Ok(Self {
                 hwnd,
+                pid,
                 origin: (pt.x, pt.y),
                 proc,
                 remote,
@@ -1160,7 +1162,20 @@ mod win {
             self.origin
         }
 
+        /// 句柄可能被系统复用：消息与跨进程内存操作前确认窗口仍属于打开时的桌面进程。
+        fn still_valid(&self) -> bool {
+            if unsafe { IsWindow(self.hwnd) } == 0 {
+                return false;
+            }
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(self.hwnd, &mut pid) };
+            pid == self.pid
+        }
+
         pub fn msg(&self, msg: u32, wparam: usize, lparam: isize) -> isize {
+            if !self.still_valid() {
+                return 0;
+            }
             let mut out: usize = 0;
             let r = unsafe {
                 SendMessageTimeoutW(
@@ -1234,6 +1249,9 @@ mod win {
         }
 
         pub fn read_position(&self, idx: usize) -> Result<(i32, i32), String> {
+            if !self.still_valid() {
+                return Err("桌面窗口已失效".into());
+            }
             let remote_pt = self.remote as *mut POINT;
             let ok = self.msg(LVM_GETITEMPOSITION, idx, remote_pt as isize);
             if ok == 0 {
@@ -1266,6 +1284,9 @@ mod win {
         }
 
         fn read_rect(&self, idx: usize) -> Option<(i32, i32)> {
+            if !self.still_valid() {
+                return None;
+            }
             let remote_rect = self.remote as *mut RECT;
             // LVM_GETITEMRECT 要求 RECT.left 先写入 LVIR_BOUNDS(0)，否则复用的远程缓冲区会带上旧值
             let bounds = RECT {
@@ -1316,6 +1337,9 @@ mod win {
         }
 
         fn read_name(&self, idx: usize) -> Result<String, String> {
+            if !self.still_valid() {
+                return Ok(format!("#{idx}"));
+            }
             let item_size = std::mem::size_of::<LVITEMW>();
             let remote_item = self.remote as *mut LVITEMW;
             let remote_text = unsafe { (self.remote as *mut u8).add(item_size) as *mut u16 };

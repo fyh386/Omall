@@ -18,6 +18,9 @@ pub(super) struct HlsPlaylist {
 }
 
 const FINGERPRINT_FILE: &str = "playlist.fingerprint";
+/// 单个媒体分片/初始化分片的下载内存上限，防止超大响应拖垮进程。
+const MAX_SEGMENT_BYTES: usize = 512 * 1024 * 1024;
+const MAX_INIT_BYTES: usize = 64 * 1024 * 1024;
 
 /// 播放列表指纹（FNV-1a）：覆盖初始化分片、分片地址/序号与密钥 URI/IV。
 pub(super) fn playlist_fingerprint(playlist: &HlsPlaylist) -> String {
@@ -358,7 +361,7 @@ pub(super) async fn hls_worker(ctx: Arc<HlsCtx>) -> Result<(), String> {
                 &ctx.client,
                 &ctx.limiter,
                 &seg.url,
-                None,
+                Some(MAX_SEGMENT_BYTES),
                 Some(&ctx.progress),
             )
             .await
@@ -556,9 +559,14 @@ pub(super) async fn run_hls_task(
         if let Some(init_url) = &playlist.init_url {
             let init_path = temp_dir.join("init.bin");
             if !init_path.exists() {
-                let bytes =
-                    fetch_bytes_with_retry(&client, &limiter, init_url, None, Some(&progress))
-                        .await?;
+                let bytes = fetch_bytes_with_retry(
+                    &client,
+                    &limiter,
+                    init_url,
+                    Some(MAX_INIT_BYTES),
+                    Some(&progress),
+                )
+                .await?;
                 let part = temp_dir.join("init.part");
                 tokio::fs::write(&part, &bytes)
                     .await

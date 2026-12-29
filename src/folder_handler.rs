@@ -367,7 +367,12 @@ pub fn apply_for(exe: &Path, win_e: bool) -> Result<(), String> {
         specs.extend(win_e_specs(exe));
     }
     for spec in &specs {
-        write_spec(&hkcu, spec, &mut backup)?;
+        if let Err(err) = write_spec(&hkcu, spec, &mut backup) {
+            // 写入中途失败也先落盘已记录的旧值，保证 restore() 能回滚已写入的项。
+            let _ = save_backup(&path, &backup);
+            return Err(err);
+        }
+        let _ = save_backup(&path, &backup);
     }
 
     if !win_e {

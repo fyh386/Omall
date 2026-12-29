@@ -139,12 +139,7 @@ pub fn list_children(doc: &ArchiveDoc, current_dir: &str) -> Vec<ArchiveItem> {
         }
     }
     let mut items: Vec<ArchiveItem> = dirs.into_values().chain(files.into_values()).collect();
-    items.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    items.sort_by_cached_key(|item| (!item.is_dir, item.name.to_lowercase(), item.name.clone()));
     items
 }
 
@@ -1908,7 +1903,7 @@ fn with_entry_reader<T>(
             let mut result: Option<Result<T, String>> = None;
             let mut f = Some(f);
             let mut idx = 0usize;
-            let scan = reader.for_each_entries_with_decision(|_entry, data| {
+            let scan = reader.for_each_entries_with_decision(|entry, data| {
                 if idx == index {
                     let mut limited = (&mut *data).take(cap);
                     if let Some(func) = f.take() {
@@ -1919,6 +1914,12 @@ fn with_entry_reader<T>(
                     Ok(sevenz_rust2::EntryDecision::Stop)
                 } else {
                     idx += 1;
+                    // 7Z 固体块需要顺序解码前面的条目；跳过前先按声明大小与 cap 双重封顶，防止炸弹拖垮预览。
+                    if entry.size > cap {
+                        return Err(sevenz_rust2::Error::Other(
+                            format!("7Z 跳过的前置条目过大：{}", entry.name).into(),
+                        ));
+                    }
                     Ok(sevenz_rust2::EntryDecision::Continue)
                 }
             });
@@ -2316,8 +2317,9 @@ fn entry_digest(
     fmt: Format,
     index: usize,
     password: Option<&str>,
+    max_entry_bytes: u64,
 ) -> Result<(u64, String), String> {
-    let (digest, size) = with_entry_reader(path, fmt, index, password, u64::MAX, |r| {
+    let (digest, size) = with_entry_reader(path, fmt, index, password, max_entry_bytes, |r| {
         digest_reader("sha256", r)
     })?;
     Ok((size, digest))
@@ -2366,8 +2368,10 @@ pub fn diff_archives(
                 patch: None,
             }),
             (Some(l), Some(r)) => {
-                let (lsize, lhash) = entry_digest(left, lfmt, l.index, password)?;
-                let (rsize, rhash) = entry_digest(right, rfmt, r.index, password)?;
+                let (lsize, lhash) =
+                    entry_digest(left, lfmt, l.index, password, limits.max_entry_bytes)?;
+                let (rsize, rhash) =
+                    entry_digest(right, rfmt, r.index, password, limits.max_entry_bytes)?;
                 if lsize == rsize && lhash == rhash {
                     continue;
                 }
@@ -3193,19 +3197,34 @@ fn extract_zip_parallel(
     impl io::Write for Bounded<'_> {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             let room_entry = self.entry_limit.saturating_sub(self.written);
-            let room_total = self.total_limit.saturating_sub(
-                self.total_shared
-                    .load(Ordering::Relaxed)
-                    .saturating_add(self.written),
-            );
-            let room = room_entry.min(room_total);
-            if room == 0 {
+            let want = room_entry.min(buf.len() as u64);
+            if want == 0 {
                 self.hit = true;
                 return Err(io::Error::new(io::ErrorKind::WriteZero, "limit"));
             }
-            let take = (buf.len() as u64).min(room) as usize;
-            self.file.write_all(&buf[..take])?;
-            self.written += take as u64;
+            // 原子预占总限额额度，避免多线程同时写入时合计超过 max_total_bytes。
+            let reserved = loop {
+                let cur = self.total_shared.load(Ordering::Acquire);
+                let avail = self.total_limit.saturating_sub(cur);
+                if avail == 0 {
+                    self.hit = true;
+                    return Err(io::Error::new(io::ErrorKind::WriteZero, "limit"));
+                }
+                let take = want.min(avail);
+                if self
+                    .total_shared
+                    .compare_exchange_weak(cur, cur + take, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+                {
+                    break take;
+                }
+            };
+            let take = reserved as usize;
+            if let Err(e) = self.file.write_all(&buf[..take]) {
+                self.total_shared.fetch_sub(reserved, Ordering::AcqRel);
+                return Err(e);
+            }
+            self.written += reserved;
             if take < buf.len() {
                 self.hit = true;
                 return Err(io::Error::new(io::ErrorKind::WriteZero, "limit"));
@@ -3325,13 +3344,6 @@ fn extract_zip_parallel(
                             }
                             out.written
                         };
-                        if written > 0 {
-                            let total =
-                                shared_total.fetch_add(written, Ordering::Relaxed) + written;
-                            if total > limits.max_total_bytes {
-                                return Err("解压总大小超过安全上限".into());
-                            }
-                        }
                         bytes.fetch_add(written, Ordering::Relaxed);
                         files.fetch_add(1, Ordering::Relaxed);
                         Ok(written)
@@ -3508,8 +3520,8 @@ fn extract_into(
                         let opts = rar_rs::ExtractOptions {
                             safe_paths: true,
                             skip_links: true,
-                            max_unpacked_bytes: Some(MAX_ENTRY_BYTES),
-                            max_total_unpacked_bytes: Some(MAX_TOTAL_BYTES),
+                            max_unpacked_bytes: Some(limits.max_entry_bytes),
+                            max_total_unpacked_bytes: Some(limits.max_total_bytes),
                             ..Default::default()
                         }
                         .with_cancel(cancel.clone());
@@ -4076,7 +4088,7 @@ mod tests {
     }
 
     fn minimal_rar4_stored(name_raw: &[u8], data: &[u8]) -> Vec<u8> {
-        let mut out = b"Rar! ".to_vec();
+        let mut out = b"Rar!\x1a\x07\x00".to_vec();
         let mut main_body = vec![0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0];
         let main_crc = (test_crc32(&main_body) & 0xffff) as u16;
         out.extend_from_slice(&main_crc.to_le_bytes());

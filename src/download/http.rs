@@ -43,6 +43,8 @@ pub(super) fn filename_from_headers(headers: &HeaderMap, final_url: &str) -> Opt
     Url::parse(final_url).ok().and_then(|u| url_basename(&u))
 }
 
+const MAX_HTTP_FILE_BYTES: u64 = 512 * 1024 * 1024 * 1024;
+
 pub(super) async fn probe_http(
     client: &Client,
     url: &str,
@@ -64,6 +66,9 @@ pub(super) async fn probe_http(
             .and_then(parse_content_range_total)
             .unwrap_or(0);
         drop(resp);
+        if total > MAX_HTTP_FILE_BYTES {
+            return Err(format!("文件大小超过上限（{MAX_HTTP_FILE_BYTES} 字节）"));
+        }
         Ok((total, total > 0, filename))
     } else if status.is_success() {
         let total = resp
@@ -76,6 +81,9 @@ pub(super) async fn probe_http(
             })
             .unwrap_or(0);
         drop(resp);
+        if total > MAX_HTTP_FILE_BYTES {
+            return Err(format!("文件大小超过上限（{MAX_HTTP_FILE_BYTES} 字节）"));
+        }
         Ok((total, false, filename))
     } else {
         Err(format!("服务器返回 HTTP {}", status.as_u16()))

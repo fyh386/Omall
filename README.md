@@ -235,7 +235,8 @@ omall.exe D:\downloads\demo.torrent     :: 下载
 
 ```bash
 # Rust 1.100+（x86_64-pc-windows-msvc）
-cargo build --release
+# 发布构建映射构建机路径，避免用户名/本机目录进入 exe 的 panic 信息
+RUSTFLAGS="--remap-path-prefix=$USERPROFILE=.cargo-home" cargo build --release
 # 产物：target/release/omall.exe
 
 cargo test --bin omall                      # 单元测试
@@ -681,7 +682,8 @@ omall.exe D:\downloads\demo.torrent     :: downloads
 
 ```bash
 # Rust 1.100+ (x86_64-pc-windows-msvc)
-cargo build --release
+# Remap build-machine paths so the username/local directories never leak into panic strings
+RUSTFLAGS="--remap-path-prefix=$USERPROFILE=.cargo-home" cargo build --release
 # Output: target/release/omall.exe
 
 cargo test --bin omall                      # unit tests

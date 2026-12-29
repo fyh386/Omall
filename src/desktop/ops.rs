@@ -28,9 +28,27 @@ pub fn unique_target(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{stem}-{}", crate::desktop::store::now_secs()))
 }
 
+fn is_link_like(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
+}
+
 fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     let meta =
         fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
+    if is_link_like(&meta) {
+        return Err(format!("不支持复制或移动链接/联接点：{}", src.display()));
+    }
     if meta.is_dir() {
         fs::create_dir_all(dst).map_err(|e| format!("创建目录失败：{e}"))?;
         for ent in fs::read_dir(src).map_err(|e| format!("读取目录失败：{e}"))? {
@@ -50,6 +68,11 @@ fn copy_recursive(src: &Path, dst: &Path) -> Result<(), String> {
 fn remove_source(src: &Path) -> Result<(), String> {
     let meta =
         fs::symlink_metadata(src).map_err(|e| format!("读取 {} 失败：{e}", src.display()))?;
+    if is_link_like(&meta) {
+        return fs::remove_file(src)
+            .or_else(|_| fs::remove_dir(src))
+            .map_err(|e| format!("删除链接失败：{e}"));
+    }
     if meta.is_dir() {
         fs::remove_dir_all(src).map_err(|e| format!("删除源目录失败：{e}"))
     } else {

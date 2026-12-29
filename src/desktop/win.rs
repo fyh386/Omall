@@ -141,11 +141,8 @@ fn find_desktop_listview() -> Option<isize> {
     let listview = wide("SysListView32");
     let workerw = wide("WorkerW");
     unsafe {
-        let mut shell = FindWindowW(progman.as_ptr(), std::ptr::null());
-        if shell.is_null() {
-            // 某些桌面环境只有 WorkerW/TopLevel 宿主
-            shell = std::ptr::null_mut();
-        }
+        // 某些桌面环境只有 WorkerW/TopLevel 宿主，此时 shell 为空，继续向下查找。
+        let shell = FindWindowW(progman.as_ptr(), std::ptr::null());
         let mut def = FindWindowExW(
             shell,
             std::ptr::null_mut(),

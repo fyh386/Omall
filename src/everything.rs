@@ -290,13 +290,15 @@ fn find_dll() -> Option<PathBuf> {
         .find_map(absolute_candidate)
 }
 
+const MAX_WIDE_LEN: usize = 32 * 1024;
+
 fn wide_string(ptr: *const u16) -> String {
     if ptr.is_null() {
         return String::new();
     }
     let mut len = 0usize;
     unsafe {
-        while *ptr.add(len) != 0 {
+        while len < MAX_WIDE_LEN && *ptr.add(len) != 0 {
             len += 1;
         }
         String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))

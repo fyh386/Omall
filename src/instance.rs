@@ -155,8 +155,8 @@ mod imp {
         WriteFile,
     };
     use windows_sys::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
+        PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
     };
 
     const PIPE_BUF_SIZE: u32 = 8192;
@@ -212,6 +212,11 @@ mod imp {
                     break;
                 }
             }
+            if !verify_client(handle) {
+                let _ = unsafe { write_all(handle, &[0]) };
+                unsafe { DisconnectNamedPipe(handle) };
+                continue;
+            }
             let req = read_request(handle);
             let ack = [u8::from(req.is_some())];
             let written = unsafe { write_all(handle, &ack) };
@@ -226,6 +231,44 @@ mod imp {
             }
         }
         unsafe { CloseHandle(handle) };
+    }
+
+    /// 仅接受与本程序同一可执行文件的客户端，防止同用户其他进程伪造转发请求。
+    fn verify_client(handle: HANDLE) -> bool {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        };
+        let mut pid = 0u32;
+        if unsafe { GetNamedPipeClientProcessId(handle, &mut pid) } == 0 || pid == 0 {
+            return false;
+        }
+        let Some(ours) = std::env::current_exe()
+            .ok()
+            .and_then(|p| std::fs::canonicalize(p).ok())
+        else {
+            return false;
+        };
+        let client = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if client.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = unsafe {
+            QueryFullProcessImageNameW(client, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len)
+        };
+        unsafe { CloseHandle(client) };
+        if ok == 0 || len == 0 {
+            return false;
+        }
+        let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+        let Ok(client_path) = std::fs::canonicalize(&path) else {
+            return false;
+        };
+        client_path
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&ours.to_string_lossy())
     }
 
     fn read_request(handle: HANDLE) -> Option<CliRequest> {

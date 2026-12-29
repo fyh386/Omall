@@ -137,6 +137,9 @@ pub fn default_rules() -> Vec<AssocRule> {
 fn exe_paths() -> Result<(String, String), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe_display = exe.display().to_string();
+    if exe_display.contains('"') {
+        return Err("程序路径包含非法引号，无法注册文件关联".into());
+    }
     let command = format!("\"{exe_display}\" \"%1\"");
     Ok((exe_display, command))
 }

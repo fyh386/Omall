@@ -152,7 +152,11 @@ fn init_runtime(pref_last_check: i64) {
     if let Ok(text) = std::fs::read_to_string(&pending_path)
         && let Ok(pending) = serde_json::from_str::<PendingUpdate>(&text)
     {
-        if is_newer(&pending.info.version, current_version()) && pending.path.is_file() {
+        // pending.json 位于用户可写目录，只信任 updates 目录内的已下载文件路径。
+        let path_ok = std::fs::canonicalize(&dir)
+            .ok()
+            .is_some_and(|d| std::fs::canonicalize(&pending.path).is_ok_and(|p| p.starts_with(&d)));
+        if path_ok && is_newer(&pending.info.version, current_version()) && pending.path.is_file() {
             let path = pending.path.clone();
             set_phase(UpdatePhase::Ready {
                 info: pending.info,
@@ -161,7 +165,9 @@ fn init_runtime(pref_last_check: i64) {
             return;
         }
         let _ = std::fs::remove_file(&pending_path);
-        let _ = std::fs::remove_file(&pending.path);
+        if path_ok {
+            let _ = std::fs::remove_file(&pending.path);
+        }
     }
     if pref_last_check > 0 && read_last_check() == 0 {
         write_last_check(pref_last_check);
@@ -341,6 +347,12 @@ fn download_update_file(
             .map_err(|e| format!("下载更新中断：{e}"))?
         {
             let bytes: &[u8] = chunk.as_ref();
+            if done + bytes.len() as u64 > asset.size {
+                return Err(format!(
+                    "更新文件超出声明大小（{} 字节），已中止",
+                    asset.size
+                ));
+            }
             hasher.update(bytes);
             file.write_all(bytes)
                 .map_err(|e| format!("写入更新文件失败：{e}"))?;
@@ -349,6 +361,12 @@ fn download_update_file(
             crate::self_monitor::add_rx(bytes.len() as u64);
         }
         file.flush().map_err(|e| format!("写入更新文件失败：{e}"))?;
+        if done != asset.size {
+            return Err(format!(
+                "更新文件大小不符（期望 {} 字节，实际 {done} 字节）",
+                asset.size
+            ));
+        }
         let digest = hasher.finalize();
         let actual = hex_lower(digest.as_slice());
         if !actual.eq_ignore_ascii_case(&asset.sha256) {
@@ -373,14 +391,34 @@ fn hex_lower(bytes: &[u8]) -> String {
 }
 
 fn verify_file_sha256(path: &Path, expected: &str) -> Result<(), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("读取更新文件失败：{e}"))?;
-    let digest = Sha256::digest(&bytes);
-    let actual = hex_lower(digest.as_slice());
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).map_err(|e| format!("读取更新文件失败：{e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("读取更新文件失败：{e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let actual = hex_lower(hasher.finalize().as_slice());
     if actual.eq_ignore_ascii_case(expected) {
         Ok(())
     } else {
         Err(format!("更新文件校验失败：期望 {expected}，实际 {actual}"))
     }
+}
+
+/// 用系统目录下的绝对路径启动 PowerShell，避免从当前目录/程序目录解析到被替换的同名程序。
+fn powershell_exe() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
 }
 
 const HELPER_SCRIPT_TEXT: &str = r#"param([int]$OldPid, [string]$Exe, [string]$Staged, [string]$Backup)
@@ -416,6 +454,15 @@ pub fn install_ready() -> Result<(), String> {
         return Err("更新缺少校验信息，已拒绝安装".into());
     };
     verify_file_sha256(&downloaded, &asset.sha256)?;
+    let actual_len = std::fs::metadata(&downloaded)
+        .map_err(|e| format!("读取更新文件失败：{e}"))?
+        .len();
+    if actual_len != asset.size {
+        return Err(format!(
+            "更新文件大小校验失败：期望 {}，实际 {actual_len}",
+            asset.size
+        ));
+    }
     let exe = std::env::current_exe().map_err(|e| format!("读取程序路径失败：{e}"))?;
     let exe_dir = exe
         .parent()
@@ -429,7 +476,7 @@ pub fn install_ready() -> Result<(), String> {
     std::fs::write(&script, HELPER_SCRIPT_TEXT)
         .map_err(|e| format!("写入更新 helper 失败：{e}"))?;
     let backup = exe_old_path(&exe);
-    let mut cmd = std::process::Command::new("powershell.exe");
+    let mut cmd = std::process::Command::new(powershell_exe());
     cmd.args([
         "-NoProfile",
         "-ExecutionPolicy",

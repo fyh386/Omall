@@ -43,6 +43,7 @@
       "description": "Chrome / Edge / Firefox / Brave / Opera / QQ浏览器 / 360浏览器 的网页与代码缓存（不含 Cookie、密码、书签与登录状态）。",
       "risk": 2,
       "mode": "whitelist",
+      "min_age_hours": 24,
       "max_depth": 3,
       "whitelist": ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "GPUPersistentCache", "cache2"],
       "roots": [
@@ -64,6 +65,7 @@
       "description": "Claude Code / Codex / Cursor / Trae / Windsurf / Continue / CodeBuddy / Gemini CLI / Doubao 等客户端缓存（仅匹配 Cache、日志、崩溃报告等明确缓存目录）。",
       "risk": 2,
       "mode": "whitelist",
+      "min_age_hours": 24,
       "max_depth": 3,
       "whitelist": ["Cache", "cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData", "CachedExtensions", "logs", "log", "Crashpad", "crash-reports", "ScriptCache", "tmp"],
       "roots": [
@@ -96,6 +98,7 @@
       "description": "微信 / QQ / 钉钉 / 飞书 等聊天软件的临时缓存与日志（仅匹配明确的 Cache / Temp / Log 等目录名，不清理聊天记录、图片和接收文件）。",
       "risk": 2,
       "mode": "whitelist",
+      "min_age_hours": 24,
       "max_depth": 4,
       "whitelist": ["Cache", "cache", "Temp", "temp", "tmp", "Thumb", "thumb", "Thumbnails", "Log", "Logs", "logs", "log", "nt_temp", "webcache", "WebCache"],
       "roots": [
