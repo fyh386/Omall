@@ -1,5 +1,24 @@
 use super::*;
 
+impl FilesState {
+    pub(super) fn poll_ctx_shell(&mut self) -> bool {
+        let result = match self.ctx_shell_rx.as_ref() {
+            Some(rx) => rx.try_recv(),
+            None => return false,
+        };
+        self.ctx_shell_rx = None;
+        match result {
+            Ok(model) => {
+                if self.context_menu.is_some() {
+                    self.ctx_shell = model;
+                }
+                true
+            }
+            Err(_) => true,
+        }
+    }
+}
+
 impl Omall {
     pub(super) fn render_files_context_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let card = theme::panel_bg();
@@ -19,6 +38,42 @@ impl Omall {
             .as_ref()
             .filter(|e| !e.is_dir)
             .and_then(|e| self.omall_feature_for(&e.path, cx));
+
+        // 原生 Shell 菜单：按当前选中文件 / 当前目录懒枚举，按目标去重只构建一次。
+        if !is_recycle {
+            let (shell_paths, shell_bg, shell_key) = if entries.is_empty() {
+                match self.files.active_pane().location.clone() {
+                    Location::Dir(dir) => (
+                        Vec::new(),
+                        Some(dir.clone()),
+                        format!("bg|{}", dir.display()),
+                    ),
+                    _ => (Vec::new(), None, String::new()),
+                }
+            } else {
+                let paths: Vec<PathBuf> = entries
+                    .iter()
+                    .filter(|e| !e.is_drive)
+                    .map(|e| e.path.clone())
+                    .collect();
+                if paths.is_empty() {
+                    (paths, None, String::new())
+                } else {
+                    let mut parts: Vec<String> =
+                        paths.iter().map(|p| p.display().to_string()).collect();
+                    parts.sort();
+                    (paths, None, format!("files|{}", parts.join("|")))
+                }
+            };
+            if !shell_key.is_empty() && self.files.ctx_shell_key != shell_key {
+                self.files.ctx_shell_key = shell_key;
+                self.files.ctx_expanded.clear();
+                self.files.ctx_shell = None;
+                let (tx, rx) = mpsc::channel();
+                self.files.ctx_shell_rx = Some(rx);
+                crate::shell_menu::build_async(shell_paths, shell_bg, tx);
+            }
+        }
 
         let hidden_menu = cx.global::<Prefs>().context_menu_hidden.clone();
         let item = |id: &'static str, label: String, is_danger: bool| {
@@ -233,6 +288,15 @@ impl Omall {
                             }))
                             .into_any_element(),
                     );
+                    rows.push(
+                        item("files-ctx-assoc-add", "加入关联…".into(), false)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                                this.files.context_menu = None;
+                                this.files.begin_add_assoc();
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
                     rows.push(separator());
                 }
             }
@@ -401,6 +465,26 @@ impl Omall {
             }
         }
 
+        if !is_recycle && let Some(model) = self.files.ctx_shell.clone() {
+            let filtered = filter_shell_entries(&model.entries);
+            if filtered.iter().any(|entry| !entry.separator) {
+                rows.push(separator());
+                rows.push(
+                    div()
+                        .px(px(9.))
+                        .pt(px(4.))
+                        .pb(px(2.))
+                        .text_size(theme::text_micro())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink2().opacity(0.8))
+                        .child(crate::i18n::t("系统菜单"))
+                        .into_any_element(),
+                );
+                let expanded = self.files.ctx_expanded.clone();
+                push_shell_rows(&mut rows, &filtered, 0, "s", &expanded, &model, cx);
+            }
+        }
+
         div()
             .id("files-ctx-backdrop")
             .absolute()
@@ -435,5 +519,210 @@ impl Omall {
                     .children(rows),
             )
             .into_any_element()
+    }
+}
+
+/// 归一化原生菜单文案用于去重：去助记符 &、去掉快捷键括号与首尾空白。
+fn normalize_shell_label(label: &str) -> String {
+    let cleaned: String = label.chars().filter(|c| *c != '&').collect();
+    let trimmed = cleaned.trim();
+    let base = trimmed.split(['(', '（']).next().unwrap_or(trimmed).trim();
+    base.to_lowercase()
+}
+
+fn shell_label_duplicates_ours(norm: &str) -> bool {
+    if norm.contains("omall") {
+        return true;
+    }
+    const SKIP: &[&str] = &[
+        "打开",
+        "open",
+        "用系统默认程序打开",
+        "打开方式",
+        "open with",
+        "属性",
+        "properties",
+        "复制",
+        "copy",
+        "剪切",
+        "cut",
+        "删除",
+        "delete",
+        "重命名",
+        "rename",
+        "还原",
+        "restore",
+        "复制路径",
+        "copy as path",
+        "复制文件地址",
+        "在终端中打开",
+        "open in terminal",
+        "在资源管理器中显示",
+        "show in explorer",
+        "新建",
+        "new",
+        "新建文件夹",
+        "new folder",
+        "新建文本文档",
+        "new text document",
+        "粘贴",
+        "paste",
+        "刷新",
+        "refresh",
+        "固定到快速访问",
+        "pin to quick access",
+        "查看",
+        "view",
+        "排序方式",
+        "sort by",
+        "分组依据",
+        "group by",
+    ];
+    SKIP.contains(&norm)
+}
+
+fn trim_shell_separators(
+    entries: Vec<crate::shell_menu::ShellMenuEntry>,
+) -> Vec<crate::shell_menu::ShellMenuEntry> {
+    let mut out: Vec<crate::shell_menu::ShellMenuEntry> = Vec::new();
+    for entry in entries {
+        if entry.separator {
+            if out.is_empty() || out.last().is_some_and(|last| last.separator) {
+                continue;
+            }
+        }
+        out.push(entry);
+    }
+    while out.last().is_some_and(|last| last.separator) {
+        out.pop();
+    }
+    out
+}
+
+fn filter_shell_entries(
+    entries: &[crate::shell_menu::ShellMenuEntry],
+) -> Vec<crate::shell_menu::ShellMenuEntry> {
+    let mut out: Vec<crate::shell_menu::ShellMenuEntry> = Vec::new();
+    for entry in entries {
+        if entry.separator {
+            if !out.is_empty() && !out.last().is_some_and(|last| last.separator) {
+                out.push(entry.clone());
+            }
+            continue;
+        }
+        let norm = normalize_shell_label(&entry.label);
+        if norm.is_empty() || shell_label_duplicates_ours(&norm) {
+            continue;
+        }
+        if entry.children.is_empty() {
+            if entry.command.is_none() {
+                continue;
+            }
+            out.push(entry.clone());
+        } else {
+            let children = trim_shell_separators(filter_shell_entries(&entry.children));
+            if !children.is_empty() {
+                let mut item = entry.clone();
+                item.children = children;
+                item.command = None;
+                out.push(item);
+            }
+        }
+    }
+    trim_shell_separators(out)
+}
+
+fn push_shell_rows(
+    rows: &mut Vec<AnyElement>,
+    entries: &[crate::shell_menu::ShellMenuEntry],
+    depth: usize,
+    prefix: &str,
+    expanded: &HashSet<String>,
+    model: &crate::shell_menu::ShellMenuModel,
+    cx: &mut Context<Omall>,
+) {
+    let ink = theme::ink();
+    let ink2 = theme::ink2();
+    let accent = theme::accent();
+    let line = theme::stroke();
+    let soft = theme::hover_strong();
+    for (i, entry) in entries.iter().enumerate() {
+        let key = format!("{prefix}-{i}");
+        if entry.separator {
+            rows.push(div().h(px(1.)).bg(line).my(px(3.)).into_any_element());
+            continue;
+        }
+        let indent = 9.0 + depth as f32 * 14.0;
+        let mut row = div()
+            .id(SharedString::from(format!("files-ctx-shell-{key}")))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .h(px(28.))
+            .pl(px(indent))
+            .pr(px(9.))
+            .rounded(theme::radius_xs())
+            .text_size(theme::text_meta())
+            .text_color(if entry.enabled {
+                ink
+            } else {
+                ink2.opacity(0.45)
+            })
+            .child(entry.label.clone());
+        if entry.checked {
+            row = row.child(
+                div()
+                    .text_size(theme::text_caption())
+                    .text_color(accent)
+                    .child("✓"),
+            );
+        }
+        if !entry.children.is_empty() {
+            let is_open = expanded.contains(&key);
+            let key_toggle = key.clone();
+            rows.push(
+                row.cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .child(div().flex_1())
+                    .child(assets::icon(
+                        if is_open {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        11.,
+                        ink2,
+                    ))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        if !this.files.ctx_expanded.remove(&key_toggle) {
+                            this.files.ctx_expanded.insert(key_toggle.clone());
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            if is_open {
+                push_shell_rows(rows, &entry.children, depth + 1, &key, expanded, model, cx);
+            }
+        } else if let Some(command) = entry.command {
+            if entry.enabled {
+                let paths = model.paths.clone();
+                let background = model.background.clone();
+                rows.push(
+                    row.cursor_pointer()
+                        .hover(move |s| s.bg(soft))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                            this.files.context_menu = None;
+                            crate::shell_menu::invoke(paths.clone(), background.clone(), command);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            } else {
+                rows.push(row.into_any_element());
+            }
+        } else {
+            rows.push(row.into_any_element());
+        }
     }
 }

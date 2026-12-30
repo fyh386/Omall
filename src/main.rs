@@ -51,6 +51,7 @@ mod screenshot;
 mod search;
 mod self_monitor;
 mod settings;
+mod shell_menu;
 mod startup;
 mod style_fonts;
 mod system_info;

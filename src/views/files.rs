@@ -19,6 +19,7 @@ use crate::prefs::Prefs;
 use crate::theme;
 
 mod actions;
+mod assoc_dialog;
 mod conflict;
 mod context_menu;
 mod dnd;
@@ -449,6 +450,11 @@ pub struct FilesState {
     context_menu: Option<(f32, f32)>,
     lock_dialog: Option<locks::LockDialogState>,
     lock_pending: Option<Receiver<locks::LockMsg>>,
+    assoc_dialog: Option<assoc_dialog::AssocDialogState>,
+    ctx_shell: Option<crate::shell_menu::ShellMenuModel>,
+    ctx_shell_key: String,
+    ctx_shell_rx: Option<Receiver<Option<crate::shell_menu::ShellMenuModel>>>,
+    ctx_expanded: HashSet<String>,
     root_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     viewport: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     last_viewport: Option<(f32, f32, f32, f32)>,
@@ -712,6 +718,11 @@ impl FilesState {
             context_menu: None,
             lock_dialog: None,
             lock_pending: None,
+            assoc_dialog: None,
+            ctx_shell: None,
+            ctx_shell_key: String::new(),
+            ctx_shell_rx: None,
+            ctx_expanded: HashSet::new(),
             root_bounds: Rc::new(Cell::new(None)),
             viewport: Rc::new(Cell::new(None)),
             last_viewport: None,
@@ -1125,6 +1136,9 @@ impl FilesState {
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
         if self.poll_lock() {
+            changed = true;
+        }
+        if self.poll_ctx_shell() {
             changed = true;
         }
         if thumbs::take_clear_request() {

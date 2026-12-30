@@ -11,11 +11,12 @@ const HISTORY_SCOPE_OPTIONS: [(&str, &str); 7] = [
     ("download", "下载"),
 ];
 
-const CONTEXT_MENU_OPTIONS: [(&str, &str); 27] = [
+const CONTEXT_MENU_OPTIONS: [(&str, &str); 28] = [
     ("files-ctx-open-dir", "打开文件夹"),
     ("files-ctx-omall-extract", "使用 omall 解压…"),
     ("files-ctx-system-open", "用系统默认程序打开"),
     ("files-ctx-open-with", "打开方式…"),
+    ("files-ctx-assoc-add", "加入关联"),
     ("files-ctx-copy", "复制"),
     ("files-ctx-cut", "剪切"),
     ("files-ctx-rename", "重命名"),

@@ -235,6 +235,31 @@ pub fn port_matched(shown: usize, total: usize) -> String {
     )
 }
 
+pub fn assoc_added(ext: &str) -> String {
+    tf("已添加 .{ext} 并设为默认打开方式", &[("ext", ext)])
+}
+
+pub fn assoc_added_manual(ext: &str) -> String {
+    tf(
+        "已添加 .{ext}，但 Windows 默认应用未替换；可在「设置 → 关联」或系统默认应用中调整",
+        &[("ext", ext)],
+    )
+}
+
+pub fn assoc_add_failed(ext: &str, err: &str) -> String {
+    tf(
+        "已添加 .{ext}，但写入默认关联失败：{err}",
+        &[("ext", ext), ("err", err)],
+    )
+}
+
+pub fn assoc_pick_hint(ext: &str) -> String {
+    tf(
+        "选择打开功能，之后双击 .{ext} 文件将由该功能打开",
+        &[("ext", ext)],
+    )
+}
+
 pub fn sysinfo_cpu_cores(physical: u32, logical: u32) -> String {
     tf(
         "{p} 核心 · {l} 线程",
@@ -2545,6 +2570,32 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("播放设备", "Playback devices"),
     ("录音设备", "Recording devices"),
     ("{p} 核心 · {l} 线程", "{p} cores · {l} threads"),
+    ("加入关联", "Add association"),
+    ("加入关联…", "Add association…"),
+    ("系统菜单", "System menu"),
+    ("当前关联", "Current"),
+    ("文件名", "File name"),
+    (
+        "扩展名与生效状态可在「设置 → 关联」中管理",
+        "Extensions and defaults can be managed in Settings → Associations",
+    ),
+    ("刷新系统注册失败", "Failed to refresh system registration"),
+    (
+        "已添加 .{ext} 并设为默认打开方式",
+        "Added .{ext} and set as default",
+    ),
+    (
+        "已添加 .{ext}，但 Windows 默认应用未替换；可在「设置 → 关联」或系统默认应用中调整",
+        "Added .{ext}, but the Windows default app was not replaced; adjust it in Settings → Associations or Windows Default apps",
+    ),
+    (
+        "已添加 .{ext}，但写入默认关联失败：{err}",
+        "Added .{ext}, but writing the default association failed: {err}",
+    ),
+    (
+        "选择打开功能，之后双击 .{ext} 文件将由该功能打开",
+        "Choose an open mode; double-clicking .{ext} files will then open with that feature",
+    ),
     ("{d} 天 {h} 小时 {m} 分钟", "{d}d {h}h {m}m"),
     ("{h} 小时 {m} 分钟", "{h}h {m}m"),
     ("{m} 分钟", "{m}m"),
