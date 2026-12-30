@@ -109,28 +109,29 @@ impl Omall {
                 return div().id(id).w(px(0.)).h(px(0.)).overflow_hidden();
             }
             let icon = menu_item_icon(id);
+            let hint = menu_item_hint(id);
             let fg = if is_danger { danger } else { ink };
             let hover_bg = if is_danger {
                 danger.opacity(0.08)
             } else {
                 soft
             };
-            div()
+            let mut row = div()
                 .id(id)
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .h(px(32.))
-                .px(px(9.))
+                .gap(px(9.))
+                .h(px(34.))
+                .px(px(10.))
                 .rounded(theme::radius_sm())
                 .cursor_pointer()
-                .text_size(theme::text_label())
+                .text_size(theme::text_body())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg)
                 .hover(move |s| s.bg(hover_bg))
                 .child(
                     div()
-                        .w(px(16.))
+                        .w(px(18.))
                         .flex_shrink_0()
                         .flex()
                         .items_center()
@@ -138,7 +139,7 @@ impl Omall {
                         .when_some(icon, move |d, icon| {
                             d.child(assets::icon(
                                 icon,
-                                14.,
+                                15.,
                                 if is_danger { danger } else { ink2 },
                             ))
                         }),
@@ -151,12 +152,24 @@ impl Omall {
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .child(crate::i18n::s(&label)),
-                )
+                );
+            if let Some(hint) = hint {
+                row = row.child(
+                    div()
+                        .pl(px(14.))
+                        .flex_shrink_0()
+                        .text_size(theme::text_micro())
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(ink2.opacity(0.6))
+                        .child(hint),
+                );
+            }
+            row
         };
         let separator = || {
             div()
-                .mx(px(4.))
-                .my(px(5.))
+                .mx(px(5.))
+                .my(px(4.))
                 .h(px(1.))
                 .bg(line.opacity(0.85))
                 .into_any_element()
@@ -578,6 +591,22 @@ impl Omall {
                     .bg(card)
                     .border_1()
                     .border_color(line)
+                    .shadow(vec![
+                        gpui_kit::base::box_shadow(
+                            0.,
+                            10.,
+                            28.,
+                            -2.,
+                            theme::black(if theme::is_dark() { 0.45 } else { 0.14 }),
+                        ),
+                        gpui_kit::base::box_shadow(
+                            0.,
+                            1.,
+                            4.,
+                            0.,
+                            theme::black(if theme::is_dark() { 0.35 } else { 0.06 }),
+                        ),
+                    ])
                     .flex()
                     .flex_col()
                     .gap(px(1.))
@@ -682,7 +711,7 @@ fn filter_shell_entries(
             continue;
         }
         if entry.children.is_empty() {
-            if entry.command.is_none() && entry.verb.is_none() {
+            if entry.command.is_none() {
                 continue;
             }
             out.push(entry.clone());
@@ -692,7 +721,6 @@ fn filter_shell_entries(
                 let mut item = entry.clone();
                 item.children = children;
                 item.command = None;
-                item.verb = None;
                 out.push(item);
             }
         }
@@ -731,6 +759,19 @@ fn menu_item_icon(id: &str) -> Option<Icon> {
     })
 }
 
+fn menu_item_hint(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "files-ctx-copy" => "Ctrl+C",
+        "files-ctx-cut" => "Ctrl+X",
+        "files-ctx-blank-paste" => "Ctrl+V",
+        "files-ctx-copy-path" => "Ctrl+Shift+C",
+        "files-ctx-rename" => "F2",
+        "files-ctx-delete" => "Delete",
+        "files-ctx-undo" => "Ctrl+Z",
+        _ => return None,
+    })
+}
+
 fn push_shell_rows(
     rows: &mut Vec<AnyElement>,
     entries: &[crate::shell_menu::ShellMenuEntry],
@@ -750,31 +791,31 @@ fn push_shell_rows(
         if entry.separator {
             rows.push(
                 div()
-                    .mx(px(4.))
-                    .my(px(5.))
+                    .mx(px(5.))
+                    .my(px(4.))
                     .h(px(1.))
                     .bg(line.opacity(0.85))
                     .into_any_element(),
             );
             continue;
         }
-        let indent = 9.0 + depth as f32 * 14.0;
+        let indent = 10.0 + depth as f32 * 14.0;
         let mut row = div()
             .id(SharedString::from(format!("files-ctx-shell-{key}")))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .h(px(32.))
+            .gap(px(9.))
+            .h(px(34.))
             .pl(px(indent))
-            .pr(px(9.))
+            .pr(px(10.))
             .rounded(theme::radius_sm())
-            .text_size(theme::text_label())
+            .text_size(theme::text_body())
             .text_color(if entry.enabled {
                 ink
             } else {
                 ink2.opacity(0.45)
             })
-            .child(div().w(px(16.)).flex_shrink_0())
+            .child(div().w(px(18.)).flex_shrink_0())
             .child(
                 div()
                     .flex_1()
@@ -804,7 +845,7 @@ fn push_shell_rows(
                         } else {
                             Icon::ChevronRight
                         },
-                        11.,
+                        12.,
                         ink2,
                     ))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
@@ -820,20 +861,13 @@ fn push_shell_rows(
             }
         } else if let Some(command) = entry.command {
             if entry.enabled {
-                let paths = model.paths.clone();
-                let background = model.background.clone();
-                let verb = entry.verb.clone();
+                let model_click = model.clone();
                 rows.push(
                     row.cursor_pointer()
                         .hover(move |s| s.bg(soft))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
                             this.files.context_menu = None;
-                            crate::shell_menu::invoke(
-                                paths.clone(),
-                                background.clone(),
-                                command,
-                                verb.clone(),
-                            );
+                            model_click.invoke(command);
                             cx.notify();
                         }))
                         .into_any_element(),

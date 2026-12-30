@@ -59,7 +59,7 @@ const BG_IMAGE_RECHECK: Duration = Duration::from_secs(2);
 const UI_SCALE_MIN: f32 = 0.8;
 const UI_SCALE_MAX: f32 = 2.0;
 const UI_SCALE_STEP: f32 = 0.1;
-pub(super) const CONTEXT_MENU_W: f32 = 236.0;
+pub(super) const CONTEXT_MENU_W: f32 = 252.0;
 pub(super) const CONTEXT_MENU_MAX_H: f32 = 480.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
