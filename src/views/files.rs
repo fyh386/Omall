@@ -59,8 +59,8 @@ const BG_IMAGE_RECHECK: Duration = Duration::from_secs(2);
 const UI_SCALE_MIN: f32 = 0.8;
 const UI_SCALE_MAX: f32 = 2.0;
 const UI_SCALE_STEP: f32 = 0.1;
-pub(super) const CONTEXT_MENU_W: f32 = 224.0;
-pub(super) const CONTEXT_MENU_MAX_H: f32 = 440.0;
+pub(super) const CONTEXT_MENU_W: f32 = 236.0;
+pub(super) const CONTEXT_MENU_MAX_H: f32 = 480.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ViewMode {
@@ -454,6 +454,9 @@ pub struct FilesState {
     ctx_shell: Option<crate::shell_menu::ShellMenuModel>,
     ctx_shell_key: String,
     ctx_shell_rx: Option<Receiver<Option<crate::shell_menu::ShellMenuModel>>>,
+    ctx_shell_failed: bool,
+    ctx_menu_seq: u64,
+    ctx_shell_seq: u64,
     ctx_expanded: HashSet<String>,
     root_bounds: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
     viewport: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
@@ -722,6 +725,9 @@ impl FilesState {
             ctx_shell: None,
             ctx_shell_key: String::new(),
             ctx_shell_rx: None,
+            ctx_shell_failed: false,
+            ctx_menu_seq: 0,
+            ctx_shell_seq: 0,
             ctx_expanded: HashSet::new(),
             root_bounds: Rc::new(Cell::new(None)),
             viewport: Rc::new(Cell::new(None)),

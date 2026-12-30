@@ -127,7 +127,7 @@ fn watch_loop(dir: PathBuf, tx: Sender<WatchMsg>, stop: Arc<AtomicBool>) {
         WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
         FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME,
         FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
@@ -146,7 +146,8 @@ fn watch_loop(dir: PathBuf, tx: Sender<WatchMsg>, stop: Arc<AtomicBool>) {
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             std::ptr::null(),
             OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS,
+            // 使用 OVERLAPPED 等待事件时必须带 FILE_FLAG_OVERLAPPED，否则完成事件不会触发。
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
             std::ptr::null_mut(),
         )
     };
@@ -171,6 +172,7 @@ fn watch_loop(dir: PathBuf, tx: Sender<WatchMsg>, stop: Arc<AtomicBool>) {
         | FILE_NOTIFY_CHANGE_ATTRIBUTES;
     // 用 u64 数组保证缓冲区 8 字节对齐，按字节长度传给 ReadDirectoryChangesW。
     let mut buf = [0u64; 2048];
+    const ERROR_IO_INCOMPLETE: u32 = 996;
     'outer: while !stop.load(Ordering::Relaxed) {
         let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
         overlapped.hEvent = event;
@@ -196,6 +198,20 @@ fn watch_loop(dir: PathBuf, tx: Sender<WatchMsg>, stop: Arc<AtomicBool>) {
                 }
                 break;
             }
+        }
+        // OVERLAPPED 句柄下即使 ReadDirectoryChangesW 返回 TRUE，也可能仍在异步等待；
+        // 统一用 GetOverlappedResult 判断是否已完成，未完成再等事件。
+        let mut transferred = 0u32;
+        let mut completed =
+            unsafe { GetOverlappedResult(handle, &overlapped, &mut transferred, 0) } != 0;
+        if !completed {
+            let err = unsafe { GetLastError() };
+            if err != ERROR_IO_INCOMPLETE {
+                if !stop.load(Ordering::Relaxed) {
+                    let _ = tx.send(WatchMsg::Failed(dir.clone()));
+                }
+                break;
+            }
             loop {
                 if stop.load(Ordering::Relaxed) {
                     unsafe { CancelIoEx(handle, &overlapped) };
@@ -212,8 +228,9 @@ fn watch_loop(dir: PathBuf, tx: Sender<WatchMsg>, stop: Arc<AtomicBool>) {
                 }
                 break 'outer;
             }
-            let mut transferred = 0u32;
-            if unsafe { GetOverlappedResult(handle, &overlapped, &mut transferred, 0) } == 0 {
+            completed =
+                unsafe { GetOverlappedResult(handle, &overlapped, &mut transferred, 0) } != 0;
+            if !completed {
                 let err = unsafe { GetLastError() };
                 if err == ERROR_OPERATION_ABORTED || stop.load(Ordering::Relaxed) {
                     break;
@@ -221,15 +238,59 @@ fn watch_loop(dir: PathBuf, tx: Sender<WatchMsg>, stop: Arc<AtomicBool>) {
                 let _ = tx.send(WatchMsg::Failed(dir.clone()));
                 break;
             }
-            if transferred > 0 {
-                let _ = tx.send(WatchMsg::Changed(dir.clone()));
-            }
-        } else if bytes > 0 {
+        }
+        if transferred > 0 {
             let _ = tx.send(WatchMsg::Changed(dir.clone()));
         }
     }
     unsafe {
         CloseHandle(event);
         CloseHandle(handle);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn detects_new_file_and_rename() {
+        let dir = std::env::temp_dir().join(format!("omall_watch_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut watcher = DirWatcher::new();
+        assert!(watcher.set_path(Some(&dir)));
+        assert!(watcher.is_active(), "watcher thread not active");
+        std::thread::sleep(Duration::from_millis(150));
+
+        std::fs::write(dir.join("a.txt"), b"x").unwrap();
+        let mut saw = false;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if watcher.poll() {
+                saw = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(saw, "watcher did not report file creation");
+
+        // 模拟资源管理器“创建快捷方式”：先写临时文件再改名
+        std::fs::write(dir.join("tmp123.tmp"), b"lnk").unwrap();
+        let _ = watcher.poll();
+        std::fs::rename(dir.join("tmp123.tmp"), dir.join("demo - 快捷方式.lnk")).unwrap();
+        let mut saw_rename = false;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if watcher.poll() {
+                saw_rename = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(saw_rename, "watcher did not report rename");
+        let _ = watcher.set_path(None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

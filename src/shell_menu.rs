@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-const BUILD_TIMEOUT_MS: u64 = 1500;
+const BUILD_TIMEOUT_MS: u64 = 4000;
 
 #[derive(Clone, Debug, Default)]
 pub struct ShellMenuEntry {
@@ -17,6 +17,8 @@ pub struct ShellMenuEntry {
     pub checked: bool,
     /// 相对 IContextMenu 起始命令号的偏移；仅叶子项有值。
     pub command: Option<u32>,
+    /// 通过 GetCommandString(GCS_VERBW) 取得的稳定动词标识；优先用它触发，避免重建后偏移错位。
+    pub verb: Option<String>,
     pub children: Vec<ShellMenuEntry>,
 }
 
@@ -107,14 +109,22 @@ pub fn build_async(
         });
 }
 
-/// 触发原生命令：在独立 STA 线程重建同一上下文并调用对应命令偏移。
-pub fn invoke(paths: Vec<PathBuf>, background: Option<PathBuf>, command: u32) {
+/// 触发原生命令：在独立 STA 线程重建同一上下文并触发；优先使用稳定动词，其次命令偏移。
+pub fn invoke(
+    paths: Vec<PathBuf>,
+    background: Option<PathBuf>,
+    command: u32,
+    verb: Option<String>,
+) {
     let _ = std::thread::Builder::new()
         .name("omall-shell-invoke".into())
         .spawn(move || {
             imp::init_com();
             if let Some(menu) = imp::create_menu(&paths, background.as_deref()) {
-                imp::invoke_command(&menu, command);
+                match verb {
+                    Some(v) if !v.is_empty() && v.is_ascii() => imp::invoke_verb(&menu, &v),
+                    _ => imp::invoke_command(&menu, command),
+                }
             }
         });
 }
@@ -131,7 +141,7 @@ mod imp {
     };
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        CMF_NORMAL, CMINVOKECOMMANDINFO, IContextMenu, ILFindLastID, IShellFolder,
+        CMF_NORMAL, CMINVOKECOMMANDINFO, GCS_VERBW, IContextMenu, ILFindLastID, IShellFolder,
         SHGetDesktopFolder,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -139,7 +149,7 @@ mod imp {
         MFS_CHECKED, MFS_DISABLED, MFT_SEPARATOR, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING,
         MIIM_SUBMENU, SW_SHOWNORMAL,
     };
-    use windows::core::{PCSTR, PCWSTR, PWSTR};
+    use windows::core::{PCSTR, PCWSTR, PSTR, PWSTR};
 
     const ID_CMD_FIRST: u32 = 0x100;
     const ID_CMD_LAST: u32 = 0x7FFF;
@@ -262,7 +272,7 @@ mod imp {
         background: Option<&Path>,
     ) -> Option<Vec<ShellMenuEntry>> {
         let built = create_menu(paths, background)?;
-        let entries = enumerate(built.hmenu, built.id_cmd_first, 0);
+        let entries = enumerate(&built.menu, built.hmenu, built.id_cmd_first, 0);
         if entries.is_empty() {
             None
         } else {
@@ -270,7 +280,31 @@ mod imp {
         }
     }
 
-    fn enumerate(hmenu: HMENU, id_first: u32, depth: u32) -> Vec<ShellMenuEntry> {
+    fn command_verb(menu: &IContextMenu, offset: u32) -> Option<String> {
+        let mut buf = [0u16; 256];
+        let ok = unsafe {
+            menu.GetCommandString(
+                offset as usize,
+                GCS_VERBW,
+                None,
+                PSTR(buf.as_mut_ptr() as *mut u8),
+                buf.len() as u32,
+            )
+        };
+        if ok.is_err() {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let verb = String::from_utf16_lossy(&buf[..end]).trim().to_string();
+        (!verb.is_empty()).then_some(verb)
+    }
+
+    fn enumerate(
+        menu: &IContextMenu,
+        hmenu: HMENU,
+        id_first: u32,
+        depth: u32,
+    ) -> Vec<ShellMenuEntry> {
         if depth > 4 {
             return Vec::new();
         }
@@ -305,14 +339,15 @@ mod imp {
             let enabled = state & MFS_DISABLED.0 == 0;
             let checked = state & MFS_CHECKED.0 != 0;
             let children = if !mii.hSubMenu.0.is_null() {
-                enumerate(mii.hSubMenu, id_first, depth + 1)
+                enumerate(menu, mii.hSubMenu, id_first, depth + 1)
             } else {
                 Vec::new()
             };
-            let command = if children.is_empty() {
-                Some(mii.wID.wrapping_sub(id_first))
+            let (command, verb) = if children.is_empty() {
+                let offset = mii.wID.wrapping_sub(id_first);
+                (Some(offset), command_verb(menu, offset))
             } else {
-                None
+                (None, None)
             };
             out.push(ShellMenuEntry {
                 label,
@@ -320,10 +355,29 @@ mod imp {
                 enabled,
                 checked,
                 command,
+                verb,
                 children,
             });
         }
         out
+    }
+
+    pub(super) fn invoke_verb(built: &BuiltMenu, verb: &str) {
+        let Ok(cverb) = std::ffi::CString::new(verb) else {
+            return;
+        };
+        let info = CMINVOKECOMMANDINFO {
+            cbSize: std::mem::size_of::<CMINVOKECOMMANDINFO>() as u32,
+            fMask: 0,
+            hwnd: HWND(ptr::null_mut()),
+            lpVerb: PCSTR(cverb.as_ptr() as *const u8),
+            lpParameters: PCSTR(ptr::null()),
+            lpDirectory: PCSTR(ptr::null()),
+            nShow: SW_SHOWNORMAL.0,
+            dwHotKey: 0,
+            hIcon: windows::Win32::Foundation::HANDLE(ptr::null_mut()),
+        };
+        let _ = unsafe { built.menu.InvokeCommand(&info) };
     }
 
     pub(super) fn invoke_command(built: &BuiltMenu, command: u32) {
@@ -359,6 +413,7 @@ mod imp {
     ) -> Option<Vec<ShellMenuEntry>> {
         None
     }
+    pub(super) fn invoke_verb(_built: &BuiltMenu, _verb: &str) {}
     pub(super) fn invoke_command(_built: &BuiltMenu, _command: u32) {}
 }
 

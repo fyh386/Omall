@@ -224,7 +224,7 @@ impl Omall {
             ),
             None => (16.0, 16.0),
         };
-        self.files.context_menu = Some(pos);
+        self.files.open_context_menu(pos);
         self.files.focus.focus(window, cx);
         cx.stop_propagation();
         cx.notify();
@@ -376,7 +376,7 @@ impl Omall {
                 ),
                 None => (16.0, 16.0),
             };
-            self.files.context_menu = Some(pos);
+            self.files.open_context_menu(pos);
             self.files.focus.focus(window, cx);
             return true;
         }
@@ -1050,7 +1050,7 @@ impl Omall {
                         ),
                         None => (16.0, 16.0),
                     };
-                    this.files.context_menu = Some(pos);
+                    this.files.open_context_menu(pos);
                     cx.notify();
                     cx.stop_propagation();
                 }),
