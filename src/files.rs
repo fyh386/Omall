@@ -2077,10 +2077,38 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     spawn_shell_execute("open", OsStr::new("explorer.exe"), Some(&params))
 }
 
+/// 回收站可用性检查：仅本地固定/可移动磁盘且存在 $Recycle.Bin 才允许“移入回收站”，
+/// 避免在无回收站的卷上被系统静默永久删除或弹出不可见的确认框。
+fn recycle_bin_ready(path: &Path) -> Result<(), String> {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOVABLE: u32 = 2;
+    const DRIVE_FIXED: u32 = 3;
+    let Some(root) = path.ancestors().last().map(Path::to_path_buf) else {
+        return Err("无法确定目标磁盘".into());
+    };
+    let wide = wide_null(&root.to_string_lossy());
+    let typ = unsafe { GetDriveTypeW(wide.as_ptr()) };
+    if typ != DRIVE_FIXED && typ != DRIVE_REMOVABLE {
+        return Err(format!(
+            "该位置不支持回收站，请使用「永久删除」：{}",
+            path.display()
+        ));
+    }
+    if !root.join("$Recycle.Bin").is_dir() {
+        return Err(format!(
+            "目标磁盘未启用回收站，已拒绝静默永久删除；请使用「永久删除」：{}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
     use windows_sys::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
-        SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW, SHFileOperationW,
     };
     if paths.is_empty() {
         return Ok(());
@@ -2096,6 +2124,7 @@ pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
         if p.as_os_str().to_string_lossy().starts_with(r"\\") {
             return Err(format!("网络路径不支持移入回收站：{}", p.display()));
         }
+        recycle_bin_ready(p)?;
     }
     let mut from: Vec<u16> = Vec::new();
     for p in paths {
@@ -2103,20 +2132,33 @@ pub fn move_many_to_recycle_bin(paths: &[PathBuf]) -> Result<(), String> {
         from.push(0);
     }
     from.push(0);
-    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
-    op.wFunc = FO_DELETE;
-    op.pFrom = from.as_ptr();
-    op.pTo = ptr::null();
-    // FOF_WANTNUKEWARNING：目标卷不可回收时由系统弹出永久删除确认，避免静默销毁。
-    op.fFlags = (FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT) as u16;
-    let rc = unsafe { SHFileOperationW(&mut op) };
-    if rc != 0 {
-        return Err(format!("移入回收站失败（错误码 {rc}）"));
+    // SHFileOperation 在 STA 线程里调用最稳妥；无回收站的情况下 WANTNUKEWARNING 会在
+    // 后台线程弹不可见确认框导致永久阻塞，已在上面通过 recycle_bin_ready 预检排除。
+    let com = unsafe {
+        CoInitializeEx(
+            ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    };
+    let result = (|| {
+        let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+        op.wFunc = FO_DELETE;
+        op.pFrom = from.as_ptr();
+        op.pTo = ptr::null();
+        op.fFlags = (FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_SILENT) as u16;
+        let rc = unsafe { SHFileOperationW(&mut op) };
+        if rc != 0 {
+            return Err(format!("移入回收站失败（错误码 {rc}）"));
+        }
+        if op.fAnyOperationsAborted != 0 {
+            return Err("操作已取消".into());
+        }
+        Ok(())
+    })();
+    if com >= 0 {
+        unsafe { CoUninitialize() };
     }
-    if op.fAnyOperationsAborted != 0 {
-        return Err("操作已取消".into());
-    }
-    Ok(())
+    result
 }
 
 pub fn delete_path(path: &Path) -> Result<(), String> {

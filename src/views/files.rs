@@ -376,6 +376,7 @@ pub struct FilesState {
     dir_watch: crate::dir_watch::DirWatcher,
     watch_dirty: bool,
     op_pending: Option<Receiver<Result<String, String>>>,
+    op_label: Option<String>,
     op_password_error: Option<String>,
     pending_blocked: Option<String>,
     pending_record: Option<HistoryEntry>,
@@ -648,6 +649,7 @@ impl FilesState {
             dir_watch: crate::dir_watch::DirWatcher::new(),
             watch_dirty: false,
             op_pending: None,
+            op_label: None,
             op_password_error: None,
             pending_blocked: None,
             pending_record: None,
@@ -1463,6 +1465,7 @@ impl FilesState {
         match op {
             Some(Ok(Ok(msg))) => {
                 self.op_pending = None;
+                self.op_label = None;
                 let mut notice = msg;
                 if let Some(entry) = self.pending_record.take() {
                     self.push_history(entry);
@@ -1507,6 +1510,7 @@ impl FilesState {
             }
             Some(Ok(Err(e))) => {
                 self.op_pending = None;
+                self.op_label = None;
                 self.pending_record = None;
                 self.pending_blocked = None;
                 self.pending_after_op = None;
@@ -1527,6 +1531,7 @@ impl FilesState {
             Some(Err(TryRecvError::Empty)) => {}
             Some(Err(TryRecvError::Disconnected)) => {
                 self.op_pending = None;
+                self.op_label = None;
                 self.pending_record = None;
                 self.pending_blocked = None;
                 self.pending_after_op = None;

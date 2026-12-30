@@ -267,6 +267,10 @@ pub fn sysinfo_cpu_cores(physical: u32, logical: u32) -> String {
     )
 }
 
+pub fn op_running(label: &str) -> String {
+    tf("正在{label}…", &[("label", label)])
+}
+
 pub fn sysinfo_duration(days: u64, hours: u64, minutes: u64) -> String {
     if days > 0 {
         tf(
@@ -2571,6 +2575,11 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("录音设备", "Recording devices"),
     ("{p} 核心 · {l} 线程", "{p} cores · {l} threads"),
     ("加入关联", "Add association"),
+    ("移到回收站", "Move to Recycle Bin"),
+    ("继续上次复制", "Resume last copy"),
+    ("正在处理…", "Working…"),
+    ("文件操作", "File operation"),
+    ("正在{label}…", "Working: {label}…"),
     ("加入关联…", "Add association…"),
     ("系统菜单", "System menu"),
     ("当前关联", "Current"),

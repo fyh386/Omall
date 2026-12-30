@@ -534,6 +534,9 @@ impl Omall {
             let targets = &self.files.delete_targets;
             let is_recycle = matches!(self.files.active_pane().location, Location::RecycleBin);
             let permanent = is_recycle || self.files.delete_permanent;
+            let busy = self.files.op_pending.is_some()
+                || self.files.transfer_scan_pending.is_some()
+                || self.files.conflict_dialog.is_some();
             let msg = if targets.len() == 1 {
                 crate::i18n::confirm_delete(&targets[0].name, permanent)
             } else {
@@ -570,15 +573,20 @@ impl Omall {
                             .items_center()
                             .rounded(theme::radius_sm())
                             .cursor_pointer()
-                            .bg(danger.opacity(0.16))
+                            .bg(if busy { soft } else { danger.opacity(0.16) })
                             .text_size(theme::text_meta())
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(danger)
-                            .child(crate::i18n::t(if permanent {
-                                "永久删除"
+                            .text_color(if busy { ink2 } else { danger })
+                            .child(if busy {
+                                crate::i18n::t("正在处理…").to_string()
                             } else {
-                                "移入回收站"
-                            }))
+                                crate::i18n::t(if permanent {
+                                    "永久删除"
+                                } else {
+                                    "移入回收站"
+                                })
+                                .to_string()
+                            })
                             .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                                 this.files.confirm_delete();
                                 cx.notify();

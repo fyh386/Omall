@@ -58,6 +58,12 @@ impl Omall {
         }
         let notice = self.files.notice.clone();
         let has_pending_copy = self.files.pending_copy.is_some();
+        let op_running = self.files.op_pending.is_some();
+        let op_label = self
+            .files
+            .op_label
+            .clone()
+            .unwrap_or_else(|| crate::i18n::t("文件操作").to_string());
         crate::ui::status_bar()
             .children(
                 parts
@@ -65,6 +71,24 @@ impl Omall {
                     .map(|p| crate::ui::status_text(p).into_any_element()),
             )
             .child(div().flex_1())
+            .when(op_running, |d| {
+                d.child(
+                    div()
+                        .h(px(22.))
+                        .flex_shrink_0()
+                        .px(theme::space_sm())
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .rounded(theme::radius_xs())
+                        .bg(theme::layer())
+                        .text_size(theme::text_caption())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink2())
+                        .child(assets::icon(Icon::Refresh, 12., theme::accent()))
+                        .child(crate::i18n::op_running(&crate::i18n::s(&op_label))),
+                )
+            })
             .when_some(notice, |d, n| {
                 d.child(
                     div()

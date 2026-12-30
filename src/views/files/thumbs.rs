@@ -248,6 +248,7 @@ impl FilesState {
         self.drives_pending = None;
         self.pending = None;
         self.op_pending = None;
+        self.op_label = None;
         self.transfer_scan_pending = None;
         self.conflict_dialog = None;
         self.pending_after_op = None;

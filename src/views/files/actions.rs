@@ -28,6 +28,7 @@ impl FilesState {
             return;
         }
         let opts = crate::file_copy::CopyOptions::resume_default();
+        self.op_label = Some("继续上次复制".into());
         self.spawn_op(
             move || match crate::file_copy::resume_pending_copy(&opts)? {
                 Some(msg) => Ok(msg),
@@ -155,6 +156,9 @@ impl FilesState {
     }
 
     pub(super) fn begin_delete_with(&mut self, permanent: bool) {
+        if self.reject_if_busy() {
+            return;
+        }
         let targets = self.selected_targets();
         if targets.is_empty() {
             self.notice = Some("请先选择要删除的文件或文件夹".into());
@@ -180,11 +184,13 @@ impl FilesState {
         let targets = std::mem::take(&mut self.delete_targets);
         let permanent = std::mem::take(&mut self.delete_permanent);
         let is_recycle = matches!(self.active_pane().location, Location::RecycleBin);
-        self.pending_blocked = Some(if is_recycle || permanent {
+        let verb = if is_recycle || permanent {
             "永久删除".to_string()
         } else {
             "移到回收站".to_string()
-        });
+        };
+        self.pending_blocked = Some(verb.clone());
+        self.op_label = Some(verb);
         if is_recycle {
             let items: Vec<RecycleItem> = targets
                 .iter()
@@ -398,6 +404,7 @@ impl FilesState {
             return;
         }
         self.notice = Some(notice.clone());
+        self.op_label = Some(verb.to_string());
         if blocked {
             self.pending_blocked = Some(verb.to_string());
         } else {
@@ -429,6 +436,7 @@ impl FilesState {
             }
             HistoryEntry::Doable { verb, actions, .. } => {
                 self.notice = Some(format!("正在撤销：{verb}…"));
+                self.op_label = Some(format!("撤销：{verb}"));
                 let acts = actions.clone();
                 let verb_msg = verb.clone();
                 self.pending_history_op = Some((
@@ -463,6 +471,7 @@ impl FilesState {
             }
             HistoryEntry::Doable { verb, actions, .. } => {
                 self.notice = Some(format!("正在重做：{verb}…"));
+                self.op_label = Some(format!("重做：{verb}"));
                 let acts = actions.clone();
                 let verb_msg = verb.clone();
                 self.pending_history_op = Some((
@@ -735,6 +744,7 @@ impl FilesState {
         };
         self.notice = Some(format!("正在压缩 {} 项…", sources.len()));
         self.pending_blocked = Some("压缩为 ZIP".into());
+        self.op_label = Some("压缩为 ZIP".into());
         self.spawn_op(move || {
             let sum = crate::archive::create_zip(&out, &sources, None)?;
             Ok(format!(
@@ -801,6 +811,7 @@ impl FilesState {
             self.notice = Some("回收站为空".into());
             return;
         }
+        self.op_label = Some("还原全部".into());
         self.spawn_op(move || {
             let mut ok = 0usize;
             let mut first_err: Option<String> = None;
@@ -830,6 +841,7 @@ impl FilesState {
             self.notice = Some("回收站为空".into());
             return;
         }
+        self.op_label = Some("清空回收站".into());
         self.spawn_op(move || {
             for it in &items {
                 files::delete_recycle_item(it)?;
@@ -902,6 +914,7 @@ impl FilesState {
             self.notice = Some("未找到回收站记录".into());
             return;
         };
+        self.op_label = Some("还原".into());
         self.spawn_op(move || {
             let dest = files::restore_recycle_item(&item)?;
             Ok(format!("已还原：{}", dest.display()))
