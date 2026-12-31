@@ -199,6 +199,15 @@ fn tools_static() -> &'static Vec<ToolDef> {
     TOOLS.get_or_init(all_tools)
 }
 
+/// 清理类工具摘要（供清理页「AI 接口」面板展示）：(名称, 权限标签, 说明)。
+pub fn clean_tool_listing() -> Vec<(&'static str, &'static str, &'static str)> {
+    tools_static()
+        .iter()
+        .filter(|t| t.name.starts_with("clean."))
+        .map(|t| (t.name, t.risk.label(), t.description))
+        .collect()
+}
+
 /// 全部工具定义（未过滤配置）。
 pub fn all_tools() -> Vec<ToolDef> {
     vec![
@@ -1206,42 +1215,126 @@ pub fn all_tools() -> Vec<ToolDef> {
             Read,
             schema(json!({}), &[])
         ),
-        // ---- 系统清理 ----
+        // ---- 磁盘清理（选盘扫描 → 空间图 → 置信度清理清单 → 确认清理） ----
         tool!(
-            "clean.categories",
-            "清理分类",
-            "列出系统清理分类与当前扫描结果",
+            "clean.drives",
+            "列出磁盘",
+            "列出本机磁盘：盘符、卷标、类型、总容量、已用与可用空间；只读。",
             Read,
             schema(json!({}), &[])
         ),
         tool!(
-            "clean.scan",
-            "开始扫描垃圾",
-            "启动系统清理扫描",
+            "clean.scan_start",
+            "开始扫描磁盘",
+            "启动空间扫描并生成空间图数据；可传多个盘符合并成一张图。扫描在后台进行，用 clean.scan_status 轮询直到 state=done。",
+            Read,
+            schema(
+                json!({"drives": {"type": "array", "items": {"type": "string"}, "description": "盘符列表，例如 C:、D:；省略则用界面当前勾选的磁盘"}}),
+                &[]
+            )
+        ),
+        tool!(
+            "clean.scan_status",
+            "查询扫描状态",
+            "返回扫描状态（idle / scanning / done）、已发现项数、已读取字节、当前路径与耗时。",
             Read,
             schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.treemap",
+            "查看空间图",
+            "按路径下钻空间图，返回该层最大的 N 个子项（按大小降序），并标明子项是否属于某条清理建议。用于回答「空间被什么占了」。",
+            Read,
+            schema(
+                json!({
+                    "path": s("目录绝对路径；省略表示全部已扫描磁盘"),
+                    "limit": {"type": "integer", "description": "返回条数，默认 12，范围 1–50"}
+                }),
+                &[]
+            )
+        ),
+        tool!(
+            "clean.analyze",
+            "分析可清理项",
+            "按当前可删除目录规则（v2，热重载）后台分析清理建议；完成后用 clean.items 查看。",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.items",
+            "列出清理建议",
+            "列出清理建议，已按置信度排序（safe → low → medium → high，同级按大小降序）。分析未完成时 state=analyzing，请稍后重试。",
+            Read,
+            schema(
+                json!({
+                    "level": {"type": "string", "enum": ["all", "safe", "low", "medium", "high"], "description": "按置信度筛选，默认 all"},
+                    "limit": {"type": "integer", "description": "返回条数，默认 20，范围 1–100"},
+                    "include_paths": {"type": "boolean", "description": "是否返回目标路径（最多 20 条），默认 true"}
+                }),
+                &[]
+            )
+        ),
+        tool!(
+            "clean.item_detail",
+            "读取清理项详情",
+            "读取单条清理建议的完整证据：目标路径、规则来源、置信度依据（why）、删除后影响（impact）、关联软件、默认是否勾选以及 evidence 列表。解释「为什么能删 / 为什么是这个置信度」前必须先调用本工具。",
+            Read,
+            schema(json!({"id": s("清理项 id（即规则 id，如 browser_cache）")}), &["id"])
         ),
         tool!(
             "clean.select",
-            "选择清理分类",
-            "按分类 key 设置选中状态",
+            "调整清理篮",
+            "勾选 / 取消勾选清理项（只改选择，不删除文件）；返回已选列表与预计释放字节数。",
             Write,
             schema(
-                json!({"keys": arr("分类 key 列表"), "selected": b("是否选中")}),
-                &["keys", "selected"]
+                json!({
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "清理项 id 列表"},
+                    "selected": b("true 勾选，false 取消勾选")
+                }),
+                &["ids", "selected"]
+            )
+        ),
+        tool!(
+            "clean.plan",
+            "查看清理计划",
+            "汇总当前清理篮：项数、预计释放字节、永久删除 / 移入回收站的目标数量、各条目生效的处置方式与前 30 条路径。执行清理前必须先调用并向用户展示。",
+            Read,
+            schema(
+                json!({"mode": {"type": "string", "enum": ["auto", "recycle", "permanent"], "description": "auto=按条目建议（缓存永久删除、个人文件移入回收站）；recycle=全部移入回收站；permanent=全部永久删除"}}),
+                &[]
             )
         ),
         tool!(
             "clean.run",
             "执行清理",
-            "执行已选分类清理（不可恢复，需配置文件开启破坏性工具）",
+            "执行清理篮中的项目（不可恢复；默认按条目建议处置）。必须经权限卡确认，且 confirm 必须为 true；只有用户明确要求清理、并已查看 clean.plan 后才可调用。",
             Destructive,
-            schema(json!({}), &[])
+            schema(
+                json!({
+                    "confirm": b("必须为 true，表示用户已确认"),
+                    "mode": {"type": "string", "enum": ["auto", "recycle", "permanent"], "description": "处置方式，默认 auto"}
+                }),
+                &["confirm"]
+            )
         ),
         tool!(
             "clean.cancel",
-            "取消清理/扫描",
-            "取消正在进行的清理或扫描",
+            "取消并重置清理",
+            "取消进行中的扫描 / 分析 / 清理，并清空空间图与清理清单。",
+            Write,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.rules",
+            "列出自定义清理规则",
+            "列出当前生效的可删除目录规则：版本号、每条规则的 id、置信度、启用状态、来源（内置 / 在线 / 用户）与根目录。",
+            Read,
+            schema(json!({}), &[])
+        ),
+        tool!(
+            "clean.rules_update",
+            "重新加载规则包",
+            "重新读取内置 + 在线缓存 + 用户覆盖三层规则文件（热重载），返回最新版本与启用状态；解析失败的层会被忽略并写入 warnings。",
             Write,
             schema(json!({}), &[])
         ),
@@ -3247,63 +3340,107 @@ fn exec_clean(
     args: &Value,
 ) -> Result<Value, String> {
     match name {
-        "clean.categories" => {
-            let results: Vec<Value> = omall
-                .clean
-                .results
-                .iter()
-                .map(|r| {
-                    json!({
-                        "key": r.key, "name": r.name, "description": r.description, "risk": r.risk,
-                        "total_size": r.total_size, "file_count": r.file_count,
-                        "selected": omall.clean.selected.contains(&r.key),
-                    })
-                })
-                .collect();
-            let cats: Vec<Value> = crate::clean::categories()
-                .iter()
-                .map(|c| json!({"key": c.key, "name": c.name, "description": c.description, "risk": c.risk}))
-                .collect();
-            Ok(
-                json!({"categories": cats, "results": results, "scanning": omall.clean.scanning, "cleaning": omall.clean.cleaning}),
-            )
-        }
-        "clean.scan" => {
-            omall.clean.start_scan();
+        "clean.drives" => Ok(omall.clean.ai_drives()),
+        "clean.scan_start" | "clean.scan" => {
+            let drives = args.get("drives").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect::<Vec<_>>()
+            });
+            let out = omall.clean.ai_start_scan(drives)?;
             cx.notify();
-            Ok(json!({"scanning": true}))
+            Ok(out)
+        }
+        "clean.scan_status" => Ok(omall.clean.ai_scan_status()),
+        "clean.treemap" => {
+            let path = args.get("path").and_then(Value::as_str);
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(12);
+            omall.clean.ai_treemap(path, limit)
+        }
+        "clean.analyze" => {
+            let out = omall.clean.ai_start_analyze()?;
+            cx.notify();
+            Ok(out)
+        }
+        "clean.items" => {
+            let level = args.get("level").and_then(Value::as_str);
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(20);
+            let include_paths = args
+                .get("include_paths")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let out = omall.clean.ai_items(level, limit, include_paths)?;
+            cx.notify();
+            Ok(out)
+        }
+        "clean.item_detail" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "缺少参数：id".to_string())?;
+            omall.clean.ai_item_detail(id)
         }
         "clean.select" => {
-            let keys = args
-                .get("keys")
+            let ids_key = if args.get("ids").is_some() {
+                "ids"
+            } else {
+                "keys"
+            };
+            let ids: Vec<String> = args
+                .get(ids_key)
                 .and_then(Value::as_array)
-                .cloned()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
                 .unwrap_or_default();
             let selected = args
                 .get("selected")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            for k in keys.iter().filter_map(Value::as_str) {
-                let has = omall.clean.selected.contains(k);
-                if has != selected {
-                    omall.clean.toggle_selected(k);
-                }
-            }
-            Ok(json!({"selected": omall.clean.selected.iter().cloned().collect::<Vec<_>>()}))
+            let out = omall.clean.ai_select(&ids, selected)?;
+            cx.notify();
+            Ok(out)
+        }
+        "clean.plan" => {
+            let mode = args.get("mode").and_then(Value::as_str);
+            omall.clean.ai_plan(mode)
         }
         "clean.run" => {
-            omall.clean.start_clean();
+            if args.get("confirm").and_then(Value::as_bool) != Some(true) {
+                return Err(
+                    "clean.run 需要 confirm=true；请先调用 clean.plan 并把计划展示给用户确认".into(),
+                );
+            }
+            let mode = args.get("mode").and_then(Value::as_str);
+            let out = omall.clean.ai_run(mode)?;
             cx.notify();
-            Ok(json!({"cleaning": true}))
+            Ok(out)
         }
         "clean.cancel" => {
-            omall.clean.cancel();
+            let out = omall.clean.ai_cancel();
             cx.notify();
-            Ok(json!({"ok": true}))
+            Ok(out)
+        }
+        "clean.rules" => Ok(omall.clean.ai_rules()),
+        "clean.rules_update" | "clean.rules_reload" => {
+            let out = omall.clean.ai_rules_reload();
+            cx.notify();
+            Ok(out)
         }
         _ => Err(format!("未知工具：{name}")),
     }
 }
+#[allow(unused_variables)]
 #[allow(unused_variables)]
 fn exec_system(
     omall: &mut Omall,

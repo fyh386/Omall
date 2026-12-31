@@ -126,7 +126,7 @@ pub fn s(text: &str) -> String {
 }
 
 /// 模板翻译：`key` 为简体模板，占位符写作 `{name}`，英文模板从 `EN_ENTRIES` 读取。
-fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
+pub fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
     let tw = language() == LanguagePref::ZhTw;
     let mut out = String::new();
     let mut rest = t(key);
@@ -369,48 +369,6 @@ pub fn no_results() -> &'static str {
 pub fn found_results(count: usize) -> String {
     tf("找到 {n} 项", &[("n", &count.to_string())])
 }
-pub fn cleaning() -> &'static str {
-    t("正在清理…")
-}
-
-pub fn clean_selected(categories: usize, size: &str) -> String {
-    tf(
-        "清理所选（{categories} 类 / {size}）",
-        &[("categories", &categories.to_string()), ("size", size)],
-    )
-}
-pub fn scan_summary(categories: usize, files: usize, size: &str) -> String {
-    tf(
-        "发现 {categories} 类可清理项，共 {files} 个文件，{size}",
-        &[
-            ("categories", &categories.to_string()),
-            ("files", &files.to_string()),
-            ("size", size),
-        ],
-    )
-}
-pub fn category_counts(files: usize, targets: usize) -> String {
-    tf(
-        "{files} 个文件 · {targets} 项",
-        &[
-            ("files", &files.to_string()),
-            ("targets", &targets.to_string()),
-        ],
-    )
-}
-pub fn more_targets(shown: usize, total: usize) -> String {
-    tf(
-        "仅显示前 {shown} 项，共 {total} 项目标；清理时会处理全部",
-        &[("shown", &shown.to_string()), ("total", &total.to_string())],
-    )
-}
-pub fn confirm_clean(categories: usize, size: &str) -> String {
-    tf(
-        "将永久删除所选 {categories} 类目标（约 {size}），删除后无法恢复，确认继续？",
-        &[("categories", &categories.to_string()), ("size", size)],
-    )
-}
-
 pub fn memory_percent(value: f32) -> String {
     tf("内存 {value}%", &[("value", &format!("{value:.0}"))])
 }

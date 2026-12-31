@@ -1,121 +1,305 @@
 {
+  "schema": 2,
+  "version": "2026.12.31",
+  "updated_at": "2026-12-31T09:12:00+08:00",
   "skip_names": [
     "node_modules", "extensions", "plugins", "sessions", "projects", "workspace", "workspaces",
     "worktrees", "bin", "bases", "sandbox_runtime", "WebStorage", "IndexedDB", "Local Storage",
     "Session Storage", "Network", "Backups", "User", "ModularData", ".git", "vendor", "target",
     "resources", "locales", "snapshots", "Service Worker", "Databases", "models", "model",
-    "checkpoints", "loras"
+    "checkpoints", "loras", "FileStorage", "Msg", "MsgMulti", "Image", "Video", "File", "Media"
   ],
-  "categories": [
+  "protected_paths": [
+    "%WINDIR%", "%ProgramFiles%", "%ProgramFiles(x86)%", "%ProgramData%", "%SystemDrive%"
+  ],
+  "rules": [
     {
-      "key": "temp",
+      "id": "temp",
       "name": "用户临时文件",
+      "category": "系统垃圾",
+      "confidence": "safe",
       "description": "当前用户的 TEMP / TMP 临时目录内容；被占用的文件会自动跳过。",
-      "risk": 1,
-      "mode": "contents",
-      "roots": ["%TEMP%", "%TMP%"]
+      "match": {
+        "type": "contents",
+        "roots": ["%TEMP%", "%TMP%"],
+        "max_depth": 1
+      },
+      "keep_names": [],
+      "associated_apps": ["全部应用"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "只匹配 %TEMP% / %TMP% 目录内容，不触碰应用自身的数据目录；被占用的文件会跳过。",
+      "impact": "不影响已安装软件与个人文件；正在运行的程序可能重新生成少量临时文件。",
+      "updated_at": "2026-12-20"
     },
     {
-      "key": "crash",
-      "name": "崩溃转储与诊断",
+      "id": "crash",
+      "name": "崩溃转储与错误报告",
+      "category": "系统垃圾",
+      "confidence": "safe",
       "description": "用户级崩溃转储（CrashDumps）等诊断文件，不影响应用数据。",
-      "risk": 1,
-      "mode": "contents",
-      "roots": ["%LOCALAPPDATA%\\CrashDumps"]
+      "match": {
+        "type": "contents",
+        "roots": ["%LOCALAPPDATA%\\CrashDumps"],
+        "max_depth": 1
+      },
+      "keep_names": [],
+      "associated_apps": ["Windows 错误报告"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "仅匹配崩溃转储目录；这些文件只用于事后排障。",
+      "impact": "不影响应用运行；如果正在排查某个程序崩溃，建议先保留对应 dump。",
+      "updated_at": "2026-12-20"
     },
     {
-      "key": "shader",
-      "name": "GPU 着色器缓存",
+      "id": "shader",
+      "name": "DirectX 着色器缓存",
+      "category": "系统垃圾",
+      "confidence": "safe",
       "description": "DirectX / NVIDIA / AMD 着色器编译缓存，删除后首次运行应用时会自动重新生成。",
-      "risk": 1,
-      "mode": "contents",
-      "roots": [
-        "%LOCALAPPDATA%\\D3DSCache",
-        "%LOCALAPPDATA%\\NVIDIA\\DXCache",
-        "%LOCALAPPDATA%\\NVIDIA\\GLCache",
-        "%LOCALAPPDATA%\\AMD\\DxCache",
-        "%LOCALAPPDATA%\\AMD\\GLCache"
-      ]
+      "match": {
+        "type": "contents",
+        "roots": [
+          "%LOCALAPPDATA%\\D3DSCache",
+          "%LOCALAPPDATA%\\NVIDIA\\DXCache",
+          "%LOCALAPPDATA%\\NVIDIA\\GLCache",
+          "%LOCALAPPDATA%\\AMD\\DxCache",
+          "%LOCALAPPDATA%\\AMD\\GLCache"
+        ],
+        "max_depth": 1
+      },
+      "keep_names": [],
+      "associated_apps": ["DirectX", "NVIDIA", "AMD"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "仅匹配已知的 GPU 着色器缓存目录，内容由驱动自动重建。",
+      "impact": "删除后部分游戏首次启动时可能短暂卡顿（重新编译着色器），之后恢复。",
+      "updated_at": "2026-12-20"
     },
     {
-      "key": "browser",
+      "id": "thumb",
+      "name": "缩略图缓存",
+      "category": "系统垃圾",
+      "confidence": "safe",
+      "description": "资源管理器为图片与视频生成的缩略图缓存，系统会自动重建。",
+      "match": {
+        "type": "glob_files",
+        "roots": ["%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer"],
+        "files": ["thumbcache_*.db", "iconcache_*.db"],
+        "max_depth": 1
+      },
+      "keep_names": [],
+      "associated_apps": ["文件资源管理器"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "只匹配 thumbcache_*.db 等缩略图数据库，可由系统重建。",
+      "impact": "文件夹首次浏览时会重新生成缩略图，短时间内略慢。",
+      "updated_at": "2026-12-20"
+    },
+    {
+      "id": "browser",
       "name": "浏览器缓存",
-      "description": "Chrome / Edge / Firefox / Brave / Opera / QQ浏览器 / 360浏览器 的网页与代码缓存（不含 Cookie、密码、书签与登录状态）。",
-      "risk": 2,
-      "mode": "whitelist",
-      "min_age_hours": 24,
-      "max_depth": 3,
-      "whitelist": ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "GPUPersistentCache", "cache2"],
-      "roots": [
-        "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
-        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
-        "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data",
-        "%APPDATA%\\Opera Software\\Opera Stable",
-        "%LOCALAPPDATA%\\Opera Software\\Opera Stable",
-        "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles",
-        "%APPDATA%\\Mozilla\\Firefox\\Profiles",
-        "%LOCALAPPDATA%\\Tencent\\QQBrowser\\User Data",
-        "%LOCALAPPDATA%\\360Chrome\\Chrome\\User Data",
-        "%LOCALAPPDATA%\\360ChromeX\\Chrome\\User Data"
-      ]
+      "category": "浏览器",
+      "confidence": "low",
+      "description": "Chrome / Edge / Firefox 等浏览器的网页资源缓存（不含 Cookie、密码与登录状态），删除后网页首次打开稍慢。",
+      "match": {
+        "type": "whitelist_dirs",
+        "roots": [
+          "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
+          "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+          "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data",
+          "%APPDATA%\\Opera Software\\Opera Stable",
+          "%LOCALAPPDATA%\\Opera Software\\Opera Stable",
+          "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles",
+          "%APPDATA%\\Mozilla\\Firefox\\Profiles",
+          "%LOCALAPPDATA%\\Tencent\\QQBrowser\\User Data",
+          "%LOCALAPPDATA%\\360Chrome\\Chrome\\User Data",
+          "%LOCALAPPDATA%\\360ChromeX\\Chrome\\User Data"
+        ],
+        "dir_names": ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "GPUPersistentCache", "cache2"],
+        "max_depth": 3,
+        "min_age_hours": 24
+      },
+      "keep_names": ["Cookies", "Login Data", "WebStorage", "IndexedDB", "Bookmarks", "History"],
+      "associated_apps": ["Google Chrome", "Microsoft Edge", "Firefox", "Brave", "QQ 浏览器", "360 浏览器"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "白名单只匹配 Cache / Code Cache / GPUCache 等目录名，明确排除 Cookies、Login Data、History 与 WebStorage。",
+      "impact": "不会退出登录，也不影响书签与密码；部分网站首次打开需要重新下载静态资源。",
+      "updated_at": "2026-12-20"
     },
     {
-      "key": "ai_tools",
+      "id": "ai_cache",
       "name": "AI 工具缓存",
-      "description": "Claude Code / Codex / Cursor / Trae / Windsurf / Continue / CodeBuddy / Gemini CLI / Doubao 等客户端缓存（仅匹配 Cache、日志、崩溃报告等明确缓存目录）。",
-      "risk": 2,
-      "mode": "whitelist",
-      "min_age_hours": 24,
-      "max_depth": 3,
-      "whitelist": ["Cache", "cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData", "CachedExtensions", "logs", "log", "Crashpad", "crash-reports", "ScriptCache", "tmp"],
-      "roots": [
-        "%USERPROFILE%\\.claude",
-        "%USERPROFILE%\\.cache\\claude",
-        "%USERPROFILE%\\.codex",
-        "%USERPROFILE%\\.cache\\codex-runtimes",
-        "%APPDATA%\\Cursor",
-        "%APPDATA%\\Trae",
-        "%APPDATA%\\Trae CN",
-        "%APPDATA%\\TRAE SOLO CN",
-        "%APPDATA%\\Windsurf",
-        "%USERPROFILE%\\.codeium",
-        "%USERPROFILE%\\.continue",
-        "%USERPROFILE%\\.codebuddy",
-        "%USERPROFILE%\\.gemini",
-        "%APPDATA%\\Antigravity",
-        "%APPDATA%\\kimi-desktop",
-        "%LOCALAPPDATA%\\Doubao",
-        "%APPDATA%\\WorkBuddy",
-        "%LOCALAPPDATA%\\WorkBuddy",
-        "%USERPROFILE%\\.workbuddy",
-        "%APPDATA%\\devin",
-        "%USERPROFILE%\\.devin"
-      ]
+      "category": "应用缓存",
+      "confidence": "low",
+      "description": "Claude Code / Codex / Cursor / Trae / Windsurf / WorkBuddy 等客户端的缓存与日志（仅匹配明确的缓存目录）。",
+      "match": {
+        "type": "whitelist_dirs",
+        "roots": [
+          "%USERPROFILE%\\.claude",
+          "%USERPROFILE%\\.cache\\claude",
+          "%USERPROFILE%\\.codex",
+          "%USERPROFILE%\\.cache\\codex-runtimes",
+          "%APPDATA%\\Cursor",
+          "%APPDATA%\\Trae",
+          "%APPDATA%\\Trae CN",
+          "%APPDATA%\\TRAE SOLO CN",
+          "%APPDATA%\\Windsurf",
+          "%USERPROFILE%\\.codeium",
+          "%USERPROFILE%\\.continue",
+          "%USERPROFILE%\\.codebuddy",
+          "%USERPROFILE%\\.gemini",
+          "%APPDATA%\\Antigravity",
+          "%APPDATA%\\kimi-desktop",
+          "%LOCALAPPDATA%\\Doubao",
+          "%APPDATA%\\WorkBuddy",
+          "%LOCALAPPDATA%\\WorkBuddy",
+          "%USERPROFILE%\\.workbuddy",
+          "%APPDATA%\\devin",
+          "%USERPROFILE%\\.devin"
+        ],
+        "dir_names": ["Cache", "cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData", "CachedExtensions", "logs", "log", "Crashpad", "crash-reports", "ScriptCache", "tmp"],
+        "max_depth": 3,
+        "min_age_hours": 24
+      },
+      "keep_names": ["projects", "sessions", "checkpoints", "models", "workspace", "workspaces", "worktrees", "Service Worker"],
+      "associated_apps": ["Claude Code", "Codex", "Cursor", "Trae", "Windsurf", "WorkBuddy", "Gemini CLI", "Doubao"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "只匹配 Cache / logs / Crashpad 等白名单目录，跳过 projects、sessions、checkpoints 与 models。",
+      "impact": "不会删除会话记录、项目上下文与登录凭据；下次启动客户端时会重新生成缓存。",
+      "updated_at": "2026-12-20"
     },
     {
-      "key": "social",
+      "id": "app_logs",
+      "name": "应用程序日志",
+      "category": "应用缓存",
+      "confidence": "low",
+      "description": "多款桌面应用产生的运行日志与诊断文本，删除后按需重新写入。",
+      "match": {
+        "type": "whitelist_dirs",
+        "roots": [
+          "%APPDATA%\\Tencent",
+          "%LOCALAPPDATA%\\DingTalk",
+          "%LOCALAPPDATA%\\LarkShell",
+          "%APPDATA%\\Code"
+        ],
+        "dir_names": ["logs", "log"],
+        "max_depth": 3,
+        "min_age_hours": 24
+      },
+      "keep_names": ["User", "Backups", "Cache"],
+      "associated_apps": ["腾讯系应用", "钉钉", "飞书", "VS Code"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "仅匹配名称精确为 log / logs 的目录；不触碰应用数据库与配置。",
+      "impact": "不影响功能；如果正在排查某个应用问题，建议先保留最近的日志。",
+      "updated_at": "2026-12-20"
+    },
+    {
+      "id": "updater",
+      "name": "旧版本安装包与更新器缓存",
+      "category": "应用缓存",
+      "confidence": "low",
+      "description": "腾讯系应用更新器囤积的旧版本安装包，已无用途。",
+      "match": {
+        "type": "whitelist_dirs",
+        "roots": ["%LOCALAPPDATA%\\Tencent", "%APPDATA%\\Tencent"],
+        "dir_names": ["Update", "update"],
+        "max_depth": 3,
+        "min_age_hours": 168,
+        "min_size_mb": 5
+      },
+      "keep_names": ["QQ", "WeChat", "Weixin"],
+      "associated_apps": ["腾讯应用更新器"],
+      "default_selected": true,
+      "disposal": "delete",
+      "why": "只匹配腾讯系目录下名为 Update 的更新缓存目录，且仅清理 7 天前未修改的内容。",
+      "impact": "不影响已安装版本与自动更新，需要时会重新下载。",
+      "updated_at": "2026-12-28"
+    },
+    {
+      "id": "app_cache",
+      "name": "应用程序缓存",
+      "category": "应用缓存",
+      "confidence": "medium",
+      "description": "剪映 / 网易云音乐 / Doubao 等应用产生的缓存，删除后应用会按需重建。",
+      "match": {
+        "type": "whitelist_dirs",
+        "roots": [
+          "%LOCALAPPDATA%\\JianyingPro",
+          "%LOCALAPPDATA%\\NetEase",
+          "%LOCALAPPDATA%\\Doubao"
+        ],
+        "dir_names": ["Cache", "cache"],
+        "max_depth": 3,
+        "min_age_hours": 24
+      },
+      "keep_names": ["User", "Backups", "Drafts"],
+      "associated_apps": ["剪映专业版", "网易云音乐", "Doubao"],
+      "default_selected": false,
+      "disposal": "delete",
+      "why": "目录名匹配，但部分应用会把离线素材或草稿索引放在同级目录，存在少量误伤可能。",
+      "impact": "可能需要在应用内重新加载素材或重新登录（视应用而定）；建议先关闭对应应用再清理。",
+      "updated_at": "2026-12-20"
+    },
+    {
+      "id": "social",
       "name": "社交软件缓存",
-      "description": "微信 / QQ / 钉钉 / 飞书 等聊天软件的临时缓存与日志（仅匹配明确的 Cache / Temp / Log 等目录名，不清理聊天记录、图片和接收文件）。",
-      "risk": 2,
-      "mode": "whitelist",
-      "min_age_hours": 24,
-      "max_depth": 4,
-      "whitelist": ["Cache", "cache", "Temp", "temp", "tmp", "Thumb", "thumb", "Thumbnails", "Log", "Logs", "logs", "log", "nt_temp", "webcache", "WebCache"],
-      "roots": [
-        "%USERPROFILE%\\Documents\\WeChat Files",
-        "%USERPROFILE%\\Documents\\xwechat_files",
-        "%USERPROFILE%\\Documents\\Tencent Files",
-        "%LOCALAPPDATA%\\Tencent\\QQ",
-        "%APPDATA%\\Tencent\\QQ",
-        "%APPDATA%\\DingTalk",
-        "%LOCALAPPDATA%\\DingTalk",
-        "%APPDATA%\\Alibaba\\DingTalk",
-        "%LOCALAPPDATA%\\LarkShell",
-        "%APPDATA%\\LarkShell",
-        "%LOCALAPPDATA%\\Feishu",
-        "%APPDATA%\\Telegram Desktop",
-        "%APPDATA%\\WhatsApp"
-      ]
+      "category": "应用缓存",
+      "confidence": "medium",
+      "description": "微信 / QQ / 钉钉 / 飞书 等聊天软件的临时缓存与日志（仅匹配明确的 Cache / Temp / Log 目录，不清理聊天记录、图片和接收文件）。",
+      "match": {
+        "type": "whitelist_dirs",
+        "roots": [
+          "%USERPROFILE%\\Documents\\WeChat Files",
+          "%USERPROFILE%\\Documents\\xwechat_files",
+          "%USERPROFILE%\\Documents\\Tencent Files",
+          "%LOCALAPPDATA%\\Tencent\\QQ",
+          "%APPDATA%\\Tencent\\QQ",
+          "%APPDATA%\\DingTalk",
+          "%LOCALAPPDATA%\\DingTalk",
+          "%APPDATA%\\Alibaba\\DingTalk",
+          "%LOCALAPPDATA%\\LarkShell",
+          "%APPDATA%\\LarkShell",
+          "%LOCALAPPDATA%\\Feishu",
+          "%APPDATA%\\Telegram Desktop",
+          "%APPDATA%\\WhatsApp"
+        ],
+        "dir_names": ["Cache", "cache", "Temp", "temp", "tmp", "Thumb", "thumb", "Thumbnails", "Log", "Logs", "logs", "log", "nt_temp", "webcache", "WebCache"],
+        "max_depth": 4,
+        "min_age_hours": 24
+      },
+      "keep_names": ["FileStorage", "Msg", "MsgMulti", "Image", "Video", "File", "Media"],
+      "associated_apps": ["微信", "QQ", "钉钉", "飞书", "Telegram", "WhatsApp"],
+      "default_selected": false,
+      "disposal": "delete",
+      "why": "匹配 Cache / Temp / Thumb 等缓存目录名，但微信目录层级较深且版本差异大，因此定为中等。",
+      "impact": "不会删除聊天记录、图片、视频与接收的文件；部分聊天图片的本地预览需重新加载。",
+      "updated_at": "2026-12-20"
+    },
+    {
+      "id": "installers",
+      "name": "下载目录中的安装包",
+      "category": "关联软件",
+      "confidence": "medium",
+      "description": "Downloads 中的 exe / msi / iso 安装包（30 天内修改过或小于 20 MB 的不会列出）。",
+      "match": {
+        "type": "glob_files",
+        "roots": ["%USERPROFILE%\\Downloads"],
+        "files": ["*.exe", "*.msi", "*.iso"],
+        "max_depth": 2,
+        "min_age_days": 30,
+        "min_size_mb": 20
+      },
+      "keep_names": [],
+      "associated_apps": ["安装程序"],
+      "default_selected": false,
+      "disposal": "recycle",
+      "why": "文件类型与命名特征明确，但安装包可能用于离线重装或分享给他人。",
+      "impact": "移入回收站后可从回收站恢复；清空回收站后需重新下载。",
+      "updated_at": "2026-12-20"
     }
   ]
 }
