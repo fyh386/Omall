@@ -26,6 +26,10 @@ pub fn info(message: impl AsRef<str>) {
     write("INFO", message);
 }
 
+pub fn warn(message: impl AsRef<str>) {
+    write("WARN", message);
+}
+
 fn write(level: &str, message: impl AsRef<str>) {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = file();

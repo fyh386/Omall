@@ -14,11 +14,16 @@ impl FilesState {
         self.ctx_shell_rx = None;
         match result {
             Ok(Some(model)) => {
+                crate::logging::info(format!(
+                    "files.context-menu shell ready entries={}",
+                    model.entries.len()
+                ));
                 self.ctx_shell = Some(model);
                 self.ctx_shell_failed = false;
                 true
             }
             Ok(None) => {
+                crate::logging::warn("files.context-menu shell build returned none");
                 self.ctx_shell = None;
                 self.ctx_shell_failed = true;
                 true
@@ -58,6 +63,10 @@ impl Omall {
             self.files.ctx_shell_seq = menu_seq;
             self.files.ctx_expanded.clear();
             self.files.ctx_shell_failed = false;
+            crate::logging::info(format!(
+                "files.context-menu open seq={menu_seq} selected={} recycle={is_recycle}",
+                entries.len()
+            ));
         }
         if !is_recycle {
             let (shell_paths, shell_bg, shell_key) = if entries.is_empty() {
@@ -90,6 +99,11 @@ impl Omall {
             } else if self.files.ctx_shell_key == shell_key && self.files.ctx_shell.is_some() {
                 // 命中缓存：同一目标直接复用，保证多次右键结果一致。
             } else if !self.files.ctx_shell_failed && self.files.ctx_shell_rx.is_none() {
+                crate::logging::info(format!(
+                    "files.context-menu start shell build seq={menu_seq} files={} bg={} key={shell_key}",
+                    shell_paths.len(),
+                    shell_bg.is_some()
+                ));
                 self.files.ctx_shell_key = shell_key;
                 self.files.ctx_shell = None;
                 let (tx, rx) = mpsc::channel();
@@ -256,6 +270,7 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
+            push_shell_section(&self.files, &mut rows, cx);
             rows.push(separator());
             rows.push(
                 item("files-ctx-blank-terminal", "在终端中打开".into(), false)
@@ -315,6 +330,7 @@ impl Omall {
                             }))
                             .into_any_element(),
                     );
+                    push_shell_section(&self.files, &mut rows, cx);
                     rows.push(separator());
                 } else {
                     if let Some(feat) = feature {
@@ -376,8 +392,11 @@ impl Omall {
                             }))
                             .into_any_element(),
                     );
+                    push_shell_section(&self.files, &mut rows, cx);
                     rows.push(separator());
                 }
+            } else {
+                push_shell_section(&self.files, &mut rows, cx);
             }
             let all_favorite = entries
                 .iter()
@@ -541,26 +560,6 @@ impl Omall {
                         }))
                         .into_any_element(),
                 );
-            }
-        }
-
-        if !is_recycle && let Some(model) = self.files.ctx_shell.clone() {
-            let filtered = filter_shell_entries(&model.entries);
-            if filtered.iter().any(|entry| !entry.separator) {
-                rows.push(separator());
-                rows.push(
-                    div()
-                        .px(px(10.))
-                        .pt(px(5.))
-                        .pb(px(3.))
-                        .text_size(theme::text_micro())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ink2.opacity(0.75))
-                        .child(crate::i18n::t("系统菜单"))
-                        .into_any_element(),
-                );
-                let expanded = self.files.ctx_expanded.clone();
-                push_shell_rows(&mut rows, &filtered, 0, "s", &expanded, &model, cx);
             }
         }
 
@@ -772,6 +771,57 @@ fn menu_item_hint(id: &str) -> Option<&'static str> {
     })
 }
 
+fn push_shell_section(files: &FilesState, rows: &mut Vec<AnyElement>, cx: &mut Context<Omall>) {
+    let ink2 = theme::ink2();
+    let line = theme::stroke();
+    let caption = || -> AnyElement {
+        div()
+            .px(px(10.))
+            .pt(px(5.))
+            .pb(px(3.))
+            .text_size(theme::text_micro())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ink2.opacity(0.75))
+            .child(crate::i18n::t("系统菜单"))
+            .into_any_element()
+    };
+    let sep = || -> AnyElement {
+        div()
+            .mx(px(5.))
+            .my(px(4.))
+            .h(px(1.))
+            .bg(line.opacity(0.85))
+            .into_any_element()
+    };
+    if let Some(model) = files.ctx_shell.clone() {
+        let filtered = filter_shell_entries(&model.entries);
+        if filtered.iter().any(|entry| !entry.separator) {
+            rows.push(sep());
+            rows.push(caption());
+            let expanded = files.ctx_expanded.clone();
+            push_shell_rows(rows, &filtered, 0, "s", &expanded, &model, cx);
+        }
+        return;
+    }
+    if files.ctx_shell_rx.is_some() && !files.ctx_shell_failed {
+        rows.push(sep());
+        rows.push(caption());
+        rows.push(
+            div()
+                .px(px(10.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(theme::text_caption())
+                .text_color(ink2.opacity(0.7))
+                .child(assets::icon(Icon::Refresh, 11., ink2.opacity(0.6)))
+                .child(crate::i18n::t("正在加载系统菜单…"))
+                .into_any_element(),
+        );
+    }
+}
+
 fn push_shell_rows(
     rows: &mut Vec<AnyElement>,
     entries: &[crate::shell_menu::ShellMenuEntry],
@@ -878,5 +928,66 @@ fn push_shell_rows(
         } else {
             rows.push(row.into_any_element());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{filter_shell_entries, normalize_shell_label, shell_label_duplicates_ours};
+    use crate::shell_menu::ShellMenuEntry;
+
+    fn leaf(label: &str, cmd: u32) -> ShellMenuEntry {
+        ShellMenuEntry {
+            label: label.to_string(),
+            enabled: true,
+            command: Some(cmd),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn filters_native_menu_duplicates_and_dedups_same_labels() {
+        let entries = vec![
+            leaf("上传到123云盘", 33),
+            leaf("Edit with DataGrip", 34),
+            leaf("Edit with DataGrip", 35),
+            ShellMenuEntry {
+                separator: true,
+                ..Default::default()
+            },
+            leaf("剪切(T)", 24),
+            leaf("复制(C)", 25),
+            ShellMenuEntry {
+                separator: true,
+                ..Default::default()
+            },
+            leaf("创建快捷方式(S)", 16),
+            leaf("删除(D)", 17),
+            leaf("属性(R)", 19),
+            leaf("使用 omall 打开", 20),
+            ShellMenuEntry {
+                label: "新建(W)".into(),
+                children: vec![leaf("文件夹(F)", 1), leaf("文本文档", 2)],
+                ..Default::default()
+            },
+        ];
+        let out = filter_shell_entries(&entries);
+        let labels: Vec<&str> = out
+            .iter()
+            .filter(|e| !e.separator)
+            .map(|e| e.label.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            vec!["上传到123云盘", "Edit with DataGrip", "创建快捷方式(S)"]
+        );
+        assert_eq!(normalize_shell_label("打开(&O)"), "打开");
+        assert!(shell_label_duplicates_ours("打开方式"));
+        assert!(shell_label_duplicates_ours("使用 omall 解压"));
+        assert!(!shell_label_duplicates_ours("创建快捷方式"));
+        // 重复分隔符被压缩且首尾分隔符被去除
+        assert!(!out.first().is_some_and(|e| e.separator));
+        assert!(!out.last().is_some_and(|e| e.separator));
+        assert!(out.windows(2).all(|w| !(w[0].separator && w[1].separator)));
     }
 }

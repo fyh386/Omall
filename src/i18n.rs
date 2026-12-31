@@ -2580,6 +2580,7 @@ static EN_ENTRIES: &[(&str, &str)] = &[
     ("正在处理…", "Working…"),
     ("文件操作", "File operation"),
     ("正在{label}…", "Working: {label}…"),
+    ("正在加载系统菜单…", "Loading system menu…"),
     ("加入关联…", "Add association…"),
     ("系统菜单", "System menu"),
     ("当前关联", "Current"),

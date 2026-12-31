@@ -744,6 +744,7 @@ impl FilesState {
     pub fn is_busy(&self) -> bool {
         self.pending.is_some()
             || self.op_pending.is_some()
+            || self.ctx_shell_rx.is_some()
             || self.preview_pending.is_some()
             || self.preview_debounce_due.is_some()
             || self.search_running

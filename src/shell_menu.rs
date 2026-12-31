@@ -3,10 +3,38 @@
 //! 触发命令时由同一线程按原始命令偏移调用，避免共用线程被单个慢扩展卡死或偏移错位。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use crate::logging;
 
 const BUILD_TIMEOUT_MS: u64 = 4000;
+
+/// 多个 Shell 扩展并非线程安全，同一进程内同一时刻只允许一次菜单创建/枚举；
+/// 忙时本次放弃（不影响已打开的菜单，也不会阻塞 UI）。
+static BUILDING: AtomicBool = AtomicBool::new(false);
+
+struct BuildGuard;
+
+impl BuildGuard {
+    fn acquire() -> Option<Self> {
+        if BUILDING
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            Some(Self)
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for BuildGuard {
+    fn drop(&mut self) {
+        BUILDING.store(false, Ordering::SeqCst);
+    }
+}
 /// 菜单对象线程等待点击的最长时间；模型全部释放时通道断开会立即退出。
 const INVOKE_WAIT_SECS: u64 = 600;
 
@@ -47,19 +75,63 @@ fn spawn_build(
     std::thread::Builder::new()
         .name("omall-shell-menu".into())
         .spawn(move || {
-            imp::init_com();
+            let started = Instant::now();
+            let com = imp::init_com();
+            let Some(guard) = BuildGuard::acquire() else {
+                logging::warn("shell-menu another build in progress, skip");
+                if com {
+                    imp::uninit_com();
+                }
+                let _ = res_tx.send(None);
+                return;
+            };
             let Some(built) = imp::create_menu(&paths, background.as_deref()) else {
+                logging::warn(format!(
+                    "shell-menu create_menu failed files={} bg={} elapsed={}ms",
+                    paths.len(),
+                    background.is_some(),
+                    started.elapsed().as_millis()
+                ));
+                drop(guard);
+                if com {
+                    imp::uninit_com();
+                }
                 let _ = res_tx.send(None);
                 return;
             };
             let entries = built.entries();
             if entries.is_empty() {
+                logging::warn(format!(
+                    "shell-menu enumerated 0 entries files={} bg={} elapsed={}ms",
+                    paths.len(),
+                    background.is_some(),
+                    started.elapsed().as_millis()
+                ));
+                drop(built);
+                drop(guard);
+                if com {
+                    imp::uninit_com();
+                }
                 let _ = res_tx.send(None);
                 return;
             }
+            logging::info(format!(
+                "shell-menu built entries={} files={} bg={} elapsed={}ms",
+                entries.len(),
+                paths.len(),
+                background.is_some(),
+                started.elapsed().as_millis()
+            ));
             let _ = res_tx.send(Some(entries));
+            // 枚举阶段结束即可放锁，等待点击期间不阻塞下一次菜单创建。
+            drop(guard);
             if let Ok(offset) = cmd_rx.recv_timeout(Duration::from_secs(INVOKE_WAIT_SECS)) {
+                logging::info(format!("shell-menu invoke offset={offset}"));
                 imp::invoke_command(&built, offset);
+            }
+            drop(built);
+            if com {
+                imp::uninit_com();
             }
         })
         .ok()?;
@@ -86,13 +158,24 @@ pub fn build_async(
     background: Option<PathBuf>,
     done: Sender<Option<ShellMenuModel>>,
 ) {
+    logging::info(format!(
+        "shell-menu build_async start files={} bg={} sample={}",
+        paths.len(),
+        background.is_some(),
+        paths
+            .first()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    ));
     let Some((res_rx, cmd_tx)) = spawn_build(paths.clone(), background.clone()) else {
+        logging::warn("shell-menu spawn_build failed");
         let _ = done.send(None);
         return;
     };
     let _ = std::thread::Builder::new()
         .name("omall-shell-wait".into())
         .spawn(move || {
+            let started = Instant::now();
             let model = match res_rx.recv_timeout(Duration::from_millis(BUILD_TIMEOUT_MS)) {
                 Ok(Some(entries)) if !entries.is_empty() => Some(ShellMenuModel {
                     entries,
@@ -100,8 +183,28 @@ pub fn build_async(
                     background,
                     invoker: Some(cmd_tx),
                 }),
-                _ => None,
+                Ok(_) => {
+                    logging::warn(format!(
+                        "shell-menu waiter got none elapsed={}ms",
+                        started.elapsed().as_millis()
+                    ));
+                    None
+                }
+                Err(e) => {
+                    logging::warn(format!(
+                        "shell-menu wait failed ({e}) timeout={}ms",
+                        BUILD_TIMEOUT_MS
+                    ));
+                    None
+                }
             };
+            if let Some(model) = &model {
+                logging::info(format!(
+                    "shell-menu waiter deliver entries={} elapsed={}ms",
+                    model.entries.len(),
+                    started.elapsed().as_millis()
+                ));
+            }
             let _ = done.send(model);
         });
 }
@@ -114,7 +217,8 @@ mod imp {
 
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{
-        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, IBindCtx,
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree,
+        CoUninitialize, IBindCtx,
     };
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
@@ -127,6 +231,8 @@ mod imp {
         MIIM_SUBMENU, SW_SHOWNORMAL,
     };
     use windows::core::{PCSTR, PCWSTR, PWSTR};
+
+    use crate::logging;
 
     const ID_CMD_FIRST: u32 = 0x100;
     const ID_CMD_LAST: u32 = 0x7FFF;
@@ -151,10 +257,13 @@ mod imp {
         }
     }
 
-    pub(super) fn init_com() {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-        }
+    pub(super) fn init_com() -> bool {
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+        hr.is_ok()
+    }
+
+    pub(super) fn uninit_com() {
+        unsafe { CoUninitialize() };
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -176,6 +285,12 @@ mod imp {
                 &mut attrs,
             )
         };
+        if let Err(ref e) = res {
+            logging::warn(format!(
+                "shell-menu ParseDisplayName failed path={} err={e}",
+                path.display()
+            ));
+        }
         if res.is_err() || pidl.is_null() {
             None
         } else {
@@ -188,7 +303,13 @@ mod imp {
     }
 
     fn create_context_menu(paths: &[PathBuf], background: Option<&Path>) -> Option<IContextMenu> {
-        let desktop = unsafe { SHGetDesktopFolder().ok()? };
+        let desktop = match unsafe { SHGetDesktopFolder() } {
+            Ok(d) => d,
+            Err(e) => {
+                logging::warn(format!("shell-menu SHGetDesktopFolder failed err={e}"));
+                return None;
+            }
+        };
         let ctx: Option<&IBindCtx> = None;
         if paths.is_empty() {
             let dir = background?;
@@ -196,20 +317,51 @@ mod imp {
             let bound: windows::core::Result<IShellFolder> =
                 unsafe { desktop.BindToObject(dir_pidl, ctx) };
             free_pidl(dir_pidl);
-            let dir_folder = bound.ok()?;
+            let dir_folder = match bound {
+                Ok(f) => f,
+                Err(e) => {
+                    logging::warn(format!(
+                        "shell-menu BindToObject(bg) failed dir={} err={e}",
+                        dir.display()
+                    ));
+                    return None;
+                }
+            };
             let menu: IContextMenu =
-                unsafe { dir_folder.CreateViewObject(HWND(ptr::null_mut())) }.ok()?;
+                match unsafe { dir_folder.CreateViewObject(HWND(ptr::null_mut())) } {
+                    Ok(m) => m,
+                    Err(e) => {
+                        logging::warn(format!("shell-menu CreateViewObject failed err={e}"));
+                        return None;
+                    }
+                };
             return Some(menu);
         }
-        let parent = paths.first()?.parent()?;
+        let parent = match paths.first().and_then(|p| p.parent()) {
+            Some(parent) => parent,
+            None => {
+                logging::warn("shell-menu no parent directory");
+                return None;
+            }
+        };
         if paths.iter().any(|p| p.parent() != Some(parent)) {
+            logging::warn("shell-menu paths span multiple parents");
             return None;
         }
         let parent_pidl = parse_pidl(&desktop, parent)?;
         let bound: windows::core::Result<IShellFolder> =
             unsafe { desktop.BindToObject(parent_pidl, ctx) };
         free_pidl(parent_pidl);
-        let folder = bound.ok()?;
+        let folder = match bound {
+            Ok(f) => f,
+            Err(e) => {
+                logging::warn(format!(
+                    "shell-menu BindToObject(parent) failed dir={} err={e}",
+                    parent.display()
+                ));
+                return None;
+            }
+        };
         let mut full: Vec<*mut ITEMIDLIST> = Vec::with_capacity(paths.len());
         let mut child: Vec<*const ITEMIDLIST> = Vec::with_capacity(paths.len());
         for path in paths {
@@ -228,7 +380,16 @@ mod imp {
         for p in full {
             free_pidl(p);
         }
-        result.ok()
+        match result {
+            Ok(menu) => Some(menu),
+            Err(e) => {
+                logging::warn(format!(
+                    "shell-menu GetUIObjectOf failed count={} err={e}",
+                    child.len()
+                ));
+                None
+            }
+        }
     }
 
     pub(super) fn create_menu(paths: &[PathBuf], background: Option<&Path>) -> Option<BuiltMenu> {
@@ -238,6 +399,7 @@ mod imp {
             .ok()
             .is_ok();
         if !ok {
+            logging::warn("shell-menu QueryContextMenu failed");
             unsafe {
                 let _ = DestroyMenu(hmenu);
             }
@@ -335,7 +497,10 @@ mod imp {
         }
     }
 
-    pub(super) fn init_com() {}
+    pub(super) fn init_com() -> bool {
+        false
+    }
+    pub(super) fn uninit_com() {}
     pub(super) fn create_menu(_paths: &[PathBuf], _background: Option<&Path>) -> Option<BuiltMenu> {
         None
     }
@@ -360,5 +525,20 @@ mod tests {
             assert_eq!(model.background, Some(dir.clone()));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn builds_shell_menu_for_manifest_path_and_async() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        if let Some(model) = super::build(&[manifest.clone()], None) {
+            assert!(!model.entries.is_empty());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        super::build_async(vec![manifest], None, tx);
+        match rx.recv_timeout(std::time::Duration::from_secs(8)) {
+            Ok(Some(model)) => assert!(!model.entries.is_empty()),
+            Ok(None) => {}
+            Err(e) => panic!("async shell menu result not delivered: {e}"),
+        }
     }
 }
