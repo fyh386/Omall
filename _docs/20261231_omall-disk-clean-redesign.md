@@ -671,3 +671,18 @@ Demo 自检结果（离线）：脚本 `node --check` 通过；数据层 2 个�
 - 扫描中空间图顶部显示进度横幅（目录名、已发现项数、已读取大小、当前路径，可取消）；完成后自动进入该文件夹并展示其子目录（可继续逐层双击）。
 - 已有子节点的文件夹双击仍直接进入（不重复扫描）；扫完确无子文件夹的节点会记住，避免反复触发；右键菜单与侧栏按钮同步为「放大查看 / 重新向下扫描此文件夹」。
 - `clean.treemap`（AI 工具）读取同一份快照，深入扫描后的节点同样可被 AI 查询。
+
+### 第四轮调整（2026-12-31 14:05 反馈）
+
+**新增「AI 生成规则」按钮（清理建议 / 空间图工具栏）**：一键把当前磁盘占用与现有规则交给 AI，由 AI 通过现有工具自行分析、新增/调整用户规则并热重载：
+
+- `views/clean.rs`：`CleanState::ai_rules_generation_prompt()` 生成自包含任务提示词，内含
+  当前日期与轮次预算（`ai_tools::load_config().max_rounds`）、`rules.user.json` 绝对路径、
+  当前生效规则列表（来源 / id / 名称 / 置信度）、空间图 2 层占用摘要（`rules_space_digest`，含
+  「Users 自动展开一层用户名」）、保守原则与完整 schema v2 字段/匹配类型说明、建议调用节奏。
+- 点击后 `Omall::ask_ai_generate_rules` 切到 AI 对话并自动发送提示词；若 AI 正忙、未扫描或清理中
+  则在清理页提示原因不发送。
+- 复用的既有链路（与之前 AI 手动产出 `%APPDATA%\omall\clean\rules.user.json` 8 条规则的流程一致）：
+  `text.read` + `clean.rules` + `clean.items` + `clean.drives` → `clean.treemap` 下钻 / `files.list|stat` 核实
+  → `text.write` 写整份 `rules.user.json`（权限卡确认）→ `clean.rules_update` 校验 warnings →
+  `clean.analyze` 刷新清单；提示词明确禁止 `clean.run`/`clean.select`/`files.delete*`。

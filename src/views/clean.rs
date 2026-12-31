@@ -1261,6 +1261,30 @@ impl Omall {
                         }))
                         .into_any_element().into_any_element(),
                 );
+                right.push(
+                    div()
+                        .id("clean-map-ai-gen-rules")
+                        .h(px(28.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .rounded(theme::radius_xs())
+                        .border_1()
+                        .border_color(ui.accent.opacity(0.35))
+                        .bg(ui.accent.opacity(0.08))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.accent.opacity(0.14)))
+                        .text_size(theme::text_meta())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ui.accent)
+                        .child(assets::icon(Icon::Ai, 13., ui.accent))
+                        .child(crate::i18n::t("AI 生成规则"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.ask_ai_generate_rules(window, cx);
+                        }))
+                        .into_any_element().into_any_element(),
+                );
                 let scanning = self.clean.scanning;
                 right.push(
                     div()
@@ -1397,6 +1421,30 @@ impl Omall {
                         .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
                             this.clean.toggle_rules(true, RulesTab::Rules);
                             cx.notify();
+                        }))
+                        .into_any_element().into_any_element(),
+                );
+                right.push(
+                    div()
+                        .id("clean-ai-gen-rules")
+                        .h(px(28.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .rounded(theme::radius_xs())
+                        .border_1()
+                        .border_color(ui.accent.opacity(0.35))
+                        .bg(ui.accent.opacity(0.08))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.accent.opacity(0.14)))
+                        .text_size(theme::text_meta())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ui.accent)
+                        .child(assets::icon(Icon::Ai, 13., ui.accent))
+                        .child(crate::i18n::t("AI 生成规则"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.ask_ai_generate_rules(window, cx);
                         }))
                         .into_any_element().into_any_element(),
                 );
@@ -4346,6 +4394,74 @@ fn kv_row(label: &'static str, value: &str) -> AnyElement {
 }
 
 
+/// 给 AI 的空间图摘要：各已扫描磁盘的占用与顶层 2 层最大目录（带真实路径与大小）。
+fn rules_space_digest(snap: &ScanSnapshot) -> String {
+    let mut out = String::new();
+    let mut roots: Vec<&crate::clean::scan::DriveScan> = snap.roots.iter().collect();
+    roots.sort_by_key(|d| d.letter);
+    for d in roots {
+        out.push_str(&format!(
+            "- {}: 已用 {} / 共 {}（可用 {}）\n",
+            d.letter,
+            large_text::format_size(d.used),
+            large_text::format_size(d.total),
+            large_text::format_size(d.free),
+        ));
+        let Some(root) = snap.node(d.root) else {
+            continue;
+        };
+        let mut kids: Vec<u32> = root
+            .children
+            .iter()
+            .copied()
+            .filter(|id| {
+                snap.node(*id)
+                    .is_some_and(|n| n.kind != FileClass::Free && n.size > 0)
+            })
+            .collect();
+        kids.sort_by(|a, b| {
+            let sa = snap.node(*a).map(|n| n.size).unwrap_or(0);
+            let sb = snap.node(*b).map(|n| n.size).unwrap_or(0);
+            sb.cmp(&sa)
+        });
+        for id in kids.into_iter().take(8) {
+            let Some(n) = snap.node(id) else {
+                continue;
+            };
+            let path_text = n.path.to_string_lossy();
+            out.push_str(&format!(
+                "  - {} · {}\n",
+                path_text,
+                large_text::format_size(n.size)
+            ));
+            // 用户目录再展开一层（Users\<name>），便于定位 AppData
+            if path_text.to_ascii_lowercase().ends_with("\\users") {
+                let mut sub: Vec<u32> = n
+                    .children
+                    .iter()
+                    .copied()
+                    .filter(|sid| snap.node(*sid).is_some_and(|c| c.size > 0))
+                    .collect();
+                sub.sort_by(|a, b| {
+                    let sa = snap.node(*a).map(|c| c.size).unwrap_or(0);
+                    let sb = snap.node(*b).map(|c| c.size).unwrap_or(0);
+                    sb.cmp(&sa)
+                });
+                for sid in sub.into_iter().take(4) {
+                    if let Some(c) = snap.node(sid) {
+                        out.push_str(&format!(
+                            "    - {} · {}\n",
+                            c.path.to_string_lossy(),
+                            large_text::format_size(c.size)
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn rules_tab_btn(
     ui: Ui,
     label: &'static str,
@@ -4387,6 +4503,94 @@ fn confidence_key(c: Confidence) -> &'static str {
 }
 
 impl CleanState {
+    /// 「AI 生成规则」发给 AI 的提示词：附带当前规则快照、扫描摘要与规则文件路径/schema，
+    /// 引导 AI 用现有工具（text.read/clean.rules/clean.items/clean.treemap/files.list/text.write/
+    /// clean.rules_update/clean.analyze）在限定轮次内新增/调整用户规则。
+    fn ai_rules_generation_prompt(&self) -> String {
+        let today = {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            crate::clean::scan::format_mtime(secs)
+        };
+        let max_rounds = crate::ai_tools::load_config().max_rounds.clamp(1, 32);
+        let explore_rounds = max_rounds.saturating_sub(3).max(1);
+        let user_file = rules::app_clean_dir()
+            .map(|d| d.join("rules.user.json").to_string_lossy().into_owned())
+            .unwrap_or_else(|| "%APPDATA%\\omall\\clean\\rules.user.json".to_string());
+
+        let mut m = String::new();
+        m.push_str("请为 omall「磁盘清理」执行「AI 生成规则」：基于当前电脑的磁盘占用与现有清理规则，\n");
+        m.push_str("主动分析并新增 / 调整用户级可删除目录规则（%APPDATA%\\omall\\clean\\rules.user.json）。\n\n");
+
+        m.push_str("【当前状态】\n");
+        m.push_str(&format!("- 今天日期：{today}（updated_at 用这个日期）\n"));
+        m.push_str(&format!(
+            "- 工具轮次预算：最多 {max_rounds} 轮（请把多个只读调用放在同一轮并行发出；探索最多用前 {explore_rounds} 轮，必须给写文件、热重载与收尾留出轮次）。\n"
+        ));
+        m.push_str(&format!("- 用户规则文件绝对路径：`{user_file}`\n"));
+        let user_rule_cnt = self
+            .rules
+            .rules
+            .iter()
+            .filter(|r| r.source == rules::RuleSource::User)
+            .count();
+        if user_rule_cnt > 0 {
+            m.push_str(&format!(
+                "- 该文件已存在，当前含 {user_rule_cnt} 条用户规则；写入前必须用 text.read 读取并保留已有规则与 disabled 数组。\n"
+            ));
+        } else {
+            m.push_str("- 该文件可能不存在或没有用户规则；若 text.read 失败可直接新建（disabled 写 []）。\n");
+        }
+        m.push_str(&format!(
+            "- 当前生效规则：v{}，共 {} 条（内置 / 在线 / 我的 合并后，id · 名称 · 置信度）：\n",
+            self.rules.version,
+            self.rules.rules.len()
+        ));
+        for r in &self.rules.rules {
+            m.push_str(&format!(
+                "  - [{}] {} · {} · {}\n",
+                r.source.label(),
+                r.id,
+                r.name,
+                r.confidence.key()
+            ));
+        }
+        if let Some(snap) = &self.snapshot {
+            m.push_str("- 空间图已扫描完成（以下摘要可直接使用；不要调用 clean.scan_start，它会重置当前扫描与清理建议）：\n");
+            m.push_str(&rules_space_digest(snap));
+        }
+        m.push_str("\n");
+
+        m.push_str("【目标与保守原则】\n");
+        m.push_str("1. 找出「现有规则未覆盖、本机确实存在且占用可观、删除安全 / 可重建」的缓存、日志、临时、下载包、更新残留等目录，写成用户规则；也可以调整、完善已有用户规则（让参数更精确、风险更准确、impact 更清楚）。\n");
+        m.push_str("2. 严禁涉及：聊天记录、登录态、Cookie、凭据、密钥、用户文档/图片/视频/项目源码、已安装程序本体、Windows 系统目录。不要把整个用户目录或宽泛目录（如 %USERPROFILE%、%LOCALAPPDATA%、%APPDATA% 本身）作为内容清理的 roots；不确定的宁可不加，或标 medium / high 且 default_selected=false。\n");
+        m.push_str("3. 每条规则必须有实际观察依据（在 why 中写清目录路径与占用大小），impact 写清删除后的影响；不要编造不存在的目录。\n");
+        m.push_str("4. 新增规则 id 必须以 `custom_` 开头，只能是小写字母 / 数字 / 下划线，长度 3–40，不能与已有 id 重复。\n");
+        m.push_str("5. 常规期望新增或调整 3–8 条高质量规则即可；不要为凑数添加低价值规则。\n\n");
+
+        m.push_str("【规则文件格式（schema v2）】\n");
+        m.push_str("整文件结构：`{\"schema\":2,\"disabled\":[],\"rules\":[ ... ]}`，用 text.write 一次写入完整、合法的 JSON（不要分多次写）。\n");
+        m.push_str("每条规则字段：id, name, category, confidence（\"safe\"|\"low\"|\"medium\"|\"high\"）, description, match, keep_names（字符串数组）, associated_apps（字符串数组）, default_selected, disposal（\"delete\" 用于可重建缓存/日志/临时；\"recycle\" 用于较个人化的文件）, why, impact, updated_at（\"" );
+        m.push_str(&today);
+        m.push_str("\"）。\n");
+        m.push_str("default_selected：safe / low 通常 true，medium / high 必须 false。\n");
+        m.push_str("match 的写法：\n");
+        m.push_str("  - type=\"contents\"：清理 roots 下的每个直接子项（文件或目录整体算一个目标）；适合临时 / 日志 / 缓存目录，可配 min_age_hours、min_size_mb。\n");
+        m.push_str("  - type=\"whitelist_dirs\"：在 roots 下最多 max_depth 层（默认 3）按目录名 dir_names（大小写不敏感）匹配并整体清理；keep_names 中的目录名一律跳过；适合已知应用缓存（如 Cache、GPUCache、Crashpad、CachedExtensionVSIXs 等）。\n");
+        m.push_str("  - type=\"glob_files\"：在 roots 下最多 max_depth 层按 files（文件名通配符，仅支持 `*` 与 `?`）匹配文件。\n");
+        m.push_str("  - roots 用环境变量写法：%LOCALAPPDATA%、%APPDATA%、%USERPROFILE%、%TEMP%、%PROGRAMDATA% 等，并尽量精确到应用/项目目录。\n\n");
+
+        m.push_str("【工具调用流程（用现有接口，尽量并行批处理）】\n");
+        m.push_str("- 第 1 轮（并行）：`text.read`（读取用户规则文件）、`clean.rules`、`clean.items`（limit=100, include_paths=false）、`clean.drives`、`clean.scan_status`。\n");
+        m.push_str("- 第 2~N 轮（探索，每轮尽量并行多个调用）：用 `clean.treemap` 下钻占用大的目录（分别传不同 path，可一次发多个）；候选目录用 `files.list` / `files.stat` 核实存在与占用（不要用 files.search，较慢）。优先看 %LOCALAPPDATA%、%APPDATA%、%USERPROFILE% 下的应用目录、ProgramData、以及其他已扫描盘的大目录。\n");
+        m.push_str("- 写规则：探索完成后，用一次 `text.write` 写入完整 rules.user.json（写入时会弹出权限确认，请等待用户允许；若用户拒绝就结束并说明）。\n");
+        m.push_str("- 重载与刷新：调用 `clean.rules_update` 检查返回的 warnings 为空、rules 包含你写入的规则；若解析失败先修正再写；然后调用 `clean.analyze` 触发界面后台重新分析。\n");
+        m.push_str("- 收尾：用中文总结——新增 / 调整了哪些规则（名称、置信度、预估可释放空间、观察依据）、哪些候选因风险未加入；提醒用户可在「清理规则」抽屉查看 / 停用。禁止调用 clean.run、clean.select、clean.plan、files.delete* 等删除或勾选类工具。\n");
+        m
+    }
+
     fn selected_letter_list(&self) -> Vec<String> {
         self.selected_drives.iter().map(|l| format!("{l}:")).collect()
     }
@@ -4881,6 +5085,40 @@ where
 }
 
 impl Omall {
+    /// 「AI 生成规则」：切到 AI 对话并自动发送任务提示词，让 AI 用现有工具分析磁盘占用、
+    /// 写入 / 调整 `rules.user.json`，再热重载并刷新清理分析。
+    fn ask_ai_generate_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.clean.scanning || self.clean.snapshot.is_none() {
+            self.clean.notice =
+                Some(crate::i18n::t("请先完成磁盘扫描，再让 AI 生成规则").to_string());
+            cx.notify();
+            return;
+        }
+        if self.clean.cleaning {
+            self.clean.notice =
+                Some(crate::i18n::t("清理进行中，请等待完成后再生成规则").to_string());
+            cx.notify();
+            return;
+        }
+        if self.ai.is_active() {
+            self.clean.notice = Some(
+                crate::i18n::t("AI 正在处理当前对话，请等待完成或先停止后再生成规则").to_string(),
+            );
+            self.show_ai_tab(window, cx);
+            cx.notify();
+            return;
+        }
+        let prompt = self.clean.ai_rules_generation_prompt();
+        self.clean.notice = Some(
+            crate::i18n::t("已把磁盘占用与现有规则交给 AI：正在分析并生成 / 调整清理规则…")
+                .to_string(),
+        );
+        self.clean.menu = None;
+        self.show_ai_tab(window, cx);
+        self.ai.send_text(prompt, cx);
+        cx.notify();
+    }
+
     /// 「问 AI」一个空间图节点：切到 AI 对话并自动发送带节点上下文的问题。
     fn ask_ai_about_node(&mut self, node_id: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(snap) = self.clean.snapshot.clone() else {
