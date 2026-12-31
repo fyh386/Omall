@@ -11,24 +11,29 @@ impl FilesState {
             Some(rx) => rx.try_recv(),
             None => return false,
         };
-        self.ctx_shell_rx = None;
         match result {
             Ok(Some(model)) => {
                 crate::logging::info(format!(
                     "files.context-menu shell ready entries={}",
                     model.entries.len()
                 ));
+                self.ctx_shell_rx = None;
                 self.ctx_shell = Some(model);
                 self.ctx_shell_failed = false;
                 true
             }
             Ok(None) => {
                 crate::logging::warn("files.context-menu shell build returned none");
+                self.ctx_shell_rx = None;
                 self.ctx_shell = None;
                 self.ctx_shell_failed = true;
                 true
             }
-            Err(_) => {
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                crate::logging::warn("files.context-menu shell build channel closed");
+                self.ctx_shell_rx = None;
+                self.ctx_shell = None;
                 self.ctx_shell_failed = true;
                 true
             }
@@ -95,10 +100,15 @@ impl Omall {
             };
             if shell_key.is_empty() {
                 self.files.ctx_shell = None;
+                self.files.ctx_shell_rx = None;
                 self.files.ctx_shell_key.clear();
-            } else if self.files.ctx_shell_key == shell_key && self.files.ctx_shell.is_some() {
-                // 命中缓存：同一目标直接复用，保证多次右键结果一致。
-            } else if !self.files.ctx_shell_failed && self.files.ctx_shell_rx.is_none() {
+            } else if self.files.ctx_shell_key == shell_key
+                && (self.files.ctx_shell.is_some()
+                    || self.files.ctx_shell_rx.is_some()
+                    || self.files.ctx_shell_failed)
+            {
+                // 命中缓存 / 正在构建 / 本轮已失败：同一目标不重复构建，保证多次右键结果一致。
+            } else {
                 crate::logging::info(format!(
                     "files.context-menu start shell build seq={menu_seq} files={} bg={} key={shell_key}",
                     shell_paths.len(),
@@ -106,15 +116,16 @@ impl Omall {
                 ));
                 self.files.ctx_shell_key = shell_key;
                 self.files.ctx_shell = None;
+                // 目标已变化：丢弃上一次尚未返回的构建结果，避免旧结果串到新目标。
+                self.files.ctx_shell_rx = None;
+                self.files.ctx_shell_failed = false;
                 let (tx, rx) = mpsc::channel();
                 self.files.ctx_shell_rx = Some(rx);
                 crate::shell_menu::build_async(shell_paths, shell_bg, tx);
-            } else if self.files.ctx_shell_key != shell_key {
-                self.files.ctx_shell_key = shell_key;
-                self.files.ctx_shell = None;
             }
         } else {
             self.files.ctx_shell = None;
+            self.files.ctx_shell_rx = None;
         }
 
         let hidden_menu = cx.global::<Prefs>().context_menu_hidden.clone();
