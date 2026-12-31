@@ -1915,6 +1915,65 @@ fn exec_app(
         _ => Err(format!("未知工具：{name}")),
     }
 }
+/// 可能在主线程上长时间阻塞的纯读工具：由 AI 视图放到后台线程执行，避免界面无响应。
+pub fn is_slow_tool(name: &str) -> bool {
+    matches!(name, "files.search" | "files.list")
+}
+
+/// 在后台线程执行慢工具（不访问界面状态）。
+pub fn execute_slow_tool(name: &str, args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    match name {
+        "files.search" => files_search_value(args, cancel),
+        "files.list" => files_list_value(args),
+        _ => Err(format!("不是后台执行工具：{name}")),
+    }
+}
+
+fn files_list_value(args: &Value) -> Result<Value, String> {
+    let path = get_path(args, "path")?;
+    let show_hidden = args
+        .get("show_hidden")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let entries = crate::files::list_dir(&path, show_hidden)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "entries": entries.iter().take(1000).map(entry_json).collect::<Vec<_>>(),
+        "truncated": entries.len() > 1000,
+    }))
+}
+
+fn files_search_value(args: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let dir = get_path(args, "dir")?;
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let show_hidden = args
+        .get("show_hidden")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+    let hits = crate::search::search(
+        crate::search::SearchScope::Subfolders,
+        Some(&dir),
+        query,
+        show_hidden,
+        cancel,
+    );
+    let items: Vec<Value> = hits
+        .iter()
+        .take(limit)
+        .map(|h| {
+            json!({
+                "name": h.name, "path": h.path.to_string_lossy(), "parent": h.parent.to_string_lossy(),
+                "is_dir": h.is_dir, "size": h.size, "similar": h.similar,
+            })
+        })
+        .collect();
+    Ok(json!({"total": hits.len(), "items": items}))
+}
+
 #[allow(unused_variables)]
 fn exec_files(
     omall: &mut Omall,
@@ -1924,19 +1983,7 @@ fn exec_files(
     args: &Value,
 ) -> Result<Value, String> {
     match name {
-        "files.list" => {
-            let path = get_path(args, "path")?;
-            let show_hidden = args
-                .get("show_hidden")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let entries = crate::files::list_dir(&path, show_hidden)?;
-            Ok(json!({
-                "path": path.to_string_lossy(),
-                "entries": entries.iter().take(1000).map(entry_json).collect::<Vec<_>>(),
-                "truncated": entries.len() > 1000,
-            }))
-        }
+        "files.list" => files_list_value(args),
         "files.stat" => {
             let path = get_path(args, "path")?;
             let meta = std::fs::metadata(&path).map_err(|e| format!("读取属性失败：{e}"))?;
@@ -1949,37 +1996,7 @@ fn exec_files(
                 "modified_unix": meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
             }))
         }
-        "files.search" => {
-            let dir = get_path(args, "dir")?;
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let show_hidden = args
-                .get("show_hidden")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            let cancel = AtomicBool::new(false);
-            let hits = crate::search::search(
-                crate::search::SearchScope::Subfolders,
-                Some(&dir),
-                query,
-                show_hidden,
-                &cancel,
-            );
-            let items: Vec<Value> = hits
-                .iter()
-                .take(limit)
-                .map(|h| {
-                    json!({
-                        "name": h.name, "path": h.path.to_string_lossy(), "parent": h.parent.to_string_lossy(),
-                        "is_dir": h.is_dir, "size": h.size, "similar": h.similar,
-                    })
-                })
-                .collect();
-            Ok(json!({"total": hits.len(), "items": items}))
-        }
+        "files.search" => files_search_value(args, &AtomicBool::new(false)),
         "files.mkdir" => {
             let dir = get_path(args, "dir")?;
             let name = args.get("name").and_then(Value::as_str).unwrap_or_default();

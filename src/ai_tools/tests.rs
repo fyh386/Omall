@@ -1,6 +1,6 @@
 use super::{
     READ_SESSION_ALL, ToolConfig, all_tools, available_tools, can_auto_allow,
-    check_write_path_with, find_tool, validate_args,
+    check_write_path_with, execute_slow_tool, find_tool, is_slow_tool, validate_args,
 };
 use serde_json::json;
 use std::collections::HashSet;
@@ -153,4 +153,36 @@ fn read_auto_allow_covers_all_read_tools_but_not_write_or_destructive() {
     always.insert("files.search".to_string());
     assert!(can_auto_allow(&search, &cfg, &always, &empty));
     assert!(!can_auto_allow(&mkdir, &cfg, &always, &empty));
+}
+
+#[test]
+fn slow_read_tools_are_offloaded_off_the_ui_thread() {
+    // 只有已知可能长时间阻塞的纯读工具走后台线程；其它工具仍同步分发
+    assert!(is_slow_tool("files.search"));
+    assert!(is_slow_tool("files.list"));
+    assert!(!is_slow_tool("files.stat"));
+    assert!(!is_slow_tool("clean.items"));
+    assert!(!is_slow_tool("files.mkdir"));
+
+    let dir = std::env::temp_dir().join(format!("omall_slow_tool_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), b"hello").unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let listed = execute_slow_tool(
+        "files.list",
+        &json!({"path": dir.to_string_lossy()}),
+        &cancel,
+    )
+    .unwrap();
+    assert!(
+        listed["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["name"] == "a.txt")
+    );
+    let err = execute_slow_tool("clean.items", &json!({}), &cancel).unwrap_err();
+    assert!(err.contains("不是后台执行工具"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

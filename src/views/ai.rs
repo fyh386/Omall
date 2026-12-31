@@ -39,6 +39,13 @@ pub enum AiToolDecision {
     Deny,
 }
 
+/// 正在后台线程执行的慢工具（如文件搜索 / 列目录），结果就绪后由 poll_ai 收尾。
+struct PendingAsyncTool {
+    call: ToolCall,
+    rx: Receiver<Result<Value, String>>,
+    cancel: Arc<AtomicBool>,
+}
+
 pub struct AiState {
     pub input: Entity<TextareaState>,
     pub messages: Vec<ChatMessage>,
@@ -55,6 +62,7 @@ pub struct AiState {
     needs_continue: bool,
     /// 达到轮次上限后的最后一次请求：不再附带工具，让模型基于已有结果收尾作答。
     suppress_tools: bool,
+    async_tool: Option<PendingAsyncTool>,
     pending: Option<Receiver<AiEvent>>,
     cancel: Arc<AtomicBool>,
 }
@@ -81,17 +89,18 @@ impl AiState {
             tool_rounds: 0,
             needs_continue: false,
             suppress_tools: false,
+            async_tool: None,
             pending: None,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn is_active(&self) -> bool {
-        self.streaming || self.pending_tool.is_some()
+        self.streaming || self.pending_tool.is_some() || self.async_tool.is_some()
     }
 
     pub fn send(&mut self, window: &mut Window, cx: &mut App) {
-        if self.streaming || self.pending_tool.is_some() {
+        if self.is_active() {
             return;
         }
         let text = self.input.read(cx).value().trim().to_string();
@@ -105,7 +114,7 @@ impl AiState {
 
     /// 不依赖主窗口输入框地提交一条用户消息（供右侧独立窗口使用）。
     pub fn send_text(&mut self, text: String, cx: &mut App) {
-        if self.streaming || self.pending_tool.is_some() {
+        if self.is_active() {
             return;
         }
         let text = text.trim().to_string();
@@ -212,12 +221,20 @@ impl AiState {
                 json!({"ok": false, "error": "cancelled"}).to_string(),
             ));
         }
+        if let Some(p) = self.async_tool.take() {
+            p.cancel.store(true, Ordering::Relaxed);
+            self.messages.push(ChatMessage::tool_result(
+                &p.call,
+                json!({"ok": false, "error": "cancelled"}).to_string(),
+            ));
+        }
         while let Some(call) = self.queued_calls.pop_front() {
             self.messages.push(ChatMessage::tool_result(
                 &call,
                 json!({"ok": false, "error": "cancelled"}).to_string(),
             ));
         }
+        self.notice = None;
         self.needs_continue = false;
         self.tool_rounds = 0;
         if was_active {
@@ -277,7 +294,7 @@ impl AiState {
     }
 
     pub fn regenerate(&mut self, cx: &mut App) {
-        if self.streaming || self.pending_tool.is_some() {
+        if self.is_active() {
             return;
         }
         let mut has_user = false;
@@ -515,7 +532,35 @@ impl Omall {
             self.ai.error = Some(crate::i18n::t("AI 请求线程意外退出").to_string());
             changed = true;
         }
-        if !self.ai.streaming && self.ai.pending_tool.is_none() {
+        // 后台慢工具（搜索 / 列目录）完成：把结果写回对话并继续
+        if let Some(p) = &self.ai.async_tool {
+            let outcome = match p.rx.try_recv() {
+                Ok(res) => Some(res),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err(crate::i18n::t("工具执行线程意外退出").to_string()))
+                }
+            };
+            if let Some(res) = outcome {
+                let pending = self.ai.async_tool.take();
+                if let Some(pending) = pending {
+                    let payload = match res {
+                        Ok(data) => json!({"ok": true, "data": data}),
+                        Err(error) => json!({"ok": false, "error": error}),
+                    };
+                    let text = serde_json::to_string(&payload)
+                        .unwrap_or_else(|_| json!({"ok": false, "error": "结果序列化失败"}).to_string());
+                    let text: String = text.chars().take(120_000).collect();
+                    self.ai
+                        .messages
+                        .push(ChatMessage::tool_result(&pending.call, text));
+                    self.ai.notice = None;
+                    self.ai.needs_continue = true;
+                    changed = true;
+                }
+            }
+        }
+        if !self.ai.streaming && self.ai.pending_tool.is_none() && self.ai.async_tool.is_none() {
             changed |= self.process_ai_tool_queue(window, cx);
         }
         if changed {
@@ -532,6 +577,33 @@ impl Omall {
         call: &ToolCall,
         args: &Value,
     ) {
+        if ai_tools::is_slow_tool(&call.name) {
+            // 慢工具（文件搜索 / 列目录）放到后台线程，避免阻塞界面主线程导致「未响应」
+            let name = call.name.clone();
+            let args_owned = args.clone();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let cancel_thread = cancel.clone();
+            let (tx, rx) = mpsc::channel::<Result<Value, String>>();
+            let _ = std::thread::Builder::new()
+                .name("omall-ai-tool".into())
+                .spawn(move || {
+                    let res = ai_tools::execute_slow_tool(&name, &args_owned, &cancel_thread);
+                    let _ = tx.send(res);
+                });
+            let title = ai_tools::find_tool(&call.name)
+                .map(|d| d.title)
+                .unwrap_or("工具");
+            self.ai.notice = Some(format!(
+                "正在执行：{}…（可点停止取消）",
+                crate::i18n::s(title)
+            ));
+            self.ai.async_tool = Some(PendingAsyncTool {
+                call: call.clone(),
+                rx,
+                cancel,
+            });
+            return;
+        }
         let result = ai_tools::execute_tool(self, window, cx, &call.name, args);
         let payload = match result {
             Ok(data) => json!({"ok": true, "data": data}),
@@ -545,6 +617,9 @@ impl Omall {
     }
 
     fn process_ai_tool_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ai.async_tool.is_some() {
+            return false;
+        }
         let mut changed = false;
         let cfg: ToolConfig = ai_tools::load_config();
         let always = ai_tools::load_always_allowed();
@@ -570,6 +645,9 @@ impl Omall {
             }
             if ai_tools::can_auto_allow(&def, &cfg, &always, &self.ai.session_allowed) {
                 self.push_ai_tool_result(window, cx, &call, &args);
+                if self.ai.async_tool.is_some() {
+                    return true;
+                }
                 continue;
             }
             self.ai.pending_tool = Some(PendingToolApproval {
