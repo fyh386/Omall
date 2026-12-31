@@ -1,5 +1,7 @@
 use super::*;
 
+const SHELL_FLYOUT_W: f32 = 236.0;
+
 impl FilesState {
     pub(super) fn open_context_menu(&mut self, pos: (f32, f32)) {
         self.context_menu = Some(pos);
@@ -67,7 +69,7 @@ impl Omall {
         let menu_seq = self.files.ctx_menu_seq;
         if self.files.ctx_shell_seq != menu_seq {
             self.files.ctx_shell_seq = menu_seq;
-            self.files.ctx_expanded.clear();
+            self.files.ctx_flyout.clear();
             self.files.ctx_shell_failed = false;
             crate::logging::info(format!(
                 "files.context-menu open seq={menu_seq} selected={} recycle={is_recycle}",
@@ -202,6 +204,7 @@ impl Omall {
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
+        let mut shell_root: Option<Vec<crate::shell_menu::ShellMenuEntry>> = None;
         if is_recycle {
             if let Some(entry) = &single {
                 let e = entry.clone();
@@ -282,7 +285,6 @@ impl Omall {
                     }))
                     .into_any_element(),
             );
-            push_shell_section(&self.files, &mut rows, cx);
             rows.push(separator());
             rows.push(
                 item("files-ctx-blank-terminal", "在终端中打开".into(), false)
@@ -342,7 +344,6 @@ impl Omall {
                             }))
                             .into_any_element(),
                     );
-                    push_shell_section(&self.files, &mut rows, cx);
                     rows.push(separator());
                 } else {
                     if let Some(feat) = feature {
@@ -404,11 +405,8 @@ impl Omall {
                             }))
                             .into_any_element(),
                     );
-                    push_shell_section(&self.files, &mut rows, cx);
                     rows.push(separator());
                 }
-            } else {
-                push_shell_section(&self.files, &mut rows, cx);
             }
             let all_favorite = entries
                 .iter()
@@ -573,6 +571,24 @@ impl Omall {
                         .into_any_element(),
                 );
             }
+            let shell_filtered = self
+                .files
+                .ctx_shell
+                .as_ref()
+                .map(|model| filter_shell_entries(&model.entries))
+                .filter(|entries| entries.iter().any(|entry| !entry.separator));
+            let shell_loading = self.files.ctx_shell.is_none()
+                && self.files.ctx_shell_rx.is_some()
+                && !self.files.ctx_shell_failed;
+            let shell_open = !self.files.ctx_flyout.is_empty();
+            if let Some(entries) = shell_filtered {
+                rows.push(separator());
+                rows.push(system_menu_entry(false, shell_open, cx));
+                shell_root = Some(entries);
+            } else if shell_loading {
+                rows.push(separator());
+                rows.push(system_menu_entry(true, false, cx));
+            }
         }
 
         div()
@@ -588,42 +604,60 @@ impl Omall {
                     cx.notify();
                 }),
             )
-            .child(
-                div()
-                    .id("files-ctx-menu")
+            .child({
+                let mut container = div()
                     .absolute()
                     .left(px(mx))
                     .top(px(my))
-                    .w(px(super::CONTEXT_MENU_W))
-                    .max_h(px(super::CONTEXT_MENU_MAX_H))
-                    .overflow_y_scroll()
-                    .p(px(6.))
-                    .rounded(theme::radius_lg())
-                    .bg(card)
-                    .border_1()
-                    .border_color(line)
-                    .shadow(vec![
-                        gpui_kit::base::box_shadow(
-                            0.,
-                            10.,
-                            28.,
-                            -2.,
-                            theme::black(if theme::is_dark() { 0.45 } else { 0.14 }),
-                        ),
-                        gpui_kit::base::box_shadow(
-                            0.,
-                            1.,
-                            4.,
-                            0.,
-                            theme::black(if theme::is_dark() { 0.35 } else { 0.06 }),
-                        ),
-                    ])
                     .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .children(rows),
-            )
+                    .items_end()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .id("files-ctx-menu")
+                            .w(px(super::CONTEXT_MENU_W))
+                            .max_h(px(super::CONTEXT_MENU_MAX_H))
+                            .overflow_y_scroll()
+                            .p(px(6.))
+                            .rounded(theme::radius_lg())
+                            .bg(card)
+                            .border_1()
+                            .border_color(line)
+                            .shadow(vec![
+                                gpui_kit::base::box_shadow(
+                                    0.,
+                                    10.,
+                                    28.,
+                                    -2.,
+                                    theme::black(if theme::is_dark() { 0.45 } else { 0.14 }),
+                                ),
+                                gpui_kit::base::box_shadow(
+                                    0.,
+                                    1.,
+                                    4.,
+                                    0.,
+                                    theme::black(if theme::is_dark() { 0.35 } else { 0.06 }),
+                                ),
+                            ])
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .children(rows),
+                    );
+                if let (Some(root), Some(model)) =
+                    (shell_root.as_deref(), self.files.ctx_shell.as_ref())
+                    && !self.files.ctx_flyout.is_empty()
+                {
+                    container = container.children(build_shell_flyout_panels(
+                        &self.files.ctx_flyout,
+                        root,
+                        model,
+                        cx,
+                    ));
+                }
+                container
+            })
             .into_any_element()
     }
 }
@@ -783,164 +817,216 @@ fn menu_item_hint(id: &str) -> Option<&'static str> {
     })
 }
 
-fn push_shell_section(files: &FilesState, rows: &mut Vec<AnyElement>, cx: &mut Context<Omall>) {
+fn system_menu_entry(loading: bool, open: bool, cx: &mut Context<Omall>) -> AnyElement {
+    let ink = theme::ink();
     let ink2 = theme::ink2();
-    let line = theme::stroke();
-    let caption = || -> AnyElement {
-        div()
-            .px(px(10.))
-            .pt(px(5.))
-            .pb(px(3.))
-            .text_size(theme::text_micro())
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(ink2.opacity(0.75))
-            .child(crate::i18n::t("系统菜单"))
-            .into_any_element()
-    };
-    let sep = || -> AnyElement {
-        div()
-            .mx(px(5.))
-            .my(px(4.))
-            .h(px(1.))
-            .bg(line.opacity(0.85))
-            .into_any_element()
-    };
-    if let Some(model) = files.ctx_shell.clone() {
-        let filtered = filter_shell_entries(&model.entries);
-        if filtered.iter().any(|entry| !entry.separator) {
-            rows.push(sep());
-            rows.push(caption());
-            let expanded = files.ctx_expanded.clone();
-            push_shell_rows(rows, &filtered, 0, "s", &expanded, &model, cx);
-        }
-        return;
-    }
-    if files.ctx_shell_rx.is_some() && !files.ctx_shell_failed {
-        rows.push(sep());
-        rows.push(caption());
-        rows.push(
+    let soft = theme::hover_strong();
+    let fg = if loading { ink2.opacity(0.6) } else { ink };
+    let mut row = div()
+        .id("files-ctx-system-menu")
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .h(px(34.))
+        .px(px(10.))
+        .rounded(theme::radius_sm())
+        .text_size(theme::text_body())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(fg)
+        .child(
             div()
-                .px(px(10.))
-                .h(px(26.))
+                .w(px(18.))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .text_size(theme::text_caption())
-                .text_color(ink2.opacity(0.7))
-                .child(assets::icon(Icon::Refresh, 11., ink2.opacity(0.6)))
-                .child(crate::i18n::t("正在加载系统菜单…"))
-                .into_any_element(),
+                .justify_center()
+                .child(assets::icon(Icon::Menu, 15., ink2)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(crate::i18n::t("系统菜单")),
         );
+    if loading {
+        return row
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(theme::text_micro())
+                    .text_color(ink2.opacity(0.6))
+                    .child(crate::i18n::t("加载中…")),
+            )
+            .into_any_element();
     }
+    if open {
+        row = row.bg(soft);
+    }
+    row.cursor_pointer()
+        .hover(move |s| s.bg(soft))
+        .child(assets::icon(Icon::ChevronRight, 12., ink2))
+        .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _window, cx| {
+            if this.files.ctx_flyout != vec![0] {
+                this.files.ctx_flyout = vec![0];
+                cx.notify();
+            }
+        }))
+        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+            if this.files.ctx_flyout.is_empty() {
+                this.files.ctx_flyout = vec![0];
+                cx.notify();
+            }
+        }))
+        .into_any_element()
 }
 
-fn push_shell_rows(
-    rows: &mut Vec<AnyElement>,
-    entries: &[crate::shell_menu::ShellMenuEntry],
-    depth: usize,
-    prefix: &str,
-    expanded: &HashSet<String>,
+fn build_shell_flyout_panels(
+    chain: &[usize],
+    root: &[crate::shell_menu::ShellMenuEntry],
     model: &crate::shell_menu::ShellMenuModel,
     cx: &mut Context<Omall>,
-) {
+) -> Vec<AnyElement> {
     let ink = theme::ink();
     let ink2 = theme::ink2();
     let accent = theme::accent();
     let line = theme::stroke();
     let soft = theme::hover_strong();
-    for (i, entry) in entries.iter().enumerate() {
-        let key = format!("{prefix}-{i}");
-        if entry.separator {
-            rows.push(
-                div()
-                    .mx(px(5.))
-                    .my(px(4.))
-                    .h(px(1.))
-                    .bg(line.opacity(0.85))
-                    .into_any_element(),
-            );
-            continue;
+    let mut levels: Vec<&[crate::shell_menu::ShellMenuEntry]> = vec![root];
+    let mut current = root;
+    for &idx in chain.iter().skip(1) {
+        let Some(entry) = current.get(idx) else {
+            break;
+        };
+        if entry.children.is_empty() {
+            break;
         }
-        let indent = 10.0 + depth as f32 * 14.0;
-        let mut row = div()
-            .id(SharedString::from(format!("files-ctx-shell-{key}")))
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .h(px(34.))
-            .pl(px(indent))
-            .pr(px(10.))
-            .rounded(theme::radius_sm())
-            .text_size(theme::text_body())
-            .text_color(if entry.enabled {
-                ink
-            } else {
-                ink2.opacity(0.45)
-            })
-            .child(div().w(px(18.)).flex_shrink_0())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(entry.label.clone()),
-            );
-        if entry.checked {
-            row = row.child(
-                div()
-                    .text_size(theme::text_caption())
-                    .text_color(accent)
-                    .child("✓"),
-            );
-        }
-        if !entry.children.is_empty() {
-            let is_open = expanded.contains(&key);
-            let key_toggle = key.clone();
-            rows.push(
-                row.cursor_pointer()
-                    .hover(move |s| s.bg(soft))
-                    .child(assets::icon(
-                        if is_open {
-                            Icon::ChevronDown
-                        } else {
-                            Icon::ChevronRight
-                        },
-                        12.,
-                        ink2,
-                    ))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                        if !this.files.ctx_expanded.remove(&key_toggle) {
-                            this.files.ctx_expanded.insert(key_toggle.clone());
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-            if is_open {
-                push_shell_rows(rows, &entry.children, depth + 1, &key, expanded, model, cx);
-            }
-        } else if let Some(command) = entry.command {
-            if entry.enabled {
-                let model_click = model.clone();
+        current = &entry.children;
+        levels.push(current);
+    }
+    let mut panels = Vec::new();
+    for (depth, entries) in levels.iter().enumerate() {
+        let prefix: Vec<usize> = chain[..=depth].to_vec();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (i, entry) in entries.iter().enumerate() {
+            if entry.separator {
                 rows.push(
-                    row.cursor_pointer()
-                        .hover(move |s| s.bg(soft))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            this.files.context_menu = None;
-                            model_click.invoke(command);
-                            cx.notify();
-                        }))
+                    div()
+                        .mx(px(5.))
+                        .my(px(4.))
+                        .h(px(1.))
+                        .bg(line.opacity(0.85))
                         .into_any_element(),
                 );
-            } else {
-                rows.push(row.into_any_element());
+                continue;
             }
-        } else {
+            let has_children = !entry.children.is_empty();
+            let enabled = entry.enabled;
+            let mut row = div()
+                .id(SharedString::from(format!("files-ctx-shell-{depth}-{i}")))
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(theme::radius_sm())
+                .text_size(theme::text_body())
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if enabled { ink } else { ink2.opacity(0.45) })
+                .child(div().w(px(18.)).flex_shrink_0())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(entry.label.clone()),
+                );
+            if entry.checked {
+                row = row.child(
+                    div()
+                        .text_size(theme::text_caption())
+                        .text_color(accent)
+                        .child("✓"),
+                );
+            }
+            if has_children {
+                row = row.child(assets::icon(Icon::ChevronRight, 12., ink2));
+            }
+            if enabled {
+                let mut target = prefix.clone();
+                if has_children {
+                    target.push(i);
+                }
+                let target_hover = target.clone();
+                row = row
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(soft))
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _window, cx| {
+                        if this.files.ctx_flyout != target_hover {
+                            this.files.ctx_flyout = target_hover.clone();
+                            cx.notify();
+                        }
+                    }));
+                if has_children {
+                    let target_click = target;
+                    row = row.on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        this.files.ctx_flyout = target_click.clone();
+                        cx.notify();
+                    }));
+                } else if let Some(command) = entry.command {
+                    let model_click = model.clone();
+                    row = row.on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
+                        this.files.context_menu = None;
+                        this.files.ctx_flyout.clear();
+                        this.files.ctx_shell = None;
+                        this.files.ctx_shell_key.clear();
+                        model_click.invoke(command);
+                        cx.notify();
+                    }));
+                }
+            }
             rows.push(row.into_any_element());
         }
+        panels.push(
+            div()
+                .id(SharedString::from(format!("files-ctx-flyout-{depth}")))
+                .w(px(SHELL_FLYOUT_W))
+                .max_h(px(super::CONTEXT_MENU_MAX_H))
+                .overflow_y_scroll()
+                .p(px(6.))
+                .rounded(theme::radius_lg())
+                .bg(theme::card())
+                .border_1()
+                .border_color(line)
+                .shadow(vec![
+                    gpui_kit::base::box_shadow(
+                        0.,
+                        10.,
+                        28.,
+                        -2.,
+                        theme::black(if theme::is_dark() { 0.45 } else { 0.14 }),
+                    ),
+                    gpui_kit::base::box_shadow(
+                        0.,
+                        1.,
+                        4.,
+                        0.,
+                        theme::black(if theme::is_dark() { 0.35 } else { 0.06 }),
+                    ),
+                ])
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .children(rows)
+                .into_any_element(),
+        );
     }
+    panels
 }
 
 #[cfg(test)]
