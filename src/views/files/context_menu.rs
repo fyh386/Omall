@@ -29,6 +29,7 @@ impl FilesState {
                 self.ctx_shell_failed = true;
                 true
             }
+            // Empty 只表示 Shell 仍在枚举，接收端必须保留，否则稍后送达的结果会被丢弃。
             Err(TryRecvError::Empty) => false,
             Err(TryRecvError::Disconnected) => {
                 crate::logging::warn("files.context-menu shell build channel closed");
