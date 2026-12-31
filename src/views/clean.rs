@@ -47,6 +47,13 @@ struct DriveRow {
     selectable: bool,
 }
 
+#[derive(Clone, Copy)]
+struct NodeMenu {
+    node: u32,
+    x: f32,
+    y: f32,
+}
+
 pub struct CleanState {
     pub file_name: String,
     view: CleanView,
@@ -61,6 +68,7 @@ pub struct CleanState {
     depth: u8,
     show_free: bool,
     selected_node: Option<u32>,
+    menu: Option<NodeMenu>,
     // 分析
     pub analyzing: bool,
     pub items: Vec<CleanItem>,
@@ -99,6 +107,7 @@ impl CleanState {
             depth: 4,
             show_free: true,
             selected_node: None,
+            menu: None,
             analyzing: false,
             items: Vec::new(),
             selected_items: HashSet::new(),
@@ -168,6 +177,7 @@ impl CleanState {
         self.view = CleanView::Pick;
         self.focus = None;
         self.selected_node = None;
+        self.menu = None;
         self.notice = None;
         self.refresh_drives();
     }
@@ -205,6 +215,7 @@ impl CleanState {
         self.snapshot = None;
         self.focus = None;
         self.selected_node = None;
+        self.menu = None;
         self.items.clear();
         self.selected_items.clear();
         self.expanded.clear();
@@ -231,6 +242,7 @@ impl CleanState {
         self.analyzing = true;
         self.an_filter = None;
         self.confirm = None;
+        self.menu = None;
         self.notice = None;
         self.op_cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -340,6 +352,7 @@ impl CleanState {
 
     fn select_node(&mut self, node: u32) {
         self.selected_node = Some(node);
+        self.menu = None;
     }
 
     fn zoom_into(&mut self, node: u32) {
@@ -349,6 +362,7 @@ impl CleanState {
         {
             self.focus = Some(node);
             self.selected_node = Some(node);
+            self.menu = None;
         }
     }
 
@@ -371,11 +385,13 @@ impl CleanState {
     fn focus_root(&mut self) {
         self.focus = None;
         self.selected_node = None;
+        self.menu = None;
     }
 
     fn set_focus(&mut self, focus: Option<u32>) {
         self.focus = focus;
         self.selected_node = None;
+        self.menu = None;
     }
 
     fn crumb_chain(&self) -> Vec<u32> {
@@ -469,6 +485,7 @@ impl CleanState {
         self.expanded.clear();
         self.focus = None;
         self.selected_node = None;
+        self.menu = None;
         self.cleaning_ids.clear();
         self.view = CleanView::Pick;
         self.refresh_drives();
@@ -1325,7 +1342,7 @@ impl Omall {
                 } else {
                     left = crate::i18n::t("尚未扫描").to_string();
                 }
-                right = crate::i18n::t("单击选中 · 再次单击分组放大 · 面积 = 占用空间").to_string();
+                right = crate::i18n::t("单击选中 · 双击文件夹放大 · 右键问 AI · 面积 = 占用空间").to_string();
             }
             CleanView::Analysis => {
                 left = crate::i18n::t("按置信度排序：安全 → 低风险 → 中等 → 需谨慎").to_string();
@@ -1795,14 +1812,40 @@ impl Omall {
             }
             if let Some(node_id) = t.node {
                 let is_group = t.group;
-                el = el.on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                    if is_group && this.clean.selected_node == Some(node_id) {
-                        this.clean.zoom_into(node_id);
-                    } else {
-                        this.clean.select_node(node_id);
-                    }
-                    cx.notify();
-                }));
+                el = el
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            this.clean.select_node(node_id);
+                            if ev.click_count >= 2 && is_group {
+                                this.clean.zoom_into(node_id);
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            let is_free = this
+                                .clean
+                                .snapshot
+                                .as_ref()
+                                .and_then(|s| s.node(node_id))
+                                .is_some_and(|n| n.kind == FileClass::Free);
+                            if is_free {
+                                return;
+                            }
+                            this.clean.select_node(node_id);
+                            this.clean.menu = Some(NodeMenu {
+                                node: node_id,
+                                x: ev.position.x.as_f32(),
+                                y: ev.position.y.as_f32(),
+                            });
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    );
             }
             tile_els.push(el.into_any_element());
         }
@@ -2312,7 +2355,7 @@ impl Omall {
                                 div()
                                     .text_size(theme::text_micro())
                                     .text_color(ui.muted)
-                                    .child(crate::i18n::t("单击方块查看详情，再次单击分组放大")),
+                                    .child(crate::i18n::t("单击选中，双击文件夹放大，右键可问 AI")),
                             ),
                     ).into_any_element(),
             );
@@ -4532,3 +4575,291 @@ impl CleanState {
     }
 }
 
+
+// ============================================================
+// 空间图右键菜单：问 AI / 放大 / 上一级 / 复制路径（挂载于窗口根，坐标与鼠标一致）
+// ============================================================
+
+fn ctx_menu_row<F>(
+    id: &'static str,
+    icon: Option<Icon>,
+    label: String,
+    color: Hsla,
+    ui: Ui,
+    cx: &mut Context<Omall>,
+    action: F,
+) -> AnyElement
+where
+    F: Fn(&mut Omall, &mut Window, &mut Context<Omall>) + 'static,
+{
+    let mut row = div()
+        .id(id)
+        .h(px(30.))
+        .px(px(9.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .rounded(theme::radius_xs())
+        .cursor_pointer()
+        .hover(move |s| s.bg(ui.hover))
+        .text_size(theme::text_meta())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color);
+    if let Some(ic) = icon {
+        row = row.child(assets::icon(ic, 13., color));
+    }
+    row.child(label)
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            action(this, window, cx);
+            cx.stop_propagation();
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+impl Omall {
+    /// 「问 AI」一个空间图节点：切到 AI 对话并自动发送带节点上下文的问题。
+    fn ask_ai_about_node(&mut self, node_id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snap) = self.clean.snapshot.clone() else {
+            return;
+        };
+        let Some(node) = snap.node(node_id) else {
+            return;
+        };
+        let name = node.name.clone();
+        let path = node.path.clone();
+        let path_text = path.to_string_lossy().into_owned();
+        let size = node.size;
+        let files = node.files;
+        let kind_label = node.kind.label().to_string();
+        // 占所在磁盘已用空间比例：沿父链找到磁盘根
+        let mut pct_used = 0.0f32;
+        let mut cur = Some(node_id);
+        while let Some(id) = cur {
+            let Some(n) = snap.node(id) else {
+                break;
+            };
+            if n.parent == u32::MAX {
+                if let Some(d) = snap.roots.iter().find(|r| r.root == id)
+                    && d.used > 0
+                {
+                    pct_used = (size as f64 / d.used as f64 * 100.0) as f32;
+                }
+                break;
+            }
+            cur = Some(n.parent);
+        }
+        let hit = clean::analyze::find_item_for_path(&self.clean.items, &path).map(|it| {
+            (
+                it.id.clone(),
+                it.name.clone(),
+                it.confidence.label().to_string(),
+                it.size,
+            )
+        });
+        let ask = if let Some((item_id, item_name, conf, item_size)) = hit {
+            format!(
+                "该目录命中清理建议「{item_name}」（置信度 {conf}，预计可释放 {}）。请先调用 clean.item_detail {{\"id\":\"{item_id}\"}} 读取证据（路径、规则来源、为什么是这个置信度），再判断这个目录是否可以清理；",
+                large_text::format_size(item_size)
+            )
+        } else {
+            "当前清理建议里没有直接匹配它的规则。请先调用 clean.treemap（path 传该目录路径）查看它的子项构成；若子项命中清理建议，再用 clean.item_detail 核对证据；若整体不在可删除规则内，请明确说明「不在可删除规则内，不建议直接删除」，并解释它可能是什么、删除有什么风险；".to_string()
+        };
+        let prompt = format!(
+            "我在磁盘清理的空间图里选中了「{name}」（路径：{path_text}，占用 {}，{} 个文件，类型：{kind_label}，占所在磁盘已用空间 {pct_used:.1}%）。请判断它是否可以清理：{ask}不要执行任何删除操作，只给出建议和依据。",
+            large_text::format_size(size),
+            files
+        );
+        self.show_ai_tab(window, cx);
+        self.ai.send_text(prompt, cx);
+    }
+
+    pub(crate) fn render_clean_context_menu(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.active != crate::app::Tab::Clean {
+            return None;
+        }
+        let menu = self.clean.menu?;
+        if self.clean.view != CleanView::Map
+            || self.clean.rules_open
+            || self.clean.confirm.is_some()
+        {
+            return None;
+        }
+        let snap = self.clean.snapshot.clone()?;
+        let node = snap.node(menu.node)?;
+        let style = {
+            let prefs = cx.global::<Prefs>();
+            prefs.style_for("clean", self.manifests.clean.style())
+        };
+        let colors = theme::content_colors(&style);
+        let ui = Ui::from_colors(&colors);
+
+        let node_id = node.id;
+        let name = node.name.clone();
+        let size_text = large_text::format_size(node.size);
+        let files_text = crate::i18n::tf("{n} 个文件", &[("n", &node.files.to_string())]);
+        let path_text = node.path.to_string_lossy().into_owned();
+        let has_children = !node.children.is_empty() && node.kind != FileClass::Free;
+        let parent_id = if node.parent == u32::MAX {
+            None
+        } else {
+            Some(node.parent)
+        };
+
+        let win = window.bounds().size;
+        let x = menu.x.clamp(4.0, (win.width.as_f32() - 236.0).max(4.0));
+        let y = menu.y.clamp(4.0, (win.height.as_f32() - 230.0).max(4.0));
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .px(px(9.))
+                .pt(px(6.))
+                .pb(px(6.))
+                .child(
+                    div()
+                        .text_size(theme::text_meta())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui.ink)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(crate::i18n::s(&name)),
+                )
+                .child(
+                    div()
+                        .text_size(theme::text_micro())
+                        .text_color(ui.muted)
+                        .child(format!("{size_text} · {files_text}")),
+                )
+                .into_any_element(),
+        );
+        rows.push(
+            div()
+                .h(px(1.))
+                .mx(px(5.))
+                .mb(px(3.))
+                .bg(ui.line)
+                .into_any_element(),
+        );
+        rows.push(ctx_menu_row(
+            "clean-ctx-ask-ai",
+            Some(Icon::Ai),
+            crate::i18n::t("问 AI：这个能清理吗").to_string(),
+            ui.accent,
+            ui,
+            cx,
+            move |this, window, cx| {
+                this.clean.menu = None;
+                this.ask_ai_about_node(node_id, window, cx);
+            },
+        ));
+        if has_children {
+            rows.push(ctx_menu_row(
+                "clean-ctx-zoom",
+                Some(Icon::Search),
+                crate::i18n::t("放大查看（双击）").to_string(),
+                ui.ink,
+                ui,
+                cx,
+                move |this, _window, _cx| {
+                    this.clean.menu = None;
+                    this.clean.zoom_into(node_id);
+                },
+            ));
+        }
+        if let Some(pid) = parent_id {
+            rows.push(ctx_menu_row(
+                "clean-ctx-parent",
+                Some(Icon::Up),
+                crate::i18n::t("返回上一级").to_string(),
+                ui.ink,
+                ui,
+                cx,
+                move |this, _window, _cx| {
+                    this.clean.menu = None;
+                    this.clean.focus = Some(pid);
+                    this.clean.selected_node = Some(node_id);
+                },
+            ));
+        }
+        if !path_text.is_empty() {
+            let copy_path = path_text.clone();
+            rows.push(ctx_menu_row(
+                "clean-ctx-copy",
+                Some(Icon::Copy),
+                crate::i18n::t("复制路径").to_string(),
+                ui.ink,
+                ui,
+                cx,
+                move |this, _window, _cx| {
+                    this.clean.menu = None;
+                    let ok = crate::files::set_clipboard_text(&copy_path).is_ok();
+                    this.clean.notice = Some(if ok {
+                        crate::i18n::t("已复制路径").to_string()
+                    } else {
+                        crate::i18n::t("复制路径失败").to_string()
+                    });
+                },
+            ));
+        }
+
+        let backdrop = div()
+            .id("clean-ctx-backdrop")
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    this.clean.menu = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseDownEvent, _window, cx| {
+                    this.clean.menu = None;
+                    cx.notify();
+                }),
+            );
+
+        let card = div()
+            .id("clean-ctx-menu")
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(228.))
+            .p(px(5.))
+            .rounded(theme::radius_md())
+            .border_1()
+            .border_color(ui.line)
+            .bg(ui.card)
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .children(rows);
+
+        Some(
+            div()
+                .id("clean-ctx-layer")
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .child(backdrop)
+                .child(card)
+                .into_any_element(),
+        )
+    }
+}

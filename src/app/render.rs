@@ -1198,6 +1198,9 @@ impl Render for Omall {
         if let Some(menu) = self.render_view_context_menu(window, cx) {
             root = root.child(menu);
         }
+        if let Some(menu) = self.render_clean_context_menu(window, cx) {
+            root = root.child(menu);
+        }
         if self.app_tab_menu.is_some() {
             root = root.child(self.render_app_tab_menu(cx));
         }

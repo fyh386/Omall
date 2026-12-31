@@ -655,3 +655,10 @@ Demo 自检结果（离线）：脚本 `node --check` 通过；数据层 2 个�
 **代码落点**：`src/clean.rs`（门面）+ `src/clean/{rules,scan,treemap,analyze,cleanup}.rs`；`src/views/clean.rs`（选盘 / 空间图 / 清单 / 确认弹窗 / 规则与 AI 接口抽屉）；`src/ai_tools.rs`（13 个 `clean.*`）；`plugins/clean/rules.json`（schema v2，11 条）；`plugins/clean/manifest.json`（Quiet Focus 配色与命令标题）。
 
 **自测**：`cargo check` 通过（仅剩既有 `shell_menu` 警告）；`cargo test --bin omall clean` 11 项 + `clean::rules` 1 项 + `ai_tools::tests` 6 项全部通过；全量 `cargo test --bin omall` 199 通过 / 3 失败（`json_format` ×2、`prefs::tests::assoc_rules_reject_conflicts_and_duplicates`，均为本次未触碰模块的既有失败）。按用户偏好未做截图验证。
+
+### 第二轮调整（2026-12-31 12:40 反馈）
+
+1. **扫描提速（`src/clean/scan.rs` 重写）**：原实现按「盘符顶层目录」切任务且超过深度 5 或 12 万节点后退化为单线程递归聚合，大目录（如 `C:/Users`）只用一个线程。现改为**目录粒度工作队列**：所有线程共享队列领取单个目录任务，逐目录回传结果由主线程汇总；使用 `DirEntry::metadata()`（Windows 上直接取自目录枚举结果，不额外 stat）并跳过符号链接/重解析点；超过深度 5 或节点上限的更深目录仍并行遍历，体积计入最近的已存储祖先。线程数为 `available_parallelism`（2–8）。
+   - 实测（release 构建前的 dev/test 配置，整盘 C:）：**2,141,310 项、73,303 个目录节点、301.7 GB，8.3 秒**。
+2. **递归双击下钻**：空间图方块改为 `on_mouse_down` 判定 `click_count >= 2`；双击文件夹分组放大进入，单击仅选中；面包屑/「上一级」/侧栏「放大查看」继续可用。
+3. **右键菜单 + 问 AI**：右键任意方块（可用空间除外）选中并在鼠标位置弹出菜单（挂载到窗口根，坐标与指针一致）：**「问 AI：这个能清理吗」**、放大查看（双击）、返回上一级、复制路径。点「问 AI」会切到 AI 对话并自动发送该节点的路径/大小/文件数/类型/占磁盘比例；命中清理建议时附带 `clean.item_detail` 的 id，未命中时要求 AI 先 `clean.treemap` 看子项构成，并明确「不在规则内不建议直接删除」。
