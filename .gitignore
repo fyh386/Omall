@@ -2,3 +2,6 @@
 *.pdb
 _outPut/
 .qoder/
+.workbuddy/
+graphify-out/
+spark-output/

@@ -164,7 +164,9 @@ flowchart LR
 | --- | --- |
 | **双窗口形态** | 主窗体标签页 / 右侧吸附独立窗口；独立窗口按外框跟随主窗体移动与缩放，可随时收回主窗体并恢复 AI 标签页 |
 | **模型与流式** | OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic、Gemini 三种主流格式，SSE 流式输出、停止生成与智能底部跟随 |
-| **工具调用** | 文件、图片/PDF、文本、Markdown、Office、压缩包、媒体、下载、笔记、剪贴板、桌面整理、浏览器、小程序、系统清理与设置等能力全部命令化；支持允许一次 / 本会话 / 始终允许 / 拒绝授权卡 |
+| **工具调用** | 文件、图片/PDF、文本、Markdown、Office、压缩包、媒体、下载、笔记、剪贴板、桌面整理、浏览器、小程序、系统清理与设置等能力全部命令化；支持允许一次 / 本会话 / 始终允许 / 拒绝授权卡；只读工具整类放行，写入 / 外部 / 破坏性逐次确认 |
+| **轮次与后台工具** | 单条消息默认最多 8 轮工具调用（可在 设置 → AI 对话 → 工具与授权 调整为 1–32），达到上限后最后一次请求不带工具直接收尾；文件搜索、列目录等耗时只读工具在后台线程执行，可点击停止取消，不阻塞界面 |
+| **AI 生成规则** | 清理页工具栏一键把当前磁盘占用摘要与现有规则交给 AI，由 AI 用现有工具分析大目录、写入 / 调整 `rules.user.json` 并热重载、重新分析 |
 | **富文本渲染** | Markdown 标题、列表、引用、代码高亮、代码块复制、表格渲染与复制表格、Markdown 图片、任务列表等 |
 | **路径与链接** | 自动识别 HTTP/HTTPS 链接、本地绝对路径、UNC 网络路径与 file:// 链接；文件/目录路径渲染为可点击链接，点击交由系统默认程序或系统文件管理器打开，不存在路径保持普通文本 |
 | **工具结果卡片** | 工具调用默认折叠为一行摘要，展开后结构化展示文件/搜索列表（图标、大小、路径、点击打开、复制路径）、搜索命中、哈希清单、完整性测试、差异补丁（增删着色）与 JSON 结果 |
@@ -196,8 +198,8 @@ flowchart LR
 - **文件关联**：按功能自由增删扩展名，同一格式被多个功能占用时拒绝并提示冲突；注册 Windows 默认应用能力与资源管理器右键菜单（查看 / 编辑 / 播放 / 解压）；文本 / Markdown / Office / 压缩包 / 媒体 / 下载使用带格式小标的内嵌图标，图片不写默认图标，交由系统缩略图预览。
 - **接管系统文件夹（参考 Arke）**：设置 → 文件关联中可开启「用 omall 打开文件夹」，在当前用户 `HKCU\Software\Classes` 接管 `Folder` 的 `open / explore / opennewwindow` 动词与首页 CLSID 保护项，开启前备份原值、关闭时精确还原；可选「Win+E 也打开 omall」；虚拟 shell 路径自动转交资源管理器；不写 HKLM、不需要管理员权限，`omall.exe --restore-explorer` 可随时恢复。
 - **单窗口标签**：在文件管理中双击已绑定格式，会在当前窗口新增功能标签页；外部再次启动（资源管理器双击文件 / 命令行）通过单实例命名管道转发到已有窗口，不再弹出多个 omall 窗口；标签支持拖拽排序、关闭与文本状态保留；关闭最后一个标签会自动回到文件管理。
-- **AI 对话（插件）**：重新设计聊天界面（统一标题栏、模型/状态指示、快捷提问与工具授权卡），支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；支持「停靠右侧」为吸附式独立窗口，随主窗体移动与缩放，并可随时「回到主窗体」继续同一会话，工具调用仍由主窗体执行并在独立窗口中同步授权。回复支持 Markdown、代码高亮与代码块/表格复制、表格、Web/本地文件路径自动识别并点击在系统打开；工具调用以可折叠卡片展示，文件/搜索结果、哈希清单、差异补丁与 JSON 结果按结构化内容渲染；支持消息复制、重新生成、导出 Markdown 会话与智能底部跟随。服务地址、模型与 API Key 在 设置 → AI 对话 配置，支持「测试连接」；Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。
-- **系统清理（插件）**：无需管理员权限的当前用户级清理，涵盖用户临时文件、崩溃转储、GPU 着色器缓存、浏览器缓存、AI 工具缓存（Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao 等）与社交软件缓存（微信 / QQ / 钉钉 / 飞书等）；仅按白名单目录名或临时目录内容扫描，二次确认后清理并报告失败项，分类规则外置在 `plugins/clean/rules.json`。
+- **AI 对话（插件）**：重新设计聊天界面（统一标题栏、模型/状态指示、快捷提问与工具授权卡），支持 OpenAI 兼容（OpenAI / DeepSeek / Qwen / Ollama / OpenRouter 等）、Anthropic 与 Gemini 三种主流格式，流式输出；支持「停靠右侧」为吸附式独立窗口，随主窗体移动与缩放，并可随时「回到主窗体」继续同一会话，工具调用仍由主窗体执行并在独立窗口中同步授权。回复支持 Markdown、代码高亮与代码块/表格复制、表格、Web/本地文件路径自动识别并点击在系统打开；工具调用以可折叠卡片展示，文件/搜索结果、哈希清单、差异补丁与 JSON 结果按结构化内容渲染；支持消息复制、重新生成、导出 Markdown 会话与智能底部跟随。服务地址、模型与 API Key 在 设置 → AI 对话 配置，支持「测试连接」；Key 使用 Windows DPAPI 加密保存在本机，不写入 settings.json。工具授权支持只读工具整类放行（「本会话允许」放行本会话全部只读工具，「始终允许」持久开启只读自动允许，写入 / 外部 / 破坏性操作仍需逐次确认）；单条消息默认最多 8 轮工具调用（可在 设置 → AI 对话 → 工具与授权 调整为 1–32），达到上限后最后一次请求不再附带工具，由模型基于已有结果收尾；文件搜索、列目录等耗时只读工具在后台线程执行并支持停止取消，不阻塞界面。
+- **系统清理（插件）**：面向当前用户、无需管理员权限的磁盘空间分析与清理。进入后先勾选盘符再「开始扫描」，以目录为粒度的工作队列多线程并行遍历（跳过符号链接与重解析点），在空间图中按「面积 = 占用空间」展示多盘合并的嵌套树图；支持单击选中、双击文件夹按需继续向下扫描并进入（面包屑、层级 1–6、可用空间显隐），右键「问 AI：这个能清理吗」，右侧详情栏展示占磁盘比例、最近修改与最大子项。点「分析清理」后按可删除目录规则（schema v2）读取实际文件系统，生成按置信度排序（安全 → 低风险 → 中等 → 需谨慎）的清理清单，展示关联软件、路径、文件数与删除影响；支持按置信度筛选、默认勾选安全 / 低风险、清理前二次确认。清理默认按条目分流：可重建缓存永久删除立即释放空间，个人文件类（安装包、卸载残留等）移入回收站，也可在确认弹窗整单切换为全部回收站或全部永久删除；被占用的文件自动跳过并报告。规则支持三层覆盖（内置 `plugins/clean/rules.json` → 在线缓存 `rules.cache.json` → 用户覆盖 `rules.user.json`）、文件变化热重载与逐条启停；工具栏「AI 生成规则」会把当前磁盘占用摘要与现有规则交给 AI，由 AI 通过现有工具分析本机大目录、写入 / 调整用户规则并热重载分析。清理能力同时开放为 13 个 `clean.*` AI 工具（选盘 / 扫描 / 空间图 / 分析 / 清单 / 详情 / 勾选 / 计划 / 执行 / 规则热重载）。
 - **系统监控（插件）**：包含「端口占用」「系统信息」两个页签。「端口占用」模仿 Argus Network 页列出各进程监听的 TCP 监听与 UDP 绑定端口、连接状态、本地 / 远程地址与 PID，支持切换已连接 / 全部、协议筛选、搜索、表头排序与每 2 秒后台刷新；「系统信息」按主流 Rust 系统信息工具（sysinfo / macchina / fastfetch）的信息维度，展示操作系统与运行环境、处理器（核心/频率/缓存）、内存与页面文件、主板与 BIOS 固件、显卡、磁盘（文件系统/容量/型号/总线）、网络适配器（MAC/IP/速率）与显示器；全部使用标准用户权限与只读注册表，无需管理员。设置中同时集成原任务栏监控（CPU / 内存 / 网速实时读数、独立子开关、刷新间隔、字体与颜色），不再单独作为功能卡片；关闭功能或离开页面后停止采集。
 - **截图与录屏**：系统级全局快捷键，默认 `Ctrl+Alt+A` 截图、`Ctrl+Alt+R` 录屏（被其他软件占用时自动改用备选组合并在设置页显示生效键），可在 设置 → 快捷键 修改热键、开关、保存目录、录制帧率与码率并查看注册状态。截图框选区域后支持矩形、箭头、文字、打码（马赛克）与涂黑标注，标注直接改写像素、原始细节不保留；回车或「完成」保存 PNG 并复制到剪贴板，`Esc` 取消、`Ctrl+Z` 撤销。录屏框选区域后 GDI 逐帧抓取，经 `windows-capture` 内置 Media Foundation 编码为 H.264 MP4（不依赖外部 FFmpeg），并在选区旁显示录制计时浮条，可点浮条「停止」或再次按热键停止，结束后短暂显示保存结果。文件默认保存到 `图片\omall`。
 - **设置中心**：双栏分组导航 + 搜索框 + 卡片式设置行 + 页级重置。常规页包含关闭行为、开机自启（写入当前用户 `Run` 项）、配置目录 / 文件历史 / 缩略图缓存清理、设置导出导入与全部恢复默认；外观页整合主题缩略预览（默认 Quiet Focus 浅色 / 深色，含跟随系统深浅）、强调色预设 / 自定义、系统字体搜索 / 字体文件 / 字号与预览、界面缩放 80%–125%、列表密度与文件管理背景图；快捷键页配置全局截图 / 录屏热键、保存目录与录制参数；主题支持全局自定义样式注入（JSON 覆盖全局样式 token）；功能开关页保留各功能独立开关、布局宽度、文件历史应用范围、右键菜单勾选与按功能样式注入。
@@ -229,7 +231,7 @@ omall.exe D:\downloads\demo.torrent     :: 下载
 >
 > **其他环境变量**：`OMALL_MPV_DLL` 指定 `libmpv-2.dll`；`OMALL_MPV_DRIVER_URL` 覆盖媒体驱动下载地址；`OMALL_UPDATE_API_URL` 覆盖更新检查接口（默认 GitHub Releases API）。
 >
-> **数据位置**：设置保存在 `%APPDATA%\omall\settings.json`，记事本保存在 `%APPDATA%\omall\notes`，剪贴板历史与图片保存在 `%APPDATA%\omall\clipboard`，自定义小程序位于 `%APPDATA%\omall\miniapps`（内置小程序运行缓存位于 `%APPDATA%\omall\miniapp_cache`），AI Key 加密保存在 `%APPDATA%\omall\ai_key.dat`，截图与录屏默认保存在 `%USERPROFILE%\Pictures\omall`（可在 设置 → 快捷键 修改）；压缩包安全限额配置位于 `%APPDATA%\omall\archive_limits.json`（首次运行自动生成默认值）；文件历史默认在程序同级 `history.json`（不可写时回退 `%APPDATA%\omall`）；下载任务记录保存在程序同级 `downloads.json`（回退 `%APPDATA%\omall`）。
+> **数据位置**：设置保存在 `%APPDATA%\omall\settings.json`，记事本保存在 `%APPDATA%\omall\notes`，剪贴板历史与图片保存在 `%APPDATA%\omall\clipboard`，自定义小程序位于 `%APPDATA%\omall\miniapps`（内置小程序运行缓存位于 `%APPDATA%\omall\miniapp_cache`），AI Key 加密保存在 `%APPDATA%\omall\ai_key.dat`，截图与录屏默认保存在 `%USERPROFILE%\Pictures\omall`（可在 设置 → 快捷键 修改）；压缩包安全限额配置位于 `%APPDATA%\omall\archive_limits.json`（首次运行自动生成默认值）；文件历史默认在程序同级 `history.json`（不可写时回退 `%APPDATA%\omall`）；下载任务记录保存在程序同级 `downloads.json`（回退 `%APPDATA%\omall`）；磁盘清理用户规则与在线规则缓存位于 `%APPDATA%\omall\clean\rules.user.json` 与 `rules.cache.json`，AI 工具开关 / 写入目录 / 轮次在 `%APPDATA%\omall\ai_tools.json`，工具授权白名单在 `%APPDATA%\omall\ai_permissions.json`。
 
 ### 从源码构建
 
@@ -312,7 +314,7 @@ OMALL_MPV_DLL=/path/to/libmpv-2.dll cargo test media   # 可选：真实媒体�
 | AI 对话 | OpenAI 兼容 / Anthropic / Gemini SSE、连接测试、Windows DPAPI Key 加密 |
 | 搜索 | Everything SDK 动态加载（本地 DLL 可用时）+ 内置文件系统遍历回退 |
 | 更新 / 启动 | GitHub Releases API（`reqwest`）、当前用户 `HKCU\...\Run` 开机自启 |
-| 系统清理 | 用户级目录扫描、白名单缓存目录匹配、二次确认清理（无需管理员权限） |
+| 系统清理 | 选盘并行扫描（目录粒度共享队列、5 层 / 12 万节点预算）、Squarify 嵌套空间图与双击按需深入扫描、规则匹配（contents / whitelist_dirs / glob_files）、置信度排序、回收站 / 永久删除分流（无需管理员权限） |
 | 系统集成 | `windows-sys`、`winreg`、Windows Shell / 文件关联 / 命名管道单实例 / Win32 真全屏 / 任务栏监控 |
 | 截图 / 录屏 | GDI 虚拟屏幕抓取、`RegisterHotKey` 全局热键、`windows-capture` Media Foundation H.264 MP4 编码 |
 
@@ -323,7 +325,7 @@ omall/
 ├─ plugins/                 # 内置功能声明（唯一配置来源）
 │  ├─ files/ image/ text/ markdown/ office/
 │  ├─ archive/ media/ download/ ai/
-│  ├─ clean/                # 系统清理插件（manifest.json + rules.json 分类规则）
+│  ├─ clean/                # 系统清理插件（manifest.json + rules.json schema v2 可删除目录规则）
 │  ├─ notes/                # Obsidian 风格 Markdown 记事本插件
 │  └─ desktop/ browser/ clipboard/ recommend/ # 桌面整理、浏览器、剪贴板与软件推荐插件
 ├─ assets/
@@ -347,7 +349,7 @@ omall/
 │  ├─ update.rs             # GitHub Releases 检查、SHA-256 下载校验与退出时替换安装
 │  ├─ autostart.rs          # 当前用户开机自启（HKCU Run）
 │  ├─ files.rs / history.rs # 文件管理后端与文件历史
-│  ├─ clean.rs              # 系统清理扫描与删除后端
+│  ├─ clean.rs              # 系统清理门面；src/clean/ 下为 rules / scan / treemap / analyze / cleanup 模块
 │  ├─ ai.rs                 # AI 对话请求（三种主流格式 / SSE / DPAPI / 测试连接）
 │  ├─ archive.rs            # 压缩包后端
 │  ├─ media.rs              # libmpv 播放引擎与驱动下载
@@ -381,10 +383,10 @@ omall/
 - **压缩包**：解压采用有界流式处理，不保留 Unix 权限 / 所有者；加密压缩支持 ZIP（AES-256）与 RAR（RAR5 AES-256），7Z 仅支持带密码解压；RAR 读取支持 RAR4 / RAR5 / RAR7。
 - **媒体**：支持加载外挂字幕与 0.5x–2.0x 倍速，记住音量；暂不支持播放列表、多字幕/音轨切换；视频输出长边上限 1920。
 - **下载**：HTTP / HLS 支持代理、Cookie 与自定义请求头（BT 不经过该代理）；BT 依赖 DHT / Tracker / 公网 Peer，冷门资源不保证速度；HLS 不支持 DRM 与 SAMPLE-AES；限速为全局预设档位，暂不支持队列并发数与单任务限速。
-- **系统清理**：仅扫描当前用户可写目录，不包含需要管理员权限的系统级清理（Windows 更新缓存、Windows.old、Prefs、驱动、注册表与系统 Temp）；不清理聊天记录、登录状态与个人文件；被占用的文件可能清理失败并保留。
+- **系统清理**：仅扫描当前用户可写目录，不包含需要管理员权限的系统级清理（Windows 更新缓存、Windows.old、Prefs、驱动、注册表与系统 Temp），也不提供 MFT / USN 深度发现，整盘冷扫描依赖目录遍历；初始扫描仅保存最多 5 层、12 万个目录节点，更深或超预算目录在双击时按需重新向下扫描；空间图暂未提供筛选输入框；在线规则自动拉取尚未实装（保留 `rules.cache.json` 层、文件热重载与手动重载），卸载残留、回收站、构建产物与 AI 模型规则需通过用户规则自定义；不清理聊天记录、登录状态与个人文件；被占用的文件自动跳过并报告。
 - **剪贴板**：仅保存本机历史，不跨设备同步；遵守 Windows 隐私排除格式，但敏感内容仍会保存在本地 `%APPDATA%\omall\clipboard`，可关闭图片 / 文件记录或调低历史上限。
 - **软件推荐**：清单为人工维护的阶段性快照（当前 2026-12-22），版本号、Star 数与下载链接不会在后端自动刷新，实际以各项目 GitHub Releases 为准；下载行为会交由系统浏览器打开安装包地址。
-- **AI 对话**：对话仅保存在当前会话内（不落盘）；当前以内置插件方式接入，第三方插件包的运行时安装 / 卸载尚未开放。
+- **AI 对话**：对话仅保存在当前会话内（不落盘）；单条消息默认最多 8 轮工具调用（可在 设置 → AI 对话 → 工具与授权 调整 1–32），达到上限后最后一次请求不带工具、由模型基于已有结果收尾；只读工具可整类放行，写入 / 外部 / 破坏性操作每次仍需手动确认；当前以内置插件方式接入，第三方插件包的运行时安装 / 卸载尚未开放。
 - **截图与录屏**：选区在单个显示器内完成，跨显示器拖拽松手可能无法结束框选；打码 / 涂黑标注会计入预览与最终图片像素，撤销后按原图重新合成；录屏仅采集画面，不含麦克风 / 系统声音；H.264 编码依赖系统 Media Foundation 编码器，缺失时会弹出失败提示并在运行日志中报错。
 - **设置与更新**：导出设置不包含 DPAPI 加密的 API Key；更新只从 `github.com/fyh386/Omall/releases` 下载，SHA-256 校验通过后才安装，自动更新默认关闭且需要程序目录可写。文件夹接管只写当前用户 `HKCU\Software\Classes`（不写 HKLM、不注册需管理员的 COM 类），任务管理器等管理员程序的「打开文件位置」仍可能由资源管理器处理。
 - **界面语言**：简体中文、繁體中文与 English 覆盖主要界面与内置文案；未收录的底层运行时错误信息会保留原文兜底。
@@ -402,6 +404,7 @@ omall 建立在许多优秀开源项目之上：
 - [voidtools Everything SDK](https://www.voidtools.com/support/everything/sdk/) —— 本地存在 Everything DLL 时用于索引搜索（不随仓库分发 DLL）
 - [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) —— 大文本极速打开与跳转思路
 - [Chunyu33/light-c](https://github.com/Chunyu33/light-c) —— 系统清理功能的清理分类与白名单设计参考（按其无管理员权限清理场景独立实现，未复制源码）
+- SpaceKnife —— 空间树图展示与「双击按需向下扫描」交互参考（基于参考软件行为独立实现）
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) —— 媒体内核与 Windows 构建
 - [librqbit](https://github.com/ikatson/rqbit) —— 纯 Rust BitTorrent 内核
 - [windows-capture](https://github.com/NiiightmareXD/windows-capture) —— 录制使用的 Media Foundation 视频编码器（MIT）
@@ -611,12 +614,14 @@ flowchart LR
 | --- | --- |
 | **Two window forms** | Main-window tab or attached right-side window; the side window follows the main window's outer bounds and can return to the main window as a tab at any time |
 | **Models and streaming** | OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini with SSE streaming, stop generation and smart bottom-follow scrolling |
-| **Tool calling** | File manager, images/PDF, text, Markdown, Office, archives, media, downloads, notes, clipboard, desktop organizer, browser, mini apps, system cleanup and settings are all commandized; permission card supports allow once / session / always / deny |
+| **Tool calling** | File manager, images/PDF, text, Markdown, Office, archives, media, downloads, notes, clipboard, desktop organizer, browser, mini apps, system cleanup and settings are all commandized; permission card supports allow once / session / always / deny; read-only tools can be allowed as a class while write / external / destructive tools are confirmed each time |
 | **Rich rendering** | Markdown headings, lists, quotes, code highlighting, code-block copy, table rendering and table copy, Markdown images and task lists |
 | **Links and paths** | Detects HTTP/HTTPS links, local absolute paths, UNC network paths and file:// links; existing file/directory paths render as clickable links and open with the system default app or Explorer; missing paths stay plain text |
 | **Tool result cards** | Tool calls collapse into a one-line summary; expanding shows structured file/search rows (icon, size, path, click to open, copy path), search hits, hash manifests, integrity tests, diff patches (colored additions/removals) and JSON results |
 | **Conversation actions** | New chat, copy message, copy tool result, regenerate and export the current conversation as Markdown; UI strings in Chinese and English |
 | **Configuration and security** | Endpoint, model and API key are configured in Settings → AI Chat with Test connection; the API key is encrypted with Windows DPAPI and never written to settings.json; only existing local paths and http/https links can be opened |
+| **Tool rounds and background tools** | By default a single message may run at most 8 tool rounds (adjustable 1–32 in Settings → AI Chat → Tools & permissions); once the limit is reached the final request carries no tools so the model wraps up from existing results. Slow read-only tools such as file search and directory listing run on a background thread and can be cancelled with Stop without blocking the UI |
+| **AI rule generation** | A one-click button in the cleanup toolbar sends the current disk-usage summary and existing rules to AI, which analyses large folders with existing tools, writes / adjusts `rules.user.json`, hot-reloads rules and refreshes cleanup analysis |
 
 ## Core capabilities
 
@@ -643,8 +648,8 @@ flowchart LR
 - **File associations**: Freely add or remove extensions per feature; if the same format is claimed by multiple features, the conflict is rejected with a prompt. Registers Windows default-app capabilities and Explorer context menus (view / edit / play / extract). Text / Markdown / Office / archive / media / download use embedded icons with format badges; images do not write default icons and are left to the system thumbnail preview.
 - **System folder handler (inspired by Arke)**: Settings → File associations can enable "Use omall for folders", registering the per-user `HKCU\Software\Classes` `Folder` verbs (`open / explore / opennewwindow`) plus the Home CLSID guard values with an exact backup/restore of prior values. An optional "Win+E opens omall too" switch is available; virtual shell paths are handed to Explorer. No HKLM or admin COM class is written, and `omall.exe --restore-explorer` restores the previous handler at any time.
 - **Single-window tabs**: Double-clicking a bound format in the file manager opens a new feature tab in the current window. Launching omall again from outside (double-clicking a file in Explorer / command line) is forwarded to the existing window through a single-instance named pipe, so no extra omall windows appear. Tabs support drag reordering and closing, and text state is preserved. Closing the last tab automatically returns to the file manager.
-- **AI chat (plugin)**: Redesigned chat UI with a unified header, model/status indicator, quick prompts and tool permission cards. Supports OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini, with streaming output. Dock right creates an attached side window that follows the main window and can return to the main window at any time with the same conversation; tool calls still run in the main window and approvals stay in sync. Replies render Markdown, highlighted code blocks with copy buttons, tables with copy actions, and auto-detected web/local file paths that open in the system on click; tool calls render as collapsible cards with structured file/search results, hash manifests, diff patches and JSON; message copy, regenerate, Markdown export and smart bottom-follow scrolling are included. Configure the endpoint, model and API key in Settings → AI Chat and use Test connection to verify them. The key is encrypted with Windows DPAPI and stored locally, never written to settings.json.
-- **System cleanup (plugin)**: Current-user cleanup without administrator rights, covering user temp files, crash dumps, GPU shader caches, browser caches, AI tool caches (Claude Code / Codex / Cursor / Trae / Windsurf / Continue / Doubao, etc.) and social app caches (WeChat / QQ / DingTalk / Feishu, etc.). Only whitelisted directory names or the contents of temp directories are scanned; cleanup runs after a second confirmation and reports failures. Classification rules live outside the code in `plugins/clean/rules.json`.
+- **AI chat (plugin)**: Redesigned chat UI with a unified header, model/status indicator, quick prompts and tool permission cards. Supports OpenAI-compatible providers (OpenAI / DeepSeek / Qwen / Ollama / OpenRouter, etc.), Anthropic and Gemini, with streaming output. Dock right creates an attached side window that follows the main window and can return to the main window at any time with the same conversation; tool calls still run in the main window and approvals stay in sync. Replies render Markdown, highlighted code blocks with copy buttons, tables with copy actions, and auto-detected web/local file paths that open in the system on click; tool calls render as collapsible cards with structured file/search results, hash manifests, diff patches and JSON; message copy, regenerate, Markdown export and smart bottom-follow scrolling are included. Configure the endpoint, model and API key in Settings → AI Chat and use Test connection to verify them. The key is encrypted with Windows DPAPI and stored locally, never written to settings.json. Tool approvals allow read-only tools as a class ("Allow session" covers every read-only tool for the session; "Always allow" persistently enables read-only auto-allow), while write / external / destructive tools are still confirmed every time. By default a single message runs at most 8 tool rounds (adjustable 1–32 in Settings → AI Chat → Tools & permissions); once the limit is reached the final request carries no tools and the model wraps up from existing results. Slow read-only tools (file search, directory listing) run on a background thread with cancellation support so they never freeze the UI.
+- **System cleanup (plugin)**: Disk usage analysis and cleanup for the current user without administrator rights. Pick drives and click "Start scan": a directory-granular work queue traverses them in parallel (skipping symlinks and reparse points) and renders a merged nested treemap where area equals size. Single-click selects, double-click rescans a folder downward on demand and enters it (breadcrumbs, levels 1–6, free-space toggle), right-click offers "Ask AI: can this be cleaned?", and the details panel shows share of disk, last modified and largest children. "Analyze cleanup" reads the real filesystem against deletable-directory rules (schema v2) and produces a list sorted by confidence (safe → low → medium → high) with associated apps, paths, file counts and deletion impact; filter by confidence, safe / low items are selected by default, and cleanup requires a second confirmation. By default rebuildable caches are deleted permanently (freeing space immediately) while personal-file items (installers, uninstall leftovers) go to the Recycle Bin; the confirmation dialog can also switch the whole batch to all-recycle or all-permanent. Files in use are skipped automatically and reported. Rules support three layers (built-in `plugins/clean/rules.json` → online cache `rules.cache.json` → user override `rules.user.json`), hot reload on file changes and per-rule toggles; the "AI generate rules" toolbar button hands the current disk-usage digest and existing rules to AI, which analyses large folders with existing tools, writes / adjusts user rules, hot-reloads and re-analyses. Cleanup is also exposed as 13 `clean.*` AI tools (drives / scan / treemap / analyze / items / detail / select / plan / run / rules reload).
 - **System monitor (plugin)**: Two tabs — Ports and System info. Ports follows Argus's Network page, listing TCP listeners and bound UDP ports by process with state, local / remote address and PID, with established / all switching, protocol filters, search, sortable headers and a 2-second background refresh. System info follows mainstream Rust system-info tools (sysinfo / macchina / fastfetch), covering OS and runtime, CPU (cores / clock / cache), memory and page file, motherboard and BIOS firmware, graphics, disks (filesystem / capacity / model / bus), network adapters (MAC / IP / link speed) and displays. Everything uses standard user permissions and read-only registry access, with no administrator rights. Taskbar monitoring (live CPU / memory / network readings, its own sub-toggle, refresh interval, font and colors) is integrated into this feature. Collection stops when the feature is disabled or the page is hidden.
 - **Screenshot and screen recording**: System-wide global hotkeys, default `Ctrl+Alt+A` for screenshots and `Ctrl+Alt+R` for recording (occupied combinations automatically fall back to an alternative shown in Settings). Change hotkeys, toggles, save folder, frame rate, bitrate and registration status in Settings → Shortcuts. Screenshots let you drag-select a region and annotate with rectangles, arrows, text, mosaic and black-out; annotations rewrite pixels directly and discard the original detail. Enter or Done saves a PNG and copies it to the clipboard, Esc cancels and Ctrl+Z undoes. Recording captures the selected region frame by frame with GDI and encodes H.264 MP4 through the Media Foundation encoder bundled in `windows-capture` (no external FFmpeg); a floating timer bar next to the selection provides Stop, and the recording hotkey also stops it; the saved result is shown briefly. Files are saved to `Pictures\omall` by default.
 - **Settings center**: Two-column grouped navigation with a search box, card-style rows and a page-level reset button. General covers close behavior, auto-start (current-user `Run` entry), config folder / file history / thumbnail cache cleanup, settings export / import and full reset. Appearance combines theme previews (Quiet Focus light / dark by default, including Follow System), accent presets and custom color, system font search / font files / size and preview, UI scale 80%–125%, list density and file-manager background. The Shortcuts page configures global screenshot / recording hotkeys, save folder and recording options. Global custom style JSON overrides are supported; the Feature toggles page keeps per-feature switches, layout widths, file-history scope, context-menu toggles and per-feature style injection.
@@ -676,7 +681,7 @@ omall.exe D:\downloads\demo.torrent     :: downloads
 >
 > **Other environment variables**: `OMALL_MPV_DLL` selects `libmpv-2.dll`; `OMALL_MPV_DRIVER_URL` overrides the media driver download URL; `OMALL_UPDATE_API_URL` overrides the update-check endpoint (GitHub Releases API by default).
 >
-> **Data locations**: Settings live in `%APPDATA%\omall\settings.json`, notes in `%APPDATA%\omall\notes`, clipboard history and images in `%APPDATA%\omall\clipboard`, custom mini apps in `%APPDATA%\omall\miniapps` (built-in mini app runtime cache in `%APPDATA%\omall\miniapp_cache`), and the encrypted AI key in `%APPDATA%\omall\ai_key.dat`. Screenshots and recordings default to `%USERPROFILE%\Pictures\omall` (changeable in Settings → Shortcuts). Archive safety limits live in `%APPDATA%\omall\archive_limits.json` (defaults are generated on first run). File history defaults to `history.json` beside the executable (falling back to `%APPDATA%\omall`), and download task records live in `downloads.json` beside the executable with the same fallback.
+> **Data locations**: Settings live in `%APPDATA%\omall\settings.json`, notes in `%APPDATA%\omall\notes`, clipboard history and images in `%APPDATA%\omall\clipboard`, custom mini apps in `%APPDATA%\omall\miniapps` (built-in mini app runtime cache in `%APPDATA%\omall\miniapp_cache`), and the encrypted AI key in `%APPDATA%\omall\ai_key.dat`. Screenshots and recordings default to `%USERPROFILE%\Pictures\omall` (changeable in Settings → Shortcuts). Archive safety limits live in `%APPDATA%\omall\archive_limits.json` (defaults are generated on first run). File history defaults to `history.json` beside the executable (falling back to `%APPDATA%\omall`), and download task records live in `downloads.json` beside the executable with the same fallback. Cleanup user rules and online rule cache live in `%APPDATA%\omall\clean\rules.user.json` and `rules.cache.json`; AI tool switches, write roots and rounds live in `%APPDATA%\omall\ai_tools.json`; tool permission allowlists live in `%APPDATA%\omall\ai_permissions.json`.
 
 ### Build from source
 
@@ -759,7 +764,7 @@ A feature only declares a `manifest.json`; the host handles file routing, toolba
 | AI chat | OpenAI-compatible / Anthropic / Gemini SSE, connection test, Windows DPAPI key encryption |
 | Search | Dynamic Everything SDK loading when a local DLL is available, with built-in filesystem traversal fallback |
 | Updates / startup | GitHub Releases API (`reqwest`), current-user `HKCU\...\Run` auto-start |
-| System cleanup | User-level directory scanning, whitelisted cache directory matching, confirmed cleanup (no administrator rights) |
+| System cleanup | Multi-drive parallel scanning (directory-granular shared queue, 5-level / 120k-node budget), Squarify nested treemap with on-demand deep rescan on double-click, rule matching (contents / whitelist_dirs / glob_files), confidence sorting, Recycle Bin / permanent delete routing (no administrator rights) |
 | System integration | `windows-sys`, `winreg`, Windows Shell / file associations / named-pipe single instance / Win32 true fullscreen / taskbar monitor |
 | Screenshot / recording | GDI virtual-screen capture, `RegisterHotKey` global hotkeys, `windows-capture` Media Foundation H.264 MP4 encoding |
 
@@ -770,7 +775,7 @@ omall/
 ├─ plugins/                 # Built-in feature declarations (single source of configuration)
 │  ├─ files/ image/ text/ markdown/ office/
 │  ├─ archive/ media/ download/ ai/
-│  ├─ clean/                # System cleanup plugin (manifest.json + rules.json classification rules)
+│  ├─ clean/                # System cleanup plugin (manifest.json + schema v2 deletable-directory rules)
 │  ├─ notes/                # Obsidian-style Markdown notes plugin
 │  └─ desktop/ browser/ clipboard/ recommend/ # Desktop organizer, browser, clipboard and recommendations plugins
 ├─ assets/
@@ -792,7 +797,7 @@ omall/
 │  ├─ update.rs             # GitHub Releases update check and version comparison
 │  ├─ autostart.rs          # Current-user auto-start (HKCU Run)
 │  ├─ files.rs / history.rs # File manager backend and file history
-│  ├─ clean.rs              # System cleanup scanning and deletion backend
+│  ├─ clean.rs              # Cleanup facade; rules / scan / treemap / analyze / cleanup modules under src/clean/
 │  ├─ ai.rs                 # AI chat requests (three formats / SSE / DPAPI / connection test)
 │  ├─ archive.rs            # Archive backend
 │  ├─ media.rs              # libmpv playback engine and driver download
@@ -826,10 +831,10 @@ omall/
 - **Archives**: Extraction uses bounded streaming and does not preserve Unix permissions or ownership. Encrypted archives support ZIP (AES-256) and RAR (RAR5 AES-256); 7Z only supports password-protected extraction. RAR reading supports RAR4 / RAR5 / RAR7.
 - **Media**: External subtitles and 0.5x–2.0x speed are supported, and volume is remembered. Playlists and multiple subtitle / audio-track switching are not supported yet. Video output is capped at 1920 on the long edge.
 - **Downloads**: HTTP / HLS support proxies, cookies and custom request headers (BT does not use that proxy). BT relies on DHT / trackers / public peers, so rare resources may be slow. HLS does not support DRM or SAMPLE-AES. Speed limits use global presets; per-queue concurrency and per-task limits are not supported yet.
-- **System cleanup**: Only directories writable by the current user are scanned. Administrator-level system cleanup (Windows Update cache, Windows.old, Prefs, drivers, registry and system Temp) is not included. Chat history, login state and personal files are not cleaned. Files in use may fail to clean and are kept.
+- **System cleanup**: Only directories writable by the current user are scanned. Administrator-level system cleanup (Windows Update cache, Windows.old, Prefs, drivers, registry and system Temp) is not included, and MFT / USN deep discovery is not available, so cold scans rely on directory traversal. The initial scan stores at most 5 levels and 120k directory nodes; deeper or over-budget folders are rescanned downward on demand when double-clicked. The treemap has no filter box yet; automatic online rule fetching is not implemented (the `rules.cache.json` layer, hot reload and manual reload remain), and uninstall leftovers, Recycle Bin, build artifacts and AI models require custom user rules. Chat history, login state and personal files are not cleaned; files in use are skipped automatically and reported.
 - **Clipboard**: History is stored only on this machine and not synced across devices. Windows privacy exclusion formats are respected, but sensitive content is still stored locally under `%APPDATA%\omall\clipboard`; image / file capture can be disabled or the history limit lowered.
 - **Recommendations**: The list is a manually maintained snapshot (currently 2026-12-22); versions, star counts and download links are not refreshed automatically by a backend, so refer to each project's GitHub Releases; downloads open the installer URL in the system browser.
-- **AI chat**: Conversations live only in the current session (not persisted). It currently ships as a built-in plugin; runtime installation / removal of third-party plugin packages is not open yet.
+- **AI chat**: Conversations live only in the current session (not persisted). By default a single message runs at most 8 tool rounds (adjustable 1–32 in Settings → AI Chat → Tools & permissions); after the limit the final request omits tools so the model wraps up from existing results. Read-only tools can be allowed as a class, while write / external / destructive tools require manual confirmation each time. It currently ships as a built-in plugin; runtime installation / removal of third-party plugin packages is not open yet.
 - **Screenshot and recording**: Selection is limited to a single display; releasing a drag on another display may not finish selection. Mosaic / black-out annotations are baked into the preview and final pixels, and undo recomposites from the original capture. Recording captures video only (no microphone / system audio). H.264 encoding relies on the system Media Foundation encoder; failures show an error bar and are reported in the runtime log.
 - **Settings and updates**: Exported settings do not include the DPAPI-encrypted API key. Updates are only downloaded from `github.com/fyh386/Omall/releases` and installed after SHA-256 verification; auto-update is opt-in and requires a writable executable directory. Folder takeover is per-user (`HKCU\Software\Classes` only; no HKLM/admin COM class), so elevated programs such as Task Manager may still open File Explorer.
 - **Interface language**: Simplified Chinese, Traditional Chinese and English cover the main UI and built-in text; uncatalogued low-level runtime errors fall back to their source strings.
@@ -847,6 +852,7 @@ omall builds on many excellent open-source projects:
 - [voidtools Everything SDK](https://www.voidtools.com/support/everything/sdk/) — index search when a local Everything DLL is available (DLLs are not redistributed in this repository)
 - [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) — ideas for fast large-text opening and navigation
 - [Chunyu33/light-c](https://github.com/Chunyu33/light-c) — cleanup category and whitelist design reference for system cleanup (independently implemented for the no-admin cleanup scenario, without copying source code)
+- SpaceKnife — reference for treemap presentation and on-demand downward rescanning on double-click (independently implemented)
 - [mpv](https://mpv.io) / [FFmpeg](https://ffmpeg.org) / [shinchiro builds](https://github.com/shinchiro/mpv-winbuild-cmake) — media core and Windows builds
 - [librqbit](https://github.com/ikatson/rqbit) — pure Rust BitTorrent core
 - [windows-capture](https://github.com/NiiightmareXD/windows-capture) — Media Foundation video encoder used for recording (MIT)
