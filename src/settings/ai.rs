@@ -205,6 +205,63 @@ impl SettingsView {
             "配置服务地址、模型与 API Key；支持 OpenAI 兼容、Anthropic 与 Gemini 三种主流格式。",
             children,
         );
+        let tool_cfg = crate::ai_tools::load_config();
+        let max_rounds = tool_cfg.max_rounds.clamp(1, 32);
+        let rounds_row = Self::setting_row_with_hint(
+            "工具调用轮次上限",
+            Some("单条消息内最多自动执行多少轮工具调用（1–32，默认 8）；达到上限后停止继续调用工具，由模型基于已有结果作答。"),
+            vec![
+                Self::general_action("ai-rounds-dec", "−", false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        let cur = crate::ai_tools::load_config().max_rounds.clamp(1, 32);
+                        let next = cur.saturating_sub(1).max(1);
+                        crate::ai_tools::set_max_rounds(next);
+                        this.message = Some(format!("工具调用轮次上限已设为 {next} 轮"));
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                div()
+                    .min_w(px(30.))
+                    .flex()
+                    .justify_center()
+                    .text_size(theme::text_label())
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink())
+                    .child(format!("{max_rounds}"))
+                    .into_any_element(),
+                Self::general_action("ai-rounds-inc", "+", false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                        let cur = crate::ai_tools::load_config().max_rounds.clamp(1, 32);
+                        let next = (cur + 1).min(32);
+                        crate::ai_tools::set_max_rounds(next);
+                        this.message = Some(format!("工具调用轮次上限已设为 {next} 轮"));
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            ],
+        );
+        let read_all_on = tool_cfg.auto_allow_readonly;
+        let read_all_row = Self::setting_row_with_hint(
+            "只读工具自动允许",
+            Some("开启后只读工具（列目录、搜索文件、读取文本等）不再逐条弹授权弹窗；写入、外部与破坏性操作仍需逐次确认。"),
+            vec![Self::toggle_switch("ai-auto-allow-readonly".into(), read_all_on)
+                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                    let next = !crate::ai_tools::load_config().auto_allow_readonly;
+                    crate::ai_tools::set_auto_allow_readonly(next);
+                    this.message = Some(if next {
+                        "已开启：只读工具不再逐条确认".into()
+                    } else {
+                        "已关闭：每次使用只读工具都会询问".into()
+                    });
+                    cx.notify();
+                }))
+                .into_any_element()],
+        );
+        let tools_card = Self::settings_card(
+            "工具与授权",
+            "控制 AI 单条消息内可自动执行的工具轮次，以及只读工具是否免逐条授权；写入、外部与破坏性操作不受只读自动允许影响。",
+            vec![rounds_row, read_all_row],
+        );
         div()
             .flex()
             .flex_col()
@@ -214,6 +271,7 @@ impl SettingsView {
                 "配置服务地址、模型与 API Key；支持 OpenAI 兼容、Anthropic 与 Gemini 三种主流格式。",
             ))
             .child(card)
+            .child(tools_card)
             .child(Self::settings_card(
                 "隐私与说明",
                 "对话仅保存在当前会话内，不落盘；API Key 不会写入 settings.json，单独使用 Windows DPAPI 加密保存在 %APPDATA%\\omall\\ai_key.dat。",

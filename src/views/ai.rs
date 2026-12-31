@@ -53,6 +53,8 @@ pub struct AiState {
     session_allowed: HashSet<String>,
     tool_rounds: u32,
     needs_continue: bool,
+    /// 达到轮次上限后的最后一次请求：不再附带工具，让模型基于已有结果收尾作答。
+    suppress_tools: bool,
     pending: Option<Receiver<AiEvent>>,
     cancel: Arc<AtomicBool>,
 }
@@ -78,6 +80,7 @@ impl AiState {
             session_allowed: HashSet::new(),
             tool_rounds: 0,
             needs_continue: false,
+            suppress_tools: false,
             pending: None,
             cancel: Arc::new(AtomicBool::new(false)),
         }
@@ -116,6 +119,7 @@ impl AiState {
         self.messages.push(ChatMessage::user(text));
         self.tool_rounds = 0;
         self.needs_continue = false;
+        self.suppress_tools = false;
         self.queued_calls.clear();
         if self.messages.len() > MAX_MESSAGES {
             let drop = self.messages.len() - MAX_MESSAGES;
@@ -161,7 +165,12 @@ impl AiState {
         self.pending = Some(rx);
         self.cancel = Arc::new(AtomicBool::new(false));
         let cfg = ai_tools::load_config();
-        let tools = ai_tools::tool_specs(&cfg);
+        let tools = if self.suppress_tools {
+            Vec::new()
+        } else {
+            ai_tools::tool_specs(&cfg)
+        };
+        self.suppress_tools = false;
         ai::start_chat(config, history, tools, tx, self.cancel.clone());
         self.scroll_to_bottom();
         true
@@ -242,6 +251,7 @@ impl AiState {
         self.queued_calls.clear();
         self.tool_rounds = 0;
         self.needs_continue = false;
+        self.suppress_tools = false;
         self.scroll_to_bottom();
     }
 
@@ -294,6 +304,7 @@ impl AiState {
         self.notice = None;
         self.tool_rounds = 0;
         self.needs_continue = false;
+        self.suppress_tools = false;
         self.queued_calls.clear();
         self.begin_request(cx);
     }
@@ -454,7 +465,8 @@ impl Omall {
                             .push(ChatMessage::assistant_with_calls("", calls.clone()));
                     }
                     let cfg = ai_tools::load_config();
-                    if self.ai.tool_rounds > cfg.max_rounds.max(1) {
+                    let max_rounds = cfg.max_rounds.clamp(1, 32);
+                    if self.ai.tool_rounds > max_rounds {
                         for call in &calls {
                             self.ai.messages.push(ChatMessage::tool_result(
                                 call,
@@ -463,8 +475,7 @@ impl Omall {
                             ));
                         }
                         self.ai.error = Some(format!(
-                            "工具调用轮次已达到上限（{} 轮），已停止自动执行",
-                            cfg.max_rounds
+                            "工具调用轮次已达到上限（{max_rounds} 轮），已停止继续调用工具；可在 设置 → AI 对话 → 工具与授权 中调整轮次上限"
                         ));
                         self.ai.needs_continue = false;
                     } else {
@@ -576,6 +587,9 @@ impl Omall {
             && self.ai.queued_calls.is_empty()
         {
             self.ai.needs_continue = false;
+            let max_rounds = ai_tools::load_config().max_rounds.clamp(1, 32);
+            // 已用完工具轮次：最后一次请求不带工具，让模型基于已有结果收尾，而不是再发起第 N+1 轮工具调用
+            self.ai.suppress_tools = self.ai.tool_rounds >= max_rounds;
             if self.ai.begin_request(cx) {
                 changed = true;
             }
@@ -598,14 +612,23 @@ impl Omall {
             AiToolDecision::AllowOnce => allowed = true,
             AiToolDecision::AllowSession => {
                 if pending.risk == ai_tools::Risk::Read {
+                    // 只读工具：本会话内所有只读工具一并放行，避免逐条确认
                     self.ai.session_allowed.insert(pending.call.name.clone());
+                    self.ai
+                        .session_allowed
+                        .insert(ai_tools::READ_SESSION_ALL.to_string());
                 }
                 allowed = true;
             }
             AiToolDecision::AllowAlways => {
                 if pending.risk == ai_tools::Risk::Read {
                     self.ai.session_allowed.insert(pending.call.name.clone());
+                    self.ai
+                        .session_allowed
+                        .insert(ai_tools::READ_SESSION_ALL.to_string());
                     ai_tools::add_always_allowed(&pending.call.name);
+                    // 始终允许只读工具 = 持久开启只读自动放行（覆盖以后新出现的只读工具）
+                    ai_tools::set_auto_allow_readonly(true);
                 }
                 allowed = true;
             }

@@ -1310,6 +1310,16 @@ pub(super) fn render_ai_panel<S: AiPanelSource + ?Sized>(
                         .child(crate::i18n::t(hint)),
                 )
             })
+            .when(pending.risk == Risk::Read, |d| {
+                d.child(
+                    div()
+                        .text_size(px(ui_small))
+                        .text_color(muted)
+                        .child(crate::i18n::t(
+                            "只读工具：选择「本会话允许」或「始终允许」后，所有只读工具不再逐条确认",
+                        )),
+                )
+            })
             .child(
                 div()
                     .flex()

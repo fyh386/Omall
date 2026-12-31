@@ -131,6 +131,34 @@ pub fn load_always_allowed() -> HashSet<String> {
         .unwrap_or_default()
 }
 
+/// 会话级「允许所有只读工具」标记（存入 `session_allowed`，不落盘）。
+pub const READ_SESSION_ALL: &str = "*read_only*";
+
+/// 保存工具配置（保持其它字段不变，写入 `ai_tools.json`）。
+pub fn save_config(cfg: &ToolConfig) {
+    let path = config_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(cfg) {
+        let _ = std::fs::write(&path, text);
+    }
+}
+
+/// 设置「只读工具自动允许」：开启后所有只读工具不再逐条弹授权（写入/外部/破坏性仍需确认）。
+pub fn set_auto_allow_readonly(enabled: bool) {
+    let mut cfg = load_config();
+    cfg.auto_allow_readonly = enabled;
+    save_config(&cfg);
+}
+
+/// 设置单条消息内的工具调用轮次上限（1–32，默认 8）。
+pub fn set_max_rounds(rounds: u32) {
+    let mut cfg = load_config();
+    cfg.max_rounds = rounds.clamp(1, 32);
+    save_config(&cfg);
+}
+
 pub fn add_always_allowed(tool: &str) {
     let mut store = PermissionStore {
         always: load_always_allowed().into_iter().collect(),
@@ -1498,7 +1526,10 @@ pub fn can_auto_allow(
     if def.risk != Risk::Read {
         return false;
     }
-    session.contains(def.name) || always.contains(def.name) || cfg.auto_allow_readonly
+    session.contains(def.name)
+        || session.contains(READ_SESSION_ALL)
+        || always.contains(def.name)
+        || cfg.auto_allow_readonly
 }
 
 pub fn summarize_call(def: &ToolDef, args: &Value) -> String {

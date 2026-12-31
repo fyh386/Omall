@@ -1,6 +1,6 @@
 use super::{
-    ToolConfig, all_tools, available_tools, can_auto_allow, check_write_path_with, find_tool,
-    validate_args,
+    READ_SESSION_ALL, ToolConfig, all_tools, available_tools, can_auto_allow,
+    check_write_path_with, find_tool, validate_args,
 };
 use serde_json::json;
 use std::collections::HashSet;
@@ -122,4 +122,35 @@ fn write_path_guard_confines_to_allowed_roots() {
     assert!(check_write_path_with(&cfg, &PathBuf::from(r"C:\")).is_err());
     assert!(check_write_path_with(&cfg, &PathBuf::from(r"C:\Windows\System32\x.dll")).is_err());
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn read_auto_allow_covers_all_read_tools_but_not_write_or_destructive() {
+    let cfg = ToolConfig::default();
+    let empty = HashSet::new();
+    let search = find_tool("files.search").unwrap();
+    let mkdir = find_tool("files.mkdir").unwrap();
+    let del = find_tool("files.delete_permanent").unwrap();
+
+    // 会话内「允许所有只读」：只读放行，写入/破坏性仍不放行
+    let mut session = HashSet::new();
+    session.insert(READ_SESSION_ALL.to_string());
+    assert!(can_auto_allow(&search, &cfg, &empty, &session));
+    assert!(!can_auto_allow(&mkdir, &cfg, &empty, &session));
+    assert!(!can_auto_allow(&del, &cfg, &empty, &session));
+
+    // 配置持久化「只读自动允许」同理
+    let cfg_read = ToolConfig {
+        auto_allow_readonly: true,
+        ..Default::default()
+    };
+    assert!(can_auto_allow(&search, &cfg_read, &empty, &empty));
+    assert!(!can_auto_allow(&mkdir, &cfg_read, &empty, &empty));
+    assert!(!can_auto_allow(&del, &cfg_read, &empty, &empty));
+
+    // 始终允许单条只读工具仍然生效
+    let mut always = HashSet::new();
+    always.insert("files.search".to_string());
+    assert!(can_auto_allow(&search, &cfg, &always, &empty));
+    assert!(!can_auto_allow(&mkdir, &cfg, &always, &empty));
 }
