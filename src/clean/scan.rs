@@ -129,6 +129,52 @@ impl ScanSnapshot {
         self.nodes.get(id as usize)
     }
 
+    /// 把对单个目录的深入扫描结果（`local` 的根节点为 0）合并进来：替换 `target` 的子节点，
+    /// 新节点的 id 追加到本快照末尾并重映射父/子引用。返回新增节点数。
+    pub fn merge_subtree(&mut self, target: u32, local: &ScanSnapshot) -> usize {
+        if local.nodes.is_empty() || local.nodes.len() <= 1 {
+            if let Some(t) = self.nodes.get_mut(target as usize) {
+                t.children.clear();
+            }
+            return 0;
+        }
+        let base = self.nodes.len() as u32;
+        let mut map: Vec<u32> = vec![u32::MAX; local.nodes.len()];
+        map[0] = target;
+        for (i, slot) in map.iter_mut().enumerate().skip(1) {
+            *slot = base + (i as u32 - 1);
+        }
+        let mut added: Vec<ScanNode> = Vec::with_capacity(local.nodes.len() - 1);
+        for (i, n) in local.nodes.iter().enumerate().skip(1) {
+            let mut c = n.clone();
+            c.id = map[i];
+            c.parent = if n.parent == u32::MAX {
+                target
+            } else {
+                map.get(n.parent as usize).copied().unwrap_or(target)
+            };
+            c.children = n
+                .children
+                .iter()
+                .filter_map(|ch| map.get(*ch as usize).copied().filter(|v| *v != u32::MAX))
+                .collect();
+            added.push(c);
+        }
+        let top: Vec<u32> = local.nodes[0]
+            .children
+            .iter()
+            .filter_map(|ch| map.get(*ch as usize).copied().filter(|v| *v != u32::MAX))
+            .collect();
+        if let Some(t) = self.nodes.get_mut(target as usize) {
+            t.children = top;
+        } else {
+            return 0;
+        }
+        let count = added.len();
+        self.nodes.extend(added);
+        count
+    }
+
     /// 根节点（`None`）返回各驱动器节点；否则返回该目录的子节点。
     pub fn children_of(&self, focus: Option<u32>) -> Vec<u32> {
         match focus {
@@ -640,6 +686,33 @@ pub fn spawn_scan(drives: Vec<char>, tx: mpsc::Sender<ScanEvent>, cancel: Arc<At
         });
 }
 
+/// 按需深入扫描单个目录（空间图双击文件夹时调用）：深度与节点预算与整盘扫描一致，
+/// 但只遍历该目录子树，结果交给 `ScanSnapshot::merge_subtree` 并入主快照。
+pub fn spawn_deep_scan(dir: PathBuf, tx: mpsc::Sender<ScanEvent>, cancel: Arc<AtomicBool>) {
+    let _ = thread::Builder::new()
+        .name("omall-clean-deep".into())
+        .spawn(move || {
+            let specs = vec![RootSpec {
+                letter: 'D',
+                root: dir,
+                total: 0,
+                free: 0,
+            }];
+            let snapshot = match scan_roots(
+                specs,
+                cancel,
+                Some(&|p| {
+                    let _ = tx.send(ScanEvent::Progress(p));
+                }),
+                None,
+            ) {
+                Some(s) => s,
+                None => return,
+            };
+            let _ = tx.send(ScanEvent::Done(Arc::new(snapshot)));
+        });
+}
+
 #[cfg(test)]
 fn scan_test_root(root: &Path) -> ScanSnapshot {
     let specs = vec![RootSpec {
@@ -700,6 +773,52 @@ mod tests {
         assert_eq!(root_node.files, 1);
         // 超过 MAX_DEPTH 的目录不建节点：根 + d0..d4 共 1 + MAX_DEPTH 个节点
         assert_eq!(snap.nodes.len(), 1 + MAX_DEPTH as usize);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn merge_subtree_appends_and_remaps_children() {
+        let root = std::env::temp_dir().join(format!("omall_merge_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("target").join("a").join("b")).unwrap();
+        fs::write(root.join("target").join("a").join("b").join("x.bin"), vec![0u8; 2048]).unwrap();
+        let mut snap = scan_test_root(&root);
+        let target_id = snap
+            .nodes
+            .iter()
+            .find(|n| n.name == "target")
+            .expect("target node")
+            .id;
+        // 模拟初始扫描因深度/节点预算没有保留它的子节点
+        snap.nodes[target_id as usize].children.clear();
+        let before = snap.nodes.len();
+        let local = scan_test_root(&root.join("target"));
+        let added = snap.merge_subtree(target_id, &local);
+        assert_eq!(added, local.nodes.len() - 1);
+        assert_eq!(snap.nodes.len(), before + added);
+        let target = snap.node(target_id).unwrap();
+        assert!(!target.children.is_empty());
+        for &cid in &target.children {
+            let child = snap.node(cid).unwrap();
+            assert_eq!(child.parent, target_id);
+            assert!(cid as usize >= before);
+        }
+        let a = snap
+            .nodes
+            .iter()
+            .find(|n| n.parent == target_id && n.name == "a")
+            .expect("a under target");
+        let b = snap
+            .nodes
+            .iter()
+            .find(|n| n.parent == a.id && n.name == "b")
+            .expect("b under a");
+        assert_eq!(b.size, 2048);
+        // 重复合并同一目录不应让 id 互相污染：清空后再次合并仍得到有效子树
+        snap.nodes[target_id as usize].children.clear();
+        let again = snap.merge_subtree(target_id, &local);
+        assert_eq!(again, added);
+        assert!(!snap.node(target_id).unwrap().children.is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

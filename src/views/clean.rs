@@ -2,6 +2,7 @@
 //! 附规则抽屉（可热重载 / 启停）与 AI 接口面板。状态与后台线程通信见 `CleanState`。
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -54,6 +55,16 @@ struct NodeMenu {
     y: f32,
 }
 
+/// 双击空间图文件夹时按需「深入扫描」该目录的后台任务（对齐 SpaceKnife 的下钻行为）：
+/// 初始扫描受深度/节点预算限制，未保存子节点的文件夹在双击时重新向下扫描并并入快照。
+struct DeepScan {
+    node: u32,
+    path: PathBuf,
+    rx: Receiver<ScanEvent>,
+    cancel: Arc<AtomicBool>,
+    progress: ScanProgress,
+}
+
 pub struct CleanState {
     pub file_name: String,
     view: CleanView,
@@ -69,6 +80,9 @@ pub struct CleanState {
     show_free: bool,
     selected_node: Option<u32>,
     menu: Option<NodeMenu>,
+    deep_scan: Option<DeepScan>,
+    /// 已经深入扫描过但仍没有子文件夹的节点（避免重复扫描）。
+    rescanned: HashSet<u32>,
     // 分析
     pub analyzing: bool,
     pub items: Vec<CleanItem>,
@@ -108,6 +122,8 @@ impl CleanState {
             show_free: true,
             selected_node: None,
             menu: None,
+            deep_scan: None,
+            rescanned: HashSet::new(),
             analyzing: false,
             items: Vec::new(),
             selected_items: HashSet::new(),
@@ -127,7 +143,7 @@ impl CleanState {
     }
 
     pub fn is_active(&self) -> bool {
-        self.scanning || self.analyzing || self.cleaning
+        self.scanning || self.analyzing || self.cleaning || self.deep_scan.is_some()
     }
 
     /// 打开标签时调用：只刷新磁盘列表，不自动扫描（由用户先选盘）。
@@ -174,6 +190,7 @@ impl CleanState {
             self.scanning = false;
             self.scan_rx = None;
         }
+        self.cancel_deep_scan();
         self.view = CleanView::Pick;
         self.focus = None;
         self.selected_node = None;
@@ -208,6 +225,8 @@ impl CleanState {
             self.analyzing = false;
             self.analyze_rx = None;
         }
+        self.cancel_deep_scan();
+        self.rescanned.clear();
         let letters = self.selected_drives.clone();
         self.view = CleanView::Map;
         self.scanning = true;
@@ -366,6 +385,69 @@ impl CleanState {
         }
     }
 
+    fn cancel_deep_scan(&mut self) {
+        if let Some(ds) = self.deep_scan.take() {
+            ds.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// 双击文件夹：有已保存的子节点就直接进入；没有（受初始扫描深度 / 节点预算限制）则
+    /// 在后台重新向下扫描该目录，完成后并入空间图并进入。
+    fn activate_node(&mut self, node: u32) {
+        let Some(snap) = self.snapshot.clone() else {
+            return;
+        };
+        let Some(n) = snap.node(node) else {
+            return;
+        };
+        if n.kind == FileClass::Free {
+            return;
+        }
+        if !n.children.is_empty() {
+            self.zoom_into(node);
+            return;
+        }
+        if self.rescanned.contains(&node) {
+            self.notice = Some(crate::i18n::tf(
+                "「{name}」下没有子文件夹（只包含文件）",
+                &[("name", &n.name)],
+            ));
+            return;
+        }
+        if let Some(ds) = &self.deep_scan
+            && ds.node == node
+        {
+            return;
+        }
+        self.start_deep_scan(node);
+    }
+
+    fn start_deep_scan(&mut self, node: u32) {
+        let Some(snap) = self.snapshot.clone() else {
+            return;
+        };
+        let Some(n) = snap.node(node) else {
+            return;
+        };
+        if n.kind == FileClass::Free || n.path.as_os_str().is_empty() {
+            return;
+        }
+        self.cancel_deep_scan();
+        let path = n.path.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        self.deep_scan = Some(DeepScan {
+            node,
+            path: path.clone(),
+            rx,
+            cancel: cancel.clone(),
+            progress: ScanProgress::default(),
+        });
+        self.menu = None;
+        self.notice = None;
+        clean::scan::spawn_deep_scan(path, tx, cancel);
+    }
+
     fn focus_parent(&mut self) {
         let Some(focus) = self.focus else {
             return;
@@ -479,6 +561,8 @@ impl CleanState {
         self.confirm = None;
         self.rules_open = false;
         self.notice = None;
+        self.cancel_deep_scan();
+        self.rescanned.clear();
         self.snapshot = None;
         self.items.clear();
         self.selected_items.clear();
@@ -525,6 +609,8 @@ impl CleanState {
                             ("sec", &format!("{secs:.1}")),
                         ],
                     );
+                    self.cancel_deep_scan();
+                    self.rescanned.clear();
                     self.snapshot = Some(snap);
                     self.scanning = false;
                     self.scan_rx = None;
@@ -546,6 +632,80 @@ impl CleanState {
             self.scanning = false;
             self.scan_rx = None;
             self.notice = Some(crate::i18n::t("扫描线程意外退出").to_string());
+            changed = true;
+        }
+
+        // ---- 深入扫描（双击文件夹按需下钻）----
+        let mut deep_events: Vec<ScanEvent> = Vec::new();
+        let mut deep_closed = false;
+        if let Some(ds) = &self.deep_scan {
+            loop {
+                match ds.rx.try_recv() {
+                    Ok(ev) => deep_events.push(ev),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        deep_closed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for ev in deep_events {
+            match ev {
+                ScanEvent::Progress(p) => {
+                    if let Some(ds) = &mut self.deep_scan {
+                        ds.progress = p;
+                    }
+                    changed = true;
+                }
+                ScanEvent::Done(local) => {
+                    let Some(ds) = self.deep_scan.take() else {
+                        continue;
+                    };
+                    let node = ds.node;
+                    let name = self
+                        .snapshot
+                        .as_ref()
+                        .and_then(|s| s.node(node))
+                        .map(|n| n.name.clone())
+                        .unwrap_or_default();
+                    let added = match self.snapshot.as_mut() {
+                        Some(snap) => Arc::make_mut(snap).merge_subtree(node, &local),
+                        None => 0,
+                    };
+                    self.rescanned.insert(node);
+                    if self.view == CleanView::Map && added > 0 {
+                        self.focus = Some(node);
+                        self.selected_node = Some(node);
+                    }
+                    let secs = local.elapsed_ms as f64 / 1000.0;
+                    self.notice = Some(if added > 0 {
+                        crate::i18n::tf(
+                            "已深入扫描「{name}」：{items} 项 · {sec:.1} 秒",
+                            &[
+                                ("name", &name),
+                                ("items", &local.items.to_string()),
+                                ("sec", &format!("{secs:.1}")),
+                            ],
+                        )
+                    } else {
+                        crate::i18n::tf(
+                            "「{name}」下没有子文件夹（只包含文件）",
+                            &[("name", &name)],
+                        )
+                    });
+                    changed = true;
+                }
+                ScanEvent::Failed(e) => {
+                    self.deep_scan = None;
+                    self.notice = Some(e);
+                    changed = true;
+                }
+            }
+        }
+        if deep_closed && self.deep_scan.is_some() {
+            self.deep_scan = None;
+            self.notice = Some(crate::i18n::t("深入扫描线程意外退出").to_string());
             changed = true;
         }
 
@@ -1342,7 +1502,7 @@ impl Omall {
                 } else {
                     left = crate::i18n::t("尚未扫描").to_string();
                 }
-                right = crate::i18n::t("单击选中 · 双击文件夹放大 · 右键问 AI · 面积 = 占用空间").to_string();
+                right = crate::i18n::t("单击选中 · 双击文件夹深入扫描 · 右键问 AI · 面积 = 占用空间").to_string();
             }
             CleanView::Analysis => {
                 left = crate::i18n::t("按置信度排序：安全 → 低风险 → 中等 → 需谨慎").to_string();
@@ -1811,14 +1971,13 @@ impl Omall {
                 }
             }
             if let Some(node_id) = t.node {
-                let is_group = t.group;
                 el = el
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
                             this.clean.select_node(node_id);
-                            if ev.click_count >= 2 && is_group {
-                                this.clean.zoom_into(node_id);
+                            if ev.click_count >= 2 {
+                                this.clean.activate_node(node_id);
                             }
                             cx.stop_propagation();
                             cx.notify();
@@ -1863,13 +2022,107 @@ impl Omall {
             .children(tile_els);
 
         let side = self.clean_map_side(ui, &snapshot, cx);
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .child(div().flex_1().min_w_0().p(px(10.)).flex().child(canvas))
-            .child(side)
-            .into_any_element()
+        let deep_banner: Option<AnyElement> = self.clean.deep_scan.as_ref().map(|ds| {
+            let name = snapshot
+                .node(ds.node)
+                .map(|n| n.name.clone())
+                .unwrap_or_default();
+            let path_text = ds.path.to_string_lossy().into_owned();
+            let items = ds.progress.items;
+            let bytes = ds.progress.bytes;
+            let current = if ds.progress.current.is_empty() {
+                path_text
+            } else {
+                ds.progress.current.clone()
+            };
+            div()
+                .flex_shrink_0()
+                .mx(px(10.))
+                .mt(px(10.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(theme::radius_sm())
+                .border_1()
+                .border_color(ui.accent.opacity(0.45))
+                .bg(ui.accent.opacity(0.08))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(assets::icon(Icon::Refresh, 14., ui.accent))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.))
+                        .child(
+                            div()
+                                .text_size(theme::text_meta())
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(ui.ink)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(crate::i18n::tf(
+                                    "正在深入扫描「{name}」：已发现 {items} 项 · 已读取 {size}",
+                                    &[
+                                        ("name", &name),
+                                        ("items", &items.to_string()),
+                                        ("size", &large_text::format_size(bytes)),
+                                    ],
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::text_micro())
+                                .font_family(theme::FONT_MONO)
+                                .text_color(ui.muted)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(current),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("clean-deep-cancel")
+                        .flex_shrink_0()
+                        .h(px(24.))
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .rounded(theme::radius_xs())
+                        .border_1()
+                        .border_color(ui.line)
+                        .bg(ui.card)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.hover))
+                        .text_size(theme::text_caption())
+                        .text_color(ui.ink)
+                        .child(crate::i18n::t("取消"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
+                            this.clean.cancel_deep_scan();
+                            this.clean.notice =
+                                Some(crate::i18n::t("已取消深入扫描").to_string());
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        });
+        let mut wrap = div().flex_1().min_h_0().flex().flex_col();
+        if let Some(banner) = deep_banner {
+            wrap = wrap.child(banner);
+        }
+        wrap.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(div().flex_1().min_w_0().p(px(10.)).flex().child(canvas))
+                .child(side),
+        )
+        .into_any_element()
     }
 
     fn clean_scan_stage(&mut self, ui: Ui, cx: &mut Context<Self>) -> AnyElement {
@@ -2265,10 +2518,20 @@ impl Omall {
             }
             // 操作按钮
             let mut actions: Vec<AnyElement> = Vec::new();
-            if has_children && !is_free {
+            if !is_free {
+                let zoom_label = if has_children {
+                    crate::i18n::t("放大查看")
+                } else {
+                    crate::i18n::t("深入扫描此文件夹")
+                };
+                let zoom_id = if has_children {
+                    "clean-zoom-sel"
+                } else {
+                    "clean-deep-sel"
+                };
                 actions.push(
                     div()
-                        .id("clean-zoom-sel")
+                        .id(zoom_id)
                         .h(px(26.))
                         .px(px(8.))
                         .flex()
@@ -2283,9 +2546,9 @@ impl Omall {
                         .text_size(theme::text_caption())
                         .text_color(ui.ink)
                         .child(assets::icon(Icon::Search, 12., ui.muted))
-                        .child(crate::i18n::t("放大查看"))
+                        .child(zoom_label)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                            this.clean.zoom_into(node_id);
+                            this.clean.activate_node(node_id);
                             cx.notify();
                         }))
                         .into_any_element(),
@@ -2355,7 +2618,7 @@ impl Omall {
                                 div()
                                     .text_size(theme::text_micro())
                                     .text_color(ui.muted)
-                                    .child(crate::i18n::t("单击选中，双击文件夹放大，右键可问 AI")),
+                                    .child(crate::i18n::t("单击选中，双击文件夹深入扫描 / 进入，右键可问 AI")),
                             ),
                     ).into_any_element(),
             );
@@ -4761,17 +5024,22 @@ impl Omall {
                 this.ask_ai_about_node(node_id, window, cx);
             },
         ));
-        if has_children {
+        if node.kind != FileClass::Free {
+            let zoom_label = if has_children {
+                crate::i18n::t("放大查看（双击）").to_string()
+            } else {
+                crate::i18n::t("重新向下扫描此文件夹（双击）").to_string()
+            };
             rows.push(ctx_menu_row(
                 "clean-ctx-zoom",
                 Some(Icon::Search),
-                crate::i18n::t("放大查看（双击）").to_string(),
+                zoom_label,
                 ui.ink,
                 ui,
                 cx,
                 move |this, _window, _cx| {
                     this.clean.menu = None;
-                    this.clean.zoom_into(node_id);
+                    this.clean.activate_node(node_id);
                 },
             ));
         }
